@@ -4,11 +4,35 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def copy_dependencies(output, qt_bin, compiler_bin, env):
+    """Follow PE imports, copying non-system DLLs from the matching toolchain."""
+    sources = {p.name.lower(): p for directory in (qt_bin, compiler_bin) for p in directory.glob("*.dll")}
+    pending = [output / "openASC_Controller_v2.exe", *output.rglob("*.dll")]
+    checked = set()
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    while pending:
+        binary = pending.pop()
+        if binary in checked:
+            continue
+        checked.add(binary)
+        imports = subprocess.check_output([str(compiler_bin / "objdump.exe"), "-p", str(binary)], env=env, text=True, errors="replace")
+        for name in re.findall(r"DLL Name:\s*([^\s]+)", imports):
+            target = output / name
+            if target.is_file():
+                pending.append(target)
+            elif name.lower() in sources:
+                shutil.copy2(sources[name.lower()], target)
+                pending.append(target)
+            elif not name.lower().startswith(("api-ms-", "ext-ms-")) and not (system / name).is_file():
+                raise RuntimeError(f"Unresolved runtime dependency: {name} (from {binary.name})")
 
 
 def main():
@@ -22,7 +46,7 @@ def main():
     archive = output.with_suffix(".zip")
     executable = args.build_dir.resolve() / "openASC_Controller_v2.exe"
     deploy = args.qt_bin.resolve() / "windeployqt.exe"
-    for path in (executable, deploy, args.compiler_bin / "libstdc++-6.dll"):
+    for path in (executable, deploy, args.compiler_bin / "libstdc++-6.dll", args.compiler_bin / "objdump.exe"):
         if not path.is_file():
             parser.error(f"Required build/runtime file missing: {path}")
     if archive.exists() or (output.exists() and any(output.iterdir())):
@@ -36,9 +60,11 @@ def main():
     # Qt 6.5's MinGW deploy tool can classify release plugins as debug from
     # their PE debug metadata. Deploy libraries normally and explicitly select
     # the unsuffixed plugins from the same Qt installation as the build.
-    subprocess.run([str(deploy), "--qtpaths", str(args.qt_bin.resolve() / "qtpaths.exe"),
-                    "--release", "--compiler-runtime", "--no-plugins", "--no-translations",
-                    str(output / executable.name)], env=env, check=True)
+    deployed = subprocess.run([str(deploy), "--qtpaths", str(args.qt_bin.resolve() / "qtpaths.exe"),
+                               "--release", "--compiler-runtime", "--no-plugins", "--no-translations",
+                               str(output / executable.name)], env=env, capture_output=True, text=True)
+    if deployed.returncode:
+        print("windeployqt could not finish; using verified PE dependencies from the matching Qt/MinGW installation.")
     plugins = args.qt_bin.resolve().parent / "plugins"
     for name in ("platforms/qwindows.dll", "imageformats/qgif.dll", "imageformats/qico.dll",
                  "imageformats/qjpeg.dll", "styles/qwindowsvistastyle.dll",
@@ -46,11 +72,15 @@ def main():
         target = output / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(plugins / name, target)
+    for name in ("opengl32sw.dll", "D3Dcompiler_47.dll"):
+        if (args.qt_bin / name).is_file():
+            shutil.copy2(args.qt_bin / name, output / name)
+    copy_dependencies(output, args.qt_bin.resolve(), args.compiler_bin.resolve(), env)
     for name in ("Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "Qt6Network.dll",
                  "platforms/qwindows.dll", "libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll"):
         if not (output / name).is_file():
             raise RuntimeError(f"Deployment is incomplete: {name}")
-    (output / "qt.conf").write_text("[Paths]\nPrefix=.\nPlugins=.\n", encoding="utf-8")
+    (output / "qt.conf").write_text("[Paths]\nPrefix=.\nPlugins=.\nLibraries=.\nBinaries=.\n", encoding="utf-8")
     (output / "README-test.txt").write_text(
         "openASC Controller v2 - Windows x64 test build\n\n"
         "Extract the entire ZIP into a writable folder and run openASC_Controller_v2.exe.\n"
