@@ -35,6 +35,7 @@ SequencerClass::SequencerClass() {
 	pttAmpEnabled = false;
 	pttInhibitEnabled = false;
 	inputEnabled = false;
+    inputInverted = false;
 }
 
 void SequencerClass::writeSettings(QSettings& settings) {
@@ -60,25 +61,25 @@ void SequencerClass::writeSettings(QSettings& settings) {
 void SequencerClass::loadSettings(QSettings& settings) {
 	settings.beginGroup(sequencerName);
 		
-	radioPreDelay = settings.value("radioPreDelay").toInt();
-	radioPostDelay = settings.value("radioPostDelay").toInt();
-	ampPreDelay = settings.value("ampPreDelay").toInt();
-	ampPostDelay = settings.value("ampPostDelay").toInt();
-	inhibitPreDelay = settings.value("inhibitPreDelay").toInt();
-	inhibitPostDelay = settings.value("inhibitPostDelay").toInt();
-	antennaPostDelay = settings.value("antennaPostDelay").toInt();
-	pttRadioEnabled = settings.value("pttRadioEnabled").toBool();
-	pttAmpEnabled = settings.value("pttAmpEnabled").toBool();
-	pttInhibitEnabled = settings.value("pttInhibitEnabled").toBool();
+	radioPreDelay = settings.value("radioPreDelay",radioPreDelay).toInt();
+	radioPostDelay = settings.value("radioPostDelay",radioPostDelay).toInt();
+	ampPreDelay = settings.value("ampPreDelay",ampPreDelay).toInt();
+	ampPostDelay = settings.value("ampPostDelay",ampPostDelay).toInt();
+	inhibitPreDelay = settings.value("inhibitPreDelay",inhibitPreDelay).toInt();
+	inhibitPostDelay = settings.value("inhibitPostDelay",inhibitPostDelay).toInt();
+	antennaPostDelay = settings.value("antennaPostDelay",antennaPostDelay).toInt();
+	pttRadioEnabled = settings.value("pttRadioEnabled",pttRadioEnabled).toBool();
+	pttAmpEnabled = settings.value("pttAmpEnabled",pttAmpEnabled).toBool();
+	pttInhibitEnabled = settings.value("pttInhibitEnabled",pttInhibitEnabled).toBool();
 	
-	inputEnabled = settings.value("InputEnabled").toBool();
-	inputInverted = settings.value("InputInverted").toBool();
+	inputEnabled = settings.value("InputEnabled",inputEnabled).toBool();
+	inputInverted = settings.value("InputInverted",inputInverted).toBool();
 
 	settings.endGroup();	
 }
 
 void SequencerClass::sendSettings(CommClass& serialPort) {
-	unsigned char tx_buff[10];
+	unsigned char tx_buff[10] = {};
 
 	if (sequencerName == "SequencerFootswitch") {
 		tx_buff[0] = CTRL_SET_SEQUENCER_FOOTSWITCH;
@@ -103,7 +104,7 @@ void SequencerClass::sendSettings(CommClass& serialPort) {
 			tx_buff[9] |= (1<<4);
 	}
 
-	//TODO: Inhibit polarity setting
+	if (inhibitActiveHigh) tx_buff[9] |= (1<<6);
 
 	tx_buff[1] = radioPreDelay;
 	tx_buff[2] = radioPostDelay;

@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "readback.h"
+#include "../../../uC/config_readback.h"
+
+SettingsReadback::SettingsReadback(CommClass &p,QObject *parent):QObject(parent),port(p) {
+    connect(&port,&CommClass::responseReceived,this,&SettingsReadback::receive);
+    connect(&port,&CommClass::stateChanged,this,[this] { if(!port.isOpen()) { active=false; records.clear(); pending.clear(); partial.clear(); } });
+    connect(&port,&CommClass::failed,this,[this] { active=false; records.clear(); pending.clear(); partial.clear(); });
+}
+bool SettingsReadback::start() {
+    if(active || !port.isOpen() || port.isBusy()) return false;
+    active=true; records.clear(); pending.clear(); partial.clear(); request.clear();
+    emit progress(tr("Checking settings readback support…"));
+    port.addTXMessage(CONFIG_READ_INFO,0,nullptr); return true;
+}
+void SettingsReadback::receive(quint8 command,const QByteArray &payload) {
+    if(!active) return;
+    auto fail=[this](const QString &message) { port.abort(message); };
+    if(payload.size()<2 || config_read_crc(reinterpret_cast<const uint8_t*>(payload.constData()),payload.size()-2)!=
+        ((quint8(payload[payload.size()-2])<<8)|quint8(payload.back()))) {
+        fail(tr("Settings reply failed its integrity check. Existing GUI settings were kept.")); return;
+    }
+    if(command==CONFIG_READ_INFO) {
+        bool valid=payload.size()==24 && quint8(payload[0])==CONFIG_READ_VERSION && quint8(payload[1])==CONFIG_READ_CHUNK &&
+            quint8(payload[2])==9 && quint8(payload[3])==12 && quint8(payload[4])==4 && quint8(payload[5])==8;
+        if(valid) for(int i=1;i<=8;++i) valid=valid && (((quint8(payload[4+2*i])<<8)|quint8(payload[5+2*i]))==config_read_size(i));
+        if(!valid) { fail(tr("This firmware uses an unsupported settings readback format.")); return; }
+        for(int i=1;i<=4;++i) pending.append(i<<8);
+        for(int i=0;i<9;++i) { pending.append((CONFIG_RECORD_BAND<<8)|i); pending.append((CONFIG_RECORD_ANTENNA<<8)|i); }
+    } else if(command==CONFIG_READ_RECORD) {
+        if(request.size()!=5 || payload.size()!=7+quint8(request[4]) || payload.left(5)!=request || pending.isEmpty()) {
+            fail(tr("Settings reply does not match the requested block.")); return;
+        }
+        partial+=payload.mid(5,quint8(request[4]));
+        const int key=pending.first(),kind=key>>8;
+        if(partial.size()==config_read_size(kind)) {
+            records.insert(key,partial);
+            if(kind==CONFIG_RECORD_ANTENNA) for(int i=0;i<4;++i) {
+                const int type=quint8(partial[2+i]);
+                if(type>2) { fail(tr("Stored antenna settings have an invalid submenu type.")); return; }
+                if(type) pending.append(((type==1 ? CONFIG_RECORD_ARRAY : CONFIG_RECORD_STACK)<<8)|((key&255)*4+i));
+            }
+            pending.removeFirst(); partial.clear();
+        }
+    } else { fail(tr("Unexpected command during settings readback.")); return; }
+    nextChunk();
+}
+void SettingsReadback::nextChunk() {
+    if(pending.isEmpty()) {
+        QString error;
+        if(!ConfigDocument::decode(records,result,error)) { port.abort(error); return; }
+        active=false; records.clear(); emit completed(); return;
+    }
+    const int key=pending.first(), offset=partial.size(), count=qMin(CONFIG_READ_CHUNK,int(config_read_size(key>>8))-offset);
+    request.clear(); request.append(char(key>>8)); request.append(char(key&255));
+    request.append(char(offset>>8)); request.append(char(offset&255)); request.append(char(count));
+    emit progress(tr("Reading settings: %1 records received…").arg(records.size()));
+    port.addTXMessage(CONFIG_READ_RECORD,request.size(),reinterpret_cast<const unsigned char*>(request.constData()));
+}

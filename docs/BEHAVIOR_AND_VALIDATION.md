@@ -140,6 +140,12 @@ wait for PTT release. Rendering never applies a menu choice.
 
 ## Tests and hardware acceptance
 
+The Qt 6 Configurator has a separate asynchronous serial transport and versioned
+readback flow. Reads replace the GUI only after validation; normal INI saving is
+then available. The selected serial port persists in the INI. EEPROM record saves
+compare page segments and skip unchanged data, waiting for changed pages to finish
+before ACK. See [Configurator protocol and validation](CONFIGURATOR.md).
+
 `tools/test.py` compiles production modules on the host with warnings as errors.
 It covers protocol byte values and malformed frames, comparison with unmodified
 legacy WMV code, slot timing and AVR UART registers, serial retries, scheduler

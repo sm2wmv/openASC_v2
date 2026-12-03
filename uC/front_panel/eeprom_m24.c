@@ -50,6 +50,34 @@ unsigned char eeprom_m24_read_block(unsigned int address, unsigned int length, u
     }
     return TWI_OK;
 }
+unsigned char eeprom_m24_update_block(unsigned int address, unsigned int length, const unsigned char *data)
+{
+    uint8_t previous[PAGE_SIZE], result;
+    if ((!data && length) || (uint32_t)address + length > 65536UL) return TWI_INVALID;
+    if (!length) return TWI_OK;
+    result = wait_ready();
+    if (result) return result;
+    while (length) {
+        uint8_t first = 0, last;
+        uint8_t count = PAGE_SIZE - (address % PAGE_SIZE);
+        if (count > length) count = length;
+        result = eeprom_m24_read_block(address, count, previous);
+        if (result) return result; /* A failed comparison must never trigger a write. */
+        while (first < count && previous[first] == data[first]) ++first;
+        if (first < count) {
+            uint16_t start_address = address + first;
+            uint8_t prefix[2] = { (uint8_t)(start_address >> 8), (uint8_t)start_address };
+            last = count;
+            while (previous[last-1] == data[last-1]) --last;
+            result = twi_transfer(EEPROM_M24_ADDR >> 1, prefix, 2, data+first, last-first, 0, 0);
+            if (result) return result;
+            result = wait_ready();
+            if (result) return result; /* Do not ACK the save while EEPROM is busy. */
+        }
+        data += count; address += count; length -= count;
+    }
+    return TWI_OK;
+}
 unsigned char eeprom_m24_write_byte(unsigned int address, unsigned char value)
 { return eeprom_m24_write_block(address, 1, &value); }
 unsigned char eeprom_m24_read_byte(unsigned int address)

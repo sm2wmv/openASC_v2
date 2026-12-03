@@ -30,6 +30,7 @@ RotatorClass::RotatorClass() {
 	degreesList.clear();
 	nameList.clear();
 	addressList.clear();
+    subAddressList.clear();
 }
 
 void RotatorClass::writeSettings(QSettings& settings) {
@@ -56,6 +57,7 @@ void RotatorClass::writeSettings(QSettings& settings) {
 
 void RotatorClass::loadSettings(QSettings& settings) {
 	addressList.clear();
+    subAddressList.clear();
 	nameList.clear();
 	startHeadingList.clear();
 	degreesList.clear();
@@ -68,7 +70,7 @@ void RotatorClass::loadSettings(QSettings& settings) {
 
 	int size = settings.beginReadArray("Rotator");
 	
-	for (int i=0;i<size;i++) {
+	for (int i=0;i<qMin(size,256);i++) {
 		settings.setArrayIndex(i);
 		nameList.append(settings.value("RotatorName").toString());
 		addressList.append(settings.value("RotatorAddress").toInt());
@@ -76,6 +78,7 @@ void RotatorClass::loadSettings(QSettings& settings) {
 		startHeadingList.append(settings.value("RotatorStartHeading").toInt());
 		degreesList.append(settings.value("RotatorDegrees").toInt());
 		indexList.append(settings.value("RotatorIndex").toInt());
+        lastIndex=qMax(lastIndex,indexList.last());
 	}
 	
 	settings.endArray();
@@ -93,7 +96,7 @@ void RotatorClass::addRotator(QString rotatorName, unsigned char rotatorAddress,
 }
 
 unsigned char RotatorClass::changeRotatorProperties(int index, QString rotatorName, unsigned char rotatorAddress, unsigned char subAddress, unsigned int rotatorStartHeading, unsigned int rotatorDegrees) {
-	if (index > -1) {
+	if (index >= 0 && index < getRotatorCount()) {
 		nameList.replace(index, rotatorName);	
 		subAddressList.replace(index, subAddress);
 		addressList.replace(index, rotatorAddress);
@@ -108,42 +111,42 @@ unsigned char RotatorClass::changeRotatorProperties(int index, QString rotatorNa
 }
 
 QString RotatorClass::getRotatorName(int index) {
-	if (index < nameList.count())
+	if (index >= 0 && index < nameList.size())
 		return(nameList.at(index));
 	else
 		return("SOMETHING WRONG!");
 }
 
 unsigned char RotatorClass::getRotatorAddress(int index) {
-	if (index < addressList.count())
+	if (index >= 0 && index < addressList.size())
 		return(addressList.at(index));
 	else
 		return(0);
 }
 
 unsigned char RotatorClass::getRotatorSubAddress(int index) {
-	if (index < subAddressList.count())
+	if (index >= 0 && index < subAddressList.size())
 		return(subAddressList.at(index));
 	else
 		return(0);
 }
 
 unsigned int RotatorClass::getRotatorStartHeading(int index) {
-	if (index < startHeadingList.count())
+	if (index >= 0 && index < startHeadingList.size())
 		return(startHeadingList.at(index));
 	else
 		return(0);
 }
 
 unsigned int RotatorClass::getRotatorDegrees(int index) {
-	if (index < degreesList.count())
+	if (index >= 0 && index < degreesList.size())
 		return(degreesList.at(index));
 	else
 		return(0);
 }
 
 int RotatorClass::getRotatorIndex(int index) {
-	if (index < indexList.count())
+	if (index >= 0 && index < indexList.size())
 		return(indexList.at(index));
 	else
 		return(-1);
@@ -154,15 +157,18 @@ QStringList RotatorClass::getNameList() {
 }
 
 int RotatorClass::getRotatorCount() {
-	return(nameList.count());
+	return(nameList.size());
 }
 
 int RotatorClass::deleteRotator(int index) {
-	if ((index > -1) && (index < nameList.count())) {
+	if ((index > -1) && (index < nameList.size())) {
 		nameList.removeAt(index);
 		addressList.removeAt(index);
+        subAddressList.removeAt(index);
 		startHeadingList.removeAt(index);
 		degreesList.removeAt(index);
 		indexList.removeAt(index);
+        return 0;
 	}
+    return 1;
 }

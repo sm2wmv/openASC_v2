@@ -1,5 +1,6 @@
 #include "front_panel/eeprom.h"
 #include "front_panel/eeprom_m24.h"
+#include "config_readback.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -13,7 +14,7 @@ unsigned char eeprom_m24_read_block(unsigned int start,unsigned int length,unsig
     if(unavailable) return 1;
     memcpy(data,memory+start,length); return 0;
 }
-unsigned char eeprom_m24_write_block(unsigned int start,unsigned int length,unsigned char *data)
+unsigned char eeprom_m24_update_block(unsigned int start,unsigned int length,const unsigned char *data)
 {
     ++writes; assert((uint32_t)start+length<=sizeof memory);
     if(unavailable) return 1;
@@ -45,6 +46,38 @@ int main(void)
     broken=table; broken.settings=table.runtime_settings;
     memcpy(memory,&broken,sizeof broken); eeprom_read_table(); assert(!eeprom_is_healthy());
     eeprom_create_table(); eeprom_read_table(); assert(eeprom_is_healthy());
+    {
+        unsigned char data[32],copy[32];
+        unsigned kind,index,offset,size,address;
+        unsigned old_writes=writes;
+        for(kind=1;kind<=8;++kind) {
+            size=config_read_size(kind);
+            for(index=0;index<(kind<=4 ? 1u : kind<=6 ? 9u : 36u);++index) {
+                address=kind==1 ? table.settings : kind==2 ? table.rx_antennas : kind==3 ? table.radio_settings : kind==4 ? table.struct_ptt :
+                    kind==5 ? table.antenna[index] : kind==6 ? table.band[index] : 9856u+1024u*(index/4)+256u*(index%4);
+                for(offset=0;offset<size;++offset) memory[address+offset]=(unsigned char)(offset+index);
+                memory[address]=(unsigned char)size; memory[address+1]=(unsigned char)(size>>8);
+                if(kind>=7) memory[table.antenna[index/4]+2+index%4]=(kind==7 ? 1 : 2);
+                for(offset=0;offset<size;offset+=32) {
+                    unsigned char n=(unsigned char)(size-offset>32 ? 32 : size-offset);
+                    memcpy(copy,memory+address+offset,n);
+                    assert(eeprom_read_config_chunk(kind,index,offset,n,data));
+                    assert(!memcmp(copy,data,n));
+                }
+                assert(!eeprom_read_config_chunk(kind,index,size,1,data));
+                assert(!eeprom_read_config_chunk(kind,index,size-1,2,data));
+                assert(!eeprom_read_config_chunk(kind,index,0,33,data));
+                assert(!eeprom_read_config_chunk(kind,index,65535,1,data));
+                memory[address]=0; assert(!eeprom_read_config_chunk(kind,index,0,1,data));
+            }
+        }
+        assert(!eeprom_read_config_chunk(0,0,0,1,data));
+        assert(!eeprom_read_config_chunk(1,1,0,1,data));
+        assert(!eeprom_read_config_chunk(5,9,0,1,data));
+        assert(!eeprom_read_config_chunk(7,36,0,1,data));
+        assert(!eeprom_read_config_chunk(8,0,0,0,data));
+        assert(writes==old_writes);
+    }
     unavailable=1; eeprom_save_runtime_settings(&runtime); assert(!eeprom_is_healthy());
     unavailable=0; before=writes; eeprom_save_runtime_settings(&runtime); assert(writes==before);
     eeprom_create_table(); eeprom_read_table(); assert(eeprom_is_healthy());

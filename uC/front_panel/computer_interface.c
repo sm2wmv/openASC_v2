@@ -11,12 +11,14 @@
 #include "main.h"
 #include "version.h"
 #include "../event_queue.h"
+#include "../config_readback.h"
+#include "eeprom.h"
 typedef char version_fits_reply[(sizeof VERSION<=16) ? 1 : -1];
 static setup_stream decoder;
 static uint8_t active, reset_pending;
 static void reply(uint8_t command,uint8_t length,const uint8_t *data)
 {
-    uint8_t frame[20]={0xfe,0xfe,0,0}, i;
+    uint8_t frame[CONFIG_READ_FRAME_MAX]={0xfe,0xfe,0,0}, i;
     frame[2]=command; frame[3]=length;
     for(i=0;i<length;++i) frame[4+i]=data[i];
     frame[4+length]=0xfd;
@@ -42,6 +44,27 @@ static void dispatch(void)
 {
     uint8_t ok=0;
     switch(decoder.command) {
+    case CONFIG_READ_INFO: case CONFIG_READ_RECORD: {
+        uint8_t data[CONFIG_READ_REPLY_MAX],length=0,i;
+        uint16_t crc;
+        if(decoder.command==CONFIG_READ_INFO && !decoder.length && eeprom_is_healthy()) {
+            data[0]=CONFIG_READ_VERSION; data[1]=CONFIG_READ_CHUNK;
+            data[2]=9; data[3]=12; data[4]=4; data[5]=CONFIG_RECORD_COUNT;
+            length=6;
+            for(i=1;i<=CONFIG_RECORD_COUNT;++i) {
+                uint16_t size=config_read_size(i);
+                data[length++]=size>>8; data[length++]=size&255;
+            }
+        } else if(decoder.command==CONFIG_READ_RECORD && decoder.length==5 &&
+            eeprom_read_config_chunk(decoder.data[0],decoder.data[1],
+                ((uint16_t)decoder.data[2]<<8)|decoder.data[3],decoder.data[4],data+5)) {
+            memcpy(data,decoder.data,5); length=5+decoder.data[4];
+        }
+        if(!length) break;
+        crc=config_read_crc(data,length);
+        data[length++]=crc>>8; data[length++]=crc&255;
+        reply(decoder.command,length,data); return;
+    }
     case 1:
         /* These boards are programmed via ISP. Reject the unsupported legacy
          * bootloader request instead of jumping to an unverified flash address. */
@@ -66,7 +89,7 @@ void computer_interface_parse_data(void)
 {
     uint8_t count=64,byte,result;
     int8_t complete;
-    if(!active || reset_pending || usart1_tx_free()<20) return;
+    if(!active || reset_pending || usart1_tx_free()<CONFIG_READ_FRAME_MAX) return;
     while(count-- && (result=usart_receive(&byte))!=0) {
         if(result==2) {
             memset(&decoder,0,sizeof decoder); configuration_reset(); reply(0xfb,0,0); return;

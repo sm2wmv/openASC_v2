@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "configdocument.h"
+#include "generic.h"
+#include "../../../uC/config_readback.h"
+#include <QRegularExpression>
+#include <QHostAddress>
+#include <cmath>
+
+ConfigDocument::ConfigDocument() {
+    for(int i=0;i<9;++i) { bandData[i].setIndex(i); bandData[i].setDefaultBandLimits(); }
+    sequencerFootswitch.setName("SequencerFootswitch");
+    sequencerComputer.setName("SequencerComputer");
+    sequencerRadioSense.setName("SequencerRadioSense");
+}
+void ConfigDocument::save(QSettings &s) {
+    s.setValue("Format/Version",1);
+    s.setValue("Configurator/SerialPort",preferredPort);
+    for(auto &band:bandData) band.writeSettings(s);
+    rxAntennas.writeSettings(s); sequencerFootswitch.writeSettings(s);
+    sequencerComputer.writeSettings(s); sequencerRadioSense.writeSettings(s);
+    radioInterface.writeSettings(s); extInput.writeSettings(s);
+    settingsClass.writeSettings(s); rotators.writeSettings(s);
+    s.setValue("Settings/InhibitActiveHigh",inhibitActiveHigh);
+}
+bool ConfigDocument::load(QSettings &s,QString &error) {
+    if(s.status()!=QSettings::NoError || s.value("Format/Version",0).toInt()>1) {
+        error="Unreadable or unsupported configuration file."; return false;
+    }
+    if(!s.contains("Settings/networkAddress")) { error="This is not an openASC Configurator settings file."; return false; }
+    // Validate before conversion to legacy byte fields, which would otherwise
+    // silently wrap large/negative values. Array sizes never control C arrays.
+    const QRegularExpression byteKeys("(radio(Type|Mode|Baudrate|Stopbits|CIVAddress|PollInterval|SenseInput)|.*(PreDelay|PostDelay)|.*Address.*|.*Addr.*|.*SubAddr.*|.*Count|.*Index|.*Func|buttonFunctionArray|nrOfDevices|PTTInterlockInput|StatusFieldIndex)$");
+    for(const auto &key:s.allKeys()) {
+        if(key.endsWith("/size")) {
+            bool ok; const int n=s.value(key).toInt(&ok);
+            const int limit=key.endsWith("SubMenu/size") ? 4 : key.endsWith("AntennaOutputStr/size") ? 15 : key.endsWith("ButtonFunction/size") ? 21 : 256;
+            if(!ok || n<0 || n>limit) { error="Invalid array size: "+key; return false; }
+        }
+        if(byteKeys.match(key.section('/',-1)).hasMatch() && !key.contains("EthernetIP")) {
+            bool ok; const qlonglong n=s.value(key).toLongLong(&ok);
+            const bool rotatorId=key.contains("RotatorIndex");
+            if(!ok || n<(rotatorId ? -1 : 0) || n>(rotatorId ? 1000000 : 255)) {
+                error="Value outside its supported range: "+key; return false;
+            }
+        }
+    }
+    ConfigDocument candidate;
+    candidate.preferredPort=s.value("Configurator/SerialPort").toString().trimmed();
+    for(auto &band:candidate.bandData) band.loadSettings(s);
+    candidate.rxAntennas.loadSettings(s); candidate.sequencerFootswitch.loadSettings(s);
+    candidate.sequencerComputer.loadSettings(s); candidate.sequencerRadioSense.loadSettings(s);
+    candidate.radioInterface.loadSettings(s); candidate.extInput.loadSettings(s);
+    candidate.settingsClass.loadSettings(s); candidate.rotators.loadSettings(s);
+    candidate.inhibitActiveHigh=s.value("Settings/InhibitActiveHigh",false).toBool();
+    // A structurally readable file may contain an old editing mistake. Keep it
+    // editable; validation still prevents sending any partial configuration.
+    candidate.validate(error);
+    *this=candidate; return true;
+}
+bool ConfigDocument::validate(QString &error) {
+    auto fail=[&](const QString &message) { error=message; return false; };
+    auto text=[](const QString &s,int size) {
+        return s.size()<=size && !s.contains(QChar(0)) && QString::fromLatin1(s.toLatin1())==s;
+    };
+    QByteArray bytes;
+    for(auto &b:bandData) {
+        const auto label=b.getBandName()+": ";
+        if(b.getDefaultAntenna()!=255 && (b.getDefaultAntenna()<0 || b.getDefaultAntenna()>3)) return fail(label+"invalid default antenna.");
+        if(b.getBandLimitLowSegLowLimit()<0 || b.getBandLimitHighSegLowLimit()<0 ||
+           b.getBandLimitLowSegHighLimit()>65535 || b.getBandLimitHighSegHighLimit()>65535 ||
+           b.getBandLimitLowSegLowLimit()>b.getBandLimitLowSegHighLimit() ||
+           b.getBandLimitHighSegLowLimit()>b.getBandLimitHighSegHighLimit()) return fail(label+"invalid frequency limits.");
+        if(!parseOutputRoute(b.getBandOutputStrHigh(),bytes,15) || !parseOutputRoute(b.getBandOutputStrLow(),bytes,15)) return fail(label+"invalid band output route (maximum 15 encoded bytes).");
+        for(int i=0;i<15;++i) if(!parseOutputRoute(b.getAntennaOutputStr(i),bytes,10)) return fail(label+QString("antenna combination %1 has invalid output route '%2' (outputs start at 1; maximum 10 encoded bytes).").arg(i+1).arg(b.getAntennaOutputStr(i)));
+        for(int i=0;i<4;++i) {
+            if(!text(b.getAntennaName(i),10)) return fail(label+"antenna names must fit 10 Latin-1 characters.");
+            const int type=b.getSubMenuType(i);
+            if(type<0 || type>2) return fail(label+"invalid submenu type.");
+            if(type==1) {
+                if(b.getSubMenu4SQdirectionCount(i)<0 || b.getSubMenu4SQdirectionCount(i)>8) return fail(label+"invalid direction count.");
+                for(int j=0;j<8;++j) if(!text(b.getSubMenu4SQdirectionName(i,j),4) || !parseOutputRoute(b.getSubMenu4SQdirectionOutputStr(i,j),bytes,10)) return fail(label+"invalid array name or output route.");
+            } else if(type==2) {
+                if(b.getSubMenuStackCombinationCount(i)<0 || b.getSubMenuStackCombinationCount(i)>6) return fail(label+"invalid stack count.");
+                for(int j=0;j<6;++j) if(!text(b.getSubMenuStackCombinationName(i,j),10) || !parseOutputRoute(b.getSubMenuStackCombinationOutputStr(i,j),bytes,10)) return fail(label+"invalid stack name or output route.");
+            }
+        }
+    }
+    for(int i=0;i<12;++i) if(!text(rxAntennas.getAntennaName(i),13) || !parseOutputRoute(rxAntennas.getAntennaOutputStr(i),bytes,10)) return fail("Invalid RX antenna name or output route.");
+    for(int i=0;i<4;++i) if(!parseOutputRoute(rxAntennas.getBandOutputString(i),bytes,10)) return fail("Invalid RX band output route.");
+    const int address=settingsClass.getNetworkAddress(), count=settingsClass.getNumberOfDevices();
+    if(address<1 || address>254 || count<0 || count>255 || (settingsClass.getDeviceIsMaster() && count<=address)) return fail("The bus address must be 1–254; a master's device count must exceed its address.");
+    for(const auto &ip:{settingsClass.getEthernetIPAddr(),settingsClass.getEthernetSubmask(),settingsClass.getEthernetGateway()}) {
+        QHostAddress parsed;
+        if(!parsed.setAddress(ip) || parsed.protocol()!=QAbstractSocket::IPv4Protocol || ip.count('.')!=3) return fail("Enter complete IPv4 addresses for Ethernet IP, subnet mask and gateway.");
+    }
+    if(settingsClass.getEthernetPort()>65535 || settingsClass.getPTTInterlockInput()>7 || settingsClass.getStatusFieldIndex()<0 || settingsClass.getStatusFieldIndex()>7) return fail("Invalid device settings.");
+    for(int i=0;i<9;++i) if(!std::isfinite(settingsClass.getPowerMeterVSWRAlarm(i)) || settingsClass.getPowerMeterVSWRAlarm(i)<0 || settingsClass.getPowerMeterVSWRAlarm(i)>655.35 || settingsClass.getPowerMeterRefPower(i)>65535) return fail("Invalid power meter alarm limit.");
+    if(settingsClass.getPowerMeterUpdateRateText()>65535 || settingsClass.getPowerMeterUpdateRateBargraph()>65535) return fail("Invalid power meter update interval.");
+    if(radioInterface.getRadioType()>5 || radioInterface.getRadioMode()>3 || radioInterface.getBaudrate()>8 || radioInterface.getStopbits()>2 || radioInterface.getSenseInput()>2) return fail("Invalid radio interface settings.");
+    error.clear(); return true;
+}
+void ConfigDocument::send(CommClass &port) {
+    QString error; if(!validate(error)) { port.abort(error); return; }
+    port.addTXMessage(CTRL_CREATE_EEPROM_TABLE,0,nullptr);
+    for(auto &band:bandData) band.sendSettings(port);
+    rxAntennas.sendSettings(port); extInput.sendSettings(port);
+    settingsClass.sendSettings(port); radioInterface.sendSettings(port);
+    sequencerFootswitch.inhibitActiveHigh=inhibitActiveHigh;
+    sequencerFootswitch.sendSettings(port); sequencerComputer.sendSettings(port); sequencerRadioSense.sendSettings(port);
+    port.addTXMessage(CTRL_SET_SEQUENCER_SETTINGS,CTRL_SET_SEQUENCER_SAVE);
+    port.addTXMessage(CTRL_DONE,0,nullptr);
+}
+
+namespace {
+// Every field access follows an exact record-size check. No host struct casts.
+int byte(const QByteArray &b,int i) { return quint8(b.at(i)); }
+int word(const QByteArray &b,int i) { return byte(b,i)|(byte(b,i+1)<<8); }
+QString ip(const QByteArray &b,int i) { return QString("%1.%2.%3.%4").arg(byte(b,i)).arg(byte(b,i+1)).arg(byte(b,i+2)).arg(byte(b,i+3)); }
+}
+bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,QString &error) {
+    ConfigDocument d;
+    bool valid=true;
+    auto record=[&](int kind,int index=0) {
+        QByteArray b=records.value((kind<<8)|index);
+        if(b.size()!=config_read_size(kind) || word(b,0)!=b.size()) { valid=false; b=QByteArray(config_read_size(kind),0); }
+        return b;
+    };
+    auto name=[&](const QByteArray &b,int pos,int length,int capacity) {
+        if(length>capacity) { valid=false; return QString(); }
+        return QString::fromLatin1(b.mid(pos,length));
+    };
+    auto route=[&](const QByteArray &b,int pos,int length,int capacity) {
+        if(length>capacity) { valid=false; return QString(); }
+        bool ok; const auto s=outputRouteText(b.mid(pos,length),&ok); valid=valid && ok; return s;
+    };
+    const auto settings=record(CONFIG_RECORD_SETTINGS);
+    auto &s=d.settingsClass;
+    s.setNetworkAddress(byte(settings,2)); s.setNumberOfDevices(byte(settings,3)); s.setDeviceIsMaster(byte(settings,4)!=0);
+    for(int i=0;i<21;++i) { d.extInput.setCurrSelectedButton(i); d.extInput.setButtonFunction(byte(settings,5+i)); }
+    d.extInput.setCurrSelectedButton(10);
+    for(int i=0;i<9;++i) {
+        s.setPowerMeterAddress(i,byte(settings,26+i)); s.setPowerMeterVSWRAlarm(i,word(settings,35+2*i)/100.0f);
+        s.setPowerMeterRefPower(i,word(settings,53+2*i));
+    }
+    s.setPowerMeterUpdateRateText(word(settings,71)); s.setPowerMeterUpdateRateBargraph(word(settings,73));
+    s.setPTTInterlockInput(byte(settings,76));
+    for(int i=1;i<=3;++i) d.extInput.setAUXFunc(i,byte(settings,76+i));
+    s.setAmpControlEnabled(byte(settings,80)!=0); s.setAmpAddr(byte(settings,81)); s.setAmpSubAddr(byte(settings,82));
+    for(int i=0;i<16;++i) s.setAmpFuncStatus(i,word(settings,83)&(1<<i));
+    s.setAmpBandSegmentCount(byte(settings,85));
+    s.setEthernetIPAddr(ip(settings,86)); s.setEthernetSubmask(ip(settings,90)); s.setEthernetGateway(ip(settings,94));
+    s.setEthernetPort(word(settings,98)); s.setEthernetLocalMode(byte(settings,100)!=0); s.setStatusFieldIndex(byte(settings,101));
+    // The old checkbox was never sent to firmware. Ethernet has no enable bit.
+    s.setEthernetEnabled(true);
+    const auto radio=record(CONFIG_RECORD_RADIO);
+    auto &r=d.radioInterface;
+    r.setRadioType(byte(radio,2)); r.setRadioMode(byte(radio,3)); r.setBaudrate(byte(radio,4));
+    r.setStopbits(byte(radio,5)==0 ? 1 : byte(radio,5)); r.setCIVAddress(byte(radio,6)); r.setSenseInput(byte(radio,8));
+    r.setPollInterval(byte(radio,9)); r.setCATEnable(byte(radio,10)!=0);
+    const auto ptt=record(CONFIG_RECORD_PTT); const int flags=byte(ptt,26);
+    d.inhibitActiveHigh=flags&64;
+    SequencerClass *seq[]={&d.sequencerComputer,&d.sequencerFootswitch,&d.sequencerRadioSense};
+    for(int i=0;i<3;++i) {
+        const int offset=2+8*i;
+        seq[i]->setRadioPreDelay(10*byte(ptt,offset)); seq[i]->setRadioPostDelay(10*byte(ptt,offset+1));
+        seq[i]->setAmpPreDelay(10*byte(ptt,offset+2)); seq[i]->setAmpPostDelay(10*byte(ptt,offset+3));
+        seq[i]->setInhibitPreDelay(10*byte(ptt,offset+4)); seq[i]->setInhibitPostDelay(10*byte(ptt,offset+5));
+        seq[i]->setAntennaPostDelay(10*byte(ptt,offset+6));
+        seq[i]->setRadioPTTEnabled(byte(ptt,offset+7)&1); seq[i]->setAmpPTTEnabled(byte(ptt,offset+7)&2); seq[i]->setInhibitEnabled(byte(ptt,offset+7)&4);
+        seq[i]->setInputEnabled(flags&(i==0 ? 8 : i==1 ? 1 : 2));
+        seq[i]->setInputInverted(flags&(i==0 ? 32 : i==2 ? 16 : 0));
+    }
+    const auto rx=record(CONFIG_RECORD_RX);
+    for(int i=0;i<12;++i) {
+        d.rxAntennas.setAntennaName(i,name(rx,14+13*i,byte(rx,2+i),13));
+        d.rxAntennas.setAntennaOutputStr(i,route(rx,182+10*i,byte(rx,170+i),10));
+    }
+    for(int i=0;i<4;++i) d.rxAntennas.setBandOutputString(i,route(rx,306+10*i,byte(rx,302+i),10));
+    for(int i=0;i<9;++i) {
+        auto &b=d.bandData[i]; const auto band=record(CONFIG_RECORD_BAND,i), ant=record(CONFIG_RECORD_ANTENNA,i);
+        b.setBandLimitLowSegLowLimit(word(band,2)); b.setBandLimitLowSegHighLimit(word(band,4));
+        b.setBandLimitHighSegLowLimit(word(band,6)); b.setBandLimitHighSegHighLimit(word(band,8));
+        b.setBandOutputStrHigh(route(band,12,byte(band,10),15)); b.setBandOutputStrLow(route(band,27,byte(band,11),15)); b.setBandLockConf(word(band,42));
+        b.setDefaultAntenna(byte(ant,257));
+        for(int j=0;j<16;++j) b.setCombinationAllowed(j,word(ant,62)&(1<<j));
+        for(int j=0;j<15;++j) b.setAntennaOutputStr(j,route(ant,79+10*j,byte(ant,64+j),10));
+        for(int j=0;j<4;++j) {
+            b.setAntennaName(j,name(ant,10+10*j,byte(ant,6+j),10)); b.setAntennaMultiband(j,byte(ant,50+j)&4);
+            const int type=byte(ant,2+j); b.setSubMenuType(j,type);
+            if(byte(ant,50+j)&2) {
+                const int address=byte(ant,229+j), sub=byte(ant,233+j), degrees=word(ant,237+2*j), heading=word(ant,245+2*j);
+                int rot=-1;
+                for(int k=0;k<d.rotators.getRotatorCount();++k) if(d.rotators.getRotatorAddress(k)==address && d.rotators.getRotatorSubAddress(k)==sub && d.rotators.getRotatorDegrees(k)==unsigned(degrees) && d.rotators.getRotatorStartHeading(k)==unsigned(heading)) { rot=k; break; }
+                if(rot<0) { rot=d.rotators.getRotatorCount(); d.rotators.addRotator(QString("Rotator %1:%2").arg(address).arg(sub),address,sub,heading,degrees); }
+                b.setRotatorProperties(j,d.rotators.getRotatorIndex(rot),address,sub,heading,degrees); b.setHasRotator(j,true);
+            }
+            if(type==1 || type==2) {
+                const auto sub=record(type==1 ? CONFIG_RECORD_ARRAY : CONFIG_RECORD_STACK,i*4+j);
+                const int entryCount=type==1 ? 8 : 6, width=type==1 ? 4 : 10;
+                if(type==1) b.setSubMenu4SQdirectionCount(j,byte(sub,2)); else b.setSubMenuStackCombinationCount(j,byte(sub,2));
+                for(int k=0;k<entryCount;++k) {
+                    QByteArray raw=sub.mid(3+width*k,width); const int zero=raw.indexOf('\0'); if(zero>=0) raw.truncate(zero);
+                    const QString label=QString::fromLatin1(raw), output=route(sub,3+entryCount*(width+1)+10*k,byte(sub,3+entryCount*width+k),10);
+                    if(type==1) { b.setSubMenu4SQdirectionName(j,k,label); b.setSubMenu4SQdirectionOutputStr(j,k,output); }
+                    else { b.setSubMenuStackCombinationName(j,k,label); b.setSubMenuStackCombinationOutputStr(j,k,output); }
+                }
+            }
+        }
+    }
+    if(!valid) { error="Stored settings contain an invalid record, name length or output route."; return false; }
+    if(!d.validate(error)) return false;
+    result=d; return true;
+}

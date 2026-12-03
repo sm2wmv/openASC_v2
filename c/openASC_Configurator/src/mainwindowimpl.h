@@ -9,6 +9,10 @@
 #include "external_input.h"
 #include "settings.h"
 #include "rotatorclass.h"
+#include "configdocument.h"
+#include "readback.h"
+#include <QProgressDialog>
+#include <QElapsedTimer>
 
 //! Radio type is KENWOOD
 #define RADIO_TYPE_KENWOOD		0
@@ -21,13 +25,17 @@
 #define RADIO_MODE_BCD			3
 
 //
-class MainWindowImpl : public QMainWindow, public Ui::MainWindow
+class MainWindowImpl : public QMainWindow, public Ui::MainWindow, public ConfigDocument
 {
 Q_OBJECT
 public:
 	void loadInitialGUIValues();
-    MainWindowImpl( QWidget * parent = 0, Qt::WindowFlags f = 0 );
+    MainWindowImpl( QWidget * parent = 0, Qt::WindowFlags f = {} );
     void addDebugLine(QString str);
+    bool loadFromFile(const QString &path, QString &error);
+    bool saveToFile(const QString &path, QString &error);
+    void applyDocument(const ConfigDocument &document);
+
 private:
     void setupConnections();
 	void lineEditRXAntennaOutputs(QString str, int index);
@@ -38,14 +46,15 @@ private:
 	QStringList listExtButtonFunctions;
 	QString configFile;
 protected:
-	SequencerClass sequencerFootswitch;
-	SequencerClass sequencerComputer;
-	SequencerClass sequencerRadioSense;
-	ExternalInputClass extInput;
-	RadioInterfaceClass radioInterface;
-	SettingsClass settingsClass;
-	CommClass serialPort;
-	RotatorClass rotators;
+    CommClass serialPort;
+    SettingsReadback readback{serialPort};
+private:
+    QAction *actionReadSettings=nullptr;
+    QProgressDialog *transferProgress=nullptr;
+    QElapsedTimer transferTime;
+    void collectGUIValues();
+    void updateTransferState();
+    void beginTransfer(const QString &title);
 private slots:
 	void comboBoxBandCurrentIndexChanged(int index);
 	void comboBoxRadioTypeCurrentIndexChanged(int index);
@@ -120,7 +129,8 @@ private slots:
 	void pushButtonExtE3Pressed();
 	void pushButtonExtE4Pressed();
 
-	void actionSaveTriggered();
+	void actionReadSettingsTriggered();
+    void actionSaveTriggered();
 	void actionOpenTriggered();
 	void actionQuitTriggered();
 	void actionConnectTriggered();

@@ -24,7 +24,7 @@ RadioInterfaceClass::RadioInterfaceClass() {
 	radioType = 0;
 	radioMode = 0;
 	radioBaudrate = 1;
-	radioStopbits = 0;
+	radioStopbits = 1;
 	radioCIVAddress = 0x04;
 	radioPollInterval = 100;
 	radioSenseInput = 0;
@@ -45,15 +45,16 @@ void RadioInterfaceClass::writeSettings(QSettings& settings) {
 }
 
 void RadioInterfaceClass::loadSettings(QSettings& settings) {
+    const bool legacy=settings.value("Format/Version",0).toInt()==0;
 	settings.beginGroup("RadioInterface");
-		radioType = settings.value("radioType").toInt();
-		radioMode = settings.value("radioMode").toInt();
-		radioBaudrate = settings.value("radioBaudrate").toInt();
-		radioStopbits = settings.value("radioStopbits").toInt();
-		radioCIVAddress = settings.value("radioCIVAddress").toInt();
-		radioPollInterval = settings.value("radioPollInterval").toInt();
-		radioCATEnabled = settings.value("radioCATEnabled").toBool();
-		radioSenseInput = settings.value("radioSenseInput").toInt();
+		radioType = settings.value("radioType",radioType).toInt();
+		radioMode = settings.value("radioMode",radioMode).toInt();
+		radioBaudrate = settings.value("radioBaudrate",radioBaudrate).toInt();
+		radioStopbits = settings.value("radioStopbits",legacy ? 0 : 1).toInt()+(legacy ? 1 : 0);
+		radioCIVAddress = settings.value("radioCIVAddress",radioCIVAddress).toInt();
+		radioPollInterval = settings.value("radioPollInterval",radioPollInterval).toInt();
+		radioCATEnabled = settings.value("radioCATEnabled",radioCATEnabled).toBool();
+		radioSenseInput = settings.value("radioSenseInput",radioSenseInput).toInt();
 	settings.endGroup();	
 }
 
