@@ -44,7 +44,6 @@ public:
   PowerMeterDialog *powerMeterWindow;
   void pushButtonPressed(unsigned char button);
   QString getBandName(int bandIndex);
-  unsigned char glcd_buffer[8][128];
   TCPClass *TCPComm;
   WMVBusClient *busClient;
   Keypad *keypadWindow;
@@ -57,8 +56,6 @@ private:
   QTimer *timerPollStatus;
   QTimer *timerActivity;
   status_struct status;
-  int glcdPosX=0;
-  int glcdPosY=0;
   int currBand;
   int activityTimeoutCounter = 0;
   void resetGUI();
@@ -78,8 +75,6 @@ private:
   unsigned int currStatus = 0;
   int currRXAntenna = 0;
   QString translateBoxName(int radioIndex);
-protected:
-		void paintEvent(QPaintEvent *event);
 private slots:
 public slots:
   void actionRebootTriggered();

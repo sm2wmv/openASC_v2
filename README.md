@@ -67,9 +67,10 @@ A separate hard-coded 15-second packet-idle disconnect was removed because an
 unchanging logo/menu legitimately produces no display frames.
 
 Both connection settings accept a DNS hostname or a numeric IP address. Lookup
-runs asynchronously, and the status area shows lookup, connection, resolved
-address or failure. Disconnect cancels a pending attempt. Lookup plus connection
-is limited to ten seconds; the station protocol and stored settings keys are unchanged.
+runs asynchronously. Hover over the Connected indicator for connection details
+or errors; the main window has no status bar. Disconnect cancels a pending
+attempt. Lookup plus connection is limited to ten seconds; the station protocol
+and stored settings keys are unchanged.
 
 For a portable Windows x64 package, build in `build/controller-release`, then run:
 

@@ -166,7 +166,13 @@
                <property name="minimumSize">
                 <size>
                  <width>0</width>
-                 <height>100</height>
+                 <height>60</height>
+                </size>
+               </property>
+               <property name="maximumSize">
+                <size>
+                 <width>16777215</width>
+                 <height>60</height>
                 </size>
                </property>
                <property name="frameShape">
@@ -463,7 +469,7 @@
               </widget>
              </item>
              <item>
-              <widget class="QFrame" name="frameDisplay">
+              <widget class="PanelDisplay" name="frameDisplay">
                <property name="sizePolicy">
                 <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
                  <horstretch>0</horstretch>
@@ -479,7 +485,7 @@
                <property name="maximumSize">
                 <size>
                  <width>401</width>
-                 <height>150</height>
+                 <height>94</height>
                 </size>
                </property>
                <property name="frameShape">
@@ -515,7 +521,7 @@
                  <number>4</number>
                 </property>
                 <item>
-                 <layout class="QGridLayout" name="gridLayout_3">
+                 <layout class="QGridLayout" name="gridLayout_3" rowstretch="0,1,0,0">
                   <property name="verticalSpacing">
                    <number>10</number>
                   </property>
@@ -561,7 +567,7 @@
                     <property name="minimumSize">
                      <size>
                       <width>60</width>
-                      <height>30</height>
+                      <height>120</height>
                      </size>
                     </property>
                     <property name="maximumSize">
@@ -627,7 +633,7 @@
                     <property name="minimumSize">
                      <size>
                       <width>60</width>
-                      <height>30</height>
+                      <height>120</height>
                      </size>
                     </property>
                     <property name="maximumSize">
@@ -693,7 +699,7 @@
                     <property name="minimumSize">
                      <size>
                       <width>60</width>
-                      <height>30</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="maximumSize">
@@ -728,7 +734,7 @@
                     <property name="minimumSize">
                      <size>
                       <width>60</width>
-                      <height>30</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="maximumSize">
@@ -825,7 +831,7 @@
                     <property name="minimumSize">
                      <size>
                       <width>60</width>
-                      <height>30</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="maximumSize">
@@ -891,7 +897,7 @@
                     <property name="minimumSize">
                      <size>
                       <width>60</width>
-                      <height>30</height>
+                      <height>120</height>
                      </size>
                     </property>
                     <property name="maximumSize">
@@ -988,7 +994,7 @@
                     <property name="minimumSize">
                      <size>
                       <width>60</width>
-                      <height>30</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="maximumSize">
@@ -1023,7 +1029,7 @@
                     <property name="minimumSize">
                      <size>
                       <width>60</width>
-                      <height>30</height>
+                      <height>120</height>
                      </size>
                     </property>
                     <property name="maximumSize">
@@ -2095,6 +2101,14 @@
   </action>
  </widget>
  <layoutdefault spacing="3" margin="4"/>
+ <customwidgets>
+  <customwidget>
+   <class>PanelDisplay</class>
+   <extends>QFrame</extends>
+   <header>paneldisplay.h</header>
+   <container>1</container>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
  <designerdata>

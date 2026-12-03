@@ -12,6 +12,7 @@ add_library(controller_ui STATIC
     src/rotatordialog.cpp src/rotatordialog.h src/settingsdialog.cpp src/settingsdialog.h
     src/terminaldialog.cpp src/terminaldialog.h src/tcpclass.cpp src/tcpclass.h
     src/hostsocket.cpp src/hostsocket.h
+    src/paneldisplay.cpp src/paneldisplay.h
     src/keypad.cpp src/keypad.h src/powermeterdialog.cpp src/powermeterdialog.h
     src/wmvbusclient.cpp src/wmvbusclient.h)
 target_include_directories(controller_ui PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/controller_ui_autogen/include")
@@ -28,6 +29,8 @@ add_executable(controller_ui_tests tests/ui_test.cpp)
 target_link_libraries(controller_ui_tests PRIVATE controller_ui Qt${QT_VERSION_MAJOR}::Test)
 add_test(NAME controller_ui COMMAND controller_ui_tests)
 set_tests_properties(controller_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+add_test(NAME controller_ui_hidpi COMMAND controller_ui_tests connectedLayout)
+set_tests_properties(controller_ui_hidpi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.5" TIMEOUT 30)
 set_tests_properties(controller_tcp PROPERTIES TIMEOUT 45)
 foreach(runtime_target openASC_Controller_v2 controller_ui_tests)
     foreach(asset_directory leds maps)
