@@ -59,8 +59,13 @@ in foreground context through `front_panel/bus_service.c`. A rejected critical
 relay command latches an inhibit until reinitialization: silently ignoring a
 failed enqueue would let application and physical output states diverge.
 
-`bus_ping.c` tracks bounded device addresses, initialized status snapshots,
-individual timeout reports and reusable mainbox entries.
+`bus_ping.c` tracks up to 25 peers at any valid address 1..254, with initialized
+status snapshots, individual timeout reports and reusable expired entries. A new
+peer cannot evict a live entry or an unreported timeout. Capacity overflow latches
+until initialization; the front panel reports it and inhibits PTT because its peer
+state is incomplete. All tracked radios participate in band interlocks regardless
+of the six-entry display limit. The display list is constructed only when requested,
+sorting outside the short per-peer interrupt locks.
 
 ## Validation
 

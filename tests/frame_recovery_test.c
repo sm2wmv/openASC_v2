@@ -51,6 +51,16 @@ static void serial(void)
     for(i=0;i<10;++i) sl_tick(&s);
     for(i=0;i<sizeof nested;++i) sl_rx_byte(&s,nested[i]);
     CHECK(sl_receive(&s,&m));
+    {
+        uint8_t out[SL_FRAME_MAX],ack[]={0xfe,0xfe,0xfa,0xfa,0,0xfd};
+        sl_init(&s,tx,2,rx,2,15,100,6);
+        CHECK(sl_send(&s,0x16,1,"\1") && sl_next_tx(&s,out)); sl_tx_complete(&s);
+        sl_rx_byte(&s,0xfe); sl_rx_byte(&s,0xfe); sl_rx_byte(&s,0); sl_rx_byte(&s,0x10); sl_rx_byte(&s,16);
+        for(i=0;i<16;++i) sl_rx_byte(&s,i<sizeof ack ? ack[i] : 0);
+        sl_rx_byte(&s,0xfd); CHECK(s.tx_count==1 && s.waiting_ack);
+        for(i=0;i<sizeof ack;++i) sl_rx_byte(&s,ack[i]);
+        CHECK(!s.tx_count && !s.waiting_ack);
+    }
     puts("Serial recovery: stray preamble timeout and every oversized length/embedded-frame offset passed");
 }
 static void wmv(void)
@@ -74,7 +84,21 @@ static void wmv(void)
             for(i=0;i<n;++i) wmv_rx_byte(&b,frame[i]);
             CHECK(wmv_receive(&b,&received) && received.cmd==0x16 && b.reply_count==1);
         }
-    puts("WMV oversized frames: embedded commands/SYNC rejected at every length/offset; normal commands/ACKs recovered");
+    {
+        uint8_t rejected[25]={0xfe,0xfe,3,2,0,0,0x10,16};
+        wmv_message outgoing={2,3,0,1,0x16,1,{1}},ack={3,2,0,0,WMV_ACK,0,{0}};
+        CHECK(wmv_init(&b,2,0,0));
+        for(i=0;i<sizeof sync;++i) wmv_rx_byte(&b,sync[i]);
+        CHECK(wmv_send(&b,&outgoing)==WMV_OK);
+        for(i=0;i<2000;++i) { wmv_tick(&b); if(wmv_next_tx(&b,frame)) break; }
+        CHECK(i<2000); wmv_tx_complete(&b);
+        n=wmv_encode(&ack,frame); memcpy(rejected+8,frame,n); rejected[24]=0xfd;
+        for(i=0;i<sizeof rejected;++i) wmv_rx_byte(&b,rejected[i]);
+        CHECK(b.tx_count==1 && b.waiting_ack);
+        for(i=0;i<n;++i) wmv_rx_byte(&b,frame[i]);
+        CHECK(!b.tx_count && !b.waiting_ack);
+    }
+    puts("WMV oversized frames: embedded commands/SYNC rejected at every length/offset; hidden ACK isolation and normal recovery passed");
 }
 int main(int argc,char **argv)
 {

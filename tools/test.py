@@ -45,7 +45,7 @@ if __name__ == "__main__":
     run_suite(args.compiler, "keyboard", ["uC/motherboard/keyboard.c", "uC/motherboard/ps2_decoder.c", "tests/keyboard_test.c"], mock)
     run_suite(args.compiler, "radio-interface", ["uC/front_panel/radio_interface.c", "uC/front_panel/cat_stream.c", "uC/front_panel/powermeter.c", "tests/radio_interface_test.c"], mock)
     run_suite(args.compiler, "eeprom-records", ["uC/front_panel/eeprom.c", "tests/eeprom_records_test.c"], mock)
-    run_suite(args.compiler, "application", ["uC/front_panel/application.c", "uC/front_panel/sequencer.c", "uC/front_panel/ptt_engine.c", "uC/front_panel/event_handler.c", "tests/application_test.c", "uC/front_panel/errors.c"], mock)
+    run_suite(args.compiler, "application", ["uC/front_panel/application.c", "uC/front_panel/sequencer.c", "uC/front_panel/ptt_engine.c", "uC/front_panel/event_handler.c", "uC/wmv_bus/bus_ping.c", "tests/application_test.c", "uC/front_panel/errors.c"], mock)
     run_suite(args.compiler, "leds", ["uC/front_panel/led_control.c", "tests/led_test.c"], mock)
     run_suite(args.compiler, "inputs", ["uC/front_panel/input_actions.c", "tests/input_actions_test.c"], mock)
     run_suite(args.compiler, "station-status", ["uC/front_panel/station_status.c", "uC/wmv_bus/bus_ping.c", "tests/station_status_test.c"], mock)

@@ -25,7 +25,7 @@ typedef struct {
 	unsigned char addr;
 	//! The type of device it is, see bus.h for details
 	unsigned char device_type;
-	//! The time since the last ping did occur in ms
+	//! Elapsed time since the last ping, in 100 ms units
 	unsigned int time_last_ping;
 	//! Flags, see defines above
 	unsigned char flags;
@@ -42,10 +42,16 @@ bus_struct_ping_status bus_ping_get_failed_ping(void);
 unsigned char bus_ping_get_failed_count(void);
 
 void bus_ping_clear_device(unsigned char addr);
+/* Fixed table capacity, independent of the valid address range 1..254.
+ * Overflow latches until reinitialization: peer/interlock state is incomplete. */
+uint8_t bus_ping_capacity_exceeded(void);
+uint8_t bus_ping_band_conflict(uint8_t own_address, uint16_t band_mask);
 
+/* Legacy getter indices are address minus one, not physical table slots. */
 bus_struct_ping_status* bus_ping_get_ping_data(unsigned char index);
 unsigned char bus_ping_get_device_type(unsigned char index);
 
+/* Foreground-only sorted view; valid until the next call. */
 unsigned char* bus_ping_get_mainbox_adresses(void);
   
 	#ifdef DEBUG_COMPUTER_USART_ENABLED

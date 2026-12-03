@@ -88,6 +88,17 @@ accepted without inventing an antenna-combination value; extended packets retain
 the antenna match check. Band-conflict and reflected-power protection use the
 actual sequencer lock/release path in integration tests.
 
+Presence uses 25 slots for arbitrary valid addresses 1..254, rather than treating
+the slot count as a maximum address. Candidate-band and ongoing interlocks inspect
+all tracked radios, independently of the six-entry display list. Mainbox PINGs
+with fewer than five bytes or an invalid band are ignored, retaining the previous
+valid status until a valid update or the ordinary presence timeout. A full table
+never evicts a live or unreported failed peer: it latches `Bus receive full` and
+inhibits PTT until restart. This state cannot be bypassed by clearing menu errors.
+Expired slots can be reused after their failure has been reported. Display sorting
+runs in the foreground with only short per-peer interrupt locks, and neither
+ordinary PING updates nor expiry rebuild a separate cached list.
+
 Releasing radio PTT always releases the transient power-meter view, even when
 the operator changed its source to AUTO/no configured meter while transmitting.
 Changing band or the runtime meter source clears the previous source's readings
@@ -219,6 +230,10 @@ Stream recovery tests cover every oversized length and every possible offset
 of an embedded valid packet; WMV also checks that embedded SYNC cannot rephase
 the node. Remote-dispatch tests cover session reset, direct-command wake,
 unsigned heading bytes, malformed inputs and PTT/shutdown guards.
+Presence and application tests cover addresses 1..254, complete band interlocks
+beyond the display limit, malformed mainbox status, overflow protection and safe
+slot reuse. Embedded ACK tests verify that rejected frame payloads cannot retire
+pending serial or WMV transmissions.
 
 Qt tests use real localhost sockets and an offscreen actual MainWindow in an
 isolated temporary settings directory. The AVR build uses the actual target

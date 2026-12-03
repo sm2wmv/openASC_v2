@@ -33,7 +33,7 @@
 #define ERROR_TYPE_BUS_SYNC							1
 //! The TX queue of the bus has gotten full
 #define ERROR_TYPE_BUS_TX_QUEUE_FULL		2
-//! The RX queue of the bus has gotten full
+//! Received bus data could not be retained (RX queue or device-presence table).
 #define ERROR_TYPE_BUS_RX_QUEUE_FULL		3
 //! Internal communication resend fail
 #define ERROR_TYPE_INT_COMM_RESEND			4
