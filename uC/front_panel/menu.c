@@ -25,7 +25,7 @@ static const char headings[MENU_COUNT][17] PROGMEM={
     "Miscellaneous","Powermeter","Antenna status","Power amplifier","Errors","Ethernet"
 };
 static const char errors[NR_OF_ERRORS][18] PROGMEM={
-    "Bus resend","No bus sync","Bus TX queue full","Bus RX queue full",
+    "Bus resend","No bus sync","Bus TX queue full","Bus receive full",
     "Int. comm resend","Ant drv timeout","Band drv timeout","High VSWR",
     "Band in use","Int comm. TX full","Int comm. RX full","Event queue full",
     "High ref power","PA Error","Rotator Error","Settings storage"

@@ -1,7 +1,7 @@
 # Firmware 2.0.1 development review
 
-These source changes add encoder, rotator and power-meter fixes to the front panel, and PS/2
-receive recovery to the motherboard. The original bus protocol, internal serial
+These source changes improve encoder, rotator, power-meter and peer handling in
+the front panel, and PS/2 receive recovery in the motherboard. The original bus protocol, internal serial
 commands and EEPROM layout are unchanged. The existing Qt Configurator readback
 and Controller packages remain compatible. The front-panel version is 2.0.1;
 the motherboard image is identified by the build's source commit and SHA-256.
@@ -16,7 +16,7 @@ Compiler checks have been run, but no new distribution package has been created.
   transitions. Up to
   32 completed steps are buffered; further steps are dropped until space is free.
   The direction buffer uses four bytes. Including the additional rotator fixes,
-  the front-panel changes add 25 bytes of static RAM over the previous 2.0.0 build.
+  the front-panel changes add 20 bytes of static RAM over the previous 2.0.0 build.
 - Releasing PTT exits the transient power-meter view even if its source was
   changed during transmission. Band/source changes clear old meter samples and
   scale, so readings from the previous source are not used on the new selection.
@@ -38,6 +38,15 @@ Compiler checks have been run, but no new distribution package has been created.
   A stray serial preamble expires instead of consuming the next valid packet.
 - Ethernet reconnects clear the old terminal destination. Direct remote actions
   wake the display, and heading decoding treats both bytes as unsigned.
+- Discovery accepts any configured address from 1 through 254 within the existing
+  25-peer table. Band interlocks check every tracked radio, including those outside
+  the six-entry display list. Short or invalid mainbox PINGs cannot erase a known
+  band. If the table fills, it retains existing peers, reports `Bus receive full`
+  and inhibits PTT until restart; clearing the error menu cannot override this.
+  Expired slots are reusable after their timeout has been reported.
+- Regular pings and expiry no longer rebuild a sorted display list with
+  interrupts disabled. The foreground sorts short per-peer snapshots when needed;
+  removing the duplicate list also saves six bytes of static RAM.
 - Startup rejects a corrupted radio-model identifier. Existing identifiers and
   configuration layouts remain unchanged. Editor projects now list the active
   implementation and label unused motherboard sources as legacy reference.
@@ -50,6 +59,12 @@ phases, invalid transitions, queue wrap and overflow; PS/2 damaged frames,
 timeouts, overflow and delivery backpressure; meter source/band/PTT changes;
 and rotator stop retries, AUX target retention and shutdown drain behaviour.
 Malformed-stream tests exercise every oversized length and embedded-frame offset.
+They also check that embedded ACKs cannot acknowledge pending transmissions.
+Discovery tests cover every valid address, radio-list ordering, peers beyond the
+display limit, malformed status, capacity overflow and safe slot reuse.
+Host GCC analysis completed without diagnostics for 35 production modules; the
+hardware-specific SPI adapter was checked by the AVR build rather than that host
+analysis, whose register mock does not include SPI.
 Software tests do not establish physical timing or mechanical behaviour.
 
 The front-panel image can be tested with the old motherboard firmware. Update
@@ -74,7 +89,7 @@ retaining the existing hardware fuse settings and station EEPROM settings.
 
 | Image | MCU | Flash bytes | Static RAM bytes |
 | --- | --- | ---: | ---: |
-| Front panel | ATmega2560 | 68,932 | 5,201 |
+| Front panel | ATmega2560 | 69,108 | 5,196 |
 | Motherboard | ATmega128 | 6,246 | 1,863 |
 
 Static RAM excludes stack use. Hardware testing and loaded interrupt/stack

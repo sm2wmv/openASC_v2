@@ -30,14 +30,8 @@ static struct_ptt config;
 static uint8_t setup,radio_model;
 static struct_setting saved_settings;
 static struct_runtime_settings saved_runtime;
-static unsigned char peers[6];
-static bus_struct_ping_status peer;
 static unsigned int headings[4];
 static unsigned char rotator_flags[4];
-unsigned char bus_ping_get_failed_count(void) { return 0; }
-bus_struct_ping_status bus_ping_get_failed_ping(void) { return peer; }
-void bus_ping_new_stamp(unsigned char a,unsigned char t,unsigned char n,unsigned char *d) { (void)a;(void)t;(void)n;(void)d; }
-void bus_ping_clear_device(unsigned char address) { (void)address; }
 unsigned char antenna_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
 unsigned char band_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
 void event_handler_process_ps2(unsigned char code) { (void)code; }
@@ -56,8 +50,6 @@ unsigned char internal_comm_add_tx_message(unsigned char c,unsigned char n,char 
 unsigned char ih_poll_ext_devices(void) { return 255; }
 int8_t event_queue_add(EVENT_MESSAGE event) { (void)event; return 1; }
 void eeprom_get_band_data(unsigned char band,struct_band *data) { assert(band>=1 && band<=9); memset(data,0,sizeof *data); data->band_lock_conf=lock_mask; }
-unsigned char *bus_ping_get_mainbox_adresses(void) { return peers; }
-bus_struct_ping_status *bus_ping_get_ping_data(unsigned char index) { (void)index; return &peer; }
 void shutdown_request(void) {}
 void led_set_tx_ant(unsigned char index,enum enum_led_state state) { assert(index>=1 && index<=4); (void)state; }
 unsigned char sub_menu_get_combination_count(unsigned char index) { (void)index; return 0; }
@@ -118,6 +110,8 @@ int main(void)
 {
     struct_setting *settings=main_get_settings_ptr();
     BUS_MESSAGE message={0};
+    uint8_t i,ping_data[4]={1,5,0,0};
+    bus_ping_init();
     status.selected_band=5; status.current_band_portion=BAND_LOW; status.selected_ant=1;
     check(INHIBIT_OK_TO_SEND); assert(ptt_led==LED_STATE_PTT_OK && !(PORTB&(1u<<ALARM_OUTPUT_BIT)));
     status.selected_band=255; check(INHIBIT_NOT_OK_TO_SEND); status.selected_band=5;
@@ -155,14 +149,28 @@ int main(void)
     now+=100; sequencer_poll(); assert(!ptt_outputs);
     error_handler_clear_all(); sequencer_poll(); assert(!ptt_outputs); /* Held input stays suppressed. */
     reflected=0; sequencer_footsw_released(); sequencer_footsw_pressed(); assert(ptt_outputs==7);
-    status.mainbox_status[1][0]=2; status.mainbox_status[1][1]=5; lock_mask=1u<<4;
+    bus_ping_new_stamp(2,DEVICE_ID_MAINBOX,4,ping_data); lock_mask=1u<<4;
     application_check_protection(); assert(error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
     now+=200; sequencer_poll(); assert(!ptt_outputs);
     lock_mask=0; error_handler_clear_all(); healthy=0; check(INHIBIT_NOT_OK_TO_SEND); healthy=1;
     status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS; check(INHIBIT_NOT_OK_TO_SEND);
     assert(!ext_key_get_assignment(255) && !main_get_powermeter_address(255));
-    peers[0]=2; peer.addr=2; peer.data[1]=5; lock_mask=1u<<4;
-    assert(!main_band_change_ok(5) && status.selected_band==5); peer.data[1]=255; assert(main_band_change_ok(5));
+    bus_ping_init(); lock_mask=1u<<4;
+    for(i=2;i<=8;++i) { ping_data[1]=i==8 ? 5 : 1; bus_ping_new_stamp(200+i,DEVICE_ID_MAINBOX,4,ping_data); }
+    assert(!main_band_change_ok(5) && status.selected_band==5);
+    application_check_protection(); assert(error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+    message=(BUS_MESSAGE){208,1,0,0,BUS_CMD_PING,1,{DEVICE_ID_MAINBOX}};
+    event_bus_parse_message(message); assert(!main_band_change_ok(5)); /* Truncated ping must not clear ownership. */
+    message.length=5; message.data[2]=255;
+    event_bus_parse_message(message); assert(!main_band_change_ok(5)); /* Nor may an invalid band value. */
+    ping_data[1]=255; bus_ping_new_stamp(208,DEVICE_ID_MAINBOX,4,ping_data); assert(main_band_change_ok(5));
+    bus_ping_init(); lock_mask=0; error_handler_clear_all();
+    status.function_status&=~(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS); check(INHIBIT_OK_TO_SEND);
+    for(i=1;i<=DEF_NR_DEVICES;++i) bus_ping_new_stamp(i,DEVICE_ID_DRIVER_POS,4,ping_data);
+    bus_ping_new_stamp(254,DEVICE_ID_MAINBOX,4,ping_data); check(INHIBIT_NOT_OK_TO_SEND);
+    event_check_pings(); assert(error_handler_get_state(ERROR_TYPE_BUS_RX_QUEUE_FULL));
+    error_handler_clear_all(); check(INHIBIT_NOT_OK_TO_SEND); /* Acknowledge cannot hide incomplete discovery. */
+    bus_ping_init(); error_handler_clear_all(); check(INHIBIT_OK_TO_SEND);
     saved_settings.network_address=1; saved_settings.network_device_is_master=1; saved_settings.network_device_count=2;
     saved_runtime.lcd_backlight_value=255; saved_runtime.radio_ptt_output=255;
     application_load_settings(); assert(!setup && runtime_settings.lcd_backlight_value==20 && !runtime_settings.radio_ptt_output);

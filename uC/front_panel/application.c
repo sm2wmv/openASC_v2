@@ -97,21 +97,13 @@ unsigned char ext_key_get_assignment(unsigned char index) {
 }
 
 unsigned char main_band_change_ok(unsigned char band) {
-    unsigned char *addresses;
-    unsigned char i;
     struct_band candidate;
     if (band > BAND_MAX) return 0;
     if (!band) return 1;
     /* A permission check must not replace the live antenna/submenu settings. */
     eeprom_get_band_data(band, &candidate);
-    if (!eeprom_is_healthy()) return 0;
-    addresses = bus_ping_get_mainbox_adresses();
-    for (i = 0; i < MAINBOX_DEVICE_COUNT && addresses[i]; ++i) {
-        bus_struct_ping_status *peer = bus_ping_get_ping_data(addresses[i]-1);
-        if (peer && peer->addr != bus_get_address() && peer->data[1] >= 1 && peer->data[1] <= BAND_MAX &&
-            (candidate.band_lock_conf & (1u << (peer->data[1]-1)))) return 0;
-    }
-    return 1;
+    if (!eeprom_is_healthy() || bus_ping_capacity_exceeded()) return 0;
+    return !bus_ping_band_conflict(bus_get_address(),candidate.band_lock_conf);
 }
 
 unsigned char main_get_aux_button(unsigned char buttonIndex) {
@@ -227,7 +219,8 @@ void main_update_ptt_status(void) {
 	if (error_handler_is_ptt_locked() == 1) {
 		state = 3;
 	}
-    if (!eeprom_is_healthy() || (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) state = 3;
+    if (!eeprom_is_healthy() || bus_ping_capacity_exceeded() ||
+        (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) state = 3;
 	if (state == 0) {
 		main_set_inhibit_state(INHIBIT_OK_TO_SEND);
 		led_set_ptt(LED_STATE_PTT_OK);
@@ -420,15 +413,11 @@ void application_load_settings(void)
 }
 void application_check_protection(void)
 {
-    uint8_t i,band=status.selected_band;
+    uint8_t peer,band=status.selected_band;
     if(!band || band>BAND_MAX) return;
-    /* Check ongoing ownership from cached peer status, without an EEPROM read. */
-    for(i=0;i<MAINBOX_DEVICE_COUNT;++i) {
-        uint8_t peer=status.mainbox_status[i][0], peer_band=status.mainbox_status[i][1];
-        if(peer && peer!=bus_get_address() && peer_band && peer_band<=BAND_MAX &&
-           (band_ctrl_get_lock_conf()&(1u<<(peer_band-1u))))
-            error_handler_set(ERROR_TYPE_BAND_IN_USE,1,peer);
-    }
+    /* The display shows only a few peers; interlocks must use every tracked radio. */
+    peer=bus_ping_band_conflict(bus_get_address(),band_ctrl_get_lock_conf());
+    if(peer) error_handler_set(ERROR_TYPE_BAND_IN_USE,1,peer);
     if(!radio_get_ptt_status()) return;
     if(settings.powermeter_vswr_limit[band-1u] && powermeter_get_vswr()>=settings.powermeter_vswr_limit[band-1u])
         error_handler_set(ERROR_TYPE_HIGH_VSWR,1,0);

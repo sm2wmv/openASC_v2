@@ -27,6 +27,7 @@ unsigned char event_check_critical_cmd_list(void)
 void event_check_pings(void)
 {
     bus_struct_ping_status peer;
+    if(bus_ping_capacity_exceeded()) error_handler_set(ERROR_TYPE_BUS_RX_QUEUE_FULL,1,0);
     if (!bus_ping_get_failed_count()) return;
     peer=bus_ping_get_failed_ping();
     main_update_mainbox_list(peer.addr);
@@ -77,6 +78,9 @@ void event_bus_parse_message(BUS_MESSAGE message)
     switch (message.cmd) {
     case BUS_CMD_PING:
         if (!message.length) return;
+        /* Legacy front panels send all four status bytes. A truncated update
+         * must not replace a known band's ownership with zero-filled data. */
+        if(data[0]==DEVICE_ID_MAINBOX && (message.length<5 || data[2]>BAND_MAX)) return;
         bus_ping_new_stamp(message.from_addr,data[0],message.length-1,message.data+1);
         main_update_mainbox_list(message.from_addr);
         break;
