@@ -33,7 +33,19 @@ def main():
         shutil.copytree(ROOT / "c/openASC_Controller_v2/bin" / name, output / name)
     env = dict(os.environ)
     env["PATH"] = str(args.qt_bin.resolve()) + os.pathsep + str(args.compiler_bin.resolve()) + os.pathsep + env.get("PATH", "")
-    subprocess.run([str(deploy), "--release", "--compiler-runtime", "--no-translations", str(output / executable.name)], env=env, check=True)
+    # Qt 6.5's MinGW deploy tool can classify release plugins as debug from
+    # their PE debug metadata. Deploy libraries normally and explicitly select
+    # the unsuffixed plugins from the same Qt installation as the build.
+    subprocess.run([str(deploy), "--qtpaths", str(args.qt_bin.resolve() / "qtpaths.exe"),
+                    "--release", "--compiler-runtime", "--no-plugins", "--no-translations",
+                    str(output / executable.name)], env=env, check=True)
+    plugins = args.qt_bin.resolve().parent / "plugins"
+    for name in ("platforms/qwindows.dll", "imageformats/qgif.dll", "imageformats/qico.dll",
+                 "imageformats/qjpeg.dll", "styles/qwindowsvistastyle.dll",
+                 "networkinformation/qnetworklistmanager.dll"):
+        target = output / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(plugins / name, target)
     for name in ("Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "Qt6Network.dll",
                  "platforms/qwindows.dll", "libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll"):
         if not (output / name).is_file():
