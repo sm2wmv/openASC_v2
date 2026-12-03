@@ -58,15 +58,15 @@ void SettingsClass::writeSettings(QSettings& settings) {
 	settings.setValue("PowerMeterAddress[7]",powerMeterAddress[7]);
 	settings.setValue("PowerMeterAddress[8]",powerMeterAddress[8]);
 
-	settings.setValue("PowerMeterVSWRAlarmValue[0]",powerMeterVSWRAlarmValue[0]);
-	settings.setValue("PowerMeterVSWRAlarmValue[1]",powerMeterVSWRAlarmValue[1]);
-	settings.setValue("PowerMeterVSWRAlarmValue[2]",powerMeterVSWRAlarmValue[2]);
-	settings.setValue("PowerMeterVSWRAlarmValue[3]",powerMeterVSWRAlarmValue[3]);
-	settings.setValue("PowerMeterVSWRAlarmValue[4]",powerMeterVSWRAlarmValue[4]);
-	settings.setValue("PowerMeterVSWRAlarmValue[5]",powerMeterVSWRAlarmValue[5]);
-	settings.setValue("PowerMeterVSWRAlarmValue[6]",powerMeterVSWRAlarmValue[6]);
-	settings.setValue("PowerMeterVSWRAlarmValue[7]",powerMeterVSWRAlarmValue[7]);
-	settings.setValue("PowerMeterVSWRAlarmValue[8]",powerMeterVSWRAlarmValue[8]);
+	settings.setValue("PowerMeterVSWRAlarmValue[0]",QString::number(powerMeterVSWRAlarmValue[0],'f',2));
+	settings.setValue("PowerMeterVSWRAlarmValue[1]",QString::number(powerMeterVSWRAlarmValue[1],'f',2));
+	settings.setValue("PowerMeterVSWRAlarmValue[2]",QString::number(powerMeterVSWRAlarmValue[2],'f',2));
+	settings.setValue("PowerMeterVSWRAlarmValue[3]",QString::number(powerMeterVSWRAlarmValue[3],'f',2));
+	settings.setValue("PowerMeterVSWRAlarmValue[4]",QString::number(powerMeterVSWRAlarmValue[4],'f',2));
+	settings.setValue("PowerMeterVSWRAlarmValue[5]",QString::number(powerMeterVSWRAlarmValue[5],'f',2));
+	settings.setValue("PowerMeterVSWRAlarmValue[6]",QString::number(powerMeterVSWRAlarmValue[6],'f',2));
+	settings.setValue("PowerMeterVSWRAlarmValue[7]",QString::number(powerMeterVSWRAlarmValue[7],'f',2));
+	settings.setValue("PowerMeterVSWRAlarmValue[8]",QString::number(powerMeterVSWRAlarmValue[8],'f',2));
 
 	settings.setValue("PowerMeterRefPowerValue[0]",powerMeterRefPowerValue[0]);
 	settings.setValue("PowerMeterRefPowerValue[1]",powerMeterRefPowerValue[1]);
@@ -105,65 +105,65 @@ void SettingsClass::writeSettings(QSettings& settings) {
 void SettingsClass::loadSettings(QSettings& settings) {
 	settings.beginGroup("Settings");
 
-	networkAddress = settings.value("networkAddress").toInt();
+	networkAddress = settings.value("networkAddress",networkAddress).toInt();
 	
 	if (settings.value("deviceIsMaster").toInt() == 1)
 		deviceIsMaster = true;
 	else
 		deviceIsMaster = false;
 	
-	powerMeterAddress[0] = settings.value("PowerMeterAddress[0]").toInt();
-	powerMeterAddress[1] = settings.value("PowerMeterAddress[1]").toInt();
-	powerMeterAddress[2] = settings.value("PowerMeterAddress[2]").toInt();
-	powerMeterAddress[3] = settings.value("PowerMeterAddress[3]").toInt();
-	powerMeterAddress[4] = settings.value("PowerMeterAddress[4]").toInt();
-	powerMeterAddress[5] = settings.value("PowerMeterAddress[5]").toInt();
-	powerMeterAddress[6] = settings.value("PowerMeterAddress[6]").toInt();
-	powerMeterAddress[7] = settings.value("PowerMeterAddress[7]").toInt();
-	powerMeterAddress[8] = settings.value("PowerMeterAddress[8]").toInt();
+	powerMeterAddress[0] = settings.value("PowerMeterAddress[0]",powerMeterAddress[0]).toInt();
+	powerMeterAddress[1] = settings.value("PowerMeterAddress[1]",powerMeterAddress[1]).toInt();
+	powerMeterAddress[2] = settings.value("PowerMeterAddress[2]",powerMeterAddress[2]).toInt();
+	powerMeterAddress[3] = settings.value("PowerMeterAddress[3]",powerMeterAddress[3]).toInt();
+	powerMeterAddress[4] = settings.value("PowerMeterAddress[4]",powerMeterAddress[4]).toInt();
+	powerMeterAddress[5] = settings.value("PowerMeterAddress[5]",powerMeterAddress[5]).toInt();
+	powerMeterAddress[6] = settings.value("PowerMeterAddress[6]",powerMeterAddress[6]).toInt();
+	powerMeterAddress[7] = settings.value("PowerMeterAddress[7]",powerMeterAddress[7]).toInt();
+	powerMeterAddress[8] = settings.value("PowerMeterAddress[8]",powerMeterAddress[8]).toInt();
 
-	powerMeterVSWRAlarmValue[0] = settings.value("PowerMeterVSWRAlarmValue[0]").toDouble();
-	powerMeterVSWRAlarmValue[1] = settings.value("PowerMeterVSWRAlarmValue[1]").toDouble();
-	powerMeterVSWRAlarmValue[2] = settings.value("PowerMeterVSWRAlarmValue[2]").toDouble();
-	powerMeterVSWRAlarmValue[3] = settings.value("PowerMeterVSWRAlarmValue[3]").toDouble();
-	powerMeterVSWRAlarmValue[4] = settings.value("PowerMeterVSWRAlarmValue[4]").toDouble();
-	powerMeterVSWRAlarmValue[5] = settings.value("PowerMeterVSWRAlarmValue[5]").toDouble();
-	powerMeterVSWRAlarmValue[6] = settings.value("PowerMeterVSWRAlarmValue[6]").toDouble();
-	powerMeterVSWRAlarmValue[7] = settings.value("PowerMeterVSWRAlarmValue[7]").toDouble();
-	powerMeterVSWRAlarmValue[8] = settings.value("PowerMeterVSWRAlarmValue[8]").toDouble();
+	powerMeterVSWRAlarmValue[0] = settings.value("PowerMeterVSWRAlarmValue[0]",powerMeterVSWRAlarmValue[0]).toDouble();
+	powerMeterVSWRAlarmValue[1] = settings.value("PowerMeterVSWRAlarmValue[1]",powerMeterVSWRAlarmValue[1]).toDouble();
+	powerMeterVSWRAlarmValue[2] = settings.value("PowerMeterVSWRAlarmValue[2]",powerMeterVSWRAlarmValue[2]).toDouble();
+	powerMeterVSWRAlarmValue[3] = settings.value("PowerMeterVSWRAlarmValue[3]",powerMeterVSWRAlarmValue[3]).toDouble();
+	powerMeterVSWRAlarmValue[4] = settings.value("PowerMeterVSWRAlarmValue[4]",powerMeterVSWRAlarmValue[4]).toDouble();
+	powerMeterVSWRAlarmValue[5] = settings.value("PowerMeterVSWRAlarmValue[5]",powerMeterVSWRAlarmValue[5]).toDouble();
+	powerMeterVSWRAlarmValue[6] = settings.value("PowerMeterVSWRAlarmValue[6]",powerMeterVSWRAlarmValue[6]).toDouble();
+	powerMeterVSWRAlarmValue[7] = settings.value("PowerMeterVSWRAlarmValue[7]",powerMeterVSWRAlarmValue[7]).toDouble();
+	powerMeterVSWRAlarmValue[8] = settings.value("PowerMeterVSWRAlarmValue[8]",powerMeterVSWRAlarmValue[8]).toDouble();
 
-	powerMeterRefPowerValue[0] = settings.value("PowerMeterRefPowerValue[0]").toInt();
-	powerMeterRefPowerValue[1] = settings.value("PowerMeterRefPowerValue[1]").toInt();
-	powerMeterRefPowerValue[2] = settings.value("PowerMeterRefPowerValue[2]").toInt();
-	powerMeterRefPowerValue[3] = settings.value("PowerMeterRefPowerValue[3]").toInt();
-	powerMeterRefPowerValue[4] = settings.value("PowerMeterRefPowerValue[4]").toInt();
-	powerMeterRefPowerValue[5] = settings.value("PowerMeterRefPowerValue[5]").toInt();
-	powerMeterRefPowerValue[6] = settings.value("PowerMeterRefPowerValue[6]").toInt();
-	powerMeterRefPowerValue[7] = settings.value("PowerMeterRefPowerValue[7]").toInt();
-	powerMeterRefPowerValue[8] = settings.value("PowerMeterRefPowerValue[8]").toInt();
+	powerMeterRefPowerValue[0] = settings.value("PowerMeterRefPowerValue[0]",powerMeterRefPowerValue[0]).toInt();
+	powerMeterRefPowerValue[1] = settings.value("PowerMeterRefPowerValue[1]",powerMeterRefPowerValue[1]).toInt();
+	powerMeterRefPowerValue[2] = settings.value("PowerMeterRefPowerValue[2]",powerMeterRefPowerValue[2]).toInt();
+	powerMeterRefPowerValue[3] = settings.value("PowerMeterRefPowerValue[3]",powerMeterRefPowerValue[3]).toInt();
+	powerMeterRefPowerValue[4] = settings.value("PowerMeterRefPowerValue[4]",powerMeterRefPowerValue[4]).toInt();
+	powerMeterRefPowerValue[5] = settings.value("PowerMeterRefPowerValue[5]",powerMeterRefPowerValue[5]).toInt();
+	powerMeterRefPowerValue[6] = settings.value("PowerMeterRefPowerValue[6]",powerMeterRefPowerValue[6]).toInt();
+	powerMeterRefPowerValue[7] = settings.value("PowerMeterRefPowerValue[7]",powerMeterRefPowerValue[7]).toInt();
+	powerMeterRefPowerValue[8] = settings.value("PowerMeterRefPowerValue[8]",powerMeterRefPowerValue[8]).toInt();
 
 
-	powerMeterUpdateRateText = settings.value("PowerMeterDisplayUpdateRateText").toInt();
-	powerMeterUpdateRateBargraph = settings.value("PowerMeterDisplayUpdateRateBargraph").toInt();
+	powerMeterUpdateRateText = settings.value("PowerMeterDisplayUpdateRateText",powerMeterUpdateRateText).toInt();
+	powerMeterUpdateRateBargraph = settings.value("PowerMeterDisplayUpdateRateBargraph",powerMeterUpdateRateBargraph).toInt();
 
-	pttInterlockInput = settings.value("PTTInterlockInput").toInt();
+	pttInterlockInput = settings.value("PTTInterlockInput",pttInterlockInput).toInt();
 
-	nrOfDevices = settings.value("nrOfDevices").toInt();
+	nrOfDevices = settings.value("nrOfDevices",nrOfDevices).toInt();
 	
-	ampControlEnabled = settings.value("AmpControlEnabled").toBool();
-	ampAddr = settings.value("AmpAddr").toInt();
-	ampSubAddr = settings.value("AmpSubAddr").toInt();
-	ampFuncStatus = settings.value("AmpFuncStatus").toInt();
-	ampBandSegmentCount = settings.value("AmpBandSegmentCount").toInt();
+	ampControlEnabled = settings.value("AmpControlEnabled",ampControlEnabled).toBool();
+	ampAddr = settings.value("AmpAddr",ampAddr).toInt();
+	ampSubAddr = settings.value("AmpSubAddr",ampSubAddr).toInt();
+	ampFuncStatus = settings.value("AmpFuncStatus",ampFuncStatus).toInt();
+	ampBandSegmentCount = settings.value("AmpBandSegmentCount",ampBandSegmentCount).toInt();
 
-    ethernetEnabled = settings.value("EthernetEnabled").toBool();
-    ethernetIPAddr = settings.value("EthernetIPAddr").toString();
-    ethernetSubmask = settings.value("EthernetSubmask").toString();
-    ethernetGateway = settings.value("EthernetIPGateway").toString();
-    ethernetPort = settings.value("EthernetPort").toInt();
-    ethernetLocalMode = settings.value("EthernetLocalMode").toBool();
+    ethernetEnabled = settings.value("EthernetEnabled",ethernetEnabled).toBool();
+    ethernetIPAddr = settings.value("EthernetIPAddr",ethernetIPAddr).toString();
+    ethernetSubmask = settings.value("EthernetSubmask",ethernetSubmask).toString();
+    ethernetGateway = settings.value("EthernetIPGateway",ethernetGateway).toString();
+    ethernetPort = settings.value("EthernetPort",ethernetPort).toInt();
+    ethernetLocalMode = settings.value("EthernetLocalMode",ethernetLocalMode).toBool();
 
-	statusFieldIndex = settings.value("StatusFieldIndex").toInt();
+	statusFieldIndex = settings.value("StatusFieldIndex",statusFieldIndex).toInt();
 
 	settings.endGroup();
 }
@@ -193,24 +193,24 @@ void SettingsClass::sendSettings(CommClass& serialPort) {
 	tx_buff[8] = powerMeterAddress[7];
 	tx_buff[9] = powerMeterAddress[8];
 
-	tx_buff[10] = ((unsigned int)(powerMeterVSWRAlarmValue[0] * 100) & 0xFF00) >> 8;
-	tx_buff[11] = (unsigned int)(powerMeterVSWRAlarmValue[0] * 100) & 0x00FF;
-	tx_buff[12] = ((unsigned int)(powerMeterVSWRAlarmValue[1] * 100) & 0xFF00) >> 8;
-	tx_buff[13] = (unsigned int)(powerMeterVSWRAlarmValue[1] * 100) & 0x00FF;
-	tx_buff[14] = ((unsigned int)(powerMeterVSWRAlarmValue[2] * 100) & 0xFF00) >> 8;
-	tx_buff[15] = (unsigned int)(powerMeterVSWRAlarmValue[2] * 100) & 0x00FF;
-	tx_buff[16] = ((unsigned int)(powerMeterVSWRAlarmValue[3] * 100) & 0xFF00) >> 8;
-	tx_buff[17] = (unsigned int)(powerMeterVSWRAlarmValue[3] * 100) & 0x00FF;
-	tx_buff[18] = ((unsigned int)(powerMeterVSWRAlarmValue[4] * 100) & 0xFF00) >> 8;
-	tx_buff[19] = (unsigned int)(powerMeterVSWRAlarmValue[4] * 100) & 0x00FF;
-	tx_buff[20] = ((unsigned int)(powerMeterVSWRAlarmValue[5] * 100) & 0xFF00) >> 8;
-	tx_buff[21] = (unsigned int)(powerMeterVSWRAlarmValue[5] * 100) & 0x00FF;
-	tx_buff[22] = ((unsigned int)(powerMeterVSWRAlarmValue[6] * 100) & 0xFF00) >> 8;
-	tx_buff[23] = (unsigned int)(powerMeterVSWRAlarmValue[6] * 100) & 0x00FF;
-	tx_buff[24] = ((unsigned int)(powerMeterVSWRAlarmValue[7] * 100) & 0xFF00) >> 8;
-	tx_buff[25] = (unsigned int)(powerMeterVSWRAlarmValue[7] * 100) & 0x00FF;
-	tx_buff[26] = ((unsigned int)(powerMeterVSWRAlarmValue[8] * 100) & 0xFF00) >> 8;
-	tx_buff[27] = (unsigned int)(powerMeterVSWRAlarmValue[8] * 100) & 0x00FF;
+	tx_buff[10] = ((unsigned int)qRound(powerMeterVSWRAlarmValue[0] * 100) & 0xFF00) >> 8;
+	tx_buff[11] = (unsigned int)qRound(powerMeterVSWRAlarmValue[0] * 100) & 0x00FF;
+	tx_buff[12] = ((unsigned int)qRound(powerMeterVSWRAlarmValue[1] * 100) & 0xFF00) >> 8;
+	tx_buff[13] = (unsigned int)qRound(powerMeterVSWRAlarmValue[1] * 100) & 0x00FF;
+	tx_buff[14] = ((unsigned int)qRound(powerMeterVSWRAlarmValue[2] * 100) & 0xFF00) >> 8;
+	tx_buff[15] = (unsigned int)qRound(powerMeterVSWRAlarmValue[2] * 100) & 0x00FF;
+	tx_buff[16] = ((unsigned int)qRound(powerMeterVSWRAlarmValue[3] * 100) & 0xFF00) >> 8;
+	tx_buff[17] = (unsigned int)qRound(powerMeterVSWRAlarmValue[3] * 100) & 0x00FF;
+	tx_buff[18] = ((unsigned int)qRound(powerMeterVSWRAlarmValue[4] * 100) & 0xFF00) >> 8;
+	tx_buff[19] = (unsigned int)qRound(powerMeterVSWRAlarmValue[4] * 100) & 0x00FF;
+	tx_buff[20] = ((unsigned int)qRound(powerMeterVSWRAlarmValue[5] * 100) & 0xFF00) >> 8;
+	tx_buff[21] = (unsigned int)qRound(powerMeterVSWRAlarmValue[5] * 100) & 0x00FF;
+	tx_buff[22] = ((unsigned int)qRound(powerMeterVSWRAlarmValue[6] * 100) & 0xFF00) >> 8;
+	tx_buff[23] = (unsigned int)qRound(powerMeterVSWRAlarmValue[6] * 100) & 0x00FF;
+	tx_buff[24] = ((unsigned int)qRound(powerMeterVSWRAlarmValue[7] * 100) & 0xFF00) >> 8;
+	tx_buff[25] = (unsigned int)qRound(powerMeterVSWRAlarmValue[7] * 100) & 0x00FF;
+	tx_buff[26] = ((unsigned int)qRound(powerMeterVSWRAlarmValue[8] * 100) & 0xFF00) >> 8;
+	tx_buff[27] = (unsigned int)qRound(powerMeterVSWRAlarmValue[8] * 100) & 0x00FF;
 
 	tx_buff[28] = (powerMeterRefPowerValue[0] >> 8) & 0x00FF;
 	tx_buff[29] = (powerMeterRefPowerValue[0] & 0x00FF);
@@ -256,9 +256,9 @@ void SettingsClass::sendSettings(CommClass& serialPort) {
 	serialPort.addTXMessage(CTRL_SET_DEVICE_SETTINGS, 9, tx_buff);
 
 
-    QStringList listIP = ethernetIPAddr.split(QRegExp("[.]"));
-    QStringList listSubmask = ethernetSubmask.split(QRegExp("[.]"));
-    QStringList listGateway = ethernetGateway.split(QRegExp("[.]"));
+    QStringList listIP = ethernetIPAddr.split('.');
+    QStringList listSubmask = ethernetSubmask.split('.');
+    QStringList listGateway = ethernetGateway.split('.');
 
     tx_buff[0] = CTRL_SET_DEVICE_SETTINGS_ETHERNET;
 

@@ -1,7 +1,8 @@
 #ifndef __GENERIC_H__
 #define __GENERIC_H__
 
-#include "mainwindowimpl.h"
+#include <QString>
+#include <QByteArray>
 
 /*! Checks if the string is a valid output string
     \param str The string we wish to check
@@ -14,5 +15,8 @@ char strIsValidOutputStr(QString str);
 char strIsNumeric(QString str);
 
 QByteArray strConvertToOutputStr(QString str);
+
+bool parseOutputRoute(const QString &text, QByteArray &bytes, int capacity=15);
+QString outputRouteText(const QByteArray &bytes, bool *ok=nullptr);
 
 #endif // __GENERIC_H__

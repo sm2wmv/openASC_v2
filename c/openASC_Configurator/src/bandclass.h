@@ -4,7 +4,6 @@
 #include <qsettings.h>
 
 #include "main.h"
-#include "mainwindowimpl.h"
 #include "commclass.h"
 
 #define SUBMENU_NONE				0

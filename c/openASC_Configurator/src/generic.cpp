@@ -1,5 +1,6 @@
 #include "generic.h"
-#include "mainwindowimpl.h"
+#include <QRegularExpression>
+#include <QStringList>
 #include "commclass.h"
 
 char strIsValidOutputStr(QString str) {
@@ -14,29 +15,52 @@ char strIsValidOutputStr(QString str) {
 
 
 
-QByteArray strConvertToOutputStr(QString str) {
-	QStringList listMain;
-	QByteArray byteArray;
-	
-	if (str.count() == 0)
-		return(0);
-	
-	listMain = str.split(" ");
-	
-	for (int i=0;i<listMain.size();i++) {
-		QStringList tempList = listMain.at(i).split("@");
-		
-		QStringList tempList2 = tempList.first().split(",");
-		unsigned char addr = tempList.last().toUInt(0,10);
-		
-		for (int x=0;x<tempList2.size();x++)
-			byteArray.append(tempList2.at(x).toUInt(0,10));
-		
-		byteArray.append(OUTPUT_ADDR_DELIMITER);
-		byteArray.append(addr);
-	}
-
-	return(byteArray);
+bool parseOutputRoute(const QString &text, QByteArray &bytes, int capacity) {
+    bytes.clear();
+    if(text.trimmed().isEmpty()) return true;
+    const auto groups=text.trimmed().split(QRegularExpression("\\s+"),Qt::SkipEmptyParts);
+    for(const auto &group:groups) {
+        const auto parts=group.split('@');
+        if(parts.size()!=2 || !strIsNumeric(parts[1])) return false;
+        bool ok; const uint address=parts[1].toUInt(&ok);
+        if(!ok || address>254) return false;
+        const auto outputs=parts[0].split(',');
+        if(outputs.isEmpty() || outputs.size()>15) return false;
+        for(const auto &item:outputs) {
+            if(!strIsNumeric(item)) return false;
+            const uint value=item.toUInt(&ok);
+            if(!ok || !value || value>254 || (!address && value>12)) return false;
+            bytes.append(char(value));
+        }
+        bytes.append(char(255)); bytes.append(char(address));
+        if(bytes.size()>capacity) return false;
+    }
+    return true;
+}
+QByteArray strConvertToOutputStr(QString text) {
+    QByteArray result;
+    if(!parseOutputRoute(text,result)) result.clear();
+    return result;
+}
+QString outputRouteText(const QByteArray &bytes,bool *ok) {
+    QStringList groups,outputs;
+    bool valid=true;
+    for(int i=0;i<bytes.size();++i) {
+        const auto value=quint8(bytes[i]);
+        if(value!=255) {
+            if(!value) { valid=false; break; }
+            outputs.append(QString::number(value));
+        } else {
+            if(outputs.isEmpty() || ++i>=bytes.size()) { valid=false; break; }
+            groups.append(outputs.join(',')+'@'+QString::number(quint8(bytes[i])));
+            outputs.clear();
+        }
+    }
+    QByteArray checked;
+    const auto text=groups.join(' ');
+    valid=valid && outputs.isEmpty() && parseOutputRoute(text,checked,bytes.size()) && checked==bytes;
+    if(ok) *ok=valid;
+    return valid ? text : QString();
 }
 
 char strIsNumeric(QString str) {	

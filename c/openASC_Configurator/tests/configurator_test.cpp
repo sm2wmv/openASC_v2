@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <QtTest>
+#include <QTemporaryDir>
+#include <QBuffer>
+#include "configdocument.h"
+#include "mainwindowimpl.h"
+#include "submenuimpl.h"
+#include "serialports.h"
+#include "generic.h"
+#include "../../../uC/config_readback.h"
+#include <cstring>
+
+static QByteArray frame(int command,const QByteArray &payload={}) {
+    QByteArray b=QByteArray::fromHex("fefe"); b+=char(command); b+=char(payload.size()); b+=payload; b+=char(0xfd); return b;
+}
+static QByteArray withCrc(QByteArray b) {
+    const auto crc=config_read_crc(reinterpret_cast<const uint8_t*>(b.constData()),b.size());
+    b+=char(crc>>8); b+=char(crc); return b;
+}
+static void putWord(QByteArray &b,int i,int value) { b[i]=char(value); b[i+1]=char(value>>8); }
+static ConfigRecords fixture() {
+    ConfigRecords records;
+    auto add=[&](int kind,int index=0)->QByteArray& {
+        auto &b=records[(kind<<8)|index]; b=QByteArray(config_read_size(kind),0); putWord(b,0,b.size()); return b;
+    };
+    auto &s=add(CONFIG_RECORD_SETTINGS);
+    s[2]=7; s[3]=32; s[4]=1;
+    for(int i=0;i<21;++i) s[5+i]=char(i);
+    for(int i=0;i<9;++i) { s[26+i]=char(20+i); putWord(s,35+2*i,157+13*i); putWord(s,53+2*i,2000+31*i); }
+    putWord(s,71,500); putWord(s,73,200); s[76]=4; s[77]=58; s[78]=13; s[79]=2;
+    s[80]=1; s[81]=4; s[82]=2; putWord(s,83,31); s[85]=6;
+    s.replace(86,12,QByteArray::fromHex("c0a80a05ffffff00c0a80a01")); putWord(s,98,64335); s[100]=1; s[101]=5;
+    auto &r=add(CONFIG_RECORD_RADIO); r[2]=5; r[3]=2; r[4]=8; r[5]=2; r[6]=char(148); r[8]=2; r[9]=char(255); r[10]=1;
+    auto &p=add(CONFIG_RECORD_PTT); p[26]=char(0x7b);
+    for(int i=0;i<3;++i) { for(int j=0;j<7;++j) p[2+8*i+j]=char(1+j+10*i); p[9+8*i]=7; }
+    auto &rx=add(CONFIG_RECORD_RX);
+    for(int i=0;i<12;++i) {
+        const auto label=i==0 ? QByteArray("123") : i==1 ? QByteArray() : QByteArray("RX ")+QByteArray::number(i+1);
+        rx[2+i]=char(label.size()); rx.replace(14+13*i,label.size(),label);
+        rx[170+i]=3; rx.replace(182+10*i,3,QByteArray::fromHex("01ff00"));
+    }
+    for(int i=0;i<4;++i) { rx[302+i]=3; rx.replace(306+10*i,3,QByteArray::fromHex("02ff06")); }
+    for(int i=0;i<9;++i) {
+        auto &b=add(CONFIG_RECORD_BAND,i);
+        putWord(b,2,1800+i*3000); putWord(b,4,1900+i*3000); putWord(b,6,1900+i*3000); putWord(b,8,2000+i*3000);
+        b[10]=b[11]=3; b.replace(12,3,QByteArray::fromHex("03ff05")); b.replace(27,3,QByteArray::fromHex("04ff05")); putWord(b,42,1<<i);
+        auto &a=add(CONFIG_RECORD_ANTENNA,i); putWord(a,62,0xa55a); a[257]=char(i%4);
+        for(int j=0;j<4;++j) {
+            const auto label=QByteArray("TX ")+QByteArray::number(i)+QByteArray::number(j);
+            a[6+j]=char(label.size()); a.replace(10+10*j,label.size(),label); a[50+j]=7;
+            a[229+j]=char(18+j); a[233+j]=char(j); putWord(a,237+2*j,450+j); putWord(a,245+2*j,20+j);
+            a[2+j]=char(j%2+1);
+            auto &sub=add(j%2==0 ? CONFIG_RECORD_ARRAY : CONFIG_RECORD_STACK,i*4+j);
+            const int count=j%2==0 ? 8 : 6, width=j%2==0 ? 4 : 10;
+            sub[2]=char(count);
+            for(int k=0;k<count;++k) {
+                const auto label=QByteArray("D")+QByteArray::number(k+1);
+                sub.replace(3+width*k,label.size(),label); sub[3+count*width+k]=3;
+                sub.replace(3+count*(width+1)+10*k,3,QByteArray::fromHex("05ff07"));
+            }
+        }
+        for(int j=0;j<15;++j) { a[64+j]=4; a.replace(79+10*j,4,QByteArray::fromHex("0102ff00")); }
+    }
+    return records;
+}
+class FakeBox : public QIODevice {
+public:
+    ConfigRecords records=fixture();
+    QList<QByteArray> writes;
+    QByteArray incoming;
+    bool unsupported=false, corrupt=false, silent=false, reject=false, wrongOffset=false;
+    FakeBox() { open(QIODevice::ReadWrite|QIODevice::Unbuffered); }
+    bool isSequential() const override { return true; }
+    qint64 bytesAvailable() const override { return incoming.size()+QIODevice::bytesAvailable(); }
+    void inject(const QByteArray &b) { incoming+=b; emit readyRead(); }
+    void close() override { incoming.clear(); QIODevice::close(); }
+protected:
+    qint64 readData(char *p,qint64 max) override {
+        const auto n=qMin(max,qint64(incoming.size())); memcpy(p,incoming.constData(),n); incoming.remove(0,n); return n;
+    }
+    qint64 writeData(const char *p,qint64 n) override {
+        const QByteArray sent(p,n); writes.append(sent);
+        if(silent) return n;
+        QByteArray payload; int response=COMPUTER_COMM_ACK; const int cmd=quint8(sent[2]);
+        if(reject || (unsupported && cmd==CONFIG_READ_INFO)) response=COMPUTER_COMM_NACK;
+        else if(cmd==CONFIG_READ_INFO) {
+            response=cmd; payload=QByteArray::fromHex("0120090c0408");
+            for(int i=1;i<=8;++i) { payload+=char(config_read_size(i)>>8); payload+=char(config_read_size(i)); }
+            payload=withCrc(payload);
+        } else if(cmd==CONFIG_READ_RECORD) {
+            response=cmd; payload=sent.mid(4,5);
+            const int key=(quint8(payload[0])<<8)|quint8(payload[1]), offset=(quint8(payload[2])<<8)|quint8(payload[3]);
+            payload+=records.value(key).mid(offset,quint8(payload[4]));
+            if(wrongOffset) payload[3]=char(quint8(payload[3])+1);
+            payload=withCrc(payload);
+            if(corrupt) payload[payload.size()-1]^=1;
+        } else if(cmd==CTRL_DONE) response=cmd;
+        else if(cmd==CTRL_GET_FIRMWARE_REV) { response=cmd; payload="test"; }
+        const auto reply=frame(response,payload);
+        QTimer::singleShot(0,this,[this,reply] {
+            if(!isOpen()) return;
+            // Split inside the preamble and header, including payload FE/FD.
+            inject(reply.left(1)); inject(reply.mid(1,2)); inject(reply.mid(3));
+        });
+        return n;
+    }
+};
+static QList<QByteArray> messages(ConfigDocument d) {
+    CommClass port; d.send(port); return port.pendingFrames();
+}
+static void exportFrames(const QString &name,const QList<QByteArray> &frames) {
+    QDir directory(QStringLiteral(OPENASC_ROOT "/build/tests/configurator-frames"));
+    if(!directory.mkpath(".")) qFatal("Cannot create firmware interoperability test directory");
+    QFile file(directory.filePath(name+".bin"));
+    if(!file.open(QIODevice::WriteOnly)) qFatal("Cannot write interoperability fixture");
+    for(const auto &frame:frames) if(file.write(frame)!=frame.size()) qFatal("Fixture write failed");
+}
+class ConfiguratorTest : public QObject {
+    Q_OBJECT
+private slots:
+    void routesAndDefaults() {
+        QCOMPARE(config_read_crc(reinterpret_cast<const uint8_t*>("123456789"),9),uint16_t(0x29b1));
+        QByteArray bytes;
+        QVERIFY(parseOutputRoute("14,16@4 1@0",bytes,10)); QCOMPARE(bytes,QByteArray::fromHex("0e10ff0401ff00"));
+        bool ok; QCOMPARE(outputRouteText(bytes,&ok),QString("14,16@4 1@0")); QVERIFY(ok);
+        for(const auto &bad:{"1","1@","0@4","255@4","1@255","13@0","1,,2@4","1@-1","9999999999@4"}) QVERIFY2(!parseOutputRoute(bad,bytes),bad);
+        QVERIFY(!parseOutputRoute("1@4 2@4 3@4 4@4",bytes,10));
+        ConfigDocument d; QString error; QVERIFY2(d.validate(error),qPrintable(error));
+        const auto sent=messages(d); QVERIFY(sent.size()>300);
+        for(const auto &f:sent) if(quint8(f[2])==CTRL_SET_SEQUENCER_SETTINGS && quint8(f[3])==10) {
+            QCOMPARE(quint8(f[12]),quint8(0)); QCOMPARE(quint8(f[13]),quint8(0));
+        }
+    }
+    void fullReadGuiIniAndWriteRoundTrip() {
+        FakeBox box; CommClass port(&box); SettingsReadback read(port);
+        QSignalSpy complete(&read,&SettingsReadback::completed), errors(&port,&CommClass::failed);
+        QVERIFY(read.start()); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),1,10000); QCOMPARE(errors.count(),0);
+        auto d=read.document();
+        QCOMPARE(d.settingsClass.getNetworkAddress(),7); QCOMPARE(d.radioInterface.getRadioType(),quint8(5));
+        QCOMPARE(d.radioInterface.getStopbits(),quint8(2)); QCOMPARE(d.rotators.getRotatorCount(),4);
+        QCOMPARE(d.rxAntennas.getAntennaName(0),QString("123")); QCOMPARE(d.rxAntennas.getAntennaOutputStr(1),QString("1@0"));
+        QCOMPARE(d.bandData[8].getSubMenuStackCombinationName(3,5),QString("D6"));
+        QVERIFY(d.inhibitActiveHigh); QCOMPARE(d.sequencerComputer.getRadioPreDelay(),10);
+        QCOMPARE(d.sequencerFootswitch.getRadioPreDelay(),110); QCOMPARE(d.sequencerRadioSense.getRadioPreDelay(),210);
+        QCOMPARE(d.bandData[5].getBandLockConf(),32);
+        exportFrames("all-fields",messages(d));
+        MainWindowImpl window; window.comboBoxBand->setCurrentIndex(5); window.comboBoxBandLimitBand->setCurrentIndex(3);
+        window.checkBoxPowerMeterAllBands->setChecked(true);
+        d.preferredPort="COM5"; window.applyDocument(d);
+        QCOMPARE(window.lineEditRXAntennaOutputs1->text(),QString("1@0"));
+        QCOMPARE(window.lineEditRXAntennaOutputs2->text(),QString("1@0"));
+        QCOMPARE(window.comboBoxRadioType->currentIndex(),5); QCOMPARE(window.comboBoxRadioMode->currentIndex(),2);
+        QCOMPARE(window.sliderPollInterval->value(),255); QCOMPARE(window.comboBoxRadioStopbits->currentIndex(),1);
+        QCOMPARE(window.lineEditBandLimitLowSegLowLimit->text(),QString::number(10800));
+        QCOMPARE(window.comboBoxAntennaRotator4->currentIndex(),4);
+        QVERIFY(window.checkBoxSubMenuEnabledAnt1->isChecked()); QVERIFY(window.checkBoxSubMenuEnabledAnt4->isChecked());
+        QCOMPARE(messages(window),messages(d));
+        window.bandData[6].setSubMenuType(0,SUBMENU_NONE); window.comboBoxBand->setCurrentIndex(6);
+        QVERIFY(!window.checkBoxSubMenuEnabledAnt1->isChecked()); QVERIFY(window.checkBoxSubMenuEnabledAnt2->isChecked());
+        window.comboBoxBand->setCurrentIndex(5); window.applyDocument(d);
+        QVERIFY(window.checkBoxSubMenuEnabledAnt1->isChecked());
+        QTemporaryDir directory; QVERIFY(directory.isValid()); QString error;
+        const auto path=directory.filePath("saved.ini"); QVERIFY2(window.saveToFile(path,error),qPrintable(error));
+        MainWindowImpl reopened; QVERIFY2(reopened.loadFromFile(path,error),qPrintable(error));
+        QCOMPARE(messages(reopened),messages(d)); QCOMPARE(selectedSerialPort(reopened.comboBoxDevicePort),QString("COM5"));
+        window.show(); QVERIFY(!window.grab().isNull());
+        QDir().mkpath(QStringLiteral(OPENASC_ROOT "/build/configurator-release/screenshots"));
+        QVERIFY(window.grab().save(QStringLiteral(OPENASC_ROOT "/build/configurator-release/screenshots/main.png")));
+        for(int i=0;i<window.tabWidgetSettings->count();++i) {
+            window.tabWidgetSettings->setCurrentIndex(i);
+            QVERIFY(window.grab().save(QStringLiteral(OPENASC_ROOT "/build/configurator-release/screenshots/tab-%1.png").arg(i)));
+        }
+    }
+    void repeatedProgrammingAndReconnect() {
+        FakeBox box; CommClass port(&box); QSignalSpy complete(&port,&CommClass::eventReceieved), errors(&port,&CommClass::failed);
+        ConfigDocument first, second; second.settingsClass.setNetworkAddress(23); second.rxAntennas.setAntennaName(11,"New box");
+        const auto a=messages(first), b=messages(second);
+        first.send(port); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),1,10000); QCOMPARE(box.writes,a); QVERIFY(!port.isBusy());
+        box.writes.clear(); second.send(port); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),2,10000); QCOMPARE(box.writes,b);
+        port.closePort(); box.writes.clear(); box.open(QIODevice::ReadWrite|QIODevice::Unbuffered);
+        first.send(port); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),3,10000); QCOMPARE(box.writes,a); QCOMPARE(errors.count(),0);
+        box.reject=true; second.send(port); QTRY_COMPARE(errors.count(),1); QVERIFY(!port.isOpen()); QVERIFY(!port.isBusy());
+        box.reject=false; box.open(QIODevice::ReadWrite|QIODevice::Unbuffered); box.writes.clear();
+        second.send(port); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),4,10000); QCOMPARE(box.writes,b);
+    }
+    void storedValuesFitGuiControls() {
+        ConfigDocument d; QString error;
+        auto records=fixture(); records[(CONFIG_RECORD_RADIO<<8)][5]=0;
+        QVERIFY2(ConfigDocument::decode(records,d,error),qPrintable(error)); QCOMPARE(d.radioInterface.getStopbits(),quint8(1));
+        d.radioInterface.setCIVAddress(0); d.radioInterface.setPollInterval(0);
+        d.settingsClass.setDeviceIsMaster(false); d.settingsClass.setNumberOfDevices(0);
+        d.settingsClass.setPowerMeterRefPower(0,65535); d.settingsClass.setPowerMeterVSWRAlarm(0,655.35f);
+        d.settingsClass.setPowerMeterUpdateRateText(65535); d.settingsClass.setPowerMeterUpdateRateBargraph(65535);
+        d.bandData[0].setDefaultAntenna(255);
+        MainWindowImpl w; w.applyDocument(d);
+        QCOMPARE(w.spinBoxCIVAddress->value(),0); QCOMPARE(w.sliderPollInterval->value(),0);
+        QCOMPARE(w.spinBoxNetworkNrOfDevices->value(),0); QCOMPARE(w.spinBoxPowerMeterRefPower->value(),65535);
+        QCOMPARE(w.doubleSpinBoxPowerMeterSWR->value(),655.35); QCOMPARE(w.spinBoxPowerMeterUpdateRateText->value(),65535);
+        QCOMPARE(w.spinBoxPowerMeterUpdateRateBargraph->value(),65535);
+        QVERIFY(!w.radioButtonAntennaDefault1->isChecked() && !w.radioButtonAntennaDefault4->isChecked());
+        QVERIFY2(d.validate(error),qPrintable(error)); QCOMPARE(messages(w),messages(d));
+    }
+    void readFailureKeepsDocument() {
+        for(int mode=0;mode<4;++mode) {
+            FakeBox box; box.unsupported=mode==0; box.corrupt=mode==1; box.wrongOffset=mode==2;
+            CommClass port(&box); SettingsReadback read(port); QSignalSpy complete(&read,&SettingsReadback::completed),errors(&port,&CommClass::failed);
+            QVERIFY(read.start()); if(mode==3) port.cancel();
+            QTRY_COMPARE(errors.count(),1); QCOMPARE(complete.count(),0); QVERIFY(!read.isActive()); QVERIFY(!port.isBusy());
+        }
+        ConfigDocument d; d.settingsClass.setNetworkAddress(42); QString error;
+        auto records=fixture(); records[(CONFIG_RECORD_RX<<8)][2]=char(200);
+        QVERIFY(!ConfigDocument::decode(records,d,error)); QCOMPARE(d.settingsClass.getNetworkAddress(),42);
+        records=fixture(); records.remove(CONFIG_RECORD_SETTINGS<<8);
+        QVERIFY(!ConfigDocument::decode(records,d,error)); QCOMPARE(d.settingsClass.getNetworkAddress(),42);
+    }
+    void timeoutAndMalformedReplies() {
+        FakeBox box; box.silent=true; CommClass port(&box); QSignalSpy errors(&port,&CommClass::failed);
+        port.addTXMessage(CTRL_GET_FIRMWARE_REV,0,nullptr);
+        QTRY_COMPARE_WITH_TIMEOUT(errors.count(),1,6500); QVERIFY(!port.isBusy()); QVERIFY(!port.isOpen());
+        box.open(QIODevice::ReadWrite|QIODevice::Unbuffered); port.addTXMessage(CTRL_DONE,0,nullptr);
+        QCoreApplication::processEvents(); box.inject(QByteArray::fromHex("fefe04ff"));
+        QCOMPARE(errors.count(),2); QVERIFY(!port.isOpen());
+    }
+    void rotatorAndSubmenuCancel() {
+        RotatorClass r; r.addRotator("A",10,1,0,360); r.addRotator("B",10,2,0,360);
+        QCOMPARE(r.deleteRotator(0),0); QCOMPARE(r.getRotatorSubAddress(0),quint8(2)); QCOMPARE(r.getRotatorAddress(-1),quint8(0));
+        QTemporaryDir dir; QSettings ini(dir.filePath("rotators.ini"),QSettings::IniFormat); r.writeSettings(ini);
+        r.loadSettings(ini); r.loadSettings(ini); QCOMPARE(r.getRotatorSubAddress(0),quint8(2));
+        BandClass band; band.setSubMenuType(0,SUBMENU_VERT_ARRAY);
+        SubMenuImpl menu; menu.setAntenna(band,0); menu.radioButtonStack->click(); menu.pushButtonCancel->click();
+        QCOMPARE(band.getSubMenuType(0),SUBMENU_VERT_ARRAY);
+        band.setSubMenu4SQdirectionCount(0,2); band.setSubMenu4SQdirectionName(0,7,"SSE");
+        band.setSubMenu4SQdirectionOutputStr(0,7,"1@5");
+        menu.setAntenna(band,0); QVERIFY(!menu.lineEditDirection8->isEnabled());
+        menu.pushButtonSave->click(); QCOMPARE(band.getSubMenu4SQdirectionName(0,7),QString("SSE"));
+        QCOMPARE(band.getSubMenu4SQdirectionOutputStr(0,7),QString("1@5"));
+        menu.spinBoxDirCount->setValue(0); QVERIFY(!menu.lineEditDirection1->isEnabled());
+    }
+    void portChoices() {
+        QComboBox combo; populateSerialPorts(&combo,{{"COM5","\\\\.\\COM5","USB adapter"},{"COM11","\\\\.\\COM11","Second adapter"}});
+        combo.setCurrentIndex(-1); combo.setEditText("COM5");
+        populateSerialPorts(&combo,{{"COM5","\\\\.\\COM5","USB adapter"}});
+        QCOMPARE(selectedSerialPort(&combo),QString("\\\\.\\COM5")); QVERIFY(combo.currentText().contains("USB adapter"));
+        combo.setEditText("/dev/ttyUSB0"); populateSerialPorts(&combo,{{"ttyUSB0","/dev/ttyUSB0","USB serial"}});
+        QCOMPARE(combo.currentIndex(),0); QCOMPARE(selectedSerialPort(&combo),QString("/dev/ttyUSB0"));
+        populateSerialPorts(&combo,{}); QCOMPARE(selectedSerialPort(&combo),QString("/dev/ttyUSB0"));
+    }
+    void invalidIniAndCancelledFileOperation() {
+        QTemporaryDir dir; ConfigDocument d; QSettings ini(dir.filePath("invalid.ini"),QSettings::IniFormat); d.save(ini);
+        ini.setValue("80M/SubMenu/size",500); ini.sync(); QString error;
+        d.settingsClass.setNetworkAddress(42); QVERIFY(!d.load(ini,error)); QCOMPARE(d.settingsClass.getNetworkAddress(),42);
+        ini.setValue("80M/SubMenu/size",4); ini.setValue("Settings/networkAddress",-1); QVERIFY(!d.load(ini,error));
+        MainWindowImpl w; const auto original=messages(w); QVERIFY(!w.loadFromFile({},error)); QVERIFY(!w.saveToFile({},error)); QCOMPARE(messages(w),original);
+    }
+    void stationExamples() {
+        QDir examples(QStringLiteral(OPENASC_ROOT "/conf_examples"));
+        const auto files=examples.entryList({"*.ini"},QDir::Files);
+        if(files.isEmpty()) QSKIP("User station examples are optional local test inputs.");
+        QTemporaryDir tmp; MainWindowImpl window; FakeBox box; CommClass port(&box); QSignalSpy done(&port,&CommClass::eventReceieved);
+        int count=0;
+        for(const auto &file:files) {
+            QSettings original(examples.filePath(file),QSettings::IniFormat); ConfigDocument d; QString error;
+            QVERIFY2(d.load(original,error),qPrintable(file+": "+error));
+            QVERIFY2(window.loadFromFile(examples.filePath(file),error),qPrintable(error));
+            if(!d.validate(error)) {
+                // User confirmed that output 0 in the 2024 radio-4 file is an
+                // old configuration mistake. Open it for editing, never send it.
+                QVERIFY(error.contains("0@5")); QVERIFY(messages(d).isEmpty());
+                QCOMPARE(window.bandData[2].getAntennaOutputStr(10),QString("0@5"));
+                qInfo()<<file<<error;
+                continue;
+            }
+            QCOMPARE(messages(window),messages(d));
+            exportFrames(file,messages(d));
+            QVERIFY2(window.saveToFile(tmp.filePath(file),error),qPrintable(error));
+            QSettings saved(tmp.filePath(file),QSettings::IniFormat); ConfigDocument again; QVERIFY2(again.load(saved,error),qPrintable(error));
+            QCOMPARE(messages(again),messages(d));
+            // Reuse the application and communication objects for every box/file.
+            box.writes.clear(); again.send(port); ++count; QTRY_COMPARE_WITH_TIMEOUT(done.count(),count,10000);
+            QCOMPARE(box.writes,messages(d)); port.closePort(); box.open(QIODevice::ReadWrite|QIODevice::Unbuffered);
+        }
+        qInfo()<<"Verified station INI files:"<<files;
+    }
+};
+QTEST_MAIN(ConfiguratorTest)
+#include "configurator_test.moc"

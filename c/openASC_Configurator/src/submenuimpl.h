@@ -9,11 +9,12 @@ class SubMenuImpl : public QDialog, public Ui::SubMenu
 {
 Q_OBJECT
 public:
-    SubMenuImpl( QWidget * parent = 0, Qt::WindowFlags f = 0 );
+    SubMenuImpl( QWidget * parent = 0, Qt::WindowFlags f = {} );
 	void setAntenna(BandClass& bandClass, int antIndex);
 private:
 	void setupConnections();
-	int currAntIndex;
+	int currAntIndex=0;
+    BandClass *currBandClass=nullptr;
 private slots:
 	void radioButton4SQClicked(bool state);
 	void radioButtonStackClicked(bool state);

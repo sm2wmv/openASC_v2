@@ -35,7 +35,7 @@ void ExternalInputClass::loadSettings(QSettings& settings) {
 	
 	int size = settings.beginReadArray("ButtonFunction");
 	
-	for (int i=0;i<size;i++) {
+	for (int i=0;i<qMin(size,21);i++) {
 		settings.setArrayIndex(i);
 		buttonFunction[i] = settings.value("buttonFunctionArray").toInt();
 	}

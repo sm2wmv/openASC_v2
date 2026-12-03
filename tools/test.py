@@ -50,6 +50,10 @@ if __name__ == "__main__":
     run_suite(args.compiler, "front-uart", ["uC/front_panel/usart.c", "tests/front_uart_test.c"], mock)
     run_suite(args.compiler, "setup-integration", ["uC/front_panel/computer_interface.c", "uC/front_panel/setup_stream.c", "tests/computer_interface_test.c"], mock)
     run_suite(args.compiler, "configuration", ["uC/front_panel/configuration.c", "uC/front_panel/route_codec.c", "tests/configuration_test.c"], mock)
+    configurator_frames = sorted((ROOT / "build/tests/configurator-frames").glob("*.bin"))
+    if configurator_frames:
+        subprocess.run([str(ROOT / "build/tests" / ("configuration.exe" if os.name == "nt" else "configuration")),
+                        *map(str, configurator_frames)], check=True, timeout=30)
     run_suite(args.compiler, "powermeter", ["uC/front_panel/powermeter.c", "tests/powermeter_test.c"], mock)
     run_suite(args.compiler, "graphics", ["uC/front_panel/glcd.c", "uC/front_panel/fonts.c", "tests/glcd_test.c"], mock)
     run_suite(args.compiler, "lcd-driver", ["uC/front_panel/ks0108.c", "tests/lcd_driver_test.c"], mock)

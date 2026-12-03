@@ -31,6 +31,7 @@ class SequencerClass
 		void writeSettings(QSettings& settings);
 		void loadSettings(QSettings& settings);
 		void sendSettings(CommClass& serialPort);
+        bool inhibitActiveHigh=false; // Shared polarity, sent with the footswitch record.
 		void setName(QString name);
 		void setRadioPreDelay(int value);
 		void setRadioPostDelay(int value);

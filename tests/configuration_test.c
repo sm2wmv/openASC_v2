@@ -52,10 +52,37 @@ static void accept(uint8_t cmd,const uint8_t *p,uint8_t n) { assert(configuratio
 #define ACCEPT(cmd,...) do { const uint8_t d[]={__VA_ARGS__}; accept(cmd,d,sizeof d); } while(0)
 static void route(uint8_t address,uint8_t n,const uint8_t *outputs,void *context)
 { assert(context==&routes && n && n<=15 && outputs[0]); assert(address==0 || address==25); ++routes; }
-int main(void)
+static void check_configurator_file(const char *path)
+{
+    FILE *file=fopen(path,"rb");
+    unsigned commands=0,done=0;
+    int byte;
+    assert(file);
+    while((byte=fgetc(file))!=EOF) {
+        uint8_t data[50]; int command,length;
+        assert(byte==0xfe && fgetc(file)==0xfe);
+        command=fgetc(file); length=fgetc(file);
+        assert(command>=0 && length>=0 && length<=50);
+        assert(fread(data,1,(size_t)length,file)==(size_t)length && fgetc(file)==0xfd);
+        if(command==4) { assert(!length); ++done; }
+        else if(!configuration_apply((uint8_t)command,(uint8_t)length,data)) {
+            fprintf(stderr,"Rejected Configurator command %u: 0x%02x length %d subcommand %u in %s\n",commands,command,length,length ? data[0] : 0,path);
+            assert(0);
+        }
+        ++commands;
+    }
+    assert(!ferror(file) && done==1 && commands>300);
+    fclose(file);
+    printf("Configurator/firmware interoperability: %u commands accepted from %s\n",commands,path);
+}
+int main(int argc,char **argv)
 {
     uint8_t d[60]={0},saved[26],n;
     unsigned i;
+    if(argc>1) {
+        for(i=1;i<(unsigned)argc;++i) check_configurator_file(argv[i]);
+        return 0;
+    }
     configuration_reset();
     ACCEPT(0x15,1,25,0,0); assert(live.settings.network_address==25); /* Slave count unused. */
     ACCEPT(0x15,1,1,26,1); reject(0x15,4,(uint8_t[]){1,2,2,1});

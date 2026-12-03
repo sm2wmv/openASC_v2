@@ -1,206 +1,107 @@
-/***************************************************************************
- *   Copyright (C) 2009 by Mikael Larsmark, SM2WMV   *
- *   mike@sm3wmv.com   *
- *                                                                         *
- *   This program is free software; you can redistribute it and/or modify  *
- *   it under the terms of the GNU General Public License as published by  *
- *   the Free Software Foundation; either version 2 of the License, or     *
- *   (at your option) any later version.                                   *
- *                                                                         *
- *   This program is distributed in the hope that it will be useful,       *
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
- *   GNU General Public License for more details.                          *
- *                                                                         *
- *   You should have received a copy of the GNU General Public License     *
- *   along with this program; if not, write to the                         *
- *   Free Software Foundation, Inc.,                                       *
- *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
- ***************************************************************************/
+// SPDX-License-Identifier: GPL-2.0-or-later
 #include "commclass.h"
-#include "mainwindowimpl.h"
+#include "../../../uC/config_readback.h"
 
-CommClass::CommClass() {
-	threadActive = false;
+CommClass::CommClass(QIODevice *transport,QObject *parent) : QObject(parent), device(transport ? transport : &port) {
+    timeout.setSingleShot(true);
+    timeout.setInterval(5000);
+    connect(&timeout,&QTimer::timeout,this,[this] {
+        fail(tr("No reply from the box. Check the cable and configuration mode. Read settings requires firmware with readback support."));
+    });
+    connect(device,&QIODevice::readyRead,this,&CommClass::receive);
+    connect(&port,&QSerialPort::errorOccurred,this,[this](QSerialPort::SerialPortError code) {
+        if(port.isOpen() && code!=QSerialPort::NoError && code!=QSerialPort::TimeoutError)
+            fail(port.errorString());
+    });
 }
-
-int CommClass::openPort(QString deviceName) {
-    serialPort = new QextSerialPort(deviceName);
-    serialPort->setBaudRate(BAUD115200);
-	serialPort->setDataBits(DATA_8);
-	serialPort->setFlowControl(FLOW_OFF);
-	serialPort->setParity(PAR_NONE);
-	serialPort->setStopBits(STOP_1);
-	sent_count = 0;
-	lastMessageAcked = true;
-	
-	//Sets the timeout between each character read to 50 us
-	serialPort->setTimeout(0,10);
-	
-	if (serialPort->open(QIODevice::ReadWrite)) {
-		serialPort->flush();
-		return(0);
-	} else {
-		return(1);
-	}
+CommClass::~CommClass() { disconnect(); closePort(); }
+int CommClass::openPort(const QString &name) {
+    closePort();
+    port.setPortName(name.trimmed());
+    port.setBaudRate(QSerialPort::Baud115200);
+    port.setDataBits(QSerialPort::Data8);
+    port.setParity(QSerialPort::NoParity);
+    port.setStopBits(QSerialPort::OneStop);
+    port.setFlowControl(QSerialPort::NoFlowControl);
+    port.setReadBufferSize(4096);
+    if(!port.open(QIODevice::ReadWrite)) { error=port.errorString(); return 1; }
+    port.clear(); error.clear(); emit stateChanged(); return 0;
 }
-
-void CommClass::parseRXQueue() {
-	QByteArray temp = rxQueue.first();
-	rxQueue.removeFirst();
-	
-	unsigned char cmd = (unsigned char)temp.at(0);
-	unsigned char length = (unsigned char)temp.at(1);
-	unsigned char data[length+1];
-
-	for (int i=0;i<length;i++)
-		data[i] = temp.at(i+2);
-
-	data[length] = 0;
-	
-    QString str;
-
-	switch(cmd) {
-		case CTRL_GET_FIRMWARE_REV:
-            str.append("Firmware rev: ");
-            for (int i=0;i<length;i++)
-                str.append(data[i]);
-
-            emit eventReceieved(EVENT_TYPE_REV_INFO,str);
-
-            if (txQueue.size() > 0)
-				txQueue.removeFirst();
-	
-			lastMessageAcked = true;
-			break;
-		case COMPUTER_COMM_ACK:
-				if (txQueue.size() > 0)
-					txQueue.removeFirst();
-	
-				lastMessageAcked = true;
-			break;
-		case COMPUTER_COMM_NACK:
-			break;
-		case CTRL_DONE:
-			if (txQueue.size() > 0)
-				txQueue.removeFirst();
-			
-			lastMessageAcked = true;
-            emit eventReceieved(EVENT_TYPE_TRANSMISSION_DONE,"");
-			break;
-	}
-}
-
-void CommClass::run() {
-	threadActive = true;
-	
-	while(threadActive) {
-		receiveMsg();
-		
-		if (rxQueue.size() > 0)
-			parseRXQueue();
-		
-		checkTXQueue();
-		
-		QThread::usleep(100);
-	}
-}
-
-void CommClass::stopProcess() {
-	threadActive = false;
-}
-
 int CommClass::closePort() {
-	serialPort->close();
-	
-	return(0);
+    ++generation;
+    timeout.stop(); waiting=false; queue.clear(); received.clear();
+    completed=total=0;
+    if(device && device->isOpen()) device->close();
+    emit stateChanged(); return 0;
 }
-
-void CommClass::receiveMsg() {
-	char buff[1024];
-	int numBytes;
-  
-	numBytes = serialPort->bytesAvailable();
-	
-	if(numBytes > 0) {
-		if(numBytes > 1024) 
-			numBytes = 1024;
-		
-		int i = serialPort->read(buff, numBytes);
-		
-		receivedMessage.append(buff,i);
-	}
-	
-	for (int i=0;i<receivedMessage.size();i++) {
-		if (i>0)
-			if ((((unsigned char)receivedMessage.at(i)) == 0xFE) && (((unsigned char)receivedMessage.at(i)) == 0xFE)) {
-				for (int x=i;x<receivedMessage.size();x++) {
-					if (((unsigned char)receivedMessage.at(x) == 0xFD) && ((unsigned char)receivedMessage.at(i+2) == (x-i-3))) {
-						rxQueue.append(receivedMessage.mid(i+1,(unsigned char)receivedMessage.at(i+2)+2));
-						
-						receivedMessage.remove(i-1,(unsigned char)receivedMessage.at(i+2)+5);
-						return;
-					}
-				}
-			}
-	}
+bool CommClass::isOpen() const { return device && device->isOpen(); }
+void CommClass::fail(const QString &message) {
+    error=message; closePort(); emit failed(message);
 }
-
-bool CommClass::isOpen() {
-	return(serialPort->isOpen());
+void CommClass::cancel() { fail(tr("Transfer cancelled. Reconnect before starting another transfer.")); }
+void CommClass::addTXMessage(unsigned char cmd,unsigned char length,const unsigned char *data) {
+    if(length>50 || (length && !data) || queue.size()>=4096) {
+        fail(tr("Invalid or oversized configuration command.")); return;
+    }
+    if(!isBusy()) completed=total=0;
+    QByteArray frame; frame.append(char(0xfe)); frame.append(char(0xfe));
+    frame.append(char(cmd)); frame.append(char(length));
+    if(length) frame.append(reinterpret_cast<const char*>(data),length);
+    frame.append(char(0xfd)); queue.enqueue(frame); ++total;
+    emit stateChanged();
+    QTimer::singleShot(0,this,&CommClass::pump);
 }
-
-void CommClass::sendMessage(char *data, int length) {
-	serialPort->write(data,length);
+void CommClass::addTXMessage(unsigned char cmd,unsigned char value) { addTXMessage(cmd,1,&value); }
+void CommClass::pump() {
+    if(waiting || queue.isEmpty() || !isOpen()) return;
+    waiting=true; timeout.start();
+    const QByteArray frame=queue.head();
+    const unsigned epoch=generation;
+    if(device->write(frame)!=frame.size() && epoch==generation) fail(tr("Could not send the complete command to the serial port."));
 }
-
-void CommClass::sendMessage(QByteArray& data) {
-	serialPort->write(data);
-}
-
-void CommClass::addTXMessage(unsigned char cmd, unsigned char length, unsigned char *data) {
-	QByteArray byteArray;
-	byteArray.resize(5+length);
-
-	byteArray[0] = 0xFE;
-	byteArray[1] = 0xFE;
-	byteArray[2] = cmd;
-	byteArray[3] = length;
-	
-	for (int i=0;i<length;i++) {
-		byteArray[i+4] = data[i];
-	}
-	
-	//Add the postamble
-	byteArray[4+length] = 0xFD;
-	
-	//Add the new message to the TX queue
-	txQueue.append(byteArray);
-}
-
-void CommClass::addTXMessage(unsigned char cmd, unsigned char data) {
-	QByteArray byteArray;
-	byteArray.resize(6);
-
-	byteArray[0] = 0xFE;
-	byteArray[1] = 0xFE;
-	byteArray[2] = cmd;
-	byteArray[3] = 1;
-	byteArray[4] = data;
-	byteArray[5] = 0xFD;
-	
-	//Add the new message to the TX queue
-	txQueue.append(byteArray);
-}
-
-void CommClass::checkTXQueue() {
-	if ((txQueue.size() > 0) && (lastMessageAcked)) {
-		lastMessageAcked = false;
-		sendMessage(txQueue.first());
-	}
-}
-
-void CommClass::testEvent(char type) {
-    if (type == EVENT_TYPE_REV_INFO)
-        emit eventReceieved(type,"REV INFO");
+void CommClass::receive() {
+    received+=device->readAll();
+    if(received.size()>4096) { fail(tr("Serial receive buffer overflow.")); return; }
+    while(!received.isEmpty()) {
+        const int start=received.indexOf(QByteArray::fromHex("fefe"));
+        if(start<0) { received=received.endsWith(char(0xfe)) ? QByteArray(1,char(0xfe)) : QByteArray(); return; }
+        if(start) received.remove(0,start);
+        if(received.size()<4) return;
+        const quint8 command=quint8(received[2]), length=quint8(received[3]);
+        if(length>50) { fail(tr("Invalid serial reply length.")); return; }
+        if(received.size()<length+5) return;
+        if(quint8(received[length+4])!=0xfd) { fail(tr("Damaged serial reply.")); return; }
+        const QByteArray payload=received.mid(4,length);
+        received.remove(0,length+5);
+        if(!waiting || queue.isEmpty()) continue; // Ignore unsolicited/duplicate ACKs.
+        const quint8 request=quint8(queue.head()[2]);
+        if(command==COMPUTER_COMM_NACK) {
+            fail(request==CONFIG_READ_INFO ? tr("The box rejected settings readback. It needs the updated front-panel firmware and valid stored settings.") :
+                tr("The box rejected command 0x%1. Transfer stopped; reconnect before trying again.").arg(request,2,16,QChar('0')));
+            return;
+        }
+        const quint8 expected=(request==CTRL_GET_FIRMWARE_REV || request==CTRL_DONE || request==CONFIG_READ_INFO || request==CONFIG_READ_RECORD) ? request : COMPUTER_COMM_ACK;
+        if(command!=expected || ((command==COMPUTER_COMM_ACK || command==CTRL_DONE) && length)) {
+            fail(request==CONFIG_READ_INFO ? tr("This box does not support settings readback. Update its front-panel firmware first.") :
+                tr("Unexpected reply from the box. Transfer stopped.")); return;
+        }
+        timeout.stop(); waiting=false; queue.dequeue(); ++completed;
+        // Defer notifications until the entire serial batch has been consumed,
+        // so a callback cannot turn a duplicate reply into the next request's ACK.
+        const unsigned epoch=generation;
+        const int done=completed, count=total;
+        QTimer::singleShot(0,this,[this,command,payload,request,epoch,done,count] {
+            if(epoch!=generation) return;
+            // Modal progress widgets can process events. Notify only after the
+            // receive batch is drained, with a snapshot of this reply's counts.
+            emit progress(done,count);
+            if(epoch!=generation) return;
+            emit responseReceived(command,payload);
+            if(epoch!=generation) return;
+            if(command==CTRL_GET_FIRMWARE_REV) emit eventReceieved(EVENT_TYPE_REV_INFO,tr("Firmware rev: ")+QString::fromLatin1(payload));
+            if(command==CTRL_DONE) emit eventReceieved(EVENT_TYPE_TRANSMISSION_DONE,QString());
+            if(request==CTRL_REBOOT) closePort();
+            emit stateChanged(); pump();
+        });
+    }
 }

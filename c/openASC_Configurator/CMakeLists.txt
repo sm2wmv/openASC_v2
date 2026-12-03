@@ -1,0 +1,45 @@
+cmake_minimum_required(VERSION 3.16)
+project(openASC_Configurator LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTOUIC ON)
+set(CMAKE_AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/ui")
+find_package(Qt6 REQUIRED COMPONENTS Widgets Network SerialPort Test)
+add_library(configurator_ui STATIC
+    src/serialports.cpp src/serialports.h
+    src/mainwindowimpl.cpp src/mainwindowimpl.h
+    src/generic.cpp src/generic.h
+    src/bandclass.cpp src/bandclass.h
+    src/sequencerclass.cpp src/sequencerclass.h
+    src/radiointerfaceclass.cpp src/radiointerfaceclass.h
+    src/commclass.cpp src/commclass.h
+    src/rxantennaclass.cpp src/rxantennaclass.h
+    src/submenuimpl.cpp src/submenuimpl.h
+    src/external_input.cpp src/external_input.h
+    src/settings.cpp src/settings.h
+    src/rotatorclass.cpp src/rotatorclass.h
+    src/configdocument.cpp src/configdocument.h
+    src/readback.cpp src/readback.h
+)
+target_include_directories(configurator_ui PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/configurator_ui_autogen/include")
+target_link_libraries(configurator_ui PUBLIC Qt6::Widgets Qt6::Network Qt6::SerialPort)
+if(MINGW)
+    target_compile_options(configurator_ui PRIVATE -Wall -Wextra -Wno-unused-parameter)
+endif()
+set_property(SOURCE src/mainwindowimpl.cpp src/submenuimpl.cpp src/main.cpp tests/configurator_test.cpp APPEND PROPERTY
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ui/mainwindow.ui;${CMAKE_CURRENT_SOURCE_DIR}/ui/submenu.ui")
+add_executable(openASC_Configurator WIN32 src/main.cpp)
+target_link_libraries(openASC_Configurator PRIVATE configurator_ui)
+file(GLOB CONFIGURATOR_ICONS "${CMAKE_CURRENT_SOURCE_DIR}/bin/*.ico")
+foreach(icon ${CONFIGURATOR_ICONS})
+    add_custom_command(TARGET openASC_Configurator POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${icon}" "$<TARGET_FILE_DIR:openASC_Configurator>")
+endforeach()
+enable_testing()
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/configurator_test.cpp")
+    add_executable(configurator_tests tests/configurator_test.cpp)
+    target_link_libraries(configurator_tests PRIVATE configurator_ui Qt6::Test)
+    target_compile_definitions(configurator_tests PRIVATE OPENASC_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../..")
+    add_test(NAME configurator COMMAND configurator_tests)
+    set_tests_properties(configurator PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+endif()

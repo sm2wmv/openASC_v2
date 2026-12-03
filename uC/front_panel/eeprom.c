@@ -2,9 +2,11 @@
  * Copyright (C) 2008 Mikael Larsmark, SM2WMV. Legacy EEPROM ABI retained.
  */
 #include <string.h>
+#include <stddef.h>
 #include <avr/eeprom.h>
 #include "eeprom.h"
 #include "eeprom_m24.h"
+#include "../config_readback.h"
 static struct_eeprom_table eeprom_table;
 static unsigned char storage_fault;
 unsigned char eeprom_is_healthy(void) { return !storage_fault; }
@@ -20,7 +22,7 @@ static void read_record(unsigned int address, void *data, unsigned int size)
 static void write_record(unsigned int address, const void *data, unsigned int size)
 {
     if (storage_fault) return;
-    if (!data || eeprom_m24_write_block(address, size, (unsigned char *)data)) storage_fault = 1;
+    if (!data || eeprom_m24_update_block(address, size, data)) storage_fault = 1;
 }
 static unsigned char valid_band(unsigned char band) { return band >= 1 && band <= BAND_MAX; }
 static unsigned int submenu_address(unsigned char band, unsigned char antenna)
@@ -110,3 +112,114 @@ RECORD_ACCESS(eeprom_get_runtime_settings, eeprom_save_runtime_settings, struct_
     }
 SUBMENU_ACCESS(array, struct_sub_menu_array)
 SUBMENU_ACCESS(stack, struct_sub_menu_stack)
+
+/* These assertions run with the actual AVR ABI, not the host test ABI. */
+#ifdef __AVR__
+typedef char readback_settings_size[sizeof(struct_setting)==120 ? 1 : -1];
+typedef char readback_rx_size[sizeof(struct_rx_antennas)==346 ? 1 : -1];
+typedef char readback_radio_size[sizeof(struct_radio_settings)==11 ? 1 : -1];
+typedef char readback_ptt_size[sizeof(struct_ptt)==27 ? 1 : -1];
+typedef char readback_antenna_size[sizeof(struct_antenna)==258 ? 1 : -1];
+typedef char readback_band_size[sizeof(struct_band)==44 ? 1 : -1];
+typedef char readback_array_size[sizeof(struct_sub_menu_array)==123 ? 1 : -1];
+typedef char readback_stack_size[sizeof(struct_sub_menu_stack)==129 ? 1 : -1];
+/* Version 1 exports packed legacy AVR records. Fail the build if a field
+ * moves, even when the overall record size happens to remain unchanged. */
+#define READBACK_OFFSET(type,field,offset) \
+    typedef char readback_##type##_##field[offsetof(type,field)==offset ? 1 : -1]
+READBACK_OFFSET(struct_setting,network_address,2);
+READBACK_OFFSET(struct_setting,ext_key_assignments,5);
+READBACK_OFFSET(struct_setting,powermeter_address,26);
+READBACK_OFFSET(struct_setting,powermeter_vswr_limit,35);
+READBACK_OFFSET(struct_setting,powermeter_ref_power_limit,53);
+READBACK_OFFSET(struct_setting,powermeter_update_rate_text,71);
+READBACK_OFFSET(struct_setting,powermeter_update_rate_bargraph,73);
+READBACK_OFFSET(struct_setting,ptt_interlock_input,76);
+READBACK_OFFSET(struct_setting,aux1_button_func,77);
+READBACK_OFFSET(struct_setting,aux_led_func,79);
+READBACK_OFFSET(struct_setting,amp_ctrl_enabled,80);
+READBACK_OFFSET(struct_setting,amp_func_conf,83);
+READBACK_OFFSET(struct_setting,amp_band_seg_count,85);
+READBACK_OFFSET(struct_setting,ethernet_ip_addr,86);
+READBACK_OFFSET(struct_setting,ethernet_submask,90);
+READBACK_OFFSET(struct_setting,ethernet_gateway,94);
+READBACK_OFFSET(struct_setting,ethernet_port,98);
+READBACK_OFFSET(struct_setting,status_field_index,101);
+READBACK_OFFSET(struct_rx_antennas,name_length,2);
+READBACK_OFFSET(struct_rx_antennas,name,14);
+READBACK_OFFSET(struct_rx_antennas,output_length,170);
+READBACK_OFFSET(struct_rx_antennas,output_str,182);
+READBACK_OFFSET(struct_rx_antennas,band_output_length,302);
+READBACK_OFFSET(struct_rx_antennas,band_output_str,306);
+READBACK_OFFSET(struct_radio_settings,radio_model,2);
+READBACK_OFFSET(struct_radio_settings,stopbits,5);
+READBACK_OFFSET(struct_radio_settings,ptt_input,8);
+READBACK_OFFSET(struct_radio_settings,poll_interval,9);
+READBACK_OFFSET(struct_radio_settings,cat_enabled,10);
+READBACK_OFFSET(struct_ptt,computer,2);
+READBACK_OFFSET(struct_ptt,footswitch,10);
+READBACK_OFFSET(struct_ptt,radio_sense,18);
+READBACK_OFFSET(struct_ptt,ptt_input,26);
+READBACK_OFFSET(struct_ptt_sequencer,active,7);
+READBACK_OFFSET(struct_antenna,sub_menu_type,2);
+READBACK_OFFSET(struct_antenna,antenna_text_length,6);
+READBACK_OFFSET(struct_antenna,antenna_text,10);
+READBACK_OFFSET(struct_antenna,antenna_flag,50);
+READBACK_OFFSET(struct_antenna,antenna_comb_allowed,62);
+READBACK_OFFSET(struct_antenna,antenna_output_length,64);
+READBACK_OFFSET(struct_antenna,antenna_comb_output_str,79);
+READBACK_OFFSET(struct_antenna,rotator_addr,229);
+READBACK_OFFSET(struct_antenna,rotator_sub_addr,233);
+READBACK_OFFSET(struct_antenna,rotator_max_rotation,237);
+READBACK_OFFSET(struct_antenna,rotator_min_heading,245);
+READBACK_OFFSET(struct_antenna,default_antenna,257);
+READBACK_OFFSET(struct_band,low_portion_low_limit,2);
+READBACK_OFFSET(struct_band,high_portion_high_limit,8);
+READBACK_OFFSET(struct_band,band_high_output_str_length,10);
+READBACK_OFFSET(struct_band,band_low_output_str_length,11);
+READBACK_OFFSET(struct_band,band_high_output_str,12);
+READBACK_OFFSET(struct_band,band_low_output_str,27);
+READBACK_OFFSET(struct_band,band_lock_conf,42);
+READBACK_OFFSET(struct_sub_menu_array,direction_count,2);
+READBACK_OFFSET(struct_sub_menu_array,direction_name,3);
+READBACK_OFFSET(struct_sub_menu_array,output_str_dir_length,35);
+READBACK_OFFSET(struct_sub_menu_array,output_str_dir,43);
+READBACK_OFFSET(struct_sub_menu_stack,comb_count,2);
+READBACK_OFFSET(struct_sub_menu_stack,comb_name,3);
+READBACK_OFFSET(struct_sub_menu_stack,output_str_comb_length,63);
+READBACK_OFFSET(struct_sub_menu_stack,output_str_comb,69);
+#undef READBACK_OFFSET
+#endif
+unsigned char eeprom_read_config_chunk(unsigned char kind,unsigned char index,
+    unsigned int offset,unsigned char count,unsigned char *data)
+{
+    unsigned int address=0,size=config_read_size(kind);
+    unsigned char header[2],type;
+    if(storage_fault || !data || !count || count>CONFIG_READ_CHUNK ||
+       offset>=size || count>size-offset) return 0;
+    if(kind<=CONFIG_RECORD_PTT && index) return 0;
+    switch(kind) {
+    case CONFIG_RECORD_SETTINGS: address=eeprom_table.settings; break;
+    case CONFIG_RECORD_RX: address=eeprom_table.rx_antennas; break;
+    case CONFIG_RECORD_RADIO: address=eeprom_table.radio_settings; break;
+    case CONFIG_RECORD_PTT: address=eeprom_table.struct_ptt; break;
+    case CONFIG_RECORD_ANTENNA:
+        if(index>=9) return 0;
+        address=eeprom_table.antenna[index]; break;
+    case CONFIG_RECORD_BAND:
+        if(index>=9) return 0;
+        address=eeprom_table.band[index]; break;
+    case CONFIG_RECORD_ARRAY: case CONFIG_RECORD_STACK:
+        if(index>=36) return 0;
+        /* Inactive submenu slots contain unspecified old bytes. Never export
+         * one as if it were a valid active record of the requested type. */
+        read_record(eeprom_table.antenna[index/4]+2u+index%4,&type,1);
+        if(storage_fault || type!=(kind==CONFIG_RECORD_ARRAY ? 1 : 2)) return 0;
+        address=submenu_address(index/4+1u,index%4); break;
+    default: return 0;
+    }
+    read_record(address,header,2);
+    if(storage_fault || ((unsigned int)header[0]|((unsigned int)header[1]<<8))!=size) return 0;
+    read_record(address+offset,data,count);
+    return !storage_fault;
+}

@@ -72,6 +72,9 @@ typedef struct {
 
 unsigned char eeprom_read_startup_byte(void);
 unsigned char eeprom_is_healthy(void);
+/* Bounded, read-only setup export. Does not load or change live settings. */
+unsigned char eeprom_read_config_chunk(unsigned char kind, unsigned char index,
+    unsigned int offset, unsigned char count, unsigned char *data);
 void eeprom_write_startup_byte(unsigned char val);
 
 //void eeprom_load_band(struct_band *ptr,unsigned char band);

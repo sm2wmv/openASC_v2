@@ -4,6 +4,13 @@
 #include <QStringList>
 #include <QDateTime>
 #include <QDebug>
+#include <QDir>
+#include <QSaveFile>
+#include <QTemporaryDir>
+#include <QRegularExpressionValidator>
+#include <QSignalBlocker>
+#include <memory>
+#include <vector>
 
 #include "mainwindowimpl.h"
 #include "submenuimpl.h"
@@ -14,11 +21,19 @@
 #include "commclass.h"
 #include "rxantennaclass.h"
 #include "settings.h"
+#include "serialports.h"
 
 #define STATUSBAR_MESSAGE_TIME 10000
 
-BandClass bandData[9];
-RXAntennaClass rxAntennas;
+// Block programmatic refresh signals, preserving each widget's previous state.
+// This also prevents "all bands" updates while displaying one band's values.
+class RefreshGuard {
+    std::vector<std::unique_ptr<QSignalBlocker>> blockers;
+public:
+    explicit RefreshGuard(QWidget *root) {
+        for(auto *child:root->findChildren<QWidget*>()) blockers.emplace_back(new QSignalBlocker(child));
+    }
+};
 
 using namespace std;
 
@@ -62,6 +77,7 @@ void MainWindowImpl::listExtButtonFunctionsLoad() {
 }
 
 void MainWindowImpl::reloadCurrentRotatorProperties() {
+    RefreshGuard refreshing(this);
 	unsigned char index = comboBoxBand->currentIndex();
 	
 	unsigned char found = 0;
@@ -127,10 +143,11 @@ void MainWindowImpl::reloadAllRotatorProperties() {
 }
 
 void MainWindowImpl::loadInitialGUIValues() {
-	lineEditBandLimitHighSegHighLimit->setText(QString::number(bandData[0].getBandLimitHighSegHighLimit()));
-	lineEditBandLimitHighSegLowLimit->setText(QString::number(bandData[0].getBandLimitHighSegLowLimit()));
-	lineEditBandLimitLowSegHighLimit->setText(QString::number(bandData[0].getBandLimitLowSegHighLimit()));
-	lineEditBandLimitLowSegLowLimit->setText(QString::number(bandData[0].getBandLimitLowSegLowLimit()));
+    RefreshGuard refreshing(this);
+	lineEditBandLimitHighSegHighLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitHighSegHighLimit()));
+	lineEditBandLimitHighSegLowLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitHighSegLowLimit()));
+	lineEditBandLimitLowSegHighLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitLowSegHighLimit()));
+	lineEditBandLimitLowSegLowLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitLowSegLowLimit()));
 
 	comboBoxBandCurrentIndexChanged(comboBoxBand->currentIndex());
 	
@@ -140,9 +157,10 @@ void MainWindowImpl::loadInitialGUIValues() {
 	comboBoxRadioType->setCurrentIndex(radioInterface.getRadioType());
 	comboBoxRadioMode->setCurrentIndex(radioInterface.getRadioMode());
 	comboBoxRadioBaudRate->setCurrentIndex(radioInterface.getBaudrate());
-	comboBoxRadioStopbits->setCurrentIndex(radioInterface.getStopbits());
+	comboBoxRadioStopbits->setCurrentIndex(radioInterface.getStopbits()==2 ? 1 : 0);
 	spinBoxCIVAddress->setValue(radioInterface.getCIVAddress());
-	sliderPollIntervalChanged(radioInterface.getPollInterval());
+	sliderPollInterval->setValue(radioInterface.getPollInterval());
+    sliderPollIntervalChanged(radioInterface.getPollInterval());
 	groupBoxCAT->setChecked(radioInterface.getCATEnabled());
 	comboBoxRadioSenseInput->setCurrentIndex(radioInterface.getSenseInput());
 	
@@ -161,18 +179,18 @@ void MainWindowImpl::loadInitialGUIValues() {
     lineEditRXAntennaName11->setText(rxAntennas.getAntennaName(10));
     lineEditRXAntennaName12->setText(rxAntennas.getAntennaName(11));
 	
-	lineEditRXAntennaOutputs1->setText(rxAntennas.getAntennaName(0));
-	lineEditRXAntennaOutputs2->setText(rxAntennas.getAntennaName(1));
-	lineEditRXAntennaOutputs3->setText(rxAntennas.getAntennaName(2));
-	lineEditRXAntennaOutputs4->setText(rxAntennas.getAntennaName(3));
-	lineEditRXAntennaOutputs5->setText(rxAntennas.getAntennaName(4));
-	lineEditRXAntennaOutputs6->setText(rxAntennas.getAntennaName(5));
-	lineEditRXAntennaOutputs7->setText(rxAntennas.getAntennaName(6));
-	lineEditRXAntennaOutputs8->setText(rxAntennas.getAntennaName(7));
-	lineEditRXAntennaOutputs9->setText(rxAntennas.getAntennaName(8));
-	lineEditRXAntennaOutputs10->setText(rxAntennas.getAntennaName(9));
-    lineEditRXAntennaOutputs11->setText(rxAntennas.getAntennaName(10));
-    lineEditRXAntennaOutputs12->setText(rxAntennas.getAntennaName(11));
+	lineEditRXAntennaOutputs1->setText(rxAntennas.getAntennaOutputStr(0));
+	lineEditRXAntennaOutputs2->setText(rxAntennas.getAntennaOutputStr(1));
+	lineEditRXAntennaOutputs3->setText(rxAntennas.getAntennaOutputStr(2));
+	lineEditRXAntennaOutputs4->setText(rxAntennas.getAntennaOutputStr(3));
+	lineEditRXAntennaOutputs5->setText(rxAntennas.getAntennaOutputStr(4));
+	lineEditRXAntennaOutputs6->setText(rxAntennas.getAntennaOutputStr(5));
+	lineEditRXAntennaOutputs7->setText(rxAntennas.getAntennaOutputStr(6));
+	lineEditRXAntennaOutputs8->setText(rxAntennas.getAntennaOutputStr(7));
+	lineEditRXAntennaOutputs9->setText(rxAntennas.getAntennaOutputStr(8));
+	lineEditRXAntennaOutputs10->setText(rxAntennas.getAntennaOutputStr(9));
+    lineEditRXAntennaOutputs11->setText(rxAntennas.getAntennaOutputStr(10));
+    lineEditRXAntennaOutputs12->setText(rxAntennas.getAntennaOutputStr(11));
 	
 	lineEditRXAntennaOutputStr160M->setText(rxAntennas.getBandOutputString(0));
 	lineEditRXAntennaOutputStr80M->setText(rxAntennas.getBandOutputString(1));
@@ -183,7 +201,8 @@ void MainWindowImpl::loadInitialGUIValues() {
 	checkBoxNetworkIsMaster->setChecked(settingsClass.getDeviceIsMaster());
 	spinBoxNetworkNrOfDevices->setValue(settingsClass.getNumberOfDevices());
 	
-	comboBoxPowerMeterBand->setCurrentIndex(0);
+	checkBoxPowerMeterAllBands->setChecked(false);
+    comboBoxPowerMeterBand->setCurrentIndex(0);
 	spinBoxPowerMeterAddress->setValue(settingsClass.getPowerMeterAddress(0));
 	spinBoxPowerMeterRefPower->setValue(settingsClass.getPowerMeterRefPower(0));
 
@@ -234,6 +253,9 @@ void MainWindowImpl::loadInitialGUIValues() {
     checkBoxEthernetLocalMode->setChecked(settingsClass.getEthernetLocalMode());
 
     comboBoxStatusField->setCurrentIndex(settingsClass.getStatusFieldIndex());
+    comboBoxExtKeypadFunc->setCurrentIndex(extInput.getButtonFunction());
+    radioButtonInhibitPolarityActiveHigh->setChecked(inhibitActiveHigh);
+    radioButtonInhibitPolarityActiveLow->setChecked(!inhibitActiveHigh);
 }
 
 void MainWindowImpl::pushButtonDefaultBandLimitsPressed() {
@@ -305,6 +327,8 @@ void MainWindowImpl::lineEditBandOutputStrLowChanged(QString str) {
 }
 
 void MainWindowImpl::comboBoxBandLimitBandCurrentIndexChanged(int index) {
+    if(index<0) return;
+    RefreshGuard refreshing(this);
 	lineEditBandLimitHighSegHighLimit->setText(QString::number(bandData[index].getBandLimitHighSegHighLimit()));
 	lineEditBandLimitHighSegLowLimit->setText(QString::number(bandData[index].getBandLimitHighSegLowLimit()));
 	lineEditBandLimitLowSegHighLimit->setText(QString::number(bandData[index].getBandLimitLowSegHighLimit()));
@@ -312,6 +336,8 @@ void MainWindowImpl::comboBoxBandLimitBandCurrentIndexChanged(int index) {
 }
 
 void MainWindowImpl::comboBoxBandCurrentIndexChanged(int index) {
+    if(index<0) return;
+    RefreshGuard refreshing(this);
 	comboBoxAntennaCombination->setCurrentIndex(0);
 
 	lineEditBandOutputStrHigh->setText(bandData[index].getBandOutputStrHigh());
@@ -381,6 +407,9 @@ void MainWindowImpl::comboBoxBandCurrentIndexChanged(int index) {
 
 
 
+    for(auto *button:{radioButtonAntennaDefault1,radioButtonAntennaDefault2,radioButtonAntennaDefault3,radioButtonAntennaDefault4}) {
+        button->setAutoExclusive(false); button->setChecked(false); button->setAutoExclusive(true);
+    }
     int defaultAntennaIndex = bandData[comboBoxBand->currentIndex()].getDefaultAntenna();
 	
 	if (defaultAntennaIndex == 0)
@@ -392,30 +421,15 @@ void MainWindowImpl::comboBoxBandCurrentIndexChanged(int index) {
 	else if (defaultAntennaIndex == 3)
 		radioButtonAntennaDefault4->setChecked(true);
 	
-	if (bandData[index].getSubMenuType(0) == SUBMENU_NONE)
-		checkBoxSubMenuEnabledAnt1->setChecked(false);
-	else
-		checkBoxSubMenuEnabledAnt1->setChecked(true);
-
-	if (bandData[index].getSubMenuType(1) == SUBMENU_NONE)
-		checkBoxSubMenuEnabledAnt2->setChecked(false);
-	else
-		checkBoxSubMenuEnabledAnt2->setChecked(true);
-
-	if (bandData[index].getSubMenuType(2) == SUBMENU_NONE)
-		checkBoxSubMenuEnabledAnt3->setChecked(false);
-	else
-		checkBoxSubMenuEnabledAnt3->setChecked(true);
-
-	if (bandData[index].getSubMenuType(3) == SUBMENU_NONE)
-		checkBoxSubMenuEnabledAnt4->setChecked(false);
-	else
-		checkBoxSubMenuEnabledAnt4->setChecked(true);
+    QCheckBox *submenus[]={checkBoxSubMenuEnabledAnt1,checkBoxSubMenuEnabledAnt2,checkBoxSubMenuEnabledAnt3,checkBoxSubMenuEnabledAnt4};
+    for(int i=0;i<4;++i) submenus[i]->setChecked(bandData[index].getSubMenuType(i)!=SUBMENU_NONE);
 
 	reloadCurrentRotatorProperties();
 }
 
 void MainWindowImpl::comboBoxAntennaCombinationCurrentIndexChanged(int index) {
+    if(index<0) return;
+    RefreshGuard refreshing(this);
 	if (index < 15) {
 		lineEditAntennaOutputStr->setEnabled(true);
 		lineEditAntennaOutputStr->setText(bandData[comboBoxBand->currentIndex()].getAntennaOutputStr(index));
@@ -493,167 +507,124 @@ void MainWindowImpl::lineEditAntennaOutputStrChanged(QString str) {
 	}	
 }
 
-void MainWindowImpl::actionSaveTriggered() {
-	configFile = QFileDialog::getSaveFileName(
-                    this,
-                    tr("Choose a filename"),
-                    configFile,
-                    tr("Config file (*.ini *.INI);;All Files (*)"));
-
-	//Check if there is a file ending, if not we add one
-	if (!configFile.contains("ini",Qt::CaseInsensitive))
-		configFile.append(".ini");
-
-	QSettings settings(configFile,QSettings::IniFormat,0);
-	
-	for (int i=0;i<9;i++)
-		bandData[i].writeSettings(settings);
-	
-	rxAntennas.writeSettings(settings);
-		
-	sequencerFootswitch.writeSettings(settings);
-	sequencerRadioSense.writeSettings(settings);
-	sequencerComputer.writeSettings(settings);
-	
-	radioInterface.writeSettings(settings);
-	
-	extInput.writeSettings(settings);
-
-	settingsClass.setEthernetEnabled(groupBoxEthernet->isChecked());
-	settingsClass.setEthernetIPAddr(lineEditEthernetIP->text());
-	settingsClass.setEthernetSubmask(lineEditEthernetSubmask->text());
-  settingsClass.setEthernetGateway(lineEditEthernetGateway->text());
-	settingsClass.setEthernetPort(spinBoxEthernetPort->value());
+void MainWindowImpl::collectGUIValues() {
+    preferredPort=selectedSerialPort(comboBoxDevicePort);
+    settingsClass.setEthernetEnabled(true);
+    settingsClass.setEthernetIPAddr(lineEditEthernetIP->text());
+    settingsClass.setEthernetSubmask(lineEditEthernetSubmask->text());
+    settingsClass.setEthernetGateway(lineEditEthernetGateway->text());
+    settingsClass.setEthernetPort(spinBoxEthernetPort->value());
     settingsClass.setEthernetLocalMode(checkBoxEthernetLocalMode->isChecked());
-
-    settingsClass.writeSettings(settings);
-	
-	rotators.writeSettings(settings);
-	
-	statusbar->showMessage("Saved configuration to: "+configFile,STATUSBAR_MESSAGE_TIME);
+    reloadAllRotatorProperties();
 }
-
+void MainWindowImpl::applyDocument(const ConfigDocument &document) {
+    const auto currentPort=selectedSerialPort(comboBoxDevicePort);
+    static_cast<ConfigDocument&>(*this)=document;
+    if(preferredPort.isEmpty()) preferredPort=currentPort;
+    if(!serialPort.isOpen() && !preferredPort.isEmpty()) {
+        comboBoxDevicePort->setCurrentIndex(-1);
+        comboBoxDevicePort->setEditText(preferredPort);
+        refreshSerialPorts(comboBoxDevicePort);
+    }
+    loadInitialGUIValues();
+}
+bool MainWindowImpl::loadFromFile(const QString &path,QString &error) {
+    if(path.isEmpty()) return false;
+    QSettings settings(path,QSettings::IniFormat);
+    ConfigDocument candidate;
+    if(!candidate.load(settings,error)) return false;
+    applyDocument(candidate); configFile=path; return true;
+}
+bool MainWindowImpl::saveToFile(const QString &path,QString &error) {
+    if(path.isEmpty()) return false;
+    collectGUIValues();
+    if(!validate(error)) return false;
+    QTemporaryDir temporary(QFileInfo(path).absolutePath()+"/.openasc-save-XXXXXX");
+    if(!temporary.isValid()) { error=temporary.errorString(); return false; }
+    const QString tempPath=temporary.filePath("settings.ini");
+    {
+        QSettings settings(tempPath,QSettings::IniFormat);
+        ConfigDocument::save(settings); settings.sync();
+        if(settings.status()!=QSettings::NoError) { error="Could not serialize the configuration."; return false; }
+    }
+    QFile source(tempPath);
+    QSaveFile target(path);
+    if(!source.open(QIODevice::ReadOnly) || !target.open(QIODevice::WriteOnly)) { error="Could not open the settings file for saving."; return false; }
+    const auto data=source.readAll();
+    if(target.write(data)!=data.size() || !target.commit()) { error=target.errorString(); return false; }
+    configFile=path; return true;
+}
+void MainWindowImpl::actionSaveTriggered() {
+    QString path=QFileDialog::getSaveFileName(this,tr("Save configuration"),configFile,tr("Config file (*.ini *.INI);;All Files (*)"));
+    if(path.isEmpty()) return;
+    if(QFileInfo(path).suffix().isEmpty()) path+=".ini";
+    QString error;
+    if(!saveToFile(path,error)) QMessageBox::warning(this,tr("Cannot save settings"),error);
+    else statusbar->showMessage(tr("Saved configuration to: ")+path,STATUSBAR_MESSAGE_TIME);
+}
 void MainWindowImpl::actionOpenTriggered() {
-	configFile = QFileDialog::getOpenFileName(
-                    this,
-                    tr("Choose a file"),
-                    configFile,
-                    tr("Config file (*.ini *.INI);;All Files (*)"));
-	
-	QSettings settings(configFile,QSettings::IniFormat,0);
-	
-	for (int i=0;i<9;i++)
-		bandData[i].loadSettings(settings);
-	
-	rxAntennas.loadSettings(settings);
-	
-	sequencerFootswitch.loadSettings(settings);
-	sequencerRadioSense.loadSettings(settings);
-	sequencerComputer.loadSettings(settings);
-	
-	radioInterface.loadSettings(settings);
-		
-	extInput.loadSettings(settings);
-	settingsClass.loadSettings(settings);
-	
-	rotators.loadSettings(settings);
-	
-	loadInitialGUIValues();
-	statusbar->showMessage("Loaded configuration from: "+configFile,STATUSBAR_MESSAGE_TIME);
-}
-
-void MainWindowImpl::actionQuitTriggered() {
-	exit(0);
-}
-
-void MainWindowImpl::actionExitConfModeTriggered() {
-    if (serialPort.isOpen()) {
-        serialPort.addTXMessage(CTRL_REBOOT,0,0);
-        statusbar->showMessage("Exit configuration mode",STATUSBAR_MESSAGE_TIME);
-        QMessageBox::information(this, tr("Information"),"Exit configuration mode",QMessageBox::Ok);
-
-        serialPort.closePort();
+    const auto path=QFileDialog::getOpenFileName(this,tr("Open configuration"),configFile,tr("Config file (*.ini *.INI);;All Files (*)"));
+    if(path.isEmpty()) return;
+    QString error;
+    if(!loadFromFile(path,error)) QMessageBox::warning(this,tr("Cannot load settings"),error);
+    else {
+        statusbar->showMessage(tr("Loaded configuration from: ")+path,STATUSBAR_MESSAGE_TIME);
+        if(!error.isEmpty()) QMessageBox::warning(this,tr("Settings need correction"),error+tr("\nThe file is open for editing. No settings have been sent to the box."));
     }
 }
-
+void MainWindowImpl::actionQuitTriggered() { close(); }
+void MainWindowImpl::actionExitConfModeTriggered() {
+    if(serialPort.isOpen() && !serialPort.isBusy() && !readback.isActive()) {
+        serialPort.addTXMessage(CTRL_REBOOT,0,nullptr);
+        statusbar->showMessage(tr("Leaving configuration mode…"));
+    }
+}
 void MainWindowImpl::actionConnectTriggered() {
-	if (serialPort.openPort(lineEditDevicePort->text())) {
-		QMessageBox::critical(0,"Serial port error!","Could not open the specified port!");
-		addDebugLine("ERROR: Serial port error! Could not open the specified port!");
-	}
-	else {
-		serialPort.start();
-		
-		addDebugLine("Serial port opened: " + lineEditDevicePort->text());
-	}
+    if(serialPort.isBusy()) return;
+    if(selectedSerialPort(comboBoxDevicePort).isEmpty()) { QMessageBox::information(this,tr("Select serial port"),tr("Choose a serial port first.")); return; }
+    if(serialPort.openPort(selectedSerialPort(comboBoxDevicePort))) QMessageBox::critical(this,tr("Serial port error"),serialPort.errorString());
+    else addDebugLine(tr("Serial port opened: ")+selectedSerialPort(comboBoxDevicePort));
+    updateTransferState();
 }
-
 void MainWindowImpl::actionDisconnectTriggered() {
-	serialPort.closePort();
-	serialPort.stopProcess();
-	
-	statusbar->showMessage("Serial port connection closed",STATUSBAR_MESSAGE_TIME);
-	
-	addDebugLine("Serial port closed: " + lineEditDevicePort->text());
+    if(serialPort.isBusy() || readback.isActive()) serialPort.cancel(); else serialPort.closePort();
+    updateTransferState();
+    statusbar->showMessage(tr("Serial port connection closed"),STATUSBAR_MESSAGE_TIME);
 }
-
+void MainWindowImpl::beginTransfer(const QString &title) {
+    transferTime.start();
+    if(!transferProgress) {
+        transferProgress=new QProgressDialog(this);
+        transferProgress->setWindowModality(Qt::WindowModal);
+        transferProgress->setMinimumDuration(0);
+        transferProgress->setAutoClose(false); transferProgress->setAutoReset(false);
+        connect(transferProgress,&QProgressDialog::canceled,&serialPort,&CommClass::cancel);
+    }
+    transferProgress->setLabelText(title); transferProgress->setRange(0,0); transferProgress->show();
+}
+void MainWindowImpl::actionReadSettingsTriggered() {
+    if(!serialPort.isOpen() || serialPort.isBusy() || readback.isActive()) return;
+    beginTransfer(tr("Reading settings from the box…")); readback.start(); updateTransferState();
+}
 void MainWindowImpl::actionSendSettingsTriggered() {
-		addDebugLine("Sending settings to device");
-		
-	serialPort.addTXMessage(CTRL_CREATE_EEPROM_TABLE,0,0);
-
-	for (int i=0;i<9;i++) {
-		bandData[i].sendSettings(serialPort);
-		addDebugLine("Sending bandData");
-	}
-	
-	addDebugLine("Sending RX Antenna settings");
-	rxAntennas.sendSettings(serialPort);
-	
-	addDebugLine("Sending Ext input settings");
-	extInput.sendSettings(serialPort);
-
-	addDebugLine("Sending main settings");
-	settingsClass.sendSettings(serialPort);
-	
-	addDebugLine("Sending radio settings");
-	radioInterface.sendSettings(serialPort);
-	
-	/* SEQUENCER -> THESE MUST BE SENT TOGETHER */
-	addDebugLine("Sending sequencer settings");
-	sequencerFootswitch.sendSettings(serialPort);
-	sequencerComputer.sendSettings(serialPort);
-	sequencerRadioSense.sendSettings(serialPort);
-
-	//Save the sequencer settings
-	serialPort.addTXMessage(CTRL_SET_SEQUENCER_SETTINGS,CTRL_SET_SEQUENCER_SAVE);
-
-	/* SEQUENCER -> THESE MUST BE SENT TOGETHER END */
-
-	unsigned char tx_buf[7];
-
-	QDate date = QDate::currentDate();
-	QTime time = QTime::currentTime();	
-	
-	tx_buf[0] = time.second();
-	tx_buf[1] = time.minute();
-	tx_buf[2] = time.hour();
-	tx_buf[3] = date.dayOfWeek();
-	tx_buf[4] = date.day();
-	tx_buf[5] = date.month();
-	//This need to be changed, when we cross over to year 3xxx ;-)
-	tx_buf[6] = (date.year()-2000);
-
-	serialPort.addTXMessage(CTRL_SET_TIME,7,tx_buf);
-
-	serialPort.addTXMessage(CTRL_DONE,0,0);
-		
-	statusbar->showMessage("Sending settings to device",STATUSBAR_MESSAGE_TIME);
+    if(!serialPort.isOpen() || serialPort.isBusy() || readback.isActive()) return;
+    collectGUIValues(); QString error;
+    if(!validate(error)) { QMessageBox::warning(this,tr("Check settings"),error); return; }
+    beginTransfer(tr("Writing settings to the box…"));
+    ConfigDocument::send(serialPort); updateTransferState();
 }
-
 void MainWindowImpl::actionGetFirmwareRevTriggered() {
-	serialPort.addTXMessage(CTRL_GET_FIRMWARE_REV,0,0);
-	addDebugLine("Trying to retrieve firmware information");
+    if(serialPort.isOpen() && !serialPort.isBusy() && !readback.isActive()) serialPort.addTXMessage(CTRL_GET_FIRMWARE_REV,0,nullptr);
+}
+void MainWindowImpl::updateTransferState() {
+    const bool busy=serialPort.isBusy() || readback.isActive(), connected=serialPort.isOpen();
+    comboBoxDevicePort->setEnabled(!connected && !busy); pushButtonRefreshPorts->setEnabled(!connected && !busy);
+    actionConnect->setEnabled(!connected && !busy); actionDisconnect->setEnabled(connected);
+    actionSendSettings->setEnabled(connected && !busy); actionReadSettings->setEnabled(connected && !busy);
+    actionGetFirmwareRev->setEnabled(connected && !busy); actionExitConfMode->setEnabled(connected && !busy);
+    actionOpen->setEnabled(!busy); actionSave->setEnabled(!busy); actionNew_2->setEnabled(!busy);
+    tabWidgetSettings->setEnabled(!busy);
+    if(!busy && transferProgress) transferProgress->hide();
 }
 
 void MainWindowImpl::addDebugLine(QString str) {
@@ -692,9 +663,12 @@ void MainWindowImpl::groupBoxSequencerInhibitClicked(bool state) {
 	else if (comboBoxSequencerSelect->currentIndex() == 1) {
 		sequencerComputer.setInhibitEnabled(state);
 	}
+    else if(comboBoxSequencerSelect->currentIndex()==2) sequencerRadioSense.setInhibitEnabled(state);
 }
 
 void MainWindowImpl::comboBoxSequencerSelectCurrentIndexChanged(int index) {
+    if(index<0) return;
+    RefreshGuard refreshing(this);
 	if (index == 0) {
 		groupBoxSequencer->setTitle("Footswitch");
 		
@@ -741,11 +715,11 @@ void MainWindowImpl::comboBoxSequencerSelectCurrentIndexChanged(int index) {
 		groupBoxSequencerPTTRadio->setChecked(sequencerRadioSense.getRadioPTTEnabled());
 		groupBoxSequencerPTTAmp->setChecked(sequencerRadioSense.getAmpPTTEnabled());
 			
-		spinBoxSequencerInhibitPredelay->setValue(0);
-		spinBoxSequencerInhibitPostdelay->setValue(0);
-		groupBoxSequencerInhibitEnabled->setChecked(false);
+		spinBoxSequencerInhibitPredelay->setValue(sequencerRadioSense.getInhibitPreDelay());
+		spinBoxSequencerInhibitPostdelay->setValue(sequencerRadioSense.getInhibitPostDelay());
+		groupBoxSequencerInhibitEnabled->setChecked(sequencerRadioSense.getInhibitEnabled());
 		
-		groupBoxSequencerInhibitEnabled->setEnabled(false);
+		groupBoxSequencerInhibitEnabled->setEnabled(true);
 	}
 	
 	checkBoxPTTInputFootswitch->setChecked(sequencerFootswitch.getInputEnabled());
@@ -796,6 +770,7 @@ void MainWindowImpl::spinBoxSequencerInhibitPredelayValueChanged(int value) {
 		sequencerFootswitch.setInhibitPreDelay(value);
 	else if (comboBoxSequencerSelect->currentIndex() == 1)
 		sequencerComputer.setInhibitPreDelay(value);
+    else if(comboBoxSequencerSelect->currentIndex()==2) sequencerRadioSense.setInhibitPreDelay(value);
 }
 
 void MainWindowImpl::spinBoxSequencerInhibitPostdelayValueChanged(int value) {
@@ -803,6 +778,7 @@ void MainWindowImpl::spinBoxSequencerInhibitPostdelayValueChanged(int value) {
 		sequencerFootswitch.setInhibitPostDelay(value);
 	else if (comboBoxSequencerSelect->currentIndex() == 1)
 		sequencerComputer.setInhibitPostDelay(value);
+    else if(comboBoxSequencerSelect->currentIndex()==2) sequencerRadioSense.setInhibitPostDelay(value);
 }
 
 void MainWindowImpl::spinBoxSequencerAntennaPostDelayValueChanged(int value) {
@@ -835,22 +811,15 @@ void MainWindowImpl::checkBoxPTTInputRadioSenseInvertedClicked(bool state) {
 }
 
 void MainWindowImpl::radioButtonInhibitPolarityActiveLowClicked(bool state) {
-	//TODO: FINISH THIS
+	if(state) inhibitActiveHigh=false;
 }
 
 void MainWindowImpl::radioButtonInhibitPolarityActiveHighClicked(bool state) {
-	//TODO: FINISH THIS
+	if(state) inhibitActiveHigh=true;
 }
 
 void MainWindowImpl::comboBoxRadioTypeCurrentIndexChanged(int index) {
-	if (index == RADIO_TYPE_ICOM) {
-		comboBoxRadioMode->setCurrentIndex(0);
-	}
-	else {
-		comboBoxRadioMode->setCurrentIndex(0);
-	}
-	
-	radioInterface.setRadioType(index);
+    if(index>=0) radioInterface.setRadioType(index);
 }
 
 void MainWindowImpl::groupBoxCATClicked(bool state) {
@@ -870,7 +839,7 @@ void MainWindowImpl::comboBoxRadioBaudRateCurrentIndexChanged(int index) {
 }
 
 void MainWindowImpl::comboBoxRadioStopbitsCurrentIndexChanged(int index) {
-	radioInterface.setStopbits(index);
+	radioInterface.setStopbits(index+1);
 }
 
 void MainWindowImpl::spinBoxCIVAddressValueChanged(int value) {
@@ -878,10 +847,7 @@ void MainWindowImpl::spinBoxCIVAddressValueChanged(int value) {
 }
 
 void MainWindowImpl::sliderPollIntervalChanged(int value){
-	char buf[6];
-	sprintf(buf, "%ims",value*10);
-
-	labelRadioInterfacePoll->setText(buf);
+	labelRadioInterfacePoll->setText(QString::number(value*10)+"ms");
 	
 	radioInterface.setPollInterval(value);
 }
@@ -1052,56 +1018,64 @@ void MainWindowImpl::lineEditRXAntennaOutputStr30MChanged(QString str) {
 }
 
 void MainWindowImpl::pushButtonSubMenuAnt1Pressed() {
-	checkBoxSubMenuEnabledAnt1->setChecked(true);
+
 	
 	SubMenuImpl subMenu(this);
 	subMenu.setAntenna(bandData[comboBoxBand->currentIndex()],0);
 	subMenu.exec();
+    comboBoxBandCurrentIndexChanged(comboBoxBand->currentIndex());
 }
 
 void MainWindowImpl::pushButtonSubMenuAnt2Pressed() {
-	checkBoxSubMenuEnabledAnt2->setChecked(true);
+
 	
 	SubMenuImpl subMenu(this);
 	subMenu.setAntenna(bandData[comboBoxBand->currentIndex()],1);
 	subMenu.exec();
+    comboBoxBandCurrentIndexChanged(comboBoxBand->currentIndex());
 }
 
 void MainWindowImpl::pushButtonSubMenuAnt3Pressed() {
-	checkBoxSubMenuEnabledAnt3->setChecked(true);
+
 	
 	SubMenuImpl subMenu(this);
 	subMenu.setAntenna(bandData[comboBoxBand->currentIndex()],2);
 	subMenu.exec();
+    comboBoxBandCurrentIndexChanged(comboBoxBand->currentIndex());
 }
 
 void MainWindowImpl::pushButtonSubMenuAnt4Pressed() {
-	checkBoxSubMenuEnabledAnt4->setChecked(true);
+
 	
 	SubMenuImpl subMenu(this);
 	subMenu.setAntenna(bandData[comboBoxBand->currentIndex()],3);
 	subMenu.exec();
+    comboBoxBandCurrentIndexChanged(comboBoxBand->currentIndex());
 }
 
 void MainWindowImpl::checkBoxSubMenuEnabledAnt1Clicked(bool state) {
+    if(state) { pushButtonSubMenuAnt1Pressed(); return; }
 	if (state == false) {
 		bandData[comboBoxBand->currentIndex()].setSubMenuType(0,SUBMENU_NONE);
 	}
 }
 
 void MainWindowImpl::checkBoxSubMenuEnabledAnt2Clicked(bool state) {
+    if(state) { pushButtonSubMenuAnt2Pressed(); return; }
 	if (state == false) {
 		bandData[comboBoxBand->currentIndex()].setSubMenuType(1,SUBMENU_NONE);
 	}
 }
 
 void MainWindowImpl::checkBoxSubMenuEnabledAnt3Clicked(bool state) {
+    if(state) { pushButtonSubMenuAnt3Pressed(); return; }
 	if (state == false) {
 		bandData[comboBoxBand->currentIndex()].setSubMenuType(2,SUBMENU_NONE);
 	}
 }
 
 void MainWindowImpl::checkBoxSubMenuEnabledAnt4Clicked(bool state) {
+    if(state) { pushButtonSubMenuAnt4Pressed(); return; }
 	if (state == false) {
 		bandData[comboBoxBand->currentIndex()].setSubMenuType(3,SUBMENU_NONE);
 	}
@@ -1313,21 +1287,17 @@ void MainWindowImpl::comboBoxRotatorsIndexChanged(int index) {
 }
 
 void MainWindowImpl::comboBoxRotatorsReload() {
-	comboBoxRotators->blockSignals(true);
-	
+    RefreshGuard refreshing(this);
+
 	comboBoxRotators->clear();
 	
 	comboBoxRotators->addItem("None");
 	comboBoxRotators->addItems(rotators.getNameList());
-	
-	comboBoxRotators->blockSignals(false);
-	
-	
-	comboBoxAntennaRotator1->blockSignals(true);
-	comboBoxAntennaRotator2->blockSignals(true);	
-	comboBoxAntennaRotator3->blockSignals(true);	
-	comboBoxAntennaRotator4->blockSignals(true);	
-	
+
+
+
+
+
 	comboBoxAntennaRotator1->clear();
 	comboBoxAntennaRotator2->clear();
 	comboBoxAntennaRotator3->clear();
@@ -1342,12 +1312,10 @@ void MainWindowImpl::comboBoxRotatorsReload() {
 	comboBoxAntennaRotator2->addItems(rotators.getNameList());
 	comboBoxAntennaRotator3->addItems(rotators.getNameList());
 	comboBoxAntennaRotator4->addItems(rotators.getNameList());
-	
-	comboBoxAntennaRotator1->blockSignals(false);
-	comboBoxAntennaRotator2->blockSignals(false);
-	comboBoxAntennaRotator3->blockSignals(false);
-	comboBoxAntennaRotator4->blockSignals(false);
-	
+
+
+
+
 	reloadCurrentRotatorProperties();
 }
 
@@ -1370,7 +1338,12 @@ void MainWindowImpl::pushButtonRotatorSavePressed() {
 }
 	
 void MainWindowImpl::pushButtonRotatorDeletePressed() {
-	rotators.deleteRotator(comboBoxRotators->currentIndex()-1);
+	const int id=rotators.getRotatorIndex(comboBoxRotators->currentIndex()-1);
+    if(id<0) return;
+    for(auto &band:bandData) for(int i=0;i<4;++i) if(band.getRotatorIndex(i)==id) {
+        band.setRotatorProperties(i,-1,0,0,0,0); band.setHasRotator(i,false);
+    }
+    rotators.deleteRotator(comboBoxRotators->currentIndex()-1);
 	
 	comboBoxRotatorsReload();
 }
@@ -1509,6 +1482,8 @@ void MainWindowImpl::checkBoxPowerMeterAllBandsClicked(bool state) {
 }
 
 void MainWindowImpl::comboBoxPowerMeterBandChanged(int index) {
+    if(index<0) return;
+    RefreshGuard refreshing(this);
 	spinBoxPowerMeterAddress->setValue(settingsClass.getPowerMeterAddress(index));
 	doubleSpinBoxPowerMeterSWR->setValue(settingsClass.getPowerMeterVSWRAlarm(index));
 	spinBoxPowerMeterRefPower->setValue(settingsClass.getPowerMeterRefPower(index));
@@ -1812,8 +1787,11 @@ void MainWindowImpl::setupConnections() {
 }
 
 void MainWindowImpl::serialPortEventReceieved(char id, QString str) {
+    updateTransferState();
     if (id == EVENT_TYPE_TRANSMISSION_DONE) {
-        QMessageBox::information(this, tr("Information"),"Data has successfully been sent\nto the openASC device",QMessageBox::Ok);
+        const auto message=tr("Settings sent successfully in %1 seconds.").arg(transferTime.elapsed()/1000.0,0,'f',1);
+        statusbar->showMessage(message); addDebugLine(message);
+        QMessageBox::information(this,tr("Transfer complete"),message);
     }
     else if (id == EVENT_TYPE_REV_INFO) {
         QMessageBox::information(this, tr("Information"),str,QMessageBox::Ok);
@@ -1827,26 +1805,33 @@ MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWind
 
 	listExtButtonFunctionsLoad();
 
-    actionNew_2->setIcon(QIcon(QDir::currentPath()+"/new.ico"));
-    actionOpen->setIcon(QIcon(QDir::currentPath()+"/open.ico"));
-    actionSave->setIcon(QIcon(QDir::currentPath()+"/save.ico"));
-    actionQuit->setIcon(QIcon(QDir::currentPath()+"/quit.ico"));
-    actionConnect->setIcon(QIcon(QDir::currentPath()+"/connect.ico"));
-    actionDisconnect->setIcon(QIcon(QDir::currentPath()+"/disconnect.ico"));
-    actionSendSettings->setIcon(QIcon(QDir::currentPath()+"/send.ico"));
-    actionGetFirmwareRev->setIcon(QIcon(QDir::currentPath()+"/get_rev.ico"));
-    actionExitConfMode->setIcon(QIcon(QDir::currentPath()+"/quit.ico"));
+    actionNew_2->setIcon(QIcon(QCoreApplication::applicationDirPath()+"/new.ico"));
+    actionOpen->setIcon(QIcon(QCoreApplication::applicationDirPath()+"/open.ico"));
+    actionSave->setIcon(QIcon(QCoreApplication::applicationDirPath()+"/save.ico"));
+    actionQuit->setIcon(QIcon(QCoreApplication::applicationDirPath()+"/quit.ico"));
+    actionConnect->setIcon(QIcon(QCoreApplication::applicationDirPath()+"/connect.ico"));
+    actionDisconnect->setIcon(QIcon(QCoreApplication::applicationDirPath()+"/disconnect.ico"));
+    actionSendSettings->setIcon(QIcon(QCoreApplication::applicationDirPath()+"/send.ico"));
+    actionGetFirmwareRev->setIcon(QIcon(QCoreApplication::applicationDirPath()+"/get_rev.ico"));
+    actionExitConfMode->setIcon(QIcon(QCoreApplication::applicationDirPath()+"/quit.ico"));
 
 	//! Set the sequencer names, used for saving settings etc */
 	sequencerComputer.setName("SequencerComputer");
 	sequencerRadioSense.setName("SequencerRadioSense");
 	sequencerFootswitch.setName("SequencerFootswitch");
 	
+    actionReadSettings=new QAction(tr("Read settings from box"),this);
+    actionReadSettings->setObjectName("actionReadSettings");
+    menuDevice->insertAction(actionSendSettings,actionReadSettings);
+    connect(actionReadSettings,&QAction::triggered,this,&MainWindowImpl::actionReadSettingsTriggered);
+    connect(actionNew_2,&QAction::triggered,this,[this] { applyDocument(ConfigDocument()); });
+    refreshSerialPorts(comboBoxDevicePort);
+    connect(pushButtonRefreshPorts,&QPushButton::clicked,this,[this] { refreshSerialPorts(comboBoxDevicePort); });
     setupConnections();
 
-	QRegExpValidator *v = new QRegExpValidator(this);
-	QRegExp rx("((1{0,1}[0-9]{0,2}|2[0-4]{1,1}[0-9]{1,1}|25[0-5]{1,1})\\.){3,3}(1{0,1}[0-9]{0,2}|2[0-4]{1,1}[0-9]{1,1}|25[0-5]{1,1})");
-	v->setRegExp(rx);
+	QRegularExpressionValidator *v = new QRegularExpressionValidator(this);
+	QRegularExpression rx("((1{0,1}[0-9]{0,2}|2[0-4]{1,1}[0-9]{1,1}|25[0-5]{1,1})\\.){3,3}(1{0,1}[0-9]{0,2}|2[0-4]{1,1}[0-9]{1,1}|25[0-5]{1,1})");
+	v->setRegularExpression(rx);
 	lineEditEthernetIP->setValidator(v);
 	lineEditEthernetSubmask->setValidator(v);
   lineEditEthernetGateway->setValidator(v);
@@ -1863,8 +1848,6 @@ MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWind
 		bandData[i].setDefaultBandLimits();
 	}
 
-	loadInitialGUIValues();
-
 	comboBoxStatusField->clear();
 	comboBoxStatusField->addItem("None");
 	comboBoxStatusField->addItem("Amplifier On/Off");
@@ -1876,4 +1859,40 @@ MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWind
 	comboBoxStatusField->addItem("Amplifier PTT ON/OFF");
 
     connect(&serialPort,SIGNAL(eventReceieved(char,QString)),this,SLOT(serialPortEventReceieved(char,QString)));
+    connect(&serialPort,&CommClass::stateChanged,this,&MainWindowImpl::updateTransferState);
+    connect(&serialPort,&CommClass::failed,this,[this](const QString &message) {
+        updateTransferState(); addDebugLine(message);
+        QMessageBox::warning(this,tr("Transfer stopped"),message);
+    });
+    connect(&serialPort,&CommClass::progress,this,[this](int done,int total) {
+        if(transferProgress && !readback.isActive()) { transferProgress->setRange(0,total); transferProgress->setValue(done); }
+    });
+    connect(&readback,&SettingsReadback::progress,this,[this](const QString &message) { if(transferProgress) transferProgress->setLabelText(message); });
+    connect(&readback,&SettingsReadback::completed,this,[this] {
+        applyDocument(readback.document()); updateTransferState();
+        const auto message=tr("Settings read in %1 seconds. Review them, then use File > Save to save an INI file.").arg(transferTime.elapsed()/1000.0,0,'f',1);
+        statusbar->showMessage(message); addDebugLine(message);
+    });
+    groupBoxEthernet->setCheckable(false);
+    frameRadioInterface->setMinimumWidth(180);
+    frameBandLimits->setMinimumWidth(190);
+    comboBoxRadioSenseInput->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    comboBoxRadioSenseInput->setMinimumWidth(comboBoxRadioSenseInput->sizeHint().width());
+    comboBoxRadioBaudRate->setMinimumContentsLength(6);
+    comboBoxRadioBaudRate->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    comboBoxDevicePort->setMinimumContentsLength(12);
+    comboBoxDevicePort->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    sliderPollInterval->setMinimum(0);
+    spinBoxCIVAddress->setMinimum(0);
+    spinBoxNetworkAddress->setMaximum(254);
+    spinBoxNetworkNrOfDevices->setMinimum(0);
+    spinBoxPowerMeterRefPower->setMaximum(65535);
+    doubleSpinBoxPowerMeterSWR->setMaximum(655.35);
+    spinBoxPowerMeterUpdateRateText->setMaximum(65535);
+    spinBoxPowerMeterUpdateRateBargraph->setMaximum(65535);
+    for(auto *field:findChildren<QLineEdit*>()) {
+        if(field->objectName().startsWith("lineEditRXAntennaName")) field->setMaxLength(13);
+        if(field->objectName().startsWith("lineEditAntennaName")) field->setMaxLength(10);
+    }
+    loadInitialGUIValues(); updateTransferState();
 }

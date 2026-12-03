@@ -12,6 +12,9 @@ menus, the setup dispatcher and radio/CAT service. Application policy, input
 handling and shutdown now have separate foreground services and integration tests.
 The Qt Controller v2 supports Qt 5/6; it builds with Qt 6.5 and has socket and UI
 regression tests, including DNS lookup and cancellation.
+The Qt 6 Configurator supports repeat programming, serial-port discovery and
+reading stored front-panel settings into its GUI for saving to INI files. See
+[Configurator usage, protocol and builds](docs/CONFIGURATOR.md).
 See [rewrite status](docs/REWRITE_STATUS.md), [wire contract](docs/WMV_PROTOCOL.md),
 [behavior and validation](docs/BEHAVIOR_AND_VALIDATION.md), and
 [requested future features](docs/FUTURE_WORK.md).
@@ -23,7 +26,7 @@ See [rewrite status](docs/REWRITE_STATUS.md), [wire contract](docs/WMV_PROTOCOL.
   outputs, AUX outputs, BCD input, power latch and PS/2 keyboard.
 
 Other firmware and desktop applications are retained as reference, apart from
-`c/openASC_Controller_v2` and compatibility fixes in the legacy Configurator.
+`c/openASC_Controller_v2` and `c/openASC_Configurator`.
 Only the two MCU targets above are supported by the v2 build; other boards need their own adapter
 before using the new bus implementation.
 

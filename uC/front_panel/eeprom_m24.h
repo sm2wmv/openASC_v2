@@ -30,6 +30,8 @@ unsigned char eeprom_m24_write_byte(unsigned int eeprom_address, unsigned char v
 unsigned char eeprom_m24_read_byte(unsigned int eeprom_address);
 
 unsigned char eeprom_m24_write_block(unsigned int start_address, unsigned int length, unsigned char *data);
+/* Preserve unchanged pages and wait for every changed page to finish writing. */
+unsigned char eeprom_m24_update_block(unsigned int start_address, unsigned int length, const unsigned char *data);
 unsigned char eeprom_m24_read_block(unsigned int start_address, unsigned int length, unsigned char *data);
 
 #endif

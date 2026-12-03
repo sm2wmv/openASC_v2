@@ -12,10 +12,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def copy_dependencies(output, qt_bin, compiler_bin, env):
+def copy_dependencies(output, qt_bin, compiler_bin, env, executable="openASC_Controller_v2.exe", extra_bins=()):
     """Follow PE imports, copying non-system DLLs from the matching toolchain."""
-    sources = {p.name.lower(): p for directory in (qt_bin, compiler_bin) for p in directory.glob("*.dll")}
-    pending = [output / "openASC_Controller_v2.exe", *output.rglob("*.dll")]
+    sources = {p.name.lower(): p for directory in (qt_bin, compiler_bin, *extra_bins) for p in directory.glob("*.dll")}
+    pending = [output / executable, *output.rglob("*.dll")]
     checked = set()
     system = Path(os.environ["SystemRoot"]) / "System32"
     while pending:

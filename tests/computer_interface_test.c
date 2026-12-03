@@ -2,12 +2,22 @@
 #include "front_panel/usart.h"
 #include "front_panel/configuration.h"
 #include "front_panel/version.h"
+#include "config_readback.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 static uint8_t input[1024],output[1024],lost,idle,space=63;
 static unsigned in_head,in_tail,out_count,applied,resets,init_resets,clock_sets;
 static uint32_t now;
+static uint8_t healthy=1,chunk_ok=1;
+unsigned char eeprom_is_healthy(void) { return healthy; }
+unsigned char eeprom_read_config_chunk(unsigned char kind,unsigned char index,unsigned int offset,unsigned char count,unsigned char *data)
+{
+    unsigned i;
+    if(!chunk_ok || kind!=CONFIG_RECORD_RX || index || offset!=255 || count!=32) return 0;
+    for(i=0;i<count;++i) data[i]=(uint8_t)(offset+i);
+    return 1;
+}
 uint32_t event_queue_time(void) { return now++; }
 uint8_t usart_receive(uint8_t *b)
 { if(lost) { lost=0; in_tail=in_head; return 2; } if(in_tail==in_head) return 0; *b=input[in_tail++]; return 1; }
@@ -34,11 +44,22 @@ int main(void)
 {
     computer_interface_activate_setup(); computer_interface_init(); assert(computer_interface_is_active());
     frame(0x15,50); frame(4,0);
-    space=19; computer_interface_parse_data(); assert(!applied && !in_tail);
+    space=CONFIG_READ_FRAME_MAX-1; computer_interface_parse_data(); assert(!applied && !in_tail);
     space=63; computer_interface_parse_data(); assert(applied==1 && in_tail==55); reply(0xfa);
     computer_interface_parse_data(); reply(4);
     frame(3,0); computer_interface_parse_data(); assert(output[2]==3 && output[3]==strlen(VERSION));
     assert(!memcmp(output+4,VERSION,strlen(VERSION))); out_count=0;
+    frame(CONFIG_READ_INFO,0); computer_interface_parse_data();
+    assert(output[2]==CONFIG_READ_INFO && output[3]==24 && output[4]==1 && output[5]==32);
+    assert(config_read_crc(output+4,22)==((unsigned)output[26]<<8|output[27])); out_count=0;
+    healthy=0; frame(CONFIG_READ_INFO,0); computer_interface_parse_data(); reply(0xfb); healthy=1;
+    frame(CONFIG_READ_RECORD,5);
+    memcpy(input+in_head-6,(uint8_t[]){CONFIG_RECORD_RX,0,0,255,32},5);
+    computer_interface_parse_data();
+    assert(out_count==CONFIG_READ_FRAME_MAX && output[3]==39 && output[9]==255 && output[10]==0);
+    assert(config_read_crc(output+4,37)==((unsigned)output[41]<<8|output[42])); out_count=0;
+    chunk_ok=0; frame(CONFIG_READ_RECORD,5); computer_interface_parse_data(); reply(0xfb);
+    frame(CONFIG_READ_RECORD,4); computer_interface_parse_data(); reply(0xfb);
     frame(0x10,6); computer_interface_parse_data(); reply(0xfb); assert(!clock_sets);
     frame(0x10,7); computer_interface_parse_data(); reply(0xfa); assert(clock_sets==1);
     frame(0x15,255); for(unsigned i=0;i<5;++i) computer_interface_parse_data(); reply(0xfb); assert(applied==1);

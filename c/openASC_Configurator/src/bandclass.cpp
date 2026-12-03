@@ -3,13 +3,16 @@
 #include "bandclass.h"
 #include "generic.h"
 
-BandClass::BandClass() {
-	for (int i=0;i<4;i++) {
-		hasRotator[i] = false;
-		subMenuType[i] = 0;
-	}
-
-	antennaOutputCombAllowed[15] = true;
+BandClass::BandClass() : bandIndex(0), band_data{}, defaultAntennaIndex(255) {
+    for (int i=0;i<4;++i) {
+        hasRotator[i]=multiband[i]=false; subMenuType[i]=antennaFlags[i]=0;
+        rotatorIndex[i]=-1; rotatorAddress[i]=rotatorSubAddress[i]=rotatorDelay[i]=0;
+        rotatorStartHeading[i]=rotatorDegrees[i]=0;
+        subMenu4SQ[i].directionCount=0; subMenuStack[i].combinationCount=0;
+    }
+    for(int i=0;i<16;++i) antennaOutputCombAllowed[i]=(i==15);
+    for(int &length:antennaOutputStrLength) length=0;
+    setIndex(0); setDefaultBandLimits();
 }
 
 void BandClass::setIndex(int new_index) {
@@ -138,14 +141,14 @@ int BandClass::getFlagStatus(int index) {
 
 
 void BandClass::setAntennaOutputStr(int index, QString str) {
-	if (index < 15) {
+	if (index >= 0 && index < 15) {
 		antennaOutputStr[index] = str;
 		antennaOutputStrLength[index] = str.length();
 	}
 }
 
 QString BandClass::getAntennaOutputStr(int index) {
-	if (index < 15) {
+	if (index >= 0 && index < 15) {
 		return(antennaOutputStr[index]);
 	}
 	else
@@ -413,105 +416,105 @@ int BandClass::getDefaultAntenna() {
 void BandClass::loadSettings(QSettings& settings) {
 	settings.beginGroup(bandName);
 	
-	band_data.high_portion_high_limit = settings.value("BandLimitHighSegHighLimit").toInt();
-	band_data.high_portion_low_limit = settings.value("BandLimitHighSegLowLimit").toInt();
-	band_data.low_portion_high_limit = settings.value("BandLimitLowSegHighLimit").toInt();
-	band_data.low_portion_low_limit = settings.value("BandLimitLowSegLowLimit").toInt();
+	band_data.high_portion_high_limit = settings.value("BandLimitHighSegHighLimit",band_data.high_portion_high_limit).toInt();
+	band_data.high_portion_low_limit = settings.value("BandLimitHighSegLowLimit",band_data.high_portion_low_limit).toInt();
+	band_data.low_portion_high_limit = settings.value("BandLimitLowSegHighLimit",band_data.low_portion_high_limit).toInt();
+	band_data.low_portion_low_limit = settings.value("BandLimitLowSegLowLimit",band_data.low_portion_low_limit).toInt();
 
-	antennaName[0] = settings.value("AntennaName1").toString();
-	antennaName[1] = settings.value("AntennaName2").toString();
-	antennaName[2] = settings.value("AntennaName3").toString();
-	antennaName[3] = settings.value("AntennaName4").toString();
+	antennaName[0] = settings.value("AntennaName1",antennaName[0]).toString();
+	antennaName[1] = settings.value("AntennaName2",antennaName[1]).toString();
+	antennaName[2] = settings.value("AntennaName3",antennaName[2]).toString();
+	antennaName[3] = settings.value("AntennaName4",antennaName[3]).toString();
 
-	antennaFlags[0] = settings.value("AntennaFlags1").toUInt(0);
-	antennaFlags[1] = settings.value("AntennaFlags2").toUInt(0);
-	antennaFlags[2] = settings.value("AntennaFlags3").toUInt(0);
-	antennaFlags[3] = settings.value("AntennaFlags4").toUInt(0);
+	antennaFlags[0] = settings.value("AntennaFlags1",antennaFlags[0]).toUInt(0);
+	antennaFlags[1] = settings.value("AntennaFlags2",antennaFlags[1]).toUInt(0);
+	antennaFlags[2] = settings.value("AntennaFlags3",antennaFlags[2]).toUInt(0);
+	antennaFlags[3] = settings.value("AntennaFlags4",antennaFlags[3]).toUInt(0);
 		
-	subMenuType[0] = settings.value("subMenuTypeAnt1").toUInt(0);
-	subMenuType[1] = settings.value("subMenuTypeAnt2").toUInt(0);
-	subMenuType[2] = settings.value("subMenuTypeAnt3").toUInt(0);
-	subMenuType[3] = settings.value("subMenuTypeAnt4").toUInt(0);
+	subMenuType[0] = settings.value("subMenuTypeAnt1",subMenuType[0]).toUInt(0);
+	subMenuType[1] = settings.value("subMenuTypeAnt2",subMenuType[1]).toUInt(0);
+	subMenuType[2] = settings.value("subMenuTypeAnt3",subMenuType[2]).toUInt(0);
+	subMenuType[3] = settings.value("subMenuTypeAnt4",subMenuType[3]).toUInt(0);
 	
-	defaultAntennaIndex = settings.value("defaultAntennaIndex").toUInt(0);
+	defaultAntennaIndex = settings.value("defaultAntennaIndex",255).toUInt(0);
 	
 
 	int size = settings.beginReadArray("SubMenu");
 
-		for (int i=0;i<size;i++) {
+		for (int i=0;i<qMin(size,4);i++) {
 				settings.setArrayIndex(i);
 
-				subMenu4SQ[i].directionCount = settings.value("subMenu4SQdirectionCount").toUInt(0);
-				subMenu4SQ[i].directionName[0] = settings.value("subMenu4SQdirectionName1").toString();
-				subMenu4SQ[i].directionName[1] = settings.value("subMenu4SQdirectionName2").toString();
-				subMenu4SQ[i].directionName[2] = settings.value("subMenu4SQdirectionName3").toString();
-				subMenu4SQ[i].directionName[3] = settings.value("subMenu4SQdirectionName4").toString();
-				subMenu4SQ[i].directionName[4] = settings.value("subMenu4SQdirectionName5").toString();
-				subMenu4SQ[i].directionName[5] = settings.value("subMenu4SQdirectionName6").toString();
-				subMenu4SQ[i].directionName[6] = settings.value("subMenu4SQdirectionName7").toString();
-				subMenu4SQ[i].directionName[7] = settings.value("subMenu4SQdirectionName8").toString();
-	
-				subMenu4SQ[i].directionOutputStr[0] = settings.value("subMenu4SQdirectionOutputStr1").toString();
-				subMenu4SQ[i].directionOutputStr[1] = settings.value("subMenu4SQdirectionOutputStr2").toString();
-				subMenu4SQ[i].directionOutputStr[2] = settings.value("subMenu4SQdirectionOutputStr3").toString();
-				subMenu4SQ[i].directionOutputStr[3] = settings.value("subMenu4SQdirectionOutputStr4").toString();
-				subMenu4SQ[i].directionOutputStr[4] = settings.value("subMenu4SQdirectionOutputStr5").toString();
-				subMenu4SQ[i].directionOutputStr[5] = settings.value("subMenu4SQdirectionOutputStr6").toString();
-				subMenu4SQ[i].directionOutputStr[6] = settings.value("subMenu4SQdirectionOutputStr7").toString();
-				subMenu4SQ[i].directionOutputStr[7] = settings.value("subMenu4SQdirectionOutputStr8").toString();
-				
-				subMenuStack[i].stackName = settings.value("subMenuStackName").toString();
-				subMenuStack[i].combinationCount = settings.value("subMenuStackCombinationCount").toUInt(0);
+				subMenu4SQ[i].directionCount = settings.value("subMenu4SQdirectionCount",subMenu4SQ[i].directionCount).toUInt(0);
+				subMenu4SQ[i].directionName[0] = settings.value("subMenu4SQdirectionName1",subMenu4SQ[i].directionName[0]).toString();
+				subMenu4SQ[i].directionName[1] = settings.value("subMenu4SQdirectionName2",subMenu4SQ[i].directionName[1]).toString();
+				subMenu4SQ[i].directionName[2] = settings.value("subMenu4SQdirectionName3",subMenu4SQ[i].directionName[2]).toString();
+				subMenu4SQ[i].directionName[3] = settings.value("subMenu4SQdirectionName4",subMenu4SQ[i].directionName[3]).toString();
+				subMenu4SQ[i].directionName[4] = settings.value("subMenu4SQdirectionName5",subMenu4SQ[i].directionName[4]).toString();
+				subMenu4SQ[i].directionName[5] = settings.value("subMenu4SQdirectionName6",subMenu4SQ[i].directionName[5]).toString();
+				subMenu4SQ[i].directionName[6] = settings.value("subMenu4SQdirectionName7",subMenu4SQ[i].directionName[6]).toString();
+				subMenu4SQ[i].directionName[7] = settings.value("subMenu4SQdirectionName8",subMenu4SQ[i].directionName[7]).toString();
 
-				subMenuStack[i].combinationName[0] = settings.value("subMenuStackCombinationName1").toString();
-				subMenuStack[i].combinationName[1] = settings.value("subMenuStackCombinationName2").toString();
-				subMenuStack[i].combinationName[2] = settings.value("subMenuStackCombinationName3").toString();
-				subMenuStack[i].combinationName[3] = settings.value("subMenuStackCombinationName4").toString();
-				subMenuStack[i].combinationName[4] = settings.value("subMenuStackCombinationName5").toString();
-				subMenuStack[i].combinationName[5] = settings.value("subMenuStackCombinationName6").toString();
-	
-				subMenuStack[i].combinationOutputStr[0] = settings.value("subMenuStackCombinationOutputStr1").toString();
-				subMenuStack[i].combinationOutputStr[1] = settings.value("subMenuStackCombinationOutputStr2").toString();
-				subMenuStack[i].combinationOutputStr[2] = settings.value("subMenuStackCombinationOutputStr3").toString();
-				subMenuStack[i].combinationOutputStr[3] = settings.value("subMenuStackCombinationOutputStr4").toString();
-				subMenuStack[i].combinationOutputStr[4] = settings.value("subMenuStackCombinationOutputStr5").toString();
-				subMenuStack[i].combinationOutputStr[5] = settings.value("subMenuStackCombinationOutputStr6").toString();
+				subMenu4SQ[i].directionOutputStr[0] = settings.value("subMenu4SQdirectionOutputStr1",subMenu4SQ[i].directionOutputStr[0]).toString();
+				subMenu4SQ[i].directionOutputStr[1] = settings.value("subMenu4SQdirectionOutputStr2",subMenu4SQ[i].directionOutputStr[1]).toString();
+				subMenu4SQ[i].directionOutputStr[2] = settings.value("subMenu4SQdirectionOutputStr3",subMenu4SQ[i].directionOutputStr[2]).toString();
+				subMenu4SQ[i].directionOutputStr[3] = settings.value("subMenu4SQdirectionOutputStr4",subMenu4SQ[i].directionOutputStr[3]).toString();
+				subMenu4SQ[i].directionOutputStr[4] = settings.value("subMenu4SQdirectionOutputStr5",subMenu4SQ[i].directionOutputStr[4]).toString();
+				subMenu4SQ[i].directionOutputStr[5] = settings.value("subMenu4SQdirectionOutputStr6",subMenu4SQ[i].directionOutputStr[5]).toString();
+				subMenu4SQ[i].directionOutputStr[6] = settings.value("subMenu4SQdirectionOutputStr7",subMenu4SQ[i].directionOutputStr[6]).toString();
+				subMenu4SQ[i].directionOutputStr[7] = settings.value("subMenu4SQdirectionOutputStr8",subMenu4SQ[i].directionOutputStr[7]).toString();
+				
+				subMenuStack[i].stackName = settings.value("subMenuStackName",subMenuStack[i].stackName).toString();
+				subMenuStack[i].combinationCount = settings.value("subMenuStackCombinationCount",subMenuStack[i].combinationCount).toUInt(0);
+
+				subMenuStack[i].combinationName[0] = settings.value("subMenuStackCombinationName1",subMenuStack[i].combinationName[0]).toString();
+				subMenuStack[i].combinationName[1] = settings.value("subMenuStackCombinationName2",subMenuStack[i].combinationName[1]).toString();
+				subMenuStack[i].combinationName[2] = settings.value("subMenuStackCombinationName3",subMenuStack[i].combinationName[2]).toString();
+				subMenuStack[i].combinationName[3] = settings.value("subMenuStackCombinationName4",subMenuStack[i].combinationName[3]).toString();
+				subMenuStack[i].combinationName[4] = settings.value("subMenuStackCombinationName5",subMenuStack[i].combinationName[4]).toString();
+				subMenuStack[i].combinationName[5] = settings.value("subMenuStackCombinationName6",subMenuStack[i].combinationName[5]).toString();
+
+				subMenuStack[i].combinationOutputStr[0] = settings.value("subMenuStackCombinationOutputStr1",subMenuStack[i].combinationOutputStr[0]).toString();
+				subMenuStack[i].combinationOutputStr[1] = settings.value("subMenuStackCombinationOutputStr2",subMenuStack[i].combinationOutputStr[1]).toString();
+				subMenuStack[i].combinationOutputStr[2] = settings.value("subMenuStackCombinationOutputStr3",subMenuStack[i].combinationOutputStr[2]).toString();
+				subMenuStack[i].combinationOutputStr[3] = settings.value("subMenuStackCombinationOutputStr4",subMenuStack[i].combinationOutputStr[3]).toString();
+				subMenuStack[i].combinationOutputStr[4] = settings.value("subMenuStackCombinationOutputStr5",subMenuStack[i].combinationOutputStr[4]).toString();
+				subMenuStack[i].combinationOutputStr[5] = settings.value("subMenuStackCombinationOutputStr6",subMenuStack[i].combinationOutputStr[5]).toString();
 		}
 
 	settings.endArray();
 
-	rotatorIndex[0] = settings.value("RotatorIndex1").toInt();
-	rotatorIndex[1] = settings.value("RotatorIndex2").toInt();
-	rotatorIndex[2] = settings.value("RotatorIndex3").toInt();
-	rotatorIndex[3] = settings.value("RotatorIndex4").toInt();
+	rotatorIndex[0] = settings.value("RotatorIndex1",rotatorIndex[0]).toInt();
+	rotatorIndex[1] = settings.value("RotatorIndex2",rotatorIndex[1]).toInt();
+	rotatorIndex[2] = settings.value("RotatorIndex3",rotatorIndex[2]).toInt();
+	rotatorIndex[3] = settings.value("RotatorIndex4",rotatorIndex[3]).toInt();
 	
-	rotatorAddress[0] = settings.value("RotatorAddress1").toInt();
-	rotatorAddress[1] = settings.value("RotatorAddress2").toInt();
-	rotatorAddress[2] = settings.value("RotatorAddress3").toInt();
-	rotatorAddress[3] = settings.value("RotatorAddress4").toInt();
+	rotatorAddress[0] = settings.value("RotatorAddress1",rotatorAddress[0]).toInt();
+	rotatorAddress[1] = settings.value("RotatorAddress2",rotatorAddress[1]).toInt();
+	rotatorAddress[2] = settings.value("RotatorAddress3",rotatorAddress[2]).toInt();
+	rotatorAddress[3] = settings.value("RotatorAddress4",rotatorAddress[3]).toInt();
 
-	rotatorSubAddress[0] = settings.value("RotatorSubAddress1").toInt();
-	rotatorSubAddress[1] = settings.value("RotatorSubAddress2").toInt();
-	rotatorSubAddress[2] = settings.value("RotatorSubAddress3").toInt();
-	rotatorSubAddress[3] = settings.value("RotatorSubAddress4").toInt();
+	rotatorSubAddress[0] = settings.value("RotatorSubAddress1",rotatorSubAddress[0]).toInt();
+	rotatorSubAddress[1] = settings.value("RotatorSubAddress2",rotatorSubAddress[1]).toInt();
+	rotatorSubAddress[2] = settings.value("RotatorSubAddress3",rotatorSubAddress[2]).toInt();
+	rotatorSubAddress[3] = settings.value("RotatorSubAddress4",rotatorSubAddress[3]).toInt();
 	
-	rotatorStartHeading[0] = settings.value("RotatorStartHeading1").toInt();
-	rotatorStartHeading[1] = settings.value("RotatorStartHeading2").toInt();
-	rotatorStartHeading[2] = settings.value("RotatorStartHeading3").toInt();
-	rotatorStartHeading[3] = settings.value("RotatorStartHeading4").toInt();
+	rotatorStartHeading[0] = settings.value("RotatorStartHeading1",rotatorStartHeading[0]).toInt();
+	rotatorStartHeading[1] = settings.value("RotatorStartHeading2",rotatorStartHeading[1]).toInt();
+	rotatorStartHeading[2] = settings.value("RotatorStartHeading3",rotatorStartHeading[2]).toInt();
+	rotatorStartHeading[3] = settings.value("RotatorStartHeading4",rotatorStartHeading[3]).toInt();
 	
-    rotatorDegrees[0] = settings.value("rotatorDegrees1").toInt();
-    rotatorDegrees[1] = settings.value("rotatorDegrees2").toInt();
-    rotatorDegrees[2] = settings.value("rotatorDegrees3").toInt();
-    rotatorDegrees[3] = settings.value("rotatorDegrees4").toInt();
+    rotatorDegrees[0] = settings.value("rotatorDegrees1",rotatorDegrees[0]).toInt();
+    rotatorDegrees[1] = settings.value("rotatorDegrees2",rotatorDegrees[1]).toInt();
+    rotatorDegrees[2] = settings.value("rotatorDegrees3",rotatorDegrees[2]).toInt();
+    rotatorDegrees[3] = settings.value("rotatorDegrees4",rotatorDegrees[3]).toInt();
 	
-	rotatorDelay[0] = settings.value("RotatorDelay1").toInt();
-	rotatorDelay[1] = settings.value("RotatorDelay2").toInt();
-	rotatorDelay[2] = settings.value("RotatorDelay3").toInt();
-	rotatorDelay[3] = settings.value("RotatorDelay4").toInt();
+	rotatorDelay[0] = settings.value("RotatorDelay1",rotatorDelay[0]).toInt();
+	rotatorDelay[1] = settings.value("RotatorDelay2",rotatorDelay[1]).toInt();
+	rotatorDelay[2] = settings.value("RotatorDelay3",rotatorDelay[2]).toInt();
+	rotatorDelay[3] = settings.value("RotatorDelay4",rotatorDelay[3]).toInt();
 	
     if (settings.contains("BandLockConf")) {
-        bandLockConf = settings.value("BandLockConf").toInt();
+        bandLockConf = settings.value("BandLockConf",bandLockConf).toInt();
     }
     else {
         bandLockConf = (1<<bandIndex);
@@ -531,18 +534,18 @@ void BandClass::loadSettings(QSettings& settings) {
 			
 	size = settings.beginReadArray("AntennaOutputStr");
 	
-	for (int i=0;i<size;i++) {
+	for (int i=0;i<qMin(size,15);i++) {
 		settings.setArrayIndex(i);
 		antennaOutputStr[i] = settings.value("OutputStr").toString();
-		antennaOutputStrLength[i] = settings.value("OutputStrLength").toInt();
+		antennaOutputStrLength[i] = antennaOutputStr[i].length();
 		antennaOutputCombAllowed[i] = settings.value("OutputCombAllowed").toBool();
 	}
 
 	settings.endArray();
 
-	antennaOutputCombAllowed[15] = settings.value("OutputCombAllowedNoAntenna").toBool();
+	antennaOutputCombAllowed[15] = settings.value("OutputCombAllowedNoAntenna",antennaOutputCombAllowed[15]).toBool();
 
-	bandOutputStrHigh = settings.value("BandOutputStrHigh").toString();
+	bandOutputStrHigh = settings.value("BandOutputStrHigh",bandOutputStrHigh).toString();
 	bandOutputStrLow  = settings.value("BandOutputStrLow").toString();
 
 	settings.endGroup();
@@ -596,12 +599,12 @@ void BandClass::sendSettings(CommClass& serialPort) {
 	
 	for (int i=0;i<15;i++) {
 		QByteArray temp = strConvertToOutputStr(antennaOutputStr[i]);
-		int len = temp.count();
+		int len = temp.size();
 		temp.insert(0,CTRL_SET_ANT_DATA_ANT_OUT_STR);
 		temp.insert(1,i);
 		temp.insert(2,len);
 
-		for (int x=0;x<temp.count();x++)
+		for (int x=0;x<temp.size();x++)
 			tx_buff[x] = temp.at(x);
 
 		serialPort.addTXMessage(CTRL_SET_ANT_DATA,3+tx_buff[2],tx_buff);
@@ -667,13 +670,13 @@ void BandClass::sendSettings(CommClass& serialPort) {
 
 				for (int dirIndex=0;dirIndex<8;dirIndex++) {
 						QByteArray temp = strConvertToOutputStr(subMenu4SQ[i].directionOutputStr[dirIndex]);
-						int len = temp.count();
+						int len = temp.size();
 						temp.insert(0,CTRL_SET_ANT_SUB_MENU_OUTPUT_STR);
 						temp.insert(1,i);
 						temp.insert(2,dirIndex);
 						temp.insert(3,len);
 
-						for (int x=0;x<temp.count();x++)
+						for (int x=0;x<temp.size();x++)
 								tx_buff[x] = temp.at(x);
 
 						serialPort.addTXMessage(CTRL_SET_ANT_DATA,tx_buff[3]+4,tx_buff);
@@ -696,13 +699,13 @@ void BandClass::sendSettings(CommClass& serialPort) {
 
 				for (int combIndex=0;combIndex<6;combIndex++) {
 						QByteArray temp = strConvertToOutputStr(subMenuStack[i].combinationOutputStr[combIndex]);
-						int len = temp.count();
+						int len = temp.size();
 						temp.insert(0,CTRL_SET_ANT_SUB_MENU_OUTPUT_STR);
 						temp.insert(1,i);
 						temp.insert(2,combIndex);
 						temp.insert(3,len);
 
-						for (int x=0;x<temp.count();x++)
+						for (int x=0;x<temp.size();x++)
 								tx_buff[x] = temp.at(x);
 
 						serialPort.addTXMessage(CTRL_SET_ANT_DATA,tx_buff[3]+4,tx_buff);
@@ -729,24 +732,24 @@ void BandClass::sendSettings(CommClass& serialPort) {
 	serialPort.addTXMessage(CTRL_SET_BAND_DATA,10,tx_buff);
 		
 	QByteArray temp = strConvertToOutputStr(bandOutputStrHigh);
-	int len = temp.count();
+	int len = temp.size();
 	temp.insert(0,CTRL_SET_BAND_DATA_HIGH_OUT_STR);
 	temp.insert(1,bandIndex);
 	temp.insert(2,len);
 	
-	for (int x=0;x<temp.count();x++)
+	for (int x=0;x<temp.size();x++)
 		tx_buff[x] = temp.at(x);
 	
 	serialPort.addTXMessage(CTRL_SET_BAND_DATA,3+tx_buff[2],tx_buff);
 	
 	temp.clear();
 	temp = strConvertToOutputStr(bandOutputStrLow);
-	len = temp.count();
+	len = temp.size();
 	temp.insert(0,CTRL_SET_BAND_DATA_LOW_OUT_STR);
 	temp.insert(1,bandIndex);
 	temp.insert(2,len);
 
-	for (int x=0;x<temp.count();x++)
+	for (int x=0;x<temp.size();x++)
 		tx_buff[x] = temp.at(x);
 
 	serialPort.addTXMessage(CTRL_SET_BAND_DATA,3+tx_buff[2],tx_buff);	

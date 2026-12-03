@@ -1,32 +1,12 @@
-/***************************************************************************
- *   Copyright (C) 2009 by Mikael Larsmark, SM2WMV   *
- *   mike@sm3wmv.com   *
- *                                                                         *
- *   This program is free software; you can redistribute it and/or modify  *
- *   it under the terms of the GNU General Public License as published by  *
- *   the Free Software Foundation; either version 2 of the License, or     *
- *   (at your option) any later version.                                   *
- *                                                                         *
- *   This program is distributed in the hope that it will be useful,       *
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
- *   GNU General Public License for more details.                          *
- *                                                                         *
- *   You should have received a copy of the GNU General Public License     *
- *   along with this program; if not, write to the                         *
- *   Free Software Foundation, Inc.,                                       *
- *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
- ***************************************************************************/
-
+// SPDX-License-Identifier: GPL-2.0-or-later
 #ifndef COMMCLASS_H
 #define COMMCLASS_H
-
-#include <QMainWindow>
-#include <QThread>
-#include <QLinkedList>
-#include "ui_mainwindow.h"
-
-#include "qextserialport.h"
+#include <QObject>
+#include <QIODevice>
+#include <QSerialPort>
+#include <QQueue>
+#include <QTimer>
+#include <QPointer>
 
 //! The serial acknowledge of the computer communication protocol
 #define COMPUTER_COMM_ACK				0xFA
@@ -100,36 +80,40 @@
 #define EVENT_TYPE_REV_INFO             0
 #define EVENT_TYPE_TRANSMISSION_DONE    1
 
-class CommClass : public QThread {
+// One event-loop owner, one outstanding request. No shared worker queues.
+class CommClass : public QObject {
     Q_OBJECT
-    public:
-        CommClass();
-		int openPort(QString deviceName);
-		int closePort();
-		void receiveMsg();
-		void sendMessage(char *data, int length);
-		void sendMessage(QByteArray& data);
-		void addTXMessage(unsigned char cmd, unsigned char length, unsigned char *data);
-		void addTXMessage(unsigned char cmd, unsigned char data);
-		void checkTXQueue();
-		void stopProcess();
-		void parseRXQueue();
-        bool isOpen();
-        void testEvent(char);
-    private:
-	
-	protected:
-		bool threadActive;
-		QextSerialPort *serialPort;
-		QByteArray receivedMessage;
-		QLinkedList<QByteArray> txQueue;
-		QLinkedList<QByteArray> rxQueue;
-		bool lastMessageAcked;
-		int sent_count;
-		void run();
-
-    signals:
-        void eventReceieved(char,QString);
+public:
+    explicit CommClass(QIODevice *transport=nullptr, QObject *parent=nullptr);
+    ~CommClass() override;
+    int openPort(const QString &name);
+    int closePort();
+    bool isOpen() const;
+    bool isBusy() const { return waiting || !queue.isEmpty(); }
+    QString errorString() const { return error; }
+    void addTXMessage(unsigned char cmd, unsigned char length, const unsigned char *data);
+    void addTXMessage(unsigned char cmd, unsigned char data);
+    QList<QByteArray> pendingFrames() const { return queue; }
+    void cancel();
+    void abort(const QString &message) { fail(message); }
+signals:
+    void eventReceieved(char,QString);
+    void responseReceived(quint8 command, QByteArray payload);
+    void failed(QString message);
+    void stateChanged();
+    void progress(int completed,int total);
+private:
+    QSerialPort port;
+    QPointer<QIODevice> device;
+    QQueue<QByteArray> queue;
+    QByteArray received;
+    QTimer timeout;
+    QString error;
+    bool waiting=false;
+    unsigned generation=0;
+    int completed=0, total=0;
+    void receive();
+    void pump();
+    void fail(const QString &message);
 };
-
 #endif

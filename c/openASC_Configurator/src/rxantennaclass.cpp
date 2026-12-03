@@ -120,12 +120,12 @@ void RXAntennaClass::sendSettings(CommClass& serialPort) {
 	
     for (int i=0;i<12;i++) {
 		QByteArray temp = strConvertToOutputStr(antennaOutputStr[i]);
-		int len = temp.count();
+		int len = temp.size();
 		temp.insert(0,CTRL_SET_RX_ANT_DATA_ANT_OUT_STR);
 		temp.insert(1,i);
 		temp.insert(2,len);
 		
-		for (int x=0;x<temp.count();x++)
+		for (int x=0;x<temp.size();x++)
 			tx_buff[x] = temp.at(x);
 		
 		serialPort.addTXMessage(CTRL_SET_RX_ANT_DATA,3+tx_buff[2],tx_buff);	
@@ -133,12 +133,12 @@ void RXAntennaClass::sendSettings(CommClass& serialPort) {
 	
 	for (int i=0;i<4;i++) {
 		QByteArray temp = strConvertToOutputStr(bandOutputStr[i]);
-		int len = temp.count();
+		int len = temp.size();
 		temp.insert(0,CTRL_SET_RX_ANT_DATA_BAND_OUT_STR);
 		temp.insert(1,i);
 		temp.insert(2,len);
 		
-		for (int x=0;x<temp.count();x++)
+		for (int x=0;x<temp.size();x++)
 			tx_buff[x] = temp.at(x);
 		
 		serialPort.addTXMessage(CTRL_SET_RX_ANT_DATA,3+tx_buff[2],tx_buff);
