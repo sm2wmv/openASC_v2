@@ -168,7 +168,7 @@ void display_handler_show_rx_ant(unsigned char index)
 {
     char text[RX_ANTENNA_NAME_LENGTH + 5];
     unsigned char n;
-    if (!index || index > antenna_ctrl_get_rx_antenna_count() || index > RX_ANT_MAX_COUNT) return;
+    if (!antenna_ctrl_rx_exists(index)) return;
     n = bounded_length(antenna_ctrl_get_rx_antenna_name(index - 1), RX_ANTENNA_NAME_LENGTH);
     memcpy(text, "RX: ", 4);
     memcpy(text + 4, antenna_ctrl_get_rx_antenna_name(index - 1), n);

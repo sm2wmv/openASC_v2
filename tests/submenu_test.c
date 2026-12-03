@@ -62,6 +62,17 @@ int main(void)
     sub_menu_send_data_to_bus(1,0); drain(); assert(tx==2 && receiver==0 && command==0x29);
     inhibit=INHIBIT_NOT_OK_TO_SEND; transmitting=1; n=tx;
     sub_menu_send_data_to_bus(1,0); sub_menu_set_array_dir(0); assert(tx==n);
+    transmitting=0;
+    a->output_str_dir_length[1]=3; memcpy(a->output_str_dir[1],(unsigned char[]){4,255,4},3);
+    s->output_str_comb_length[2]=3; memcpy(s->output_str_comb[2],(unsigned char[]){5,255,5},3);
+    /* Switching focus during the knob delay must not lose the first selection. */
+    status.sub_menu_antenna_index=0; sub_menu_set_current_pos(0,1);
+    status.sub_menu_antenna_index=1; sub_menu_set_current_pos(1,2);
+    sub_menu_activate_all(); drain();
+    assert(output_route_uses(ROUTE_SUBMENU1,4));
+    assert(output_route_uses(ROUTE_SUBMENU2,5) && !output_route_uses(ROUTE_SUBMENU2,0));
+    assert(sub_menu_get_current_pos(0)==1 && sub_menu_get_current_pos(1)==2);
+    n=tx; sub_menu_activate_all(); drain(); assert(tx==n); /* No redundant relay changes. */
     sub_menu_load(0); assert(sub_menu_get_count()==0);
     puts("Submenus: shared storage, zero/invalid counts, wrap, malformed routes, local/remote commands and TX inhibit passed");
     return 0;

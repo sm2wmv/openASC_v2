@@ -39,6 +39,22 @@ int main(void)
     CHECK(!button.pending);
     for(i=0;i<1000;++i) mb_power_tick(&button,0,1);
     CHECK(button.pending);
+    /* A delayed foreground poll must complete a stable press/release, even
+     * when elapsed plus an existing debounce count exceeds AVR UINT_MAX. */
+    for(i=0;i<20;++i) {
+        memset(&button,0,sizeof button);
+        mb_power_tick(&button,0,UINT16_MAX);
+        mb_power_tick(&button,1,1); mb_power_tick(&button,1,(uint16_t)i);
+        mb_power_tick(&button,1,UINT16_MAX);
+        CHECK(button.stable && button.pressed && !button.pending);
+        mb_power_tick(&button,0,1); mb_power_tick(&button,0,(uint16_t)i);
+        mb_power_tick(&button,0,UINT16_MAX);
+        CHECK(!button.stable && !button.pressed && button.pending && !button.waiting);
+    }
+    /* Holding the power button during startup is not a new shutdown press. */
+    memset(&button,0,sizeof button); mb_power_tick(&button,1,UINT16_MAX);
+    mb_power_tick(&button,0,1); mb_power_tick(&button,0,UINT16_MAX);
+    CHECK(!button.pending);
     for(value=0;value<256;++value) {
         ps2_decoder decoder={0}; uint8_t out=0,parity=1;
         CHECK(!ps2_receive_bit(&decoder,0,&out));

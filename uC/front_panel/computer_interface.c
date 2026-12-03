@@ -13,7 +13,7 @@
 #include "../event_queue.h"
 typedef char version_fits_reply[(sizeof VERSION<=16) ? 1 : -1];
 static setup_stream decoder;
-static uint8_t active, pending_action;
+static uint8_t active, reset_pending;
 static void reply(uint8_t command,uint8_t length,const uint8_t *data)
 {
     uint8_t frame[20]={0xfe,0xfe,0,0}, i;
@@ -24,7 +24,7 @@ static void reply(uint8_t command,uint8_t length,const uint8_t *data)
 }
 void computer_interface_init(void)
 {
-    memset(&decoder,0,sizeof decoder); pending_action=0; configuration_reset();
+    memset(&decoder,0,sizeof decoder); reset_pending=0; configuration_reset();
     /* Activation is selected before settings are loaded; retain that choice. */
     if(active) usart_set_cat_mode(0,0);
 }
@@ -33,18 +33,21 @@ void computer_interface_deactivate_setup(void) { active=0; }
 unsigned char computer_interface_is_active(void) { return active; }
 void computer_interface_send_data(void)
 {
-    if(pending_action && usart1_tx_idle()) {
-        uint8_t action=pending_action; pending_action=0;
-        if(action==1) main_enter_bootloader();
-        else forceHardReset();
+    if(reset_pending && usart1_tx_idle()) {
+        reset_pending=0;
+        forceHardReset();
     }
 }
 static void dispatch(void)
 {
     uint8_t ok=0;
     switch(decoder.command) {
-    case 1: case 2:
-        if(!decoder.length) { pending_action=decoder.command; ok=1; }
+    case 1:
+        /* These boards are programmed via ISP. Reject the unsupported legacy
+         * bootloader request instead of jumping to an unverified flash address. */
+        break;
+    case 2:
+        if(!decoder.length) { reset_pending=1; ok=1; }
         break;
     case 3:
         if(!decoder.length) { reply(3,sizeof VERSION-1u,(const uint8_t*)VERSION); return; }
@@ -63,7 +66,7 @@ void computer_interface_parse_data(void)
 {
     uint8_t count=64,byte,result;
     int8_t complete;
-    if(!active || pending_action || usart1_tx_free()<20) return;
+    if(!active || reset_pending || usart1_tx_free()<20) return;
     while(count-- && (result=usart_receive(&byte))!=0) {
         if(result==2) {
             memset(&decoder,0,sizeof decoder); configuration_reset(); reply(0xfb,0,0); return;

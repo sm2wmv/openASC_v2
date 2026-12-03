@@ -93,7 +93,9 @@ void sub_menu_deactivate_all(void)
 void sub_menu_activate_all(void)
 {
     unsigned char i;
-    for (i = 0; i < 4; ++i) sub_menu_send_data_to_bus(i, 0);
+    /* Knob focus can move to another antenna before its deferred commit.
+     * Apply each selected position; the route worker coalesces unchanged data. */
+    for (i = 0; i < 4; ++i) sub_menu_send_data_to_bus(i, selected[i]);
 }
 static void set_first(unsigned char type, unsigned char pos)
 {
