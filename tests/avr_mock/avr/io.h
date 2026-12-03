@@ -1,0 +1,7 @@
+#ifndef TEST_AVR_IO_H
+#define TEST_AVR_IO_H
+#include <stdint.h>
+extern uint8_t UCSR2A, UCSR2B, UCSR2C, UDR2, UBRR2H, UBRR2L, TCNT2, TIFR2;
+enum { RXCIE2=7, TXCIE2=6, UDRIE2=5, RXEN2=4, TXEN2=3,
+       TXC2=6, FE2=4, DOR2=3, UPE2=2, UCSZ21=2, UCSZ20=1, OCF2A=1 };
+#endif

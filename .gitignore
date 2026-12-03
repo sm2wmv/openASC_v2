@@ -1,0 +1,10 @@
+/build/
+*.o
+*.elf
+*.hex
+*.eep
+*.map
+*.lst
+*.lss
+*.d
+__pycache__/

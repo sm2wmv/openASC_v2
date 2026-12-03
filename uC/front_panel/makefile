@@ -75,7 +75,7 @@ BUS_RX_QUEUE_SIZE = 8
 BUS_TX_QUEUE_SIZE = 12
 
 # WMW bus sources
-WMV_BUS_SRC = bus.c bus_usart.c bus_ping.c
+WMV_BUS_SRC = bus.c bus_usart.c bus_ping.c protocol.c
 
 # Global sources
 GLOBAL_SRC =  i2c.c delay.c queue.c internal_comm.c event_queue.c
@@ -84,7 +84,7 @@ GLOBAL_SRC =  i2c.c delay.c queue.c internal_comm.c event_queue.c
 #BOARD_SRC =
 
 # Local sources
-LOCAL_SRC = $(TARGET).c init.c usart.c ks0108.c glcd.c fonts.c \
+LOCAL_SRC = $(TARGET).c bus_service.c init.c usart.c ks0108.c glcd.c fonts.c \
 	    radio_interface.c sequencer.c led_control.c interrupt_handler.c \
 	    eeprom.c ds1307.c computer_interface.c antenna_ctrl.c band_ctrl.c \
 	    eeprom_m24.c menu.c rotary_encoder.c event_handler.c \

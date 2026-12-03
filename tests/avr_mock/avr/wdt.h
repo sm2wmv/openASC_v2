@@ -1,0 +1,1 @@
+/* Host reference tests do not use the watchdog. */
