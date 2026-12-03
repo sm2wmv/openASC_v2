@@ -1,0 +1,69 @@
+# WMV compatibility contract
+
+The executable implementation in original commit `f37df21` is the compatibility
+reference. Some original comments disagree with its actual encoder and parser.
+
+`FE FE FROM TO SUM FLAGS COMMAND LENGTH DATA... FD`
+
+* UART: 57600 baud, 8 data bits, no parity, one stop bit.
+* FROM is nonzero; TO=0 is broadcast. Payload is 0–15 bytes; frame is 9–24 bytes.
+* SUM is FROM + TO + FLAGS + COMMAND + LENGTH + all payload bytes, modulo 256.
+* FE/FD inside data are ordinary bytes. No escaping, CRC or new identifiers.
+* Flag bit 0 requests an ACK for a unicast. Broadcasts never request/generate ACK.
+* SYNC=01, broadcast, flags=0, one nonzero device-count byte.
+* ACK=FA, unicast, flags=0, zero payload. NACK=FB, unicast, one error byte;
+  error 0 means checksum failure. PING=02 begins with a device-type byte.
+* ACK confirms acceptance into the receive queue, not successful actuation.
+* Existing application command numbers and data encodings remain unchanged.
+
+Timer2 uses the original OCR2A=30, prescaler 64. At 14.7456 MHz this is
+134.548611 microseconds per tick. The legacy "130 us" comment is approximate.
+Address A starts a frame at reference counters `[4*A+1, 4*A+3)`. A count N gives
+`4*N+1` ticks in a cycle, including the legacy wrap tick. A frame extends beyond
+its start slot; bus occupancy prevents another local transmission until it ends.
+
+The slot counter and hardware timer rephase at the SYNC payload byte, as in old
+firmware. A valid checksum and final FD are required before authorizing traffic
+or changing the slot count. A damaged candidate can therefore rephase timing but
+cannot grant permission to transmit. The master's own RX echo is required.
+Configure exactly one master and addresses below its device count.
+
+Retransmission waits five cycle wraparounds, with eight total attempts. Replies
+have priority over ordinary TX; master SYNC has priority over both. Five idle
+ticks abandon a partial receive. The SYNC watchdog expires after 6000 groups of
+eight ticks. An incomplete physical TX is aborted after 100 ticks. SYNC loss
+discards pending work; it does not replay stale relay requests on reconnection.
+
+The protocol has no transaction ID. An old ACK from the same peer cannot be
+distinguished from a new one, and a retransmitted request may be delivered twice.
+Applications must use idempotent output commands. These limitations cannot be
+removed while preserving the original wire format.
+
+## Implementation boundaries
+
+`protocol.c` owns framing, queues, scheduling and retries. It contains no register
+access, allocation, waits or application callbacks. All access to an instance is
+serialized by its adapter. Queues have fixed compile-time capacities.
+
+`bus_usart.c` owns USART2 and timer2 interrupts on the ATmega2560. TX uses the
+data-register-empty interrupt; only final transmit-complete releases the frame.
+RX remains enabled for echo. There is no invented RS485 direction pin.
+
+`bus.c` adapts the legacy API, saves/restores interrupt state and reports faults
+in foreground context through `front_panel/bus_service.c`. A rejected critical
+relay command latches an inhibit until reinitialization: silently ignoring a
+failed enqueue would let application and physical output states diverge.
+
+`bus_ping.c` tracks bounded device addresses, initialized status snapshots,
+individual timeout reports and reusable mainbox entries.
+
+## Validation
+
+The host suite covers all 16 payload lengths with every repeated byte value,
+including FE and FD; queue pressure; wrong/unsolicited ACKs; NACKs and retry
+exhaustion; broadcasts; partial/invalid frames; UART errors; SYNC validation,
+timeout and physical TX abort. Deterministic random streams exercise parser
+bounds. The AVR register model checks the actual adapter source. The original
+firmware comparison checks encoded bytes, accepted payloads and slot counters.
+Assertion totals include repeated byte/tick comparisons, not independent test
+scenarios. These tests are not a silicon or electrical simulation.

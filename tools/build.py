@@ -1,0 +1,73 @@
+"""Reproducible AVR builds. Never programs hardware. Python standard library only."""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+FRONT = "main init usart ks0108 glcd fonts radio_interface sequencer led_control interrupt_handler eeprom ds1307 computer_interface antenna_ctrl band_ctrl eeprom_m24 menu rotary_encoder event_handler remote_control sub_menu powermeter errors display_handler ethernet bus_service".split()
+
+
+def compiler_path(explicit):
+    candidates = [explicit, os.environ.get("AVR_CC"), shutil.which("avr-gcc"),
+                  "C:/WinAVR-20100110/bin/avr-gcc.exe"]
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return Path(candidate)
+    raise SystemExit("AVR compiler missing: set AVR_CC or pass --compiler")
+
+
+def build(board, compiler):
+    out = ROOT / "build" / board
+    out.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    env["PATH"] = str(compiler.parent) + os.pathsep + env.get("PATH", "")
+    if board == "front_panel":
+        mcu = "atmega2560"
+        sources = ["front_panel/" + name for name in FRONT]
+        sources += "i2c delay queue internal_comm event_queue wmv_bus/bus wmv_bus/bus_usart wmv_bus/bus_ping wmv_bus/protocol".split()
+        definitions = "DEVICE_TYPE_MAIN_FRONT_UNIT BUS_BASE_ADDR=0 BUS_RX_QUEUE_SIZE=8 BUS_TX_QUEUE_SIZE=12 EVENT_LIST_SIZE=7 INTERNAL_COMM_TX_QUEUE_SIZE=14 INTERNAL_COMM_RX_QUEUE_SIZE=7".split()
+    else:
+        mcu = "atmega128"
+        sources = "motherboard/main motherboard/init motherboard/usart delay internal_comm comm_interface queue".split()
+        definitions = "DEVICE_TYPE_MAIN_MOTHERBOARD_UNIT COMM_UART_INTERFACE1 INTERNAL_COMM_TX_QUEUE_SIZE=15 INTERNAL_COMM_RX_QUEUE_SIZE=15 COMM_INTERFACE_TX_QUEUE_SIZE=20 COMM_INTERFACE_RX_QUEUE_SIZE=20".split()
+    flags = ["-mmcu=" + mcu, "-std=gnu99", "-fgnu89-inline", "-fcommon", "-Os", "-g",
+             "-funsigned-char", "-funsigned-bitfields", "-fpack-struct", "-fshort-enums",
+             "-ffunction-sections", "-fdata-sections", "-Wall", "-Wextra", "-Wstrict-prototypes",
+             "-Wno-deprecated-declarations", "-D__AVR_LIBC_DEPRECATED_ENABLE__", "-D__PROG_TYPES_COMPAT__",
+             "-I", str(ROOT / "uC"), "-I", str(ROOT / "uC" / board)]
+    flags += ["-D" + definition for definition in definitions]
+    objects = []
+    log_path = out / "build.log"
+    with log_path.open("w", encoding="utf-8") as log:
+        def run(args):
+            result = subprocess.run([str(a) for a in args], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            text = result.stdout.decode("utf-8", errors="replace")
+            log.write(text)
+            log.flush()
+            if result.returncode:
+                print(text[-6000:])
+                raise SystemExit(f"Build failed; details: {log_path}")
+            return text
+        for source in sources:
+            obj = out / (source.replace("/", "_") + ".o")
+            run([compiler, *flags, "-c", ROOT / "uC" / (source + ".c"), "-o", obj])
+            objects.append(obj)
+        elf = out / (board + ".elf")
+        run([compiler, "-mmcu=" + mcu, *objects, "-Wl,--gc-sections,-Map=" + str(out / (board + ".map")), "-lm", "-o", elf])
+        suffix = compiler.suffix
+        run([compiler.with_name("avr-objcopy" + suffix), "-O", "ihex", "-R", ".eeprom", elf, elf.with_suffix(".hex")])
+        print(run([compiler.with_name("avr-size" + suffix), "-C", "--mcu=" + mcu, elf]).strip())
+    print(f"{board}: built; diagnostics in {log_path}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("board", choices=["front_panel", "motherboard", "all"], default="all", nargs="?")
+    parser.add_argument("--compiler")
+    args = parser.parse_args()
+    compiler = compiler_path(args.compiler)
+    for board in (["front_panel", "motherboard"] if args.board == "all" else [args.board]):
+        build(board, compiler)

@@ -1,0 +1,43 @@
+"""Compile and execute production C on the host. No third-party Python packages."""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+ROOT = Path(__file__).resolve().parents[1]
+LEGACY_COMMIT = "f37df21"
+
+
+def run_suite(compiler, name, sources, extra=()):
+    out = ROOT / "build" / "tests"
+    out.mkdir(parents=True, exist_ok=True)
+    exe = out / (name + (".exe" if os.name == "nt" else ""))
+    env = dict(os.environ)
+    env["PATH"] = str(Path(compiler).parent) + os.pathsep + env.get("PATH", "")
+    subprocess.run([compiler, "-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O2", "-g",
+                    "-I", str(ROOT / "uC"), *extra,
+                    *[str(ROOT / s) for s in sources], "-o", str(exe)], env=env, check=True)
+    subprocess.run([str(exe)], env=env, check=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compiler", default=os.environ.get("CC") or shutil.which("gcc") or "C:/Qt/Tools/mingw1120_64/bin/gcc.exe")
+    args = parser.parse_args()
+    run_suite(args.compiler, "protocol", ["uC/wmv_bus/protocol.c", "tests/protocol_test.c"])
+    run_suite(args.compiler, "presence", ["uC/wmv_bus/bus_ping.c", "tests/presence_test.c"])
+    mock = ["-I", str(ROOT / "tests/avr_mock")]
+    run_suite(args.compiler, "avr-adapter", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_usart.c", "tests/avr_adapter_test.c"], [*mock, "-DDEVICE_TYPE_MAIN_FRONT_UNIT"])
+    reference = ROOT / "build/reference"
+    for path in ["wmv_bus/bus.c", "wmv_bus/bus.h", "wmv_bus/bus_commands.h", "wmv_bus/bus_ping.h", "wmv_bus/bus_usart.h", "wmv_bus/global.h", "queue.c", "queue.h", "global.h"]:
+        target = reference / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(subprocess.check_output(["git", "show", f"{LEGACY_COMMIT}:uC/{path}"], cwd=ROOT))
+    # Legacy code has intentional GNU extensions and warnings. Only this oracle
+    # translation unit is compiled without the new code's warning policy.
+    obj = ROOT / "build/tests/legacy.o"
+    env = dict(os.environ)
+    env["PATH"] = str(Path(args.compiler).parent) + os.pathsep + env.get("PATH", "")
+    subprocess.run([args.compiler, "-std=gnu99", "-fgnu89-inline", "-w", "-O2", *mock,
+                    "-I", str(reference), "-I", str(ROOT / "uC"), "-c", str(ROOT / "tests/legacy_test.c"), "-o", str(obj)], env=env, check=True)
+    run_suite(args.compiler, "legacy", ["uC/wmv_bus/protocol.c", "build/reference/queue.c"], ["-Wno-error", str(obj)])

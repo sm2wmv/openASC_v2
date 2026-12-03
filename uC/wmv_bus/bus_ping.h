@@ -9,6 +9,7 @@
 
 #ifndef _BUS_PING_H_
 #define _BUS_PING_H_
+#include <stdint.h>
 
 //! The timeout for the bus ping. After this time has passed a device is considered "dead", this time is counted in 100 ms, so 300 means 30 000ms (30 seconds)
 #define BUS_PING_TIMEOUT_LIMIT	300
