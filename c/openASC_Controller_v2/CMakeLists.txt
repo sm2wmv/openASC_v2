@@ -11,19 +11,29 @@ add_library(controller_ui STATIC
     src/mainwindowimpl.cpp src/mainwindowimpl.h src/generic.cpp
     src/rotatordialog.cpp src/rotatordialog.h src/settingsdialog.cpp src/settingsdialog.h
     src/terminaldialog.cpp src/terminaldialog.h src/tcpclass.cpp src/tcpclass.h
+    src/hostsocket.cpp src/hostsocket.h
     src/keypad.cpp src/keypad.h src/powermeterdialog.cpp src/powermeterdialog.h
     src/wmvbusclient.cpp src/wmvbusclient.h)
 target_include_directories(controller_ui PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/controller_ui_autogen/include")
 target_link_libraries(controller_ui PUBLIC Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network)
 enable_testing()
-add_executable(tcp_tests tests/tcp_test.cpp src/tcpclass.cpp src/tcpclass.h src/wmvbusclient.cpp)
+add_executable(tcp_tests tests/tcp_test.cpp src/tcpclass.cpp src/tcpclass.h src/wmvbusclient.cpp src/hostsocket.cpp src/hostsocket.h)
 target_include_directories(tcp_tests PRIVATE src)
 target_link_libraries(tcp_tests PRIVATE Qt${QT_VERSION_MAJOR}::Network Qt${QT_VERSION_MAJOR}::Test)
 add_test(NAME controller_tcp COMMAND tcp_tests)
 
-add_executable(openASC_Controller_v2 src/main.cpp)
+add_executable(openASC_Controller_v2 WIN32 src/main.cpp)
 target_link_libraries(openASC_Controller_v2 PRIVATE controller_ui)
 add_executable(controller_ui_tests tests/ui_test.cpp)
 target_link_libraries(controller_ui_tests PRIVATE controller_ui Qt${QT_VERSION_MAJOR}::Test)
 add_test(NAME controller_ui COMMAND controller_ui_tests)
 set_tests_properties(controller_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+set_tests_properties(controller_tcp PROPERTIES TIMEOUT 45)
+foreach(runtime_target openASC_Controller_v2 controller_ui_tests)
+    foreach(asset_directory leds maps)
+        add_custom_command(TARGET ${runtime_target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${CMAKE_CURRENT_SOURCE_DIR}/bin/${asset_directory}"
+                "$<TARGET_FILE_DIR:${runtime_target}>/${asset_directory}")
+    endforeach()
+endforeach()

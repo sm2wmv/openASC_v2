@@ -41,6 +41,9 @@ void sequencer_load_eeprom(void)
 {
     eeprom_get_ptt_data(&configuration);
     memset(&engine, 0, sizeof engine); applied = 0;
+    /* Establish the configured idle polarity before accepting any PTT input. */
+    if(configuration.ptt_input & (1u<<PTT_INPUT_INHIBIT_POLARITY)) radio_inhibit_low();
+    else radio_inhibit_high();
 }
 struct_ptt *sequencer_get_ptt_ptr(void) { return &configuration; }
 unsigned char sequencer_get_ptt_active(void)
@@ -48,6 +51,7 @@ unsigned char sequencer_get_ptt_active(void)
 unsigned char sequencer_ptt_active(void) { return sequencer_get_ptt_active(); }
 void sequencer_footsw_pressed(void) { input(PTT_ACTIVE_FOOTSWITCH,1); }
 void sequencer_footsw_released(void) { input(PTT_ACTIVE_FOOTSWITCH,0); }
+void sequencer_remote_ptt(unsigned char pressed) { input(PTT_ACTIVE_REMOTE,pressed!=0); }
 void sequencer_computer_rts_activated(void) { input(PTT_ACTIVE_COMPUTER_RTS,1); }
 void sequencer_computer_rts_deactivated(void) { input(PTT_ACTIVE_COMPUTER_RTS,0); }
 /* These inputs were never implemented in the legacy firmware. Preserve that

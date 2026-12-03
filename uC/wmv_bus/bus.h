@@ -43,6 +43,7 @@ void bus_set_device_count(uint8_t count);
 uint8_t bus_get_device_count(void);
 uint8_t bus_allowed_to_send(void);
 uint8_t bus_tx_available(void);
+uint8_t bus_tx_idle(void);
 bus_result bus_add_tx_message(uint8_t from, uint8_t to, uint8_t flags, uint8_t command, uint8_t length, const uint8_t *data);
 bus_result bus_add_rx_message(uint8_t from, uint8_t to, uint8_t flags, uint8_t command, uint8_t length, const uint8_t *data);
 uint8_t bus_check_rx_status(BUS_MESSAGE *message);

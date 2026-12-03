@@ -3,8 +3,7 @@
 #define TCPCLASS_H
 #include <QObject>
 #include <QQueue>
-#include <QTcpSocket>
-#include <QTimer>
+#include "hostsocket.h"
 #include "tcpframing.h"
 
 class TCPClass : public QObject {
@@ -25,10 +24,11 @@ public:
     bool transmitMsg();
 signals:
     void protocolError(const QString &message);
+    void connectionStatusChanged(const QString &message);
+    void connectionError(const QString &message);
 private:
     void clearQueues();
-    QTcpSocket *client;
-    QTimer connectTimeout;
+    HostSocket *client;
     TCPFrameDecoder decoder;
     QQueue<QByteArray> txQueue, rxQueue;
 };

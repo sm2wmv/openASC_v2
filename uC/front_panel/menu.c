@@ -112,7 +112,9 @@ void menu_show(unsigned char pos)
             char band[5]; memcpy_P(band,bands[status.amp_band<=BAND_MAX ? status.amp_band : 0],5);
             snprintf_P(text,sizeof text,PSTR("Band: %s / %u"),band,status.amp_segment); line(3,text);
         }
-        snprintf_P(text,sizeof text,PSTR("Antenna: %u"),status.amp_antenna_comb); line(4,text); break;
+        if(status.amp_antenna_known) { snprintf_P(text,sizeof text,PSTR("Antenna: %u"),status.amp_antenna_comb); line(4,text); }
+        else line_P(4,PSTR("Antenna: Not reported"));
+        break;
     case MENU_POS_SHOW_ERRORS:
         n=error_count();
         if(!n) { line_P(0,PSTR("No errors")); break; }

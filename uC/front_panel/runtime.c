@@ -1,167 +1,96 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-#include <stdio.h>
-#include <stdlib.h>
-#include <avr/io.h>
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Accumulate elapsed time once. Slow peripherals never cause an unbounded
+ * millisecond-by-millisecond catch-up loop or wrap an overdue work counter.
+ */
 #include <avr/interrupt.h>
-#include <string.h>
-#include <avr/wdt.h>
-#include "main.h"
-#include "board.h"
-#include "usart.h"
-#include "init.h"
-#include "glcd.h"
-#include "ks0108.h"
-#include "led_control.h"
-#include "../delay.h"
-#include "../i2c.h"
-#include "../global.h"
-#include "../event_queue.h"
-#include "interrupt_handler.h"
-#include "eeprom.h"
-#include "ds1307.h"
-#include "computer_interface.h"
-#include "antenna_ctrl.h"
-#include "eeprom_m24.h"
-#include "radio_interface.h"
-#include "menu.h"
-#include "rotary_encoder.h"
-#include "event_handler.h"
-#include "powermeter.h"
-#include "errors.h"
-#include "display_handler.h"
-#include "remote_control.h"
-#include "ethernet.h"
-#include "../remote_commands.h"
-#include "../wmv_bus/bus.h"
-#include "../wmv_bus/bus_ping.h"
-#include "../wmv_bus/bus_commands.h"
-#include "../internal_comm.h"
-#include "../internal_comm_commands.h"
+#include <avr/io.h>
 #include "runtime.h"
+#include "main.h"
+#include "usart.h"
+#include "antenna_ctrl.h"
+#include "radio_interface.h"
+#include "computer_interface.h"
+#include "display_handler.h"
+#include "led_control.h"
 #include "../atomic.h"
+#include "../event_queue.h"
+#include "../internal_comm.h"
+#include "../wmv_bus/bus_ping.h"
+#include "../millisecond_clock.h"
 extern unsigned int main_flags;
 front_runtime_state runtime;
 static volatile uint16_t pending_ticks;
-static void advance_one_tick(void)
+static uint16_t display_phase,blink_phase,rotate_phase,ping_phase,second_phase;
+static uint16_t saturated_add(uint16_t value,uint16_t delta)
+{ return delta>UINT16_MAX-value ? UINT16_MAX : value+delta; }
+static uint16_t periods(uint16_t *phase,uint16_t elapsed,uint16_t interval)
 {
-    event_queue_advance(1);
-
-
-	if (runtime.counter_poll_rotary_encoder >= INTERVAL_POLL_ROTARY_ENCODER) {
-		main_flags |= (1<<FLAG_POLL_PULSE_SENSOR);
-		
-		runtime.counter_poll_rotary_encoder = 0;
-	}
-
-	if (runtime.counter_poll_buttons == INTERVAL_POLL_BUTTONS) {
-		main_flags |= (1<<FLAG_POLL_BUTTONS);
-	
-		runtime.counter_poll_buttons = 0;
-	}
-	
-	if (runtime.counter_poll_ext_devices == INTERVAL_POLL_EXT_DEVICES) {
-		main_flags |= (1<<FLAG_POLL_EXT_DEVICES);
-		runtime.counter_poll_ext_devices = 0;
-	}
-	
-	if (status.function_status & (1u << FUNC_STATUS_MENU_ACTIVE))
-        runtime.counter_screensaver_timeout = 0;
-	else if (!display_handler_screensaver_mode()) {
-		if (runtime.counter_screensaver_timeout >= DISPLAY_SCREENSAVER_TIMEOUT) {
-			display_handler_enable_screensaver();
-
-			display_handler_set_backlight(DISPLAY_SCREENSAVER_DEF_CONTRAST);
-			
-			runtime.counter_screensaver_timeout = 0;
-		}
-	}
-	
-	runtime.counter_last_pulse_event++;
-	runtime.counter_poll_rotary_encoder++;
-	runtime.counter_poll_buttons++;
-	runtime.counter_poll_ext_devices++;	
-  runtime.counter_critical_cmd_check++;
-  runtime.counter_powermeter_update_bargraph++;  
-  runtime.counter_powermeter_update_text++;
-	
-	if ((runtime.counter_ms % 1000) == 0)
-		runtime.counter_screensaver_timeout++;
-	
-	runtime.counter_ping_interval++;
-	runtime.counter_ms++;
-    if ((runtime.counter_ms % DISPLAY_HANDLER_TICK_INTERVAL) == 0) runtime.display_due = 1;
-
-
-
-	
-	//This will blink the NEW BAND LED, if the new band is not the same as the old one
-	if ((runtime.counter_ms % 250) == 0) {
-		main_flags |= (1<<FLAG_BLINK_BAND_LED);
-	}
-	
-	//Update every 500 ms
-	if ((runtime.counter_ms % 500) == 0) {
-
-    if (status.function_status & (1<<FUNC_STATUS_SELECT_ANT_ROTATE)) {
-			if (main_flags & (1<<FLAG_LAST_ANTENNA_BLINK)) {
-				main_flags &= ~(1<<FLAG_LAST_ANTENNA_BLINK);
-				
-				for (unsigned char i=0;i<4;i++)
-					if (antenna_ctrl_get_rotatable() & (1<<i))
-						led_set_tx_ant(i+1,LED_STATE_ON);
-			}
-			else {
-				for (unsigned char i=0;i<4;i++)
-					if (antenna_ctrl_get_rotatable() & (1<<i))
-						led_set_tx_ant(i+1,LED_STATE_OFF);
-				
-				main_flags |= (1<<FLAG_LAST_ANTENNA_BLINK);
-			}
-		}
-	}
-	
-	if (runtime.counter_last_pulse_event > PULSE_SENSOR_RX_ANT_CHANGE_LIMIT) {
-		if (main_flags & (1<<FLAG_CHANGE_RX_ANT))
-			main_flags |= (1<<FLAG_PROCESS_RX_ANT_CHANGE);
-	}
-	
-	if (runtime.counter_last_pulse_event > PULSE_SENSOR_SUBMENU_CHANGE_LIMIT) {
-		if (main_flags & (1<<FLAG_CHANGE_SUBMENU))
-			main_flags |= (1<<FLAG_PROCESS_SUBMENU_CHANGE);
-	}
-	
-	if (runtime_settings.band_change_mode == BAND_CHANGE_MODE_AUTO) {
-    if (!radio_get_ptt_status()) {
-      if (runtime.counter_poll_radio >= (radio_interface_get_poll_interval() ? radio_interface_get_poll_interval() * 10u : 1000u)) {
-        main_flags |= (1<<FLAG_POLL_RADIO);
-        
-        runtime.counter_poll_radio = 0;
-      }
-			
-      runtime.counter_poll_radio++;
+    uint32_t total=(uint32_t)*phase+elapsed;
+    *phase=total%interval;
+    return total/interval;
+}
+void front_runtime_advance(uint16_t elapsed)
+{
+    uint16_t phase,seconds,rotations;
+    if(!elapsed) return;
+    event_queue_advance(elapsed);
+    runtime.counter_ms+=elapsed;
+    if(computer_interface_is_active()) return;
+    phase=runtime.counter_poll_buttons;
+    if(periods(&phase,elapsed,INTERVAL_POLL_BUTTONS)) main_flags|=1u<<FLAG_POLL_BUTTONS;
+    runtime.counter_poll_buttons=(uint8_t)phase;
+    phase=runtime.counter_poll_ext_devices;
+    if(periods(&phase,elapsed,INTERVAL_POLL_EXT_DEVICES)) main_flags|=1u<<FLAG_POLL_EXT_DEVICES;
+    runtime.counter_poll_ext_devices=(uint8_t)phase;
+    runtime.counter_last_pulse_event=saturated_add(runtime.counter_last_pulse_event,elapsed);
+    runtime.counter_ping_interval=saturated_add(runtime.counter_ping_interval,elapsed);
+    runtime.counter_powermeter_update_bargraph=saturated_add(runtime.counter_powermeter_update_bargraph,elapsed);
+    runtime.counter_powermeter_update_text=saturated_add(runtime.counter_powermeter_update_text,elapsed);
+    phase=saturated_add(runtime.counter_critical_cmd_check,elapsed);
+    runtime.counter_critical_cmd_check=phase>255 ? 255 : (uint8_t)phase;
+    if(periods(&display_phase,elapsed,DISPLAY_HANDLER_TICK_INTERVAL)) runtime.display_due=1;
+    if(periods(&blink_phase,elapsed,250)) main_flags|=1u<<FLAG_BLINK_BAND_LED;
+    rotations=periods(&rotate_phase,elapsed,500);
+    if(rotations && (status.function_status&(1u<<FUNC_STATUS_SELECT_ANT_ROTATE))) {
+        uint8_t i;
+        if(rotations&1u) main_flags^=1u<<FLAG_LAST_ANTENNA_BLINK;
+        for(i=0;i<4;++i) if(antenna_ctrl_get_rotatable()&(1u<<i))
+            led_set_tx_ant(i+1u,(main_flags&(1u<<FLAG_LAST_ANTENNA_BLINK)) ? LED_STATE_OFF : LED_STATE_ON);
     }
-	}
-	
-
-	
-  if ((runtime.counter_ms % 100) == 0)
-    bus_ping_tick();
-
+    seconds=periods(&second_phase,elapsed,1000);
+    if(status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE)) runtime.counter_screensaver_timeout=0;
+    else if(!display_handler_screensaver_mode()) {
+        runtime.counter_screensaver_timeout=saturated_add(runtime.counter_screensaver_timeout,seconds);
+        if(runtime.counter_screensaver_timeout>=DISPLAY_SCREENSAVER_TIMEOUT) {
+            display_handler_enable_screensaver();
+            display_handler_set_backlight(DISPLAY_SCREENSAVER_DEF_CONTRAST);
+            runtime.counter_screensaver_timeout=0;
+        }
+    }
+    if(runtime.counter_last_pulse_event>PULSE_SENSOR_RX_ANT_CHANGE_LIMIT && (main_flags&(1u<<FLAG_CHANGE_RX_ANT)))
+        main_flags|=1u<<FLAG_PROCESS_RX_ANT_CHANGE;
+    if(runtime.counter_last_pulse_event>PULSE_SENSOR_SUBMENU_CHANGE_LIMIT && (main_flags&(1u<<FLAG_CHANGE_SUBMENU)))
+        main_flags|=1u<<FLAG_PROCESS_SUBMENU_CHANGE;
+    if(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && !radio_get_ptt_status()) {
+        uint16_t interval=(uint16_t)radio_interface_get_poll_interval()*10u;
+        if(!interval) interval=1000;
+        if(periods(&runtime.counter_poll_radio,elapsed,interval)) main_flags|=1u<<FLAG_POLL_RADIO;
+    }
+    bus_ping_advance(periods(&ping_phase,elapsed,100));
 }
 void front_runtime_poll(void)
 {
     uint16_t elapsed;
     OPENASC_ATOMIC { elapsed=pending_ticks; pending_ticks=0; }
-    if (computer_interface_is_active()) {
-        event_queue_advance(elapsed);
-        runtime.counter_ms += elapsed;
-        return;
-    }
-    while (elapsed--) advance_one_tick();
+    front_runtime_advance(elapsed);
 }
 ISR(TIMER0_COMPA_vect)
 {
-    if (pending_ticks != UINT16_MAX) ++pending_ticks;
+    /* 14.7456 MHz / 64 = 230.4 ticks/ms: 230,230,231,230,231.
+     * Only the application clock changes. WMV timer2 timing is unchanged. */
+    static uint8_t fraction=MILLISECOND_CLOCK_INITIAL_FRACTION;
+    OCR0A=millisecond_clock_next(&fraction);
+    if(pending_ticks!=UINT16_MAX) ++pending_ticks;
     internal_comm_1ms_timer();
     usart_1ms_tick();
 }

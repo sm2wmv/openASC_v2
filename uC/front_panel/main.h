@@ -98,7 +98,7 @@
 #define FLAG_PROCESS_SUBMENU_CHANGE	12
 
 //! The poll interval of the front panel buttons (unit = ms)
-#define INTERVAL_POLL_BUTTONS 50
+#define INTERVAL_POLL_BUTTONS 10
 
 //! The poll interval of the rotary encoder (unit = ms)
 #define INTERVAL_POLL_ROTARY_ENCODER	1
@@ -347,6 +347,7 @@ typedef struct {
   unsigned char amp_op_status;
 	/*! The amplifier tuned antenna combination */
 	unsigned char amp_antenna_comb;
+    unsigned char amp_antenna_known; /* Older five-byte reports omit this field. */
 
   /*! Mainboxes band info byte 0 = addr, byte 1 = current band, byte 2 = tx rx ant comb, byte 3 = rx ant & ptt status */
   unsigned char mainbox_status[MAINBOX_DEVICE_COUNT][4];

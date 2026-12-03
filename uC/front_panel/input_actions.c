@@ -1,0 +1,316 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2008 Mikael Larsmark, SM2WMV.
+ * Local buttons, keypad and remote actions share the same bounded handlers.
+ */
+#include <avr/pgmspace.h>
+#include "event_handler.h"
+#include "main.h"
+#include "board.h"
+#include "runtime.h"
+#include "interrupt_handler.h"
+#include "antenna_ctrl.h"
+#include "band_ctrl.h"
+#include "radio_interface.h"
+#include "sub_menu.h"
+#include "led_control.h"
+#include "menu.h"
+#include "display_handler.h"
+extern unsigned int main_flags;
+void event_handler_process_ps2(unsigned char code)
+{
+    static const uint8_t keys[21] PROGMEM={
+        KEYPAD_BTN_0,KEYPAD_BTN_1,KEYPAD_BTN_2,KEYPAD_BTN_3,KEYPAD_BTN_4,
+        KEYPAD_BTN_5,KEYPAD_BTN_6,KEYPAD_BTN_7,KEYPAD_BTN_8,KEYPAD_BTN_9,
+        KEYPAD_BTN_A,KEYPAD_BTN_B,KEYPAD_BTN_C,KEYPAD_BTN_D,KEYPAD_BTN_E,
+        KEYPAD_BTN_F,KEYPAD_BTN_G,KEYPAD_BTN_E1,KEYPAD_BTN_E2,KEYPAD_BTN_E3,KEYPAD_BTN_E4
+    };
+    uint8_t i;
+    for(i=0;i<sizeof keys;++i) if(pgm_read_byte(keys+i)==code) {
+        event_process_task(ext_key_get_assignment(i)); return;
+    }
+}
+static void amp_command(uint8_t command,uint8_t band,uint8_t segment,uint8_t antenna)
+{
+    uint8_t address=main_get_amp_addr();
+    uint8_t data[4]={0,band,segment,antenna};
+    if(!main_get_amp_ctrl_enabled() || !address) return;
+    data[0]=main_get_amp_sub_addr();
+    bus_add_tx_message(bus_get_address(),address,WMV_ACK_REQUEST,command,
+                       command==BUS_CMD_AMPLIFIER_TUNE ? 4 : 1,data);
+}
+void event_handler_amplifier_send_tx_ant(void)
+{ amp_command(BUS_CMD_AMPLIFIER_TUNE,99,99,status.selected_ant&15u); }
+void event_process_task(unsigned char task)
+{
+    if(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)) return;
+    clear_screensaver_timer();
+    if(task>=EXT_CTRL_SEL_RX_ANT1 && task<=EXT_CTRL_SEL_RX_ANT12) { event_set_rx_antenna(task); return; }
+    if(task>=EXT_CTRL_SET_ARRAY_DIR1 && task<=EXT_CTRL_SET_ARRAY_DIR8) {
+        sub_menu_set_array_dir(task-EXT_CTRL_SET_ARRAY_DIR1); display_handler_repaint(); return;
+    }
+    if(task>=EXT_CTRL_SET_STACK_COMB1 && task<=EXT_CTRL_SET_STACK_COMB6) {
+        sub_menu_set_stack_comb(task-EXT_CTRL_SET_STACK_COMB1); display_handler_repaint(); return;
+    }
+    if(task>=EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_1 && task<=EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6) {
+        amp_command(BUS_CMD_AMPLIFIER_TUNE,main_get_current_band(),task-EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_1,status.selected_ant&15u); return;
+    }
+    switch(task) {
+    case EXT_CTRL_TOGGLE_TX_ANT1: event_tx_button1_pressed(); break;
+    case EXT_CTRL_TOGGLE_TX_ANT2: event_tx_button2_pressed(); break;
+    case EXT_CTRL_TOGGLE_TX_ANT3: event_tx_button3_pressed(); break;
+    case EXT_CTRL_TOGGLE_TX_ANT4: event_tx_button4_pressed(); break;
+    case EXT_CTRL_TOGGLE_RX_ANT1: event_rx_button1_pressed(); break;
+    case EXT_CTRL_TOGGLE_RX_ANT2: event_rx_button2_pressed(); break;
+    case EXT_CTRL_TOGGLE_RX_ANT3: event_rx_button3_pressed(); break;
+    case EXT_CTRL_TOGGLE_RX_ANT4: event_rx_button4_pressed(); break;
+    case EXT_CTRL_TOGGLE_TXRX_MODE: event_txrx_mode_pressed(); break;
+    case EXT_CTRL_TOGGLE_RX_ANT_MODE: event_rxant_button_pressed(); break;
+    case EXT_CTRL_ROTATE_CW: antenna_ctrl_rotate_cw(); break;
+    case EXT_CTRL_ROTATE_CCW: antenna_ctrl_rotate_ccw(); break;
+    case EXT_CTRL_ROTATE_STOP: antenna_ctrl_rotate_stop(); break;
+    case EXT_CTRL_SEL_RX_NONE: event_set_rx_antenna(0); break;
+    case EXT_CTRL_AMPLIFIER_TOGGLE_ON_OFF: amp_command(BUS_CMD_AMPLIFIER_TOGGLE_MAINS_STATUS,0,0,0); break;
+    case EXT_CTRL_AMPLIFIER_TOGGLE_STANDBY: amp_command(BUS_CMD_AMPLIFIER_TOGGLE_OPERATE_STBY_STATUS,0,0,0); break;
+    case EXT_CTRL_AMPLIFIER_RESET: amp_command(BUS_CMD_AMPLIFIER_RESET,0,0,0); break;
+    case EXT_CTRL_AMPLIFIER_TUNE: amp_command(BUS_CMD_AMPLIFIER_TUNE,main_get_current_band(),0,status.selected_ant&15u); break;
+    case EXT_CTRL_TOGGLE_ROTATE_BUTTON: event_rotate_button_pressed(); break;
+    case EXT_CTRL_TOGGLE_SUBMENU_BUTTON: event_sub_button_pressed(); break;
+    case EXT_CTRL_TOGGLE_MENU_BUTTON: event_menu_button_pressed(); break;
+    case EXT_CTRL_TOGGLE_KNOB_ROTATE_CW: event_pulse_sensor_up(); break;
+    case EXT_CTRL_TOGGLE_KNOB_ROTATE_CCW: event_pulse_sensor_down(); break;
+    case EXT_CTRL_TOGGLE_KNOB_BUTTON: event_pulse_button_pressed(); break;
+    case EXT_CTRL_CHANGE_BAND_UP:
+        if(runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL && status.selected_band<BAND_MAX)
+            main_set_new_band(status.selected_band+1u);
+        break;
+    case EXT_CTRL_CHANGE_BAND_DOWN:
+        if(runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL && status.selected_band)
+            main_set_new_band(status.selected_band-1u);
+        break;
+    case EXT_CTRL_SEL_BAND_PORTION:
+        if(!radio_get_ptt_status() && (runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL || radio_interface_get_interface()==RADIO_INTERFACE_BCD)) {
+            status.new_band_portion=status.current_band_portion==BAND_HIGH ? BAND_LOW : BAND_HIGH;
+            status.current_band_portion=status.new_band_portion;
+            band_ctrl_change_band_portion(status.current_band_portion); display_handler_repaint();
+        }
+        break;
+    /* Segment-selection-only commands were never implemented in the original.
+     * Keep them inactive until an amplifier defines that command behavior. */
+    default: break;
+    }
+}
+static void knob(uint8_t up)
+{
+    clear_screensaver_timer(); runtime.counter_last_pulse_event=0;
+    if(status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE)) { menu_action(up ? MENU_SCROLL_UP : MENU_SCROLL_DOWN); return; }
+    switch(status.knob_function) {
+    case KNOB_FUNCTION_RX_ANT:
+        if(!radio_get_ptt_status() && (status.function_status&(1u<<FUNC_STATUS_RXANT))) {
+            status.selected_rx_antenna=antenna_ctrl_next_rx(status.selected_rx_antenna,up);
+            status.last_rx_antenna=status.selected_rx_antenna;
+            main_flags&=~(1u<<FLAG_PROCESS_RX_ANT_CHANGE);
+            main_flags|=1u<<FLAG_CHANGE_RX_ANT;
+            main_update_critical_list(); display_handler_repaint();
+        }
+        break;
+    case KNOB_FUNCTION_SELECT_BAND:
+        if(up && status.new_band) --status.new_band;
+        if(!up && status.new_band<BAND_MAX) ++status.new_band;
+        break;
+    case KNOB_FUNCTION_SET_HEADING:
+        if(!(status.function_status&(1u<<FUNC_STATUS_SELECT_ANT_ROTATE)) && status.antenna_to_rotate>=1 && status.antenna_to_rotate<=4) {
+            uint8_t index=status.antenna_to_rotate-1u;
+            uint32_t low=antenna_ctrl_get_start_heading(index), high=low+antenna_ctrl_get_max_rotation(index);
+            uint32_t value=status.new_beamheading,step=status.rotator_step_resolution ? status.rotator_step_resolution : 1;
+            if(high>UINT16_MAX) high=UINT16_MAX;
+            if(value<low || value>high) value=low;
+            if(up) value=value+step>high ? low : value+step;
+            else value=value<low+step ? high : value-step;
+            status.new_beamheading=(uint16_t)value; display_handler_repaint();
+        }
+        break;
+    case KNOB_FUNCTION_SET_SUBMENU:
+        if(!radio_get_ptt_status() && (status.function_status&(1u<<FUNC_STATUS_SUBMENU))) {
+            if(up) sub_menu_pos_up(status.sub_menu_antenna_index); else sub_menu_pos_down(status.sub_menu_antenna_index);
+            main_flags&=~(1u<<FLAG_PROCESS_SUBMENU_CHANGE);
+            main_flags|=1u<<FLAG_CHANGE_SUBMENU;
+            main_update_critical_list(); display_handler_repaint();
+        }
+        break;
+    default: break;
+    }
+}
+void event_pulse_sensor_up(void) { knob(1); }
+void event_pulse_sensor_down(void) { knob(0); }
+void event_rotate_button_pressed(void)
+{
+    uint8_t i,mask=antenna_ctrl_get_rotatable(),count=0,index=0;
+    clear_screensaver_timer();
+    if((status.function_status&(1u<<FUNC_STATUS_ROTATE)) && status.knob_function==KNOB_FUNCTION_SET_HEADING) {
+        status.function_status&=~((1u<<FUNC_STATUS_ROTATE)|(1u<<FUNC_STATUS_SELECT_ANT_ROTATE));
+        status.antenna_to_rotate=0; led_set_rotate(LED_STATE_OFF); set_tx_ant_leds();
+        set_knob_function(KNOB_FUNCTION_AUTO); display_handler_prev_view(); return;
+    }
+    for(i=0;i<4;++i) if(mask&(1u<<i)) { ++count; index=i; }
+    if(!count) return;
+    status.function_status|=1u<<FUNC_STATUS_ROTATE; led_set_rotate(LED_STATE_ON);
+    set_knob_function(KNOB_FUNCTION_SET_HEADING);
+    if(count==1) {
+        status.function_status&=~(1u<<FUNC_STATUS_SELECT_ANT_ROTATE);
+        status.antenna_to_rotate=index+1u; antenna_ctrl_set_antenna_to_rotate(index);
+        status.new_beamheading=antenna_ctrl_get_direction(index);
+        display_handler_new_view(DISPLAY_HANDLER_VIEW_SET_ROTATOR_DIR);
+    } else {
+        status.antenna_to_rotate=0; status.function_status|=1u<<FUNC_STATUS_SELECT_ANT_ROTATE;
+        display_handler_repaint();
+    }
+}
+void event_poll_buttons(void)
+{
+    /* Four consecutive 10 ms samples per bit; one bouncing button does not
+     * delay an unrelated press. Keep external PTT inputs free of this delay. */
+    static uint16_t counter0=UINT16_MAX,counter1=UINT16_MAX;
+    uint16_t raw=(uint16_t)ih_poll_buttons(), changed=raw^status.buttons_last_state,pressed;
+    counter0=~(counter0&changed); counter1=counter0^(counter1&changed);
+    changed&=counter0&counter1;
+    status.buttons_current_state=status.buttons_last_state^changed;
+    pressed=changed&status.buttons_current_state;
+    if(pressed&(1u<<FLAG_BUTTON1_TX_BIT)) event_tx_button1_pressed();
+    if(pressed&(1u<<FLAG_BUTTON2_TX_BIT)) event_tx_button2_pressed();
+    if(pressed&(1u<<FLAG_BUTTON3_TX_BIT)) event_tx_button3_pressed();
+    if(pressed&(1u<<FLAG_BUTTON4_TX_BIT)) event_tx_button4_pressed();
+    if(pressed&(1u<<FLAG_BUTTON1_RX_BIT)) event_rx_button1_pressed();
+    if(pressed&(1u<<FLAG_BUTTON2_RX_BIT)) event_rx_button2_pressed();
+    if(pressed&(1u<<FLAG_BUTTON3_RX_BIT)) event_rx_button3_pressed();
+    if(pressed&(1u<<FLAG_BUTTON4_RX_BIT)) event_rx_button4_pressed();
+    if(pressed&(1u<<FLAG_BUTTON_TXRX_BIT)) event_txrx_mode_pressed();
+    if(pressed&(1u<<FLAG_BUTTON_ROTATE_BIT)) event_rotate_button_pressed();
+    if(pressed&(1u<<FLAG_BUTTON_RXANT_BIT)) event_rxant_button_pressed();
+    if(pressed&(1u<<FLAG_BUTTON_SUBMENU_BIT)) event_sub_button_pressed();
+    if(pressed&(1u<<FLAG_BUTTON_MENU_BIT)) event_menu_button_pressed();
+    if(pressed&(1u<<FLAG_BUTTON_PULSE_BIT)) event_pulse_button_pressed();
+    if(pressed&(1u<<FLAG_BUTTON_AUX1_BIT)) event_aux1_button_pressed();
+    if(pressed&(1u<<FLAG_BUTTON_AUX2_BIT)) event_aux2_button_pressed();
+    if(changed&~pressed&(1u<<FLAG_BUTTON_AUX1_BIT)) event_aux1_button_released();
+    if(changed&~pressed&(1u<<FLAG_BUTTON_AUX2_BIT)) event_aux2_button_released();
+    status.buttons_last_state=status.buttons_current_state;
+}
+
+void event_pulse_button_pressed(void) {
+  clear_screensaver_timer();
+  
+  if (status.function_status & (1<<FUNC_STATUS_MENU_ACTIVE))
+    menu_action(MENU_BUTTON_PRESSED);
+  else if (status.knob_function == KNOB_FUNCTION_SELECT_BAND) {
+    main_set_new_band(status.new_band);
+  }
+  else if (status.knob_function == KNOB_FUNCTION_SET_HEADING) {
+    if (status.antenna_to_rotate != 0) {
+      antenna_ctrl_rotate(status.antenna_to_rotate-1,status.new_beamheading);
+    
+      led_set_rotate(LED_STATE_OFF);
+      status.function_status &= ~(1<<FUNC_STATUS_ROTATE);
+
+      status.function_status &= ~(1<<FUNC_STATUS_SELECT_ANT_ROTATE);
+      status.antenna_to_rotate = 0;
+
+      set_knob_function(KNOB_FUNCTION_AUTO);
+    
+      display_handler_prev_view();
+    }
+  }
+  else if (status.knob_function == KNOB_FUNCTION_SET_SUBMENU) {
+    clear_screensaver_timer();
+    
+    //If we press the rotary knob while selecting sub menu we exit the sub menu. This
+    //is so that the function is equal to other functions of the device
+    led_set_submenu(LED_STATE_OFF);
+    status.function_status &= ~(1<<FUNC_STATUS_SUBMENU);
+    set_knob_function(KNOB_FUNCTION_AUTO);
+
+    display_handler_prev_view();        
+  }
+}
+
+void event_menu_button_pressed(void) {
+  clear_screensaver_timer();  
+  
+  if (status.function_status & (1<<FUNC_STATUS_MENU_ACTIVE)) {
+    status.function_status &= ~(1<<FUNC_STATUS_MENU_ACTIVE);
+    led_set_menu(LED_STATE_OFF);
+    display_handler_prev_view();
+  }
+  else {
+    menu_reset();
+
+    //If the ERROR led is lit and we push the menu button we automatically end up at the ERROR menu view
+    if (led_get_status() & (1u<<LED_STATUS_ERROR))
+      menu_set_pos(MENU_POS_SHOW_ERRORS);
+
+    status.function_status |= (1<<FUNC_STATUS_MENU_ACTIVE);
+    led_set_menu(LED_STATE_ON);
+    display_handler_new_view(DISPLAY_HANDLER_VIEW_MENU);
+  }
+}
+
+void event_poll_ext_device(void) {
+	status.ext_devices_current_state = ih_poll_ext_devices();
+	
+	if (status.ext_devices_current_state != status.ext_devices_last_state) {
+		event_parse_ext_event(status.ext_devices_current_state ^ status.ext_devices_last_state);
+	}
+
+	status.ext_devices_last_state = status.ext_devices_current_state;
+}
+
+void event_aux1_button_pressed(void) {
+  clear_screensaver_timer();
+  event_process_task(main_get_aux_button(1));
+}
+
+void event_aux2_button_pressed(void) {
+  clear_screensaver_timer();
+	event_process_task(main_get_aux_button(2));
+}
+
+void event_aux1_button_released(void) {
+  if ((main_get_aux_button(1) == EXT_CTRL_ROTATE_CW) || (main_get_aux_button(1) == EXT_CTRL_ROTATE_CCW))
+    antenna_ctrl_rotate_stop();
+}
+
+void event_aux2_button_released(void) {
+  if ((main_get_aux_button(2) == EXT_CTRL_ROTATE_CW) || (main_get_aux_button(2) == EXT_CTRL_ROTATE_CCW))
+    antenna_ctrl_rotate_stop();
+}
+
+void event_sub_button_pressed(void) {
+	clear_screensaver_timer();
+	
+  if (sub_menu_get_count() != 0) {
+    if ((status.function_status & (1<<FUNC_STATUS_SUBMENU)) == 0) {
+      led_set_submenu(LED_STATE_ON);
+      status.function_status |= (1<<FUNC_STATUS_SUBMENU);
+      set_knob_function(KNOB_FUNCTION_SET_SUBMENU);
+            
+      for (unsigned char i=0;i<4;i++)
+        if (sub_menu_get_combination_count(i)) { status.sub_menu_antenna_index=i; break; }
+      display_handler_new_view(DISPLAY_HANDLER_VIEW_SUBMENU);
+    }
+    else if (status.knob_function != KNOB_FUNCTION_SET_SUBMENU) {
+      set_knob_function(KNOB_FUNCTION_SET_SUBMENU);
+    }
+    else {
+      led_set_submenu(LED_STATE_OFF);
+      status.function_status &= ~(1<<FUNC_STATUS_SUBMENU);
+      set_knob_function(KNOB_FUNCTION_AUTO);
+
+      display_handler_prev_view();
+    }
+  }
+  else {
+    //Make sure that no sub menu stuff is used
+    led_set_submenu(LED_STATE_OFF);
+    status.function_status &= ~(1<<FUNC_STATUS_SUBMENU);
+    set_knob_function(KNOB_FUNCTION_AUTO);
+  }
+}

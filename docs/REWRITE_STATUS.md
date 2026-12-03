@@ -6,20 +6,22 @@ motherboard. Original Git history and amplifier-control reference are unchanged.
 | Area | State |
 | --- | --- |
 | WMV core, AVR USART2/timer adapter, presence | Rewritten; host/register tests and original-source comparison pass |
-| Internal and PC serial links | Rewritten; bounded queues, interrupt TX, retry/timeout tests pass |
-| Scheduler and foreground runtime | Rewritten; stable deadlines, overflow handling, wrap tests pass |
+| Internal and PC serial links | Rewritten; ordered ACK/NACK FIFO, bounded queues, interrupt TX, retry/timeout tests pass |
+| Scheduler and foreground runtime | Rewritten; bounded elapsed-time catch-up, accurate average millisecond clocks, stable deadlines and wrap tests pass |
 | PTT sequencing | Dedicated four-output state machine; overlap, release, re-key, lock and wrap tests pass |
 | Display ownership, GLCD, LCD driver | Rewritten; actual-renderer and failed-LCD tests pass |
 | Power meter | Integer scaling; live pickup type changes and saturation tested |
-| EEPROM/TWI, RTC configuration | Bounded transfers and page writes; mock EEPROM tests pass; no RTC polling |
+| EEPROM/TWI, RTC configuration | Bounded transfers/page writes; corrupt table addresses block writes; explicit recovery and storage tests pass; no RTC polling |
 | Submenus | Shared union storage, bounded counts/strings, route checks; tests pass |
 | W5100 Ethernet | Nonblocking socket engine; simulated register/ring-buffer tests pass |
 | Motherboard application, relays, power latch, PS/2 | Rewritten; controller/PS2 decoder tests pass |
-| Qt Controller v2 | Network and receive dispatcher rewritten; Qt 6.5 builds; socket/UI tests pass |
+| Qt Controller v2 | Network and receive dispatcher rewritten; asynchronous DNS, cancellation, errors, preserved inactivity timer; Qt 6.5 release build and socket/UI tests pass |
 | Antenna/band output routing | Rewritten; bounded queued routing, break-before-make groups, sparse RX slots and PTT guards tested |
 | Setup/configurator dispatcher and radio/CAT | Rewritten; validated legacy writes, allocation-free UART bridge, Kenwood/Icom parsers and backpressure tested |
 | Main menu | Rewritten; bounded rendering/editors, error paging, no-band and transmit guards tested |
-| Remaining application/input/shutdown paths | Audit and further rewrite in progress |
+| Application policy and bus events | Separated from board startup; actual sequencer/error/dispatcher integration tests include legacy amplifier packets and independent rotator faults |
+| Local/remote inputs, LEDs, station discovery | Shared validated actions, independent debounce, dirty-state coalescing, own-station reservation; tests pass |
+| Shutdown | Dedicated state machine waits for PTT release, relay cleanup and bus completion; offline deadline and configuration-mode tests pass |
 | Physical bus, LCD, relay, PS/2, Ethernet validation | Not performed; hardware required |
 
 ## Measured build sizes
@@ -28,13 +30,14 @@ WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
 | Image | Original flash | Current flash | Original static RAM | Current static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 66,632 | 5,814 | 5,173 |
-| Motherboard | 7,496 | 5,660 | 1,926 | 1,855 |
+| Front panel | 73,416 | 66,746 | 5,814 | 5,176 |
+| Motherboard | 7,496 | 5,826 | 1,926 | 1,863 |
 
-Front-panel static RAM is reduced by 641 bytes and flash by 6,784 bytes. The
+Front-panel static RAM is reduced by 638 bytes and flash by 6,670 bytes. The
 linked image no longer contains malloc/free; fixed UART rings replace the old
 radio/configurator allocation. RAM values exclude the stack, so the current RAM
-total is not a guarantee of stack headroom. Inherited application warnings remain.
+total is not a guarantee of stack headroom. Both AVR builds now treat warnings
+as errors. The Qt build retains some Qt 5 API deprecation warnings under Qt 6.
 
 The legacy bootloader entry expression is retained. AVR disassembly shows its
 function pointer truncates to word address 0xfe00 with EIND=0; the installed
@@ -43,5 +46,8 @@ can be qualified. No bootloader image was found in the repository. Local
 motherboard TX/RX combination commands remain unsupported as in the original;
 external driver units provide that function.
 
-The full rewrite remains in progress. Passing software tests and compiling images
-do not replace hardware qualification or establish that all legacy bugs are fixed.
+The software rewrite is ready for hardware qualification. Passing software tests
+and compiling images do not establish that all legacy bugs are fixed. Radio-sense
+callbacks and amplifier segment-selection-only actions remain legacy no-ops;
+their intended hardware behavior needs specification. More bands, frequency slots
+and configurator readback remain planned features in FUTURE_WORK.md.

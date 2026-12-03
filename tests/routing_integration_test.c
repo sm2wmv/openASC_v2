@@ -17,7 +17,7 @@ static struct_sub_menu_array fixture_sub;
 static BUS_MESSAGE sent[400];
 static unsigned sent_count,errors,critical_updates;
 static uint8_t transmitting,bus_space=1,internal_full,connected=1;
-static uint8_t rx_leds[4];
+static uint8_t rx_leds[4],radio_band=1,radio_portion=BAND_LOW,radio_interface=RADIO_INTERFACE_MANUAL;
 void main_update_critical_list(void) { ++critical_updates; status.curr_critical_cmd_state=output_routes_busy(); }
 void main_update_ptt_status(void) {}
 void main_update_status_field(void) {}
@@ -34,12 +34,14 @@ void set_tx_ant_leds(void) {}
 void send_ping(void) {}
 void clear_screensaver_timer(void) {}
 void event_handler_amplifier_send_tx_ant(void) {}
+void event_reset_rotators(void) {}
 void display_handler_repaint(void) {}
 void display_handler_new_view(unsigned int view) { (void)view; }
 void error_handler_set(unsigned char type,unsigned char active,unsigned int data) { (void)type;(void)active;(void)data; ++errors; }
 unsigned char radio_get_ptt_status(void) { return transmitting; }
-unsigned char radio_interface_get_interface(void) { return RADIO_INTERFACE_MANUAL; }
-unsigned char radio_get_band_portion(void) { return BAND_LOW; }
+unsigned char radio_interface_get_interface(void) { return radio_interface; }
+unsigned char radio_get_band_portion(void) { return radio_portion; }
+unsigned char radio_get_current_band(void) { return radio_band; }
 unsigned char ethernet_is_active(void) { return 0; }
 void ethernet_send_data(unsigned char s,unsigned char c,unsigned char n,unsigned char *p) { (void)s;(void)c;(void)n;(void)p; }
 void led_set_txrx(enum enum_led_state s) { (void)s; }
@@ -131,6 +133,12 @@ int main(void)
     band_ctrl_change_band(1); drain();
     assert(status.selected_band==1 && status.selected_ant==1 && (status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE)));
     assert(antenna_ctrl_check_address_in_use(4) && band_ctrl_check_address_in_use(3));
+    runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO; radio_interface=RADIO_INTERFACE_CAT_MON;
+    radio_portion=BAND_HIGH; band_ctrl_sync_radio(); drain();
+    assert(status.current_band_portion==BAND_HIGH && output_route_uses(ROUTE_BAND,5));
+    transmitting=1; radio_portion=BAND_LOW; band_ctrl_sync_radio(); assert(status.current_band_portion==BAND_HIGH);
+    transmitting=0; band_ctrl_sync_radio(); drain(); assert(status.current_band_portion==BAND_LOW);
+    radio_interface=RADIO_INTERFACE_BCD; radio_portion=BAND_HIGH; band_ctrl_sync_radio(); assert(status.current_band_portion==BAND_LOW);
     /* No TX selection while outputs still active, even if a fault changed the inhibit reason. */
     transmitting=1; runtime_settings.inhibit_state=INHIBIT_NOT_OK_TO_SEND; n=sent_count;
     event_tx_button2_pressed(); event_rxant_button_pressed(); band_ctrl_change_band(2);

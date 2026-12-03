@@ -13,6 +13,7 @@
 #include "../internal_comm.h"
 #include "../internal_comm_commands.h"
 #include "../comm_interface.h"
+#include "../millisecond_clock.h"
 
 static mb_controller controller;
 static mb_power_button button;
@@ -80,6 +81,8 @@ int main(void)
 
 ISR(TIMER0_COMP_vect)
 {
+    static uint8_t fraction=MILLISECOND_CLOCK_INITIAL_FRACTION;
+    OCR0=millisecond_clock_next(&fraction);
     ++ticks;
     internal_comm_1ms_timer();
     comm_interface_1ms_tick();

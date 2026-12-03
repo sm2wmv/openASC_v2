@@ -2,30 +2,25 @@
 #include "tcpclass.h"
 #include "commands.h"
 
-TCPClass::TCPClass(QObject *parent) : QObject(parent), client(new QTcpSocket(this))
+TCPClass::TCPClass(QObject *parent) : QObject(parent), client(new HostSocket(this))
 {
-    client->setReadBufferSize(8192);
-    client->setSocketOption(QAbstractSocket::KeepAliveOption, 1);
-    connectTimeout.setSingleShot(true);
-    connect(&connectTimeout, &QTimer::timeout, this, &TCPClass::stopConnection);
-    connect(client, &QTcpSocket::connected, this, [this] { connectTimeout.stop(); });
-    connect(client, &QTcpSocket::disconnected, this, [this] { connectTimeout.stop(); clearQueues(); });
+    connect(client, &HostSocket::connectionStatusChanged, this, &TCPClass::connectionStatusChanged);
+    connect(client, &HostSocket::connectionError, this, [this](const QString &message) {
+        clearQueues(); emit connectionError(message);
+    });
+    connect(client, &QTcpSocket::disconnected, this, &TCPClass::clearQueues);
     connect(client, &QTcpSocket::readyRead, this, &TCPClass::receiveMsg);
 }
 void TCPClass::clearQueues() { decoder.reset(); txQueue.clear(); rxQueue.clear(); }
 void TCPClass::connectToHost(QString address, unsigned int port)
 {
     stopConnection();
-    if (address.trimmed().isEmpty() || !port || port > 65535) {
-        emit protocolError(QStringLiteral("Invalid host or TCP port")); return;
-    }
-    client->connectToHost(address.trimmed(), quint16(port));
-    connectTimeout.start(10000);
+    client->openHost(address, port);
 }
 bool TCPClass::isConnected() const { return client->state() == QAbstractSocket::ConnectedState; }
 bool TCPClass::isConnecting() const
-{ return client->state() == QAbstractSocket::ConnectingState || client->state() == QAbstractSocket::HostLookupState; }
-void TCPClass::stopConnection() { connectTimeout.stop(); client->abort(); clearQueues(); }
+{ return client->isConnecting(); }
+void TCPClass::stopConnection() { client->closeHost(); clearQueues(); }
 unsigned int TCPClass::rxQueueSize() const { return unsigned(rxQueue.size()); }
 QByteArray TCPClass::getMessage() { return rxQueue.isEmpty() ? QByteArray() : rxQueue.dequeue(); }
 void TCPClass::receiveMsg()

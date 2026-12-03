@@ -1,6 +1,8 @@
 #include <qmessagebox.h>
 #include <qsettings.h>
 #include <qfiledialog.h>
+#include <QStatusBar>
+#include <QVBoxLayout>
 
 #include "mainwindowimpl.h"
 #include "tcpclass.h"
@@ -247,6 +249,8 @@ void MainWindowImpl::actionConnectTriggered() {
   glcdPosX = frameDisplay->geometry().x();
   glcdPosY = frameDisplay->geometry().y();
 
+  actionConnect->setEnabled(false);
+  actionDisconnect->setEnabled(true); // Lookup/connection attempts can be cancelled too.
   TCPComm->connectToHost(settingsDialog->getNetworkIPAddress(),settingsDialog->getNetworkPort());
 
   timerPollRXQueue->setInterval(10);
@@ -933,7 +937,33 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
 
   TCPComm = new TCPClass(this);
 
-  busClient = new WMVBusClient();
+  busClient = new WMVBusClient(this);
+
+  auto *connectionDetails = new QWidget(this);
+  auto *connectionLayout = new QVBoxLayout(connectionDetails);
+  connectionLayout->setContentsMargins(0, 0, 0, 0);
+  connectionLayout->setSpacing(0);
+  statusBar()->addWidget(connectionDetails, 1);
+  auto *connectionStatus = new QLabel(tr("Disconnected"), connectionDetails);
+  connectionStatus->setObjectName(QStringLiteral("connectionStatus"));
+  connectionStatus->setTextFormat(Qt::PlainText);
+  connectionStatus->setWordWrap(true);
+  connectionStatus->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  connectionLayout->addWidget(connectionStatus);
+  connect(TCPComm, &TCPClass::connectionStatusChanged, connectionStatus, &QLabel::setText);
+  connect(TCPComm, &TCPClass::protocolError, connectionStatus, &QLabel::setText);
+  auto *meterStatus = new QLabel(connectionDetails);
+  meterStatus->setObjectName(QStringLiteral("powerMeterConnectionStatus"));
+  meterStatus->setTextFormat(Qt::PlainText);
+  meterStatus->setWordWrap(true);
+  meterStatus->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  meterStatus->hide();
+  connectionLayout->addWidget(meterStatus);
+  connect(busClient, &WMVBusClient::connectionStatusChanged, meterStatus,
+          [this, meterStatus](const QString &message) {
+              meterStatus->setVisible(settingsDialog->getPowerMeterEnabled());
+              meterStatus->setText(tr("Power meter: %1").arg(message));
+          });
 
   keypadWindow->setCOMMPtr(TCPComm);
 

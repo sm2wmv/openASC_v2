@@ -1,0 +1,57 @@
+#include "front_panel/runtime.h"
+#include "front_panel/main.h"
+#include "front_panel/display_handler.h"
+#include "front_panel/led_control.h"
+#include "event_queue.h"
+#include <assert.h>
+#include <stdio.h>
+struct_status status;
+struct_runtime_settings runtime_settings;
+unsigned int main_flags;
+uint8_t OCR0A=229;
+static uint8_t setup,sleeping,transmitting,interval=10;
+static unsigned enables,serial_ticks,ping_ticks;
+unsigned char computer_interface_is_active(void) { return setup; }
+unsigned char display_handler_screensaver_mode(void) { return sleeping; }
+void display_handler_enable_screensaver(void) { sleeping=1; ++enables; }
+void display_handler_set_backlight(unsigned char level) { assert(level==DISPLAY_SCREENSAVER_DEF_CONTRAST); }
+unsigned char radio_get_ptt_status(void) { return transmitting; }
+unsigned char radio_interface_get_poll_interval(void) { return interval; }
+unsigned char antenna_ctrl_get_rotatable(void) { return 5; }
+void led_set_tx_ant(unsigned char index,enum enum_led_state value) { assert(index==1 || index==3); assert(value<=LED_STATE_OFF); }
+void bus_ping_advance(uint16_t ticks) { ping_ticks+=ticks; }
+void internal_comm_1ms_timer(void) { ++serial_ticks; }
+void usart_1ms_tick(void) {}
+void TIMER0_COMPA_vect(void);
+int main(void)
+{
+    uint32_t cycles=0;
+    unsigned i;
+    runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
+    event_queue_init();
+    for(i=0;i<1000;++i) { cycles+=OCR0A+1u; TIMER0_COMPA_vect(); }
+    assert(cycles==230400 && serial_ticks==1000);
+    front_runtime_poll(); assert(event_queue_time()==1000 && ping_ticks==10);
+    assert(runtime.display_due && (main_flags&(1u<<FLAG_POLL_RADIO)));
+    assert(runtime.counter_screensaver_timeout==1 && runtime.counter_critical_cmd_check==255);
+    main_flags=(1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_CHANGE_SUBMENU);
+    front_runtime_advance(UINT16_MAX);
+    assert(runtime.counter_last_pulse_event==UINT16_MAX && runtime.counter_ping_interval==UINT16_MAX);
+    assert(runtime.counter_powermeter_update_text==UINT16_MAX);
+    assert(main_flags&(1u<<FLAG_PROCESS_RX_ANT_CHANGE));
+    assert(main_flags&(1u<<FLAG_PROCESS_SUBMENU_CHANGE));
+    status.function_status|=1u<<FUNC_STATUS_MENU_ACTIVE;
+    for(i=0;i<100;++i) front_runtime_advance(UINT16_MAX);
+    assert(!runtime.counter_screensaver_timeout && !enables);
+    status.function_status=0;
+    for(i=0;i<DISPLAY_SCREENSAVER_TIMEOUT;++i) front_runtime_advance(1000);
+    assert(enables==1);
+    front_runtime_advance(UINT16_MAX); assert(enables==1);
+    main_flags=0; transmitting=1; front_runtime_advance(1000); assert(!(main_flags&(1u<<FLAG_POLL_RADIO)));
+    transmitting=0; interval=0; runtime.counter_poll_radio=0; main_flags=0;
+    front_runtime_advance(999); assert(!(main_flags&(1u<<FLAG_POLL_RADIO)));
+    front_runtime_advance(1); assert(main_flags&(1u<<FLAG_POLL_RADIO));
+    setup=1; main_flags=0; front_runtime_advance(UINT16_MAX); assert(!main_flags);
+    puts("Runtime: exact application clock average, bounded catch-up, saturation, menu/sleep ownership, CAT interval and setup passed");
+    return 0;
+}

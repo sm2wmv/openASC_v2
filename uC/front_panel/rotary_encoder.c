@@ -22,7 +22,7 @@
 
 //Parts of this coden is taken from Ben Buxton, https://github.com/buxtronix/arduino/tree/master/libraries/Rotary
 
-#include <stdio.h>
+#include <avr/pgmspace.h>
 #include <stdlib.h>
 #include <avr/io.h>
 #include <string.h>
@@ -52,7 +52,7 @@ static unsigned char encoder_state = R_START;
 #define R_START_M 0x3
 #define R_CW_BEGIN_M 0x4
 #define R_CCW_BEGIN_M 0x5
-const unsigned char ttable[6][4] = {
+static const unsigned char ttable[6][4] PROGMEM = {
   // R_START (00)
   {R_START_M,            R_CW_BEGIN,     R_CCW_BEGIN,  R_START},
   // R_CCW_BEGIN
@@ -75,7 +75,7 @@ const unsigned char ttable[6][4] = {
 #define R_CCW_FINAL 0x5
 #define R_CCW_NEXT 0x6
 
-const unsigned char ttable[7][4] = {
+static const unsigned char ttable[7][4] PROGMEM = {
   // R_START
   {R_START,    R_CW_BEGIN,  R_CCW_BEGIN, R_START},
   // R_CW_FINAL
@@ -107,7 +107,7 @@ int rotary_encoder_poll(void) {
     pinstate |= 2;  
 
   // Determine new state from the pins and state table.
-  encoder_state = ttable[encoder_state & 0xf][pinstate];
+  encoder_state = pgm_read_byte(&ttable[encoder_state & 0xf][pinstate]);
   
   // Return emit bits, ie the generated event.
   if ((encoder_state & 0x30) == ENCODER_DIR_CW)

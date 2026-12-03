@@ -25,7 +25,9 @@
 #define SEI if (status_sreg) sei();	
 
 // CPU clock speed
-#define F_CPU        14745000               		// 14.745MHz processor
+#ifndef F_CPU
+#define F_CPU 14745600UL /* Crystal frequency in Hertz. */
+#endif
 #define CYCLES_PER_US ((F_CPU+500000)/1000000) 	// cpu cycles per microsecond
 
 #define asm(x) __asm__ __volatile__ (x)

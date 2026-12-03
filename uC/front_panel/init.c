@@ -25,6 +25,7 @@
 #include <avr/interrupt.h>
 #include "usart.h"
 #include "board.h"
+#include "../millisecond_clock.h"
 
 static int debug_putchar(char byte,FILE *stream)
 {
@@ -34,7 +35,7 @@ static int debug_putchar(char byte,FILE *stream)
 static FILE debug_output=FDEV_SETUP_STREAM(debug_putchar,0,_FDEV_SETUP_WRITE);
 
 //! Used for timer compare to match 1 ms
-#define OCR0_1MS 14
+#define OCR0_1MS MILLISECOND_CLOCK_INITIAL_COMPARE
 
 /*! Init the UART for the computer communication */
 void init_usart_computer(void) {
@@ -56,7 +57,7 @@ void init_usart(void) {
 void init_timer_0(void) {
 	TCCR0A = 0;
 	TCCR0A = (1<<WGM01) | (0<<WGM00);
-	TCCR0B = (0<<WGM02) | (1<<CS02) | (0<<CS01) | (1<<CS00);	//Prescaler 1024
+	TCCR0B = (1<<CS01) | (1<<CS00); /* Prescaler 64; fractional compare in ISR. */
 	TCNT0 = 0;
 	OCR0A = OCR0_1MS;       /* match in aprox 1 ms,  */
 	TIMSK0 |= (1<<OCIE0A);	//enable the interrupt

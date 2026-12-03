@@ -134,6 +134,7 @@ void antenna_ctrl_ant_read_eeprom(unsigned char band)
     uint8_t i;
     if(band && band<=BAND_MAX) eeprom_get_antenna_data(&current_antennas,band);
     else memset(&current_antennas,0,sizeof current_antennas);
+    event_reset_rotators();
     last_rotated_antenna=255;
     for(i=0;i<4;++i) if(antenna_ctrl_get_rotator_addr(i)) { last_rotated_antenna=i; break; }
     main_update_status_field();

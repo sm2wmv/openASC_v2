@@ -3,6 +3,8 @@
 #include <QtMath>
 #include <QtDebug>
 #include <QGraphicsDropShadowEffect>
+#include <QDir>
+#include <QFileInfo>
 
 #include "mainwindowimpl.h"
 
@@ -13,9 +15,6 @@
 
 void RotatorDialog::paintEvent(QPaintEvent *event) {
 	QPainter painter(this);
-
-	image = QImage(imagePath);
-	image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied, Qt::ColorOnly);
 
 	painter.drawImage(0 , 0 , image);
 
@@ -1079,6 +1078,13 @@ void RotatorDialog::setupLayout() {
   }
 
   settings.endGroup();
+
+  // Load once per layout change. Keep custom paths relative to the settings
+  // directory, with bundled maps available even when launched elsewhere.
+  QString resolvedImage = imagePath;
+  if (QDir::isRelativePath(resolvedImage) && !QFileInfo::exists(resolvedImage))
+    resolvedImage = QDir(QCoreApplication::applicationDirPath()).filePath(resolvedImage);
+  image = QImage(resolvedImage).convertToFormat(QImage::Format_ARGB32_Premultiplied, Qt::ColorOnly);
 
   this->setMinimumWidth(sizeWidth+200);
   this->setMinimumHeight(sizeHeight);

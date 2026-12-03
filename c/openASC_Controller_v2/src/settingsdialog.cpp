@@ -16,9 +16,9 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
 
   settings.beginGroup("Settings");
 
-  strNetworkIPAddress = settings.value("networkIPAddress").toString();
+  strNetworkIPAddress = settings.value("networkIPAddress").toString().trimmed();
   iNetworkPort = settings.value("networkPort").toInt();
-  strPowerMeterNetworkIPAddress = settings.value("powerMeterNetworkIPAddress").toString();
+  strPowerMeterNetworkIPAddress = settings.value("powerMeterNetworkIPAddress").toString().trimmed();
   iPowerMeterNetworkPort = settings.value("powerMeterNetworkPort").toInt();
 
   if (settings.contains("mainWindowPosX")) {
@@ -214,9 +214,11 @@ void SettingsDialog::saveSettings() {
 	QSettings settings("settings.ini",QSettings::IniFormat,0);
 
   bPowerMeterEnabled = m_ui->groupBoxPowerMeterNetwork->isChecked();
-  strPowerMeterNetworkIPAddress = m_ui->lineEditPowerMeterIP->text();
+  strPowerMeterNetworkIPAddress = m_ui->lineEditPowerMeterIP->text().trimmed();
+  m_ui->lineEditPowerMeterIP->setText(strPowerMeterNetworkIPAddress);
   iPowerMeterNetworkPort = m_ui->spinBoxPowerMeterPort->value();
-  strNetworkIPAddress = m_ui->lineEditIP->text();
+  strNetworkIPAddress = m_ui->lineEditIP->text().trimmed();
+  m_ui->lineEditIP->setText(strNetworkIPAddress);
   iNetworkPort = m_ui->spinBoxPort->value();
   frameRotatorWindow = m_ui->checkBoxRotatorWindowFrame->isChecked();
   frameRotatorWindowStartOnTop = m_ui->checkBoxRotatorWindowStartOnStop->isChecked();

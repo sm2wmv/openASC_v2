@@ -84,6 +84,7 @@ unsigned int band_ctrl_get_lock_conf(void);
 
 void band_ctrl_change_band_portion(unsigned char band_portion);
 void band_ctrl_change_band(unsigned char band);
+void band_ctrl_sync_radio(void);
 struct_band* band_ctrl_get_band_ptr(void);
 
 #endif

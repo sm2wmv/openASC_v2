@@ -19,6 +19,7 @@ static void read_record(unsigned int address, void *data, unsigned int size)
 }
 static void write_record(unsigned int address, const void *data, unsigned int size)
 {
+    if (storage_fault) return;
     if (!data || eeprom_m24_write_block(address, size, (unsigned char *)data)) storage_fault = 1;
 }
 static unsigned char valid_band(unsigned char band) { return band >= 1 && band <= BAND_MAX; }
@@ -34,13 +35,29 @@ static unsigned int submenu_address(unsigned char band, unsigned char antenna)
 }
 void eeprom_read_table(void)
 {
+    unsigned char i;
     storage_fault = 0;
     read_record(0, &eeprom_table, sizeof eeprom_table);
     if (eeprom_table.struct_size != sizeof eeprom_table) storage_fault = 1;
+    /* This layout is fixed in every legacy table writer. A damaged pointer
+     * must not redirect a valid configuration write into another record. The
+     * unused RX submenu pointers had no defined legacy values; ignore them. */
+    for (i=0; i<9; ++i) {
+        if (eeprom_table.antenna[i] != 256u+512u*i ||
+            eeprom_table.band[i] != 8448u+128u*i ||
+            eeprom_table.antenna1_sub_menu[i] != 9856u+1024u*i ||
+            eeprom_table.antenna2_sub_menu[i] != 10112u+1024u*i ||
+            eeprom_table.antenna3_sub_menu[i] != 10368u+1024u*i ||
+            eeprom_table.antenna4_sub_menu[i] != 10624u+1024u*i) storage_fault=1;
+    }
+    if (eeprom_table.rx_antennas != 4864 || eeprom_table.radio_settings != 8192 ||
+        eeprom_table.struct_ptt != 8320 || eeprom_table.settings != 9600 ||
+        eeprom_table.runtime_settings != 9728) storage_fault=1;
 }
 void eeprom_create_table(void)
 {
     unsigned char i;
+    storage_fault=0; /* Explicit setup/recovery command permits rebuilding the table. */
     memset(&eeprom_table, 0, sizeof eeprom_table);
     eeprom_table.struct_size = sizeof eeprom_table;
     for (i = 0; i < 9; ++i) {

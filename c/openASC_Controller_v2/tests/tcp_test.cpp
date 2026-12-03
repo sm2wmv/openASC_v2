@@ -14,9 +14,68 @@ static QByteArray frame(quint8 command, const QByteArray &data)
 class TCPTest : public QObject {
     Q_OBJECT
 private slots:
+    void hostnameLookupAndCancellation() {
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
+        TCPClass client;
+        QSignalSpy progress(&client, &TCPClass::connectionStatusChanged);
+        QSignalSpy errors(&client, &TCPClass::connectionError);
+        client.connectToHost(QStringLiteral("  localhost  "), server.serverPort());
+        QTRY_VERIFY(client.isConnected()); QTRY_VERIFY(server.hasPendingConnections());
+        QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        QVERIFY(progress.last()[0].toString().contains("Connected to localhost ("));
+        auto *timeout = client.findChild<QTimer*>("hostConnectTimeout");
+        QVERIFY(timeout); QVERIFY(!timeout->isActive());
+        QCOMPARE(errors.count(), 0);
+        client.stopConnection();
+
+        // Cancel before asynchronous lookup completes; no delayed connection.
+        client.connectToHost(QStringLiteral("localhost"), server.serverPort());
+        client.stopConnection(); QTest::qWait(100);
+        QVERIFY(!client.isConnected()); QVERIFY(!client.isConnecting());
+        QVERIFY(!timeout->isActive()); QCOMPARE(errors.count(), 0);
+        while (server.hasPendingConnections()) delete server.nextPendingConnection();
+
+        // Supersede an outstanding lookup with a new endpoint.
+        client.connectToHost(QStringLiteral("cancelled.openasc.invalid."), server.serverPort());
+        client.connectToHost(QStringLiteral("127.0.0.1"), server.serverPort());
+        QTRY_VERIFY(client.isConnected()); QTRY_VERIFY(server.hasPendingConnections());
+        QScopedPointer<QTcpSocket> next(server.nextPendingConnection());
+        QTest::qWait(100); QVERIFY(client.isConnected()); QCOMPARE(errors.count(), 0);
+    }
+    void hostnameFailuresAndTimeout() {
+        TCPClass client; QSignalSpy errors(&client, &TCPClass::connectionError);
+        QSignalSpy progress(&client, &TCPClass::connectionStatusChanged);
+        client.connectToHost(QStringLiteral("not-a-host.openasc.invalid."), 34554);
+        QTRY_COMPARE_WITH_TIMEOUT(errors.count(), 1, 15000);
+        QVERIFY(!client.isConnected()); QVERIFY(!client.isConnecting());
+        QVERIFY(errors[0][0].toString().contains("resolve"));
+        const QString failure = progress.last()[0].toString();
+        client.stopConnection(); QCOMPARE(progress.last()[0].toString(), failure);
+
+        client.connectToHost(QStringLiteral("pending.openasc.invalid."), 34554);
+        auto *timeout = client.findChild<QTimer*>("hostConnectTimeout");
+        QVERIFY(timeout && timeout->isActive());
+        QVERIFY(QMetaObject::invokeMethod(timeout, "timeout", Qt::DirectConnection));
+        QCOMPARE(errors.count(), 2); QVERIFY(!client.isConnecting());
+        QVERIFY(errors[1][0].toString().contains("timed out"));
+        QTest::qWait(100); QCOMPARE(errors.count(), 2);
+
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
+        client.connectToHost(QStringLiteral("localhost"), server.serverPort());
+        QTRY_VERIFY(client.isConnected()); QVERIFY(!timeout->isActive());
+        QTRY_VERIFY(server.hasPendingConnections());
+        QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        client.stopConnection();
+        for (const auto port : {0u, 65536u}) {
+            const auto before = errors.count();
+            client.connectToHost(QStringLiteral("localhost"), port);
+            QCOMPARE(errors.count(), before + 1); QVERIFY(!client.isConnecting());
+        }
+        client.connectToHost(QStringLiteral("   "), 34554); QVERIFY(!client.isConnecting());
+    }
     void passiveBusMonitor() {
         QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
-        WMVBusClient client; client.initClient(14, QStringLiteral("127.0.0.1"), server.serverPort());
+        WMVBusClient client; client.initClient(14, QStringLiteral(" localhost "), server.serverPort());
         QTRY_VERIFY(client.isConnected()); QTRY_VERIFY(server.hasPendingConnections());
         QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
         QByteArray stream("noise");

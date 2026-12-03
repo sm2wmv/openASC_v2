@@ -1,0 +1,69 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Shutdown owns its deadlines; it cannot be lost in the general event queue.
+ */
+#include "shutdown.h"
+#include "main.h"
+#include "computer_interface.h"
+#include "radio_interface.h"
+#include "sequencer.h"
+#include "band_ctrl.h"
+#include "output_routes.h"
+#include "display_handler.h"
+#include "led_control.h"
+#include "../event_queue.h"
+#include "../internal_comm.h"
+#include "../internal_comm_commands.h"
+#include "../wmv_bus/bus.h"
+#include "../wmv_bus/bus_commands.h"
+enum { INACTIVE, RELEASE_PTT, DRAIN_ROUTES, ANNOUNCE, POWER_OFF, DONE };
+static uint8_t phase;
+static uint32_t minimum, deadline;
+static uint8_t expired(uint32_t now,uint32_t due) { return (int32_t)(now-due)>=0; }
+void shutdown_request(void)
+{
+    if(phase) return;
+    status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;
+    main_set_device_online(0);
+    main_update_ptt_status();
+    sequencer_lock_all();
+    minimum=event_queue_time()+3000u;
+    phase=RELEASE_PTT;
+    display_handler_new_view(DISPLAY_HANDLER_VIEW_SHUTDOWN);
+    display_handler_repaint();
+}
+void shutdown_poll(void)
+{
+    uint32_t now=event_queue_time();
+    switch(phase) {
+    case RELEASE_PTT:
+        /* Never trade a radio/amplifier release tail for a power-off timeout. */
+        if(radio_get_ptt_status()) return;
+        main_save_settings();
+        deadline=now+10000u;
+        if(computer_interface_is_active()) phase=POWER_OFF;
+        else { band_ctrl_change_band(BAND_UNDEFINED); phase=DRAIN_ROUTES; }
+        break;
+    case DRAIN_ROUTES:
+        if(!expired(now,minimum)) return;
+        if(!expired(now,deadline) && (output_routes_busy() || status.curr_critical_cmd_state)) return;
+        /* A disconnected driver must not prevent the power button working
+         * forever. Give cleanup ten seconds after PTT has fully released. */
+        phase=ANNOUNCE;
+        break;
+    case ANNOUNCE:
+        if(bus_allowed_to_send() && bus_tx_available() &&
+           bus_add_tx_message(bus_get_address(),BUS_BROADCAST_ADDR,0,BUS_CMD_SHUTTING_DOWN,0,0)==WMV_OK)
+            phase=POWER_OFF;
+        else if(expired(now,deadline)) phase=POWER_OFF;
+        break;
+    case POWER_OFF:
+        if(!expired(now,minimum) || radio_get_ptt_status()) return;
+        if(!computer_interface_is_active() && !expired(now,deadline) && !bus_tx_idle()) return;
+        if(internal_comm_is_tx_queue_full()) return;
+        if(internal_comm_add_tx_message(INT_COMM_PULL_THE_PLUG,0,0)) {
+            led_set_error(LED_STATE_ON); phase=DONE;
+        }
+        break;
+    default: break;
+    }
+}

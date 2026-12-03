@@ -35,6 +35,7 @@
 #include "band_ctrl.h"
 #include "sub_menu.h"
 #include "errors.h"
+#include "radio_interface.h"
 #include "led_control.h"
 #include "../remote_commands.h"
 #include "ethernet.h"
@@ -46,12 +47,12 @@ static unsigned char ascii_comm_dev_addr = 0;
 
 /*! \brief Parses an ethernet remote command */
 void remote_control_parse_command(unsigned char command, unsigned char length, char *data) {
-  if (length && !data) return;
+  if ((length && !data) || (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return;
   switch (command) {
   case REMOTE_COMMAND_BUTTON_EVENT: if (length != 1) return; break;
   case REMOTE_COMMAND_KEYPAD_BUTTON_EVENT: if (length != 1 || (unsigned char)data[0] >= 21) return; break;
   case REMOTE_COMMAND_SET_NEW_BAND: if (length != 1 || (unsigned char)data[0] > BAND_MAX) return; break;
-  case REMOTE_COMMAND_FORCE_RESET: if (length) return; break;
+  case REMOTE_COMMAND_FORCE_RESET: if (length || radio_get_ptt_status()) return; break;
   case REMOTE_COMMAND_TERMINAL_CONNECT: if (length != 1) return; break;
   case REMOTE_COMMAND_TERMINAL_DATA: if (length > BUS_MESSAGE_DATA_SIZE) return; break;
   case REMOTE_COMMAND_ROTATOR_SET_HEADING: if (length != 3 || (unsigned char)data[0] >= 4) return; break;

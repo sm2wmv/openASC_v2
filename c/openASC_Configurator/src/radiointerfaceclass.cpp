@@ -92,6 +92,7 @@ unsigned char RadioInterfaceClass::getSenseInput() {
 
 unsigned char RadioInterfaceClass::setCATEnable(bool state) {
 		radioCATEnabled = state;
+		return state ? 1 : 0;
 }
 
 bool RadioInterfaceClass::getCATEnabled() {

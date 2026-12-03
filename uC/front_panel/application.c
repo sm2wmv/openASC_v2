@@ -1,0 +1,436 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2008 Mikael Larsmark, SM2WMV.
+ * Application state and policy. Drivers and input handlers use this interface.
+ */
+#include <stdio.h>
+#include <string.h>
+#include <avr/io.h>
+#include <avr/pgmspace.h>
+#include "application.h"
+#include "main.h"
+#include "board.h"
+#include "runtime.h"
+#include "eeprom.h"
+#include "computer_interface.h"
+#include "event_handler.h"
+#include "output_routes.h"
+#include "shutdown.h"
+#include "errors.h"
+#include "display_handler.h"
+#include "led_control.h"
+#include "powermeter.h"
+#include "../event_queue.h"
+#include "../wmv_bus/bus_ping.h"
+struct_status status;
+struct_runtime_settings runtime_settings;
+unsigned int main_flags;
+static struct_setting settings;
+
+void clear_screensaver_timer(void) {
+	runtime.counter_screensaver_timeout = 0;
+	
+	if (display_handler_screensaver_mode()) {
+		display_handler_disable_screensaver();
+		display_handler_set_backlight(runtime_settings.lcd_backlight_value);
+
+    display_handler_repaint();
+  }
+}
+
+unsigned char main_get_ethernet_local_mode(void) {
+  return(runtime_settings.ethernet_local_mode);
+}
+
+struct_setting* main_get_settings_ptr(void) {
+  return((struct_setting *)&settings);
+}
+
+void main_set_band_change_mode(unsigned char mode) {
+	runtime_settings.band_change_mode = mode;
+}
+
+unsigned char main_get_amp_func_flags(void) {
+  return(settings.amp_func_conf);
+}
+
+unsigned char main_get_amp_sub_addr(void) {
+  return(settings.amp_sub_addr);
+}
+
+unsigned char main_get_amp_addr(void) {
+  return(settings.amp_addr);  
+}
+
+unsigned char main_get_amp_ctrl_enabled(void) {
+  return(settings.amp_ctrl_enabled);
+}
+
+unsigned char main_get_current_band(void) {
+	return(status.selected_band);
+}
+
+unsigned char main_get_status_field_index(void) {
+  return(settings.status_field_index);
+}
+
+void main_set_new_band(unsigned char band) {
+  if (band > BAND_MAX || radio_get_ptt_status() || (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return;
+  status.new_band = band;
+  
+  status.current_band_portion = BAND_LOW;
+	band_ctrl_change_band(band);
+					
+	send_ping();
+}
+
+void event_add_message(void (*func)(void), unsigned int offset, unsigned char id) {
+    EVENT_MESSAGE event = {func, event_queue_time() + offset, id};
+    event_queue_add(event);
+}
+
+unsigned char main_get_powermeter_address(unsigned char band) {
+	return band < BAND_MAX ? settings.powermeter_address[band] : 0;
+}
+
+unsigned char ext_key_get_assignment(unsigned char index) {
+  return index < sizeof settings.ext_key_assignments ? settings.ext_key_assignments[index] : 0;
+}
+
+unsigned char main_band_change_ok(unsigned char band) {
+    unsigned char *addresses;
+    unsigned char i;
+    struct_band candidate;
+    if (band > BAND_MAX) return 0;
+    if (!band) return 1;
+    /* A permission check must not replace the live antenna/submenu settings. */
+    eeprom_get_band_data(band, &candidate);
+    if (!eeprom_is_healthy()) return 0;
+    addresses = bus_ping_get_mainbox_adresses();
+    for (i = 0; i < MAINBOX_DEVICE_COUNT && addresses[i]; ++i) {
+        bus_struct_ping_status *peer = bus_ping_get_ping_data(addresses[i]-1);
+        if (peer && peer->addr != bus_get_address() && peer->data[1] >= 1 && peer->data[1] <= BAND_MAX &&
+            (candidate.band_lock_conf & (1u << (peer->data[1]-1)))) return 0;
+    }
+    return 1;
+}
+
+unsigned char main_get_aux_button(unsigned char buttonIndex) {
+	if (buttonIndex == 1)
+		return(settings.aux1_button_func);
+	else if (buttonIndex == 2)
+		return(settings.aux2_button_func);
+	
+	return(0);
+}
+
+void ext_key_set_assignment(unsigned char index, unsigned char func) {
+	if (index < sizeof settings.ext_key_assignments) settings.ext_key_assignments[index] = func;
+}
+
+void main_process_lock(unsigned char lock_status) {
+  if (lock_status == 1) {
+    sequencer_lock_all();
+    
+    main_set_inhibit_state(INHIBIT_NOT_OK_TO_SEND);
+    
+    if (status.alarm_output == 0) {
+      PORTB |= (1<<ALARM_OUTPUT_BIT);
+      status.alarm_output = 1;
+    }    
+    
+    led_set_ptt(LED_STATE_PTT_INHIBIT); 
+  }
+}
+
+void shutdown_device(void) {
+    shutdown_request();
+}
+
+void set_tx_ant_leds(void) {
+	for (unsigned char i=0;i<4;i++)
+		if (status.selected_ant & (1<<i))
+			led_set_tx_ant(i+1,LED_STATE_ON);
+	else
+		led_set_tx_ant(i+1,LED_STATE_OFF);
+}
+
+void set_knob_function(unsigned char function) {
+    if (function == KNOB_FUNCTION_AUTO) {
+        if ((status.function_status & (1u<<FUNC_STATUS_SUBMENU)) &&
+            status.sub_menu_antenna_index < 4 && sub_menu_get_combination_count(status.sub_menu_antenna_index))
+            function = KNOB_FUNCTION_SET_SUBMENU;
+        else if ((status.function_status & (1u<<FUNC_STATUS_ROTATE)) && status.antenna_to_rotate >= 1 && status.antenna_to_rotate <= 4)
+            function = KNOB_FUNCTION_SET_HEADING;
+        else if ((status.function_status & (1u<<FUNC_STATUS_RXANT)) && antenna_ctrl_get_rx_antenna_count())
+            function = KNOB_FUNCTION_RX_ANT;
+        else function = runtime_settings.band_change_mode == BAND_CHANGE_MODE_MANUAL ? KNOB_FUNCTION_SELECT_BAND : KNOB_FUNCTION_NONE;
+    }
+    status.knob_prev_function = status.knob_function;
+    status.knob_function = function;
+}
+
+void main_save_settings(void) {
+	eeprom_save_runtime_settings(&runtime_settings);
+}
+
+void main_update_critical_list(void) {
+    static uint32_t tail_deadline;
+    static uint8_t settling;
+    uint8_t busy = event_check_critical_cmd_list() || output_routes_busy() ||
+        (main_flags & ((1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE)|
+                       (1u<<FLAG_CHANGE_SUBMENU)|(1u<<FLAG_PROCESS_SUBMENU_CHANGE)));
+    if (busy) {
+        status.curr_critical_cmd_state = 1;
+        settling = 0;
+    } else if (status.curr_critical_cmd_state) {
+        if (!settling) { settling = 1; tail_deadline = event_queue_time() + CRITICAL_CMD_CHANGE_TAIL_TIME; }
+        if ((int32_t)(event_queue_time() - tail_deadline) >= 0) {
+            status.curr_critical_cmd_state = 0;
+            settling = 0;
+        }
+    }
+    if (status.last_critical_cmd_state != status.curr_critical_cmd_state) {
+        status.last_critical_cmd_state = status.curr_critical_cmd_state;
+        main_update_ptt_status();
+    }
+}
+
+void main_update_ptt_status(void) {
+    uint8_t state=0, i, mask=status.selected_ant&15u;
+    if(!status.selected_band || status.selected_band>BAND_MAX || !mask || !antenna_ctrl_comb_allowed(mask) ||
+       (status.current_band_portion!=BAND_LOW && status.current_band_portion!=BAND_HIGH)) state=1;
+    else {
+        if(mask&runtime_settings.antenna_disabled[status.selected_band-1u]) state=1;
+        for(i=0;i<4;++i) if((mask&(1u<<i)) && !(antenna_ctrl_get_flags(i)&(1u<<ANTENNA_EXIST_FLAG))) state=1;
+    }
+
+  if (radio_get_ptt_status() != 0)
+    state = 2;
+  
+  if (status.curr_critical_cmd_state != 0)
+    state = 3;
+
+  if (main_get_amp_ctrl_enabled()) {
+    if ((status.amp_flags & (1<<AMP_STATUS_MAINS)) && (status.amp_flags & (1<<AMP_STATUS_OPR_STBY))) {
+      if (status.amp_op_status != AMP_OP_STATUS_READY)
+        state = 3;
+      
+      if (status.amp_band != status.selected_band)
+        state = 3;
+
+			//Check so we have tuned to the correct antenna combination
+			if (status.amp_antenna_known && status.amp_antenna_comb != (status.selected_ant & 0x0F))
+				state = 3;
+    }
+  }
+
+	if (error_handler_is_ptt_locked() == 1) {
+		state = 3;
+	}
+    if (!eeprom_is_healthy() || (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) state = 3;
+	if (state == 0) {
+		main_set_inhibit_state(INHIBIT_OK_TO_SEND);
+		led_set_ptt(LED_STATE_PTT_OK);
+    
+    if (status.alarm_output == 1) {
+      PORTB &= ~(1<<ALARM_OUTPUT_BIT);
+      status.alarm_output = 0;
+    }
+	}
+	else if (state == 1) {
+    main_set_inhibit_state(INHIBIT_NOT_OK_TO_SEND);
+
+    if (status.alarm_output == 0) {
+      PORTB |= (1<<ALARM_OUTPUT_BIT);
+      status.alarm_output = 1;
+    }
+    
+		led_set_ptt(LED_STATE_PTT_INHIBIT);
+	}
+	else if (state == 2) {
+		main_set_inhibit_state(INHIBIT_NOT_OK_TO_SEND_RADIO_TX);
+		led_set_ptt(LED_STATE_PTT_ACTIVE);
+
+    if (status.alarm_output == 1) {
+      PORTB &= ~(1<<ALARM_OUTPUT_BIT);
+      status.alarm_output = 0;
+    }
+	}
+	else if (state == 3) {
+		main_set_inhibit_state(INHIBIT_NOT_OK_TO_SEND);
+		
+    if (status.alarm_output == 0) {
+      PORTB |= (1<<ALARM_OUTPUT_BIT);
+      status.alarm_output = 1;
+    }
+    
+    led_set_ptt(LED_STATE_PTT_INHIBIT);
+	}
+}
+
+uint8_t main_get_ptt_interlock_input(void) {
+  return(settings.ptt_interlock_input);
+}
+
+void main_set_inhibit_state(enum enum_inhibit_state state) {
+	runtime_settings.inhibit_state = state;
+}
+
+enum enum_inhibit_state main_get_inhibit_state(void) {
+	return(runtime_settings.inhibit_state);
+}
+
+void main_update_status_field(void ) {
+  if (main_get_status_field_index() == STATUS_FIELD_AMP_ON_OFF_STATUS) {
+    if (status.amp_flags & (1<<AMP_STATUS_MAINS))
+      display_handler_set_status_field_text_P(13,PSTR("Amp: Mains On"));
+    else
+      display_handler_set_status_field_text_P(14,PSTR("Amp: Mains Off"));
+  }
+    
+  if (main_get_status_field_index() == STATUS_FIELD_AMP_OP_STBY_STATUS) {
+    if (status.amp_flags & (1<<AMP_STATUS_OPR_STBY))
+      display_handler_set_status_field_text_P(12,PSTR("Amp: Operate"));
+    else
+      display_handler_set_status_field_text_P(12,PSTR("Amp: Standby"));    
+  }
+
+  if (main_get_status_field_index() == STATUS_FIELD_AMP_STATUS) {
+    /*! Amp status */
+    if (status.amp_op_status == AMP_OP_STATUS_READY) {
+      display_handler_set_status_field_text_P(10,PSTR("Amp: Ready"));
+    }
+    else if (status.amp_op_status == AMP_OP_STATUS_ERROR) {
+      display_handler_set_status_field_text_P(10,PSTR("Amp: ERROR"));
+    }
+    else if (status.amp_op_status == AMP_OP_STATUS_TUNING) {
+      display_handler_set_status_field_text_P(11,PSTR("Amp: Tuning"));      
+    }
+    else if (status.amp_op_status == AMP_OP_STATUS_OFF) {
+      display_handler_set_status_field_text_P(8,PSTR("Amp: Off"));      
+    }
+    else if (status.amp_op_status == AMP_OP_STATUS_WARMUP) {
+      display_handler_set_status_field_text_P(12,PSTR("Amp: Warmup"));
+    }
+    else if (status.amp_op_status == AMP_OP_STATUS_COOLDOWN) {
+      display_handler_set_status_field_text_P(13,PSTR("Amp: Cooldown"));      
+    }
+    else {
+      display_handler_set_status_field_text_P(12,PSTR("Amp: Standby"));      
+    }    
+  }
+
+  if (main_get_status_field_index() == STATUS_FIELD_AMP_BAND_SEGMENT_STATUS) {
+    char temp[25];
+    strcpy_P(temp, PSTR("Band: None"));
+
+    if (status.amp_band == BAND_UNDEFINED)
+      snprintf_P(temp,sizeof temp,PSTR("Band: None"));
+    else if (status.amp_band == BAND_160M)
+      snprintf_P(temp,sizeof temp,PSTR("Band: 160m S%i"),status.amp_segment);
+    else if (status.amp_band == BAND_80M)
+      snprintf_P(temp,sizeof temp,PSTR("Band: 80m S%i"),status.amp_segment);
+    else if (status.amp_band == BAND_40M)
+      snprintf_P(temp,sizeof temp,PSTR("Band: 40m S%i"),status.amp_segment);
+    else if (status.amp_band == BAND_30M)
+      snprintf_P(temp,sizeof temp,PSTR("Band: 30m S%i"),status.amp_segment);
+    else if (status.amp_band == BAND_20M)
+      snprintf_P(temp,sizeof temp,PSTR("Band: 20m S%i"),status.amp_segment);
+    else if (status.amp_band == BAND_17M)
+      snprintf_P(temp,sizeof temp,PSTR("Band: 17m S%i"),status.amp_segment);
+    else if (status.amp_band == BAND_15M)
+      snprintf_P(temp,sizeof temp,PSTR("Band: 15m S%i"),status.amp_segment);
+    else if (status.amp_band == BAND_12M)
+      snprintf_P(temp,sizeof temp,PSTR("Band: 12m S%i"),status.amp_segment);
+    else if (status.amp_band == BAND_10M)
+      snprintf_P(temp,sizeof temp,PSTR("Band: 10m S%i"),status.amp_segment);
+    
+    display_handler_set_status_field_text(strlen(temp),temp);
+  }
+  
+  if (main_get_status_field_index() == STATUS_FIELD_SHOW_RADIO_PTT_ON_OFF_STATUS) {
+    if (runtime_settings.radio_ptt_output)
+      display_handler_set_status_field_text_P(13,PSTR("Radio PTT: On"));
+    else
+      display_handler_set_status_field_text_P(14,PSTR("Radio PTT: Off"));
+  }
+  
+  if (main_get_status_field_index() == STATUS_FIELD_SHOW_AMP_PTT_ON_OFF_STATUS) {
+    if (runtime_settings.amplifier_ptt_output)
+      display_handler_set_status_field_text_P(11,PSTR("Amp PTT: On"));
+    else
+      display_handler_set_status_field_text_P(12,PSTR("Amp PTT: Off"));
+  }
+  
+  if (main_get_status_field_index() == STATUS_FIELD_SHOW_ROTATOR_FOCUS) {
+    char index = antenna_ctrl_get_antenna_to_rotate();
+    char temp[ANTENNA_TEXT_SIZE+9];
+    
+        
+    if ((unsigned char)index < 4) {
+      snprintf_P(temp,sizeof temp,PSTR("Rotate: %.*s"),ANTENNA_TEXT_SIZE,antenna_ctrl_get_antenna_text(index));
+
+      display_handler_set_status_field_text(strlen(temp),temp);
+    }
+    else
+      display_handler_set_status_field_text_P(12,PSTR("Rotate: None"));
+  }
+}
+
+unsigned int main_get_ms_counter(void) {
+  return(runtime.counter_ms);
+}
+
+void send_ping(void)
+{
+    uint8_t data[5]={DEVICE_ID_MAINBOX,settings.ptt_interlock_input,status.selected_band,
+                     status.selected_ant,status.selected_rx_antenna};
+    if(radio_get_ptt_status()) data[4]|=128;
+    if(bus_allowed_to_send() && bus_tx_available())
+        bus_add_tx_message(bus_get_address(),BUS_BROADCAST_ADDR,0,BUS_CMD_PING,sizeof data,data);
+    main_update_mainbox_list(bus_get_address());
+}
+void application_load_settings(void)
+{
+    uint8_t i;
+    struct_ptt *ptt;
+    eeprom_read_table();
+    radio_interface_load_eeprom(); antenna_ctrl_rx_ant_read_eeprom();
+    eeprom_get_runtime_settings(&runtime_settings);
+    eeprom_get_settings_structure(&settings); sequencer_load_eeprom();
+    ptt=sequencer_get_ptt_ptr();
+    /* Old record-size fields were not consistently initialized, so validate
+     * values without imposing a new EEPROM format/signature. */
+    if(!eeprom_is_healthy() || !settings.network_address || settings.network_address==255 ||
+       settings.network_device_is_master>1 ||
+       (settings.network_device_is_master && settings.network_device_count<=settings.network_address) ||
+       radio_interface_get_interface()>RADIO_INTERFACE_BCD || radio_get_cat_enabled()>1 ||
+       radio_interface_get_baudrate()>RADIO_SERIAL_BAUDRATE_57600 || radio_interface_get_stopbits()>2 ||
+       (ptt->ptt_input&128u) || ptt->footswitch.active>7 || ptt->computer.active>7 || ptt->radio_sense.active>7)
+        computer_interface_activate_setup();
+    runtime_settings.powermeter_address=0;
+    if(runtime_settings.lcd_backlight_value>100) runtime_settings.lcd_backlight_value=20;
+    runtime_settings.radio_ptt_output=runtime_settings.radio_ptt_output==1;
+    runtime_settings.amplifier_ptt_output=runtime_settings.amplifier_ptt_output==1;
+    runtime_settings.ethernet_local_mode=runtime_settings.ethernet_local_mode==1;
+    runtime_settings.inhibit_state=INHIBIT_NOT_OK_TO_SEND;
+    for(i=0;i<BAND_MAX;++i) if(runtime_settings.antenna_disabled[i]>15) runtime_settings.antenna_disabled[i]=0;
+    runtime_settings.band_change_mode=radio_interface_get_interface()==RADIO_INTERFACE_MANUAL ? BAND_CHANGE_MODE_MANUAL : BAND_CHANGE_MODE_AUTO;
+}
+void application_check_protection(void)
+{
+    uint8_t i,band=status.selected_band;
+    if(!band || band>BAND_MAX) return;
+    /* Check ongoing ownership from cached peer status, without an EEPROM read. */
+    for(i=0;i<MAINBOX_DEVICE_COUNT;++i) {
+        uint8_t peer=status.mainbox_status[i][0], peer_band=status.mainbox_status[i][1];
+        if(peer && peer!=bus_get_address() && peer_band && peer_band<=BAND_MAX &&
+           (band_ctrl_get_lock_conf()&(1u<<(peer_band-1u))))
+            error_handler_set(ERROR_TYPE_BAND_IN_USE,1,peer);
+    }
+    if(!radio_get_ptt_status()) return;
+    if(settings.powermeter_vswr_limit[band-1u] && powermeter_get_vswr()>=settings.powermeter_vswr_limit[band-1u])
+        error_handler_set(ERROR_TYPE_HIGH_VSWR,1,0);
+    if(settings.powermeter_ref_power_limit[band-1u] && powermeter_get_ref_power()>=settings.powermeter_ref_power_limit[band-1u])
+        error_handler_set(ERROR_TYPE_HIGH_REF_POWER,1,0);
+}

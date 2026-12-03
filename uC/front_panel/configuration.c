@@ -144,7 +144,7 @@ static uint8_t settings(uint8_t n,const uint8_t *d)
     uint8_t i;
     switch(d[0]) {
     case 1:
-        if(n!=4 || !d[1] || d[3]>1 || (d[3] && d[1]>=d[2])) return 0;
+        if(n!=4 || !d[1] || d[1]==255 || d[3]>1 || (d[3] && d[1]>=d[2])) return 0;
         s->network_address=d[1]; s->network_device_count=d[2]; s->network_device_is_master=d[3]; return 1;
     case 2:
         if(n!=50) return 0;

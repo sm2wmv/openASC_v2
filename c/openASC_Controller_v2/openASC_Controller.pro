@@ -40,3 +40,5 @@ SOURCES = src/mainwindowimpl.cpp \
 
 CONFIG += c++17
 HEADERS += src/tcpframing.h
+HEADERS += src/hostsocket.h
+SOURCES += src/hostsocket.cpp

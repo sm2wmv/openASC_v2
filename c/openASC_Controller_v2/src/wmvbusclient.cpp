@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "wmvbusclient.h"
-void WMVBusClient::stopProcess() { socket.abort(); buffer.clear(); queue.clear(); partialAge.invalidate(); }
+WMVBusClient::WMVBusClient(QObject *parent) : QObject(parent), socket(this)
+{
+    connect(&socket, &HostSocket::connectionStatusChanged, this, &WMVBusClient::connectionStatusChanged);
+    connect(&socket, &HostSocket::connectionError, this, [this](const QString &message) {
+        clearQueues(); emit connectionError(message);
+    });
+    connect(&socket, &QTcpSocket::disconnected, this, &WMVBusClient::clearQueues);
+}
+void WMVBusClient::clearQueues() { buffer.clear(); queue.clear(); partialAge.invalidate(); }
+void WMVBusClient::stopProcess() { socket.closeHost(); clearQueues(); }
 void WMVBusClient::initClient(unsigned char address, QString host, unsigned int port)
 {
     stopProcess(); busAddr = address;
-    if (host.trimmed().isEmpty() || !port || port > 65535) return;
-    socket.setReadBufferSize(8192);
-    socket.connectToHost(host.trimmed(), quint16(port));
+    socket.openHost(host, port);
 }
 void WMVBusClient::receiveMsg()
 {

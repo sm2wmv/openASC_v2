@@ -80,6 +80,26 @@ void band_ctrl_load_band_limits(void)
         band_limits[i].high_portion_high_limit=temp.high_portion_high_limit;
     }
 }
+void band_ctrl_sync_radio(void)
+{
+    uint8_t band,portion,interface;
+    if(runtime_settings.band_change_mode!=BAND_CHANGE_MODE_AUTO || radio_get_ptt_status()) return;
+    band=radio_get_current_band();
+    if(band>BAND_MAX) band=BAND_UNDEFINED;
+    if(band!=status.selected_band) {
+        if(main_band_change_ok(band)) main_set_new_band(band);
+        else if(status.selected_band) main_set_new_band(BAND_UNDEFINED);
+    }
+    interface=radio_interface_get_interface();
+    if(!band || status.selected_band!=band ||
+       (interface!=RADIO_INTERFACE_CAT_POLL && interface!=RADIO_INTERFACE_CAT_MON)) return;
+    portion=radio_get_band_portion();
+    if(portion!=status.current_band_portion) {
+        status.new_band_portion=status.current_band_portion=portion;
+        band_ctrl_change_band_portion(portion);
+        display_handler_repaint();
+    }
+}
 unsigned char *band_ctrl_get_high_output_str(void) { return current_band.band_high_output_str; }
 unsigned char *band_ctrl_get_low_output_str(void) { return current_band.band_low_output_str; }
 unsigned char band_ctrl_get_portion(void)
