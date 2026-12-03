@@ -39,6 +39,15 @@ int main(void)
     ptt_engine_input(&e,PTT_ACTIVE_FOOTSWITCH,0); ptt_engine_input(&e,PTT_ACTIVE_FOOTSWITCH,1);
     poll(&e,&c,UINT32_MAX-5u); poll(&e,&c,4); assert(e.outputs==10);
     c.ptt_input=0; poll(&e,&c,5); poll(&e,&c,45); assert(!e.outputs);
+    /* A short antenna tail cannot release external relays before radio/amp. */
+    memset(&e,0,sizeof e); c.ptt_input=1;
+    c.footswitch=(struct_ptt_sequencer){0,25,0,20,0,30,1,7};
+    ptt_engine_input(&e,PTT_ACTIVE_FOOTSWITCH,1); poll(&e,&c,1000); assert(e.outputs==15);
+    ptt_engine_input(&e,PTT_ACTIVE_FOOTSWITCH,0); poll(&e,&c,1001);
+    poll(&e,&c,1201); assert(e.outputs==13);
+    poll(&e,&c,1251); assert(e.outputs==12);
+    poll(&e,&c,1300); assert(e.outputs==12);
+    poll(&e,&c,1301); assert(!e.outputs);
     puts("PTT sequencer: independent deadlines, overlapping inputs, rapid re-key, lock/release and clock wrap passed");
     return 0;
 }

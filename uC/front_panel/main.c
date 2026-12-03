@@ -48,6 +48,7 @@ struct_runtime_settings runtime_settings;
 #include "antenna_ctrl.h"
 #include "eeprom_m24.h"
 #include "radio_interface.h"
+#include "output_routes.h"
 #include "menu.h"
 #include "rotary_encoder.h"
 #include "event_handler.h"
@@ -174,6 +175,16 @@ void forceHardReset(void) {
   while(1); // wait for watchdog to reset processor 
 }
 
+void main_enter_bootloader(void)
+{
+    cli();
+    wdt_disable();
+    UCSR0B=UCSR1B=UCSR2B=UCSR3B=0;
+    /* Retain the legacy entry expression until the installed bootloader image
+     * is verified. AVR function pointers truncate it to 0xfe00 words (EIND=0). */
+    ((void (*)(void))0x1fe00)();
+}
+
 //This function is just used at startup
 void main_enable_device(void) {
   device_online = 1;
@@ -207,7 +218,7 @@ unsigned char main_get_status_field_index(void) {
 }
 
 void main_set_new_band(unsigned char band) {
-  if (band > BAND_MAX) return;
+  if (band > BAND_MAX || radio_get_ptt_status()) return;
   status.new_band = band;
   
   status.current_band_portion = BAND_LOW;
@@ -371,7 +382,9 @@ void load_settings(void) {
 void main_update_critical_list(void) {
     static uint32_t tail_deadline;
     static uint8_t settling;
-    uint8_t busy = event_check_critical_cmd_list();
+    uint8_t busy = event_check_critical_cmd_list() || output_routes_busy() ||
+        (main_flags & ((1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE)|
+                       (1u<<FLAG_CHANGE_SUBMENU)|(1u<<FLAG_PROCESS_SUBMENU_CHANGE)));
     if (busy) {
         status.curr_critical_cmd_state = 1;
         settling = 0;
@@ -393,28 +406,13 @@ void main_update_critical_list(void) {
  *  also updates the color of the PTT led. It does also set the main_set_inhibit_state() status which
  *  is used at various places to make the sequencing etc safe. */
 void main_update_ptt_status(void) {
-	unsigned char state = 0;
-    
-	//Check that there is an antenna on the current band
-	if (antenna_ctrl_get_flags(0) & (1<<ANTENNA_EXIST_FLAG))
-		state = 0;
-	if (antenna_ctrl_get_flags(1) & (1<<ANTENNA_EXIST_FLAG))
-		state = 0;
-	if (antenna_ctrl_get_flags(2) & (1<<ANTENNA_EXIST_FLAG))
-		state = 0;
-	if (antenna_ctrl_get_flags(3) & (1<<ANTENNA_EXIST_FLAG))
-		state = 0;
-	
-	//Check that an antenna is selected
-	if (status.selected_ant != 0)
-		state = 0;
-	else
-		state = 1;
-	
-	//Check that a band is selected
-	if (status.selected_band == BAND_UNDEFINED)
-		state = 1;
-	
+    uint8_t state=0, i, mask=status.selected_ant&15u;
+    if(!status.selected_band || status.selected_band>BAND_MAX || !mask || !antenna_ctrl_comb_allowed(mask)) state=1;
+    else {
+        if(mask&runtime_settings.antenna_disabled[status.selected_band-1u]) state=1;
+        for(i=0;i<4;++i) if((mask&(1u<<i)) && !(antenna_ctrl_get_flags(i)&(1u<<ANTENNA_EXIST_FLAG))) state=1;
+    }
+
   if (radio_get_ptt_status() != 0)
     state = 2;
   
@@ -693,7 +691,7 @@ int main(void){
 	status.amp_flags = 0;
 	status.amp_antenna_comb = 0;
   
-  status.alarm_output = (1<<ALARM_OUTPUT_BIT);
+  status.alarm_output = 1;
   PORTB |= (1<<ALARM_OUTPUT_BIT);
   
   
@@ -740,7 +738,7 @@ int main(void){
 	//Init the communication between the motherboard uC and the front panel uC
 	//The first argument will be called each time a message should be parsed
 	//The second argument will be called each time a character should be sent
-	internal_comm_init((void *)event_internal_comm_parse_message, (void *)usart0_transmit);
+	internal_comm_init((void *)event_internal_comm_parse_message, 0);
 
 	//Init the realtime clock
 	ds1307_init();
@@ -875,6 +873,7 @@ int main(void){
     wdt_reset();
     front_runtime_poll();
     sequencer_poll();
+    output_routes_poll();
     if (!eeprom_is_healthy()) error_handler_set(ERROR_TYPE_STORAGE, 1, 0);
     if (event_queue_take_overflow())
         error_handler_set(ERROR_TYPE_EVENT_QUEUE_FULL,1,0);
@@ -906,13 +905,13 @@ int main(void){
       if (status.selected_band > 0 && status.selected_band <= BAND_MAX) {
         if ((settings.powermeter_vswr_limit[status.selected_band-1] != 0) && (powermeter_get_vswr() >= settings.powermeter_vswr_limit[status.selected_band-1])) {
           //Check so that we are actually transmitting
-          if (main_get_inhibit_state() == INHIBIT_NOT_OK_TO_SEND_RADIO_TX)
+          if (radio_get_ptt_status())
             error_handler_set(ERROR_TYPE_HIGH_VSWR,1,0);
         }
           
         if ((settings.powermeter_ref_power_limit[status.selected_band-1] != 0) && (powermeter_get_ref_power() >= settings.powermeter_ref_power_limit[status.selected_band-1])) {
           //Check so that we are actually transmitting
-          if (main_get_inhibit_state() == INHIBIT_NOT_OK_TO_SEND_RADIO_TX)
+          if (radio_get_ptt_status())
             error_handler_set(ERROR_TYPE_HIGH_REF_POWER,1,0);
         }
       }

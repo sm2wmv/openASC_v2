@@ -28,6 +28,7 @@ RadioInterfaceClass::RadioInterfaceClass() {
 	radioCIVAddress = 0x04;
 	radioPollInterval = 100;
 	radioSenseInput = 0;
+	radioCATEnabled = false;
 }
 
 void RadioInterfaceClass::writeSettings(QSettings& settings) {
@@ -74,7 +75,7 @@ void RadioInterfaceClass::sendSettings(CommClass& serialPort) {
 	tx_buff[7] = radioPollInterval;
 	tx_buff[8] = radioSenseInput;
 	
-	serialPort.addTXMessage(CTRL_SET_RADIO_SETTINGS,10,tx_buff);
+	serialPort.addTXMessage(CTRL_SET_RADIO_SETTINGS,9,tx_buff);
 
 	//Save the settings to the EEPROM
 	tx_buff[0] = CTRL_SET_RADIO_SETTINGS_SAVE;

@@ -81,7 +81,7 @@
 
 void event_check_pings(void);
 void event_internal_comm_parse_message(struct_comm_interface_msg message);
-void __inline__ event_handler_process_ps2(unsigned char key_code);
+void event_handler_process_ps2(unsigned char key_code);
 
 void event_handler_amplifier_send_tx_ant(void);
 
@@ -119,7 +119,7 @@ void event_aux2_button_released(void);
 
 void event_process_task(unsigned char task_index);
 
-void __inline__ event_set_rx_antenna(unsigned char ant_index);
+void event_set_rx_antenna(unsigned char ant_index);
 
 void event_txrx_mode_pressed(void);
 

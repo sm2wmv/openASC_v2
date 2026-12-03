@@ -147,7 +147,8 @@ void remote_control_send_rx_antennas(void) {
   
   char *rx_ant_name;
   
-  for (unsigned char i=0;i<antenna_ctrl_get_rx_antenna_count();i++) {
+  for (unsigned char i=0;i<RX_ANT_MAX_COUNT;i++) {
+    if (!antenna_ctrl_rx_exists(i+1u)) continue;
     rx_ant_name = antenna_ctrl_get_rx_antenna_name(i);
     
     buff[0] = i;  //Antenna index

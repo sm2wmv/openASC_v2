@@ -14,6 +14,11 @@ static void release(ptt_engine *e, uint32_t now)
     e->due[PTT_OUT_AMP] = now + (uint16_t)e->profile.amp_post_delay * 10u;
     e->due[PTT_OUT_INHIBIT] = now + (uint16_t)e->profile.inhibit_post_delay * 10u;
     e->due[PTT_OUT_TX] = now + (uint16_t)e->profile.antennas_post_delay * 10u;
+    /* TX-active drives external antenna interlocks. Never release it while a
+     * radio, amplifier or inhibit output is still in its configured tail. */
+    for (uint8_t i=0;i<PTT_OUT_TX;++i)
+        if ((e->outputs & bit(i)) && (int32_t)(e->due[i]-e->due[PTT_OUT_TX])>0)
+            e->due[PTT_OUT_TX]=e->due[i];
 }
 void ptt_engine_input(ptt_engine *e, uint8_t source, uint8_t pressed)
 {

@@ -92,7 +92,7 @@ static void advance_one_tick(void)
     if ((runtime.counter_ms % DISPLAY_HANDLER_TICK_INTERVAL) == 0) runtime.display_due = 1;
 
 
-	radio_interface_1ms_tick();
+
 	
 	//This will blink the NEW BAND LED, if the new band is not the same as the old one
 	if ((runtime.counter_ms % 250) == 0) {
@@ -131,8 +131,8 @@ static void advance_one_tick(void)
 	}
 	
 	if (runtime_settings.band_change_mode == BAND_CHANGE_MODE_AUTO) {
-    if (main_get_inhibit_state() != INHIBIT_NOT_OK_TO_SEND_RADIO_TX) {
-      if (runtime.counter_poll_radio >= (radio_interface_get_poll_interval() * 10)) {
+    if (!radio_get_ptt_status()) {
+      if (runtime.counter_poll_radio >= (radio_interface_get_poll_interval() ? radio_interface_get_poll_interval() * 10u : 1000u)) {
         main_flags |= (1<<FLAG_POLL_RADIO);
         
         runtime.counter_poll_radio = 0;
@@ -163,4 +163,5 @@ ISR(TIMER0_COMPA_vect)
 {
     if (pending_ticks != UINT16_MAX) ++pending_ticks;
     internal_comm_1ms_timer();
+    usart_1ms_tick();
 }

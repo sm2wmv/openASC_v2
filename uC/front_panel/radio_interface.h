@@ -133,7 +133,7 @@ typedef struct {
 } struct_radio_status;
 	
 	
-void radio_interface_1ms_tick(void);
+
 void radio_process_tasks(void);
 	
 void radio_interface_init(void);

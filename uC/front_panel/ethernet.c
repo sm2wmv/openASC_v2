@@ -79,7 +79,8 @@ static void send_initial_state(void)
         net_send(&network, REMOTE_COMMAND_CONNECTED, 0, 0);
         startup_step = 2; startup_antenna = 0;
     } else if (startup_step == 2) {
-        if (startup_antenna < antenna_ctrl_get_rx_antenna_count() && startup_antenna < RX_ANT_MAX_COUNT) {
+        while (startup_antenna < RX_ANT_MAX_COUNT && !antenna_ctrl_rx_exists(startup_antenna+1u)) ++startup_antenna;
+        if (startup_antenna < RX_ANT_MAX_COUNT) {
             uint8_t data[RX_ANTENNA_NAME_LENGTH + 1], size = 0;
             const char *name = antenna_ctrl_get_rx_antenna_name(startup_antenna);
             data[0] = startup_antenna;

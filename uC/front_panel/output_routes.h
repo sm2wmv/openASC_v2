@@ -1,0 +1,15 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef OPENASC_OUTPUT_ROUTES_H
+#define OPENASC_OUTPUT_ROUTES_H
+#include <stdint.h>
+enum { ROUTE_ANT, ROUTE_TX_COMB, ROUTE_RX_COMB, ROUTE_RX_ANT, ROUTE_RX_BAND,
+       ROUTE_BAND, ROUTE_SUBMENU1, ROUTE_SUBMENU2, ROUTE_SUBMENU3, ROUTE_SUBMENU4, ROUTE_COUNT };
+/* Foreground ownership: copy the desired route, then poll bounded work.
+ * Repeated changes coalesce; previously queued outputs are always cleared.
+ * Empty routes explicitly release outputs. PTT must include routes_busy(). */
+uint8_t output_route_set(uint8_t group,const uint8_t *route,uint8_t length);
+void output_route_clear(uint8_t group);
+void output_routes_poll(void);
+uint8_t output_routes_busy(void);
+uint8_t output_route_uses(uint8_t group,uint8_t address);
+#endif

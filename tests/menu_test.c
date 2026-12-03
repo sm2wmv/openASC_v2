@@ -1,0 +1,69 @@
+#include "front_panel/menu.h"
+#include "front_panel/main.h"
+#include "front_panel/errors.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+struct_status status;
+struct_runtime_settings runtime_settings;
+static unsigned count,redraws,resets,band_changes,ptt_updates;
+static uint8_t transmitting;
+static uint16_t faults;
+static char drawn[6][26];
+void glcd_clear(void) { count=0; memset(drawn,0,sizeof drawn); }
+void glcd_text(unsigned char x,unsigned char y,unsigned char f,char *s,unsigned char n)
+{ assert(x<128 && y<57 && count<6 && n<26 && f); memcpy(drawn[count++],s,n); }
+void glcd_line(unsigned char x,unsigned char r,unsigned char y) { assert(x<128 && r<128 && y<64); }
+void glcd_invert_area(unsigned char x,unsigned char r,unsigned char y,unsigned char b) { assert(x<=r && r<128 && y<=b && b<64); }
+void glcd_update(unsigned int top,unsigned int bottom) { (void)top;(void)bottom; }
+void display_handler_repaint(void) { ++redraws; }
+void display_handler_set_backlight(unsigned char value) { assert(value<=100); }
+unsigned char radio_get_ptt_status(void) { return transmitting; }
+unsigned char error_handler_get_state(unsigned char type) { assert(type<16); return !!(faults&(1u<<type)); }
+unsigned char error_handler_clear_all(void) { faults=0; return 0; }
+unsigned char bus_get_address(void) { return 25; }
+void main_set_new_band(unsigned char band) { assert(!band); ++band_changes; }
+void main_update_ptt_status(void) { ++ptt_updates; }
+void main_update_status_field(void) {}
+void set_knob_function(unsigned char function) { (void)function; }
+void forceHardReset(void) { ++resets; }
+static void show(void) { menu_show(menu_curr_pos()); }
+int main(void)
+{
+    unsigned i;
+    menu_init(); assert(!menu_curr_pos());
+    runtime_settings.radio_ptt_output=1;
+    menu_set_pos(MENU_POS_RADIO_PTT); menu_action(MENU_BUTTON_PRESSED); menu_action(MENU_SCROLL_UP);
+    transmitting=1; menu_action(MENU_BUTTON_PRESSED); show();
+    assert(runtime_settings.radio_ptt_output==1 && !strcmp(drawn[3],"Release PTT to apply"));
+    transmitting=0; menu_action(MENU_BUTTON_PRESSED); assert(!runtime_settings.radio_ptt_output);
+    menu_set_pos(MENU_POS_ANT_STATUS); status.selected_band=0; show(); assert(!strcmp(drawn[1],"No band selected"));
+    menu_action(MENU_BUTTON_PRESSED); menu_action(MENU_SCROLL_UP); assert(menu_curr_pos()==MENU_POS_AMP_STATUS);
+    status.selected_band=255; menu_set_pos(MENU_POS_ANT_STATUS); show(); assert(!strcmp(drawn[1],"No band selected"));
+    status.selected_band=9; menu_action(MENU_BUTTON_PRESSED);
+    for(i=0;i<20;++i) menu_action(MENU_SCROLL_UP);
+    assert(runtime_settings.antenna_disabled[8]==15 && ptt_updates);
+    transmitting=1; menu_action(MENU_SCROLL_DOWN); assert(runtime_settings.antenna_disabled[8]==15); transmitting=0;
+    show(); assert(count==6 && !strcmp(drawn[5],"A4: Disabled"));
+    menu_set_pos(MENU_POS_BACKLIGHT_LEVEL); menu_action(MENU_BUTTON_PRESSED);
+    for(i=0;i<120;++i) menu_action(MENU_SCROLL_UP);
+    assert(runtime_settings.lcd_backlight_value==100);
+    for(i=0;i<120;++i) menu_action(MENU_SCROLL_DOWN);
+    assert(!runtime_settings.lcd_backlight_value);
+    faults=0xffff; menu_set_pos(MENU_POS_SHOW_ERRORS); show();
+    assert(!strcmp(drawn[1],"Bus resend") && !strcmp(drawn[5],"P1/4  Push: clear"));
+    menu_action(MENU_SCROLL_UP); show(); assert(!strcmp(drawn[1],"Int. comm resend"));
+    menu_action(MENU_SCROLL_UP); show(); assert(!strcmp(drawn[1],"Band in use"));
+    menu_action(MENU_SCROLL_UP); show(); assert(!strcmp(drawn[4],"Settings storage"));
+    menu_action(MENU_SCROLL_DOWN); show(); assert(!strcmp(drawn[1],"Band in use"));
+    menu_action(MENU_BUTTON_PRESSED); show(); assert(!faults && band_changes==1 && !strcmp(drawn[1],"No errors"));
+    menu_set_pos(MENU_POS_AMP_STATUS); status.amp_band=255; status.amp_op_status=255; show();
+    assert(strstr(drawn[4],"None") && strstr(drawn[3],"Standby"));
+    menu_set_pos(MENU_POS_MISC); menu_action(MENU_BUTTON_PRESSED); transmitting=1;
+    menu_action(MENU_BUTTON_PRESSED); assert(!resets); transmitting=0; menu_action(MENU_BUTTON_PRESSED); assert(resets==1);
+    menu_reset();
+    for(i=0;i<1000;++i) { menu_action((uint8_t)(i%3)); show(); assert(menu_curr_pos()<11); }
+    assert(redraws>1000);
+    puts("Menus: bounded rows, all error pages, no-band/invalid-band handling, editor limits, unknown amplifier data and PTT-safe commits passed");
+    return 0;
+}

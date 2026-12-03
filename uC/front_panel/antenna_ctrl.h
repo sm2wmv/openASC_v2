@@ -133,6 +133,8 @@ void antenna_ctrl_change_rx_ant(unsigned char ant_index);
 void antenna_ctrl_set_antenna_data(struct_antenna *data);
 void antenna_ctrl_set_rx_antenna_data(struct_rx_antennas *data);
 unsigned char antenna_ctrl_get_rx_antenna_count(void);
+unsigned char antenna_ctrl_rx_exists(unsigned char selection);
+unsigned char antenna_ctrl_next_rx(unsigned char selection,unsigned char up);
 
 char* antenna_ctrl_get_rx_antenna_name(unsigned char ant_index);
 unsigned char antenna_ctrl_get_rx_antenna_name_length(unsigned char ant_index);
@@ -141,7 +143,7 @@ char* antenna_ctrl_get_rx_antenna_output_str(unsigned char ant_index);
 void antenna_ctrl_ant_read_eeprom(unsigned char band_index);
 void antenna_ctrl_rx_ant_read_eeprom(void);
 
-void antenna_ctrl_deactivate_outputs(unsigned char *addresses, unsigned char length, unsigned char cmd);
+
 
 unsigned char antenna_ctrl_get_sub_menu_type(unsigned char ant_index);
 
@@ -170,7 +172,7 @@ void antenna_ctrl_select_default_ant(void);
 unsigned char antenna_ctrl_get_rotator_sub_addr(unsigned char ant_index);
 
 void antenna_ctrl_set_antenna_to_rotate(unsigned char index);
-char antenna_ctrl_get_antenna_to_rotate(void);
+unsigned char antenna_ctrl_get_antenna_to_rotate(void);
 
 void antenna_ctrl_enable_txrx_mode(void);
 void antenna_ctrl_disable_txrx_mode(void);

@@ -7,9 +7,10 @@ projects and are not modified.
 
 This is an ongoing rewrite, not a hardware-validated release. The bus, serial
 links, display state/rendering, Ethernet service, PTT timing, storage access and
-motherboard application have been replaced. The Qt Controller v2 builds with
-Qt 5/6 and has socket and UI regression tests. Antenna/band routing, the setup
-command dispatcher and radio/CAT service remain under review and rewrite.
+motherboard application have been replaced, along with antenna/band routing,
+menus, the setup dispatcher and radio/CAT service. The Qt Controller v2 supports
+Qt 5/6; it builds with Qt 6.5 and has socket and UI regression tests. Remaining
+application, input and shutdown paths are under review and rewrite.
 See [rewrite status](docs/REWRITE_STATUS.md), [wire contract](docs/WMV_PROTOCOL.md),
 [behavior and validation](docs/BEHAVIOR_AND_VALIDATION.md), and
 [requested future features](docs/FUTURE_WORK.md).
@@ -21,7 +22,8 @@ See [rewrite status](docs/REWRITE_STATUS.md), [wire contract](docs/WMV_PROTOCOL.
   outputs, AUX outputs, BCD input, power latch and PS/2 keyboard.
 
 Other firmware and desktop applications are retained as reference, apart from
-`c/openASC_Controller_v2`. Only the two MCU targets above are supported by the v2 build; other boards need their own adapter
+`c/openASC_Controller_v2` and two legacy Configurator packet-generation fixes.
+Only the two MCU targets above are supported by the v2 build; other boards need their own adapter
 before using the new bus implementation.
 
 ## Build and test
