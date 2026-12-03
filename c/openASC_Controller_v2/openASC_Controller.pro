@@ -42,3 +42,5 @@ CONFIG += c++17
 HEADERS += src/tcpframing.h
 HEADERS += src/hostsocket.h
 SOURCES += src/hostsocket.cpp
+HEADERS += src/paneldisplay.h
+SOURCES += src/paneldisplay.cpp

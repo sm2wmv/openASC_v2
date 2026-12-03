@@ -5,6 +5,9 @@
 #include <QDir>
 #include <QSettings>
 #include <QFontDatabase>
+#include <QStatusBar>
+#include <QStyleFactory>
+#include <QPainter>
 #include "mainwindowimpl.h"
 #include "commands.h"
 static QByteArray frame(quint8 command, QByteArray data) {
@@ -19,8 +22,17 @@ private slots:
 #ifdef Q_OS_WIN
         // The offscreen plugin does not discover Windows system fonts itself.
         const int font = QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/segoeui.ttf");
-        if (font >= 0) QApplication::setFont(QFont(QFontDatabase::applicationFontFamilies(font).first(), 9));
+        if (font >= 0) QApplication::setFont(QFont(QFontDatabase::applicationFontFamilies(font).first(), 11));
 #endif
+        QApplication::setStyle(QStyleFactory::create("Fusion"));
+        QPalette colors;
+        colors.setColor(QPalette::Window, QColor(53,53,53));
+        colors.setColor(QPalette::Base, QColor(42,42,42));
+        colors.setColor(QPalette::Button, QColor(53,53,53));
+        colors.setColor(QPalette::WindowText, Qt::white);
+        colors.setColor(QPalette::Text, Qt::white);
+        colors.setColor(QPalette::ButtonText, Qt::white);
+        QApplication::setPalette(colors);
     }
     void hostnameSettingsAndCancel() {
         QTemporaryDir directory; QVERIFY(directory.isValid());
@@ -55,10 +67,133 @@ private slots:
             QVERIFY(!window.TCPComm->isConnecting()); QVERIFY(!window.TCPComm->isConnected());
             QVERIFY(window.actionConnect->isEnabled());
             QVERIFY(!window.actionDisconnect->isEnabled());
-            const auto *label = window.findChild<QLabel*>("connectionStatus");
-            QVERIFY(label); QCOMPARE(label->text(), QStringLiteral("Disconnected"));
+            QCOMPARE(window.labelLEDRemote->toolTip(), QStringLiteral("Disconnected"));
+            QVERIFY(!window.findChild<QStatusBar*>());
         }
         QVERIFY(QDir::setCurrent(previous));
+    }
+    void connectedLayout_data() {
+        QTest::addColumn<int>("antennas");
+        QTest::newRow("no-rx-antennas") << 0;
+        QTest::newRow("eight-rx-antennas") << 8;
+        QTest::newRow("twelve-rx-antennas") << 12;
+    }
+    void connectedLayout() {
+        QFETCH(int, antennas);
+        QTemporaryDir directory; QVERIFY(directory.isValid());
+        struct RestoreDirectory {
+            QString path = QDir::currentPath();
+            ~RestoreDirectory() { QDir::setCurrent(path); }
+        } restoreDirectory;
+        QVERIFY(QDir::setCurrent(directory.path()));
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
+        QTcpServer refused; QVERIFY(refused.listen(QHostAddress::LocalHost));
+        const auto refusedPort = refused.serverPort(); refused.close();
+        {
+            QSettings settings("settings.ini", QSettings::IniFormat);
+            settings.setValue("Settings/mainWindowPosX", 0);
+            settings.setValue("Settings/networkIPAddress", "localhost");
+            settings.setValue("Settings/networkPort", server.serverPort());
+            settings.setValue("Settings/powerMeterEnabled", true);
+            settings.setValue("Settings/powerMeterNetworkIPAddress", "127.0.0.1");
+            settings.setValue("Settings/powerMeterNetworkPort", refusedPort);
+            settings.setValue("Settings/BoxANetworkAddr", 10);
+            settings.setValue("Settings/BoxBNetworkAddr", 20);
+            settings.setValue("Settings/BoxCNetworkAddr", 30);
+            settings.setValue("Settings/BoxAName", "1");
+            settings.setValue("Settings/BoxBName", "2");
+            settings.setValue("Settings/BoxCName", "3");
+        }
+        MainWindowImpl window;
+        const QSize rotatorSize = window.rotatorWindow->size();
+        QCOMPARE(rotatorSize, QSize(800, 600));
+        QMap<QWidget*, QRect> rotatorControls;
+        for (auto *button : window.rotatorWindow->findChildren<QPushButton*>())
+            rotatorControls.insert(button, button->geometry());
+        QSignalSpy meterErrors(window.busClient, &WMVBusClient::connectionError);
+        window.show();
+        window.actionConnectTriggered();
+        QTRY_VERIFY(window.TCPComm->isConnected());
+        QTRY_VERIFY(server.hasPendingConnections());
+        QTRY_COMPARE(meterErrors.count(), 1);
+        QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        // Inspect the complete batch before the UI timer can consume it.
+        // Otherwise fast hosts may empty the queue before QTRY observes it.
+        for (auto *timer : window.findChildren<QTimer*>()) timer->stop();
+
+        QImage lcd(128, 64, QImage::Format_RGB32); lcd.fill(Qt::black);
+        {
+            QPainter painter(&lcd); painter.setPen(Qt::white);
+            painter.setFont(QFont(QApplication::font().family(), 12, QFont::Bold));
+            painter.drawRect(0, 0, 127, 63);
+            painter.drawText(lcd.rect(), Qt::AlignCenter, "openASC\nSM2WMV");
+        }
+        QByteArray pages(1024, 0);
+        for (int y=0; y<64; ++y) for (int x=0; x<128; ++x)
+            if (qGray(lcd.pixel(x,y))>127) pages[(y/8)*128+x] = char(quint8(pages[(y/8)*128+x]) | (1u<<(y%8)));
+        QByteArray messages = frame(REMOTE_COMMAND_CONNECTED, {}) + frame(REMOTE_COMMAND_DISPLAY_DATA, pages);
+        QByteArray radios(24, 0);
+        radios[0]=10; radios[1]=20; radios[2]=30;
+        radios[6]=3; radios[7]=5; radios[8]=9;
+        messages += frame(REMOTE_COMMAND_BAND_INFO, radios);
+        for (int i=0; i<antennas; ++i)
+            messages += frame(REMOTE_COMMAND_RX_ANT_INFO, QByteArray(1, char(i)) + "Bev " + QByteArray::number(40+i*20) + " deg");
+        peer->write(messages); peer->flush();
+        QTRY_COMPARE(window.TCPComm->rxQueueSize(), unsigned(3+antennas));
+        while (window.TCPComm->rxQueueSize()) window.timerPollRXQueueUpdate();
+        QCOMPARE(window.frameRXAntennas->findChildren<QPushButton*>().size(), antennas);
+        QTest::qWait(50);
+        QCOMPARE(window.size(), QSize(566, 600));
+        QCOMPARE(window.rotatorWindow->size(), rotatorSize);
+        for (auto it=rotatorControls.cbegin(); it!=rotatorControls.cend(); ++it)
+            QCOMPARE(it.key()->geometry(), it.value());
+        QVERIFY(!window.findChild<QStatusBar*>());
+        QVERIFY(window.labelLEDRemote->toolTip().contains("Connected to localhost"));
+        QVERIFY(!window.findChild<QLabel*>("powerMeterConnectionStatus"));
+        QCOMPARE(window.labelBoxABand->text(), QStringLiteral("40m"));
+        QCOMPARE(window.labelBoxBBand->text(), QStringLiteral("20m"));
+        QCOMPARE(window.labelBoxCBand->text(), QStringLiteral("10m"));
+        for (auto *button : {window.pushButtonTX1, window.pushButtonTX2, window.pushButtonTX3, window.pushButtonTX4}) {
+            QVERIFY(button->height() >= 120);
+            QVERIFY(button->height() >= 3*window.pushButtonRotate->height());
+        }
+        for (auto *button : {window.pushButtonRX1, window.pushButtonRX2, window.pushButtonRX3, window.pushButtonRX4})
+            QVERIFY(button->height() >= 90);
+        for (auto *button : window.centralWidget()->findChildren<QPushButton*>()) {
+            if (!button->isVisible()) continue;
+            QVERIFY2(button->visibleRegion().contains(button->rect()), qPrintable(button->text()));
+        }
+        const auto inWindow = [&window](QWidget *widget) { return QRect(widget->mapTo(&window, QPoint()), widget->size()); };
+        QVERIFY(inWindow(window.frameMisc).bottom() < inWindow(window.frameDisplay).top());
+        QVERIFY(inWindow(window.frameDisplay).bottom() < inWindow(window.frameTXRXAntButtons).top());
+        QVERIFY(inWindow(window.frameTXRXAntButtons).bottom() < inWindow(window.frameMenu).top());
+        QVERIFY(inWindow(window.frameMenu).bottom() < inWindow(window.frameRadioInfo).top());
+        QVERIFY(window.rect().contains(inWindow(window.frameRadioInfo)));
+        QVERIFY(window.height()-inWindow(window.frameRadioInfo).bottom() <= 8);
+        if (antennas) QVERIFY(inWindow(window.frameRXAntennas).bottom() < inWindow(window.frameMenu).top());
+
+        // Preserve the original wide LCD footprint, including with display scaling.
+        QCOMPARE(window.frameDisplay->height(), 94);
+        const QPixmap rendered = window.frameDisplay->grab();
+        const QImage image = rendered.toImage();
+        const qreal ratio = rendered.devicePixelRatio();
+        const QRect area = window.frameDisplay->contentsRect();
+        QRect white;
+        for (int y=qRound(area.top()*ratio); y<qRound((area.bottom()+1)*ratio); ++y)
+            for (int x=qRound(area.left()*ratio); x<qRound((area.right()+1)*ratio); ++x)
+                if (image.pixelColor(x,y) == window.palette().color(QPalette::WindowText))
+                    white = white.united(QRect(x,y,1,1));
+        QVERIFY(!white.isEmpty());
+        QVERIFY(qAbs(white.width()-347*ratio) <= 1);
+        QVERIFY(qAbs(white.height()-82*ratio) <= 1);
+        const QString connection = window.labelLEDRemote->toolTip();
+        window.TCPComm->connectionStatusChanged(QStringLiteral("Could not resolve ")+QString(250,'x'));
+        QCoreApplication::processEvents();
+        QVERIFY(!window.findChild<QStatusBar*>());
+        window.TCPComm->connectionStatusChanged(connection);
+        if (qEnvironmentVariableIsSet("OPENASC_TEST_SCREENSHOTS"))
+            QVERIFY(window.grab().save(QCoreApplication::applicationDirPath()+QString("/layout-rx-%1.png").arg(antennas)));
+        window.actionDisconnectTriggered();
     }
     void inactivityAndReconnect() {
         QTemporaryDir directory; QVERIFY(directory.isValid());
@@ -79,7 +214,7 @@ private slots:
             for (auto *timer : window.findChildren<QTimer*>()) timer->stop();
             window.timerPollStatusUpdate(); // A pending connection must not be aborted.
             QTRY_VERIFY(window.TCPComm->isConnected());
-            QVERIFY(window.findChild<QLabel*>("connectionStatus")->text().contains("Connected to localhost ("));
+            QVERIFY(window.labelLEDRemote->toolTip().contains("Connected to localhost ("));
             QVERIFY(!QPixmap(QCoreApplication::applicationDirPath()+"/leds/led_green_on_15x15.png").isNull());
             if (qEnvironmentVariableIsSet("OPENASC_TEST_SCREENSHOTS"))
                 QVERIFY(window.grab().save(QCoreApplication::applicationDirPath()+"/hostname-connected.png"));

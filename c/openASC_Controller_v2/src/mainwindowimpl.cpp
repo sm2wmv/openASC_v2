@@ -1,7 +1,6 @@
 #include <qmessagebox.h>
 #include <qsettings.h>
 #include <qfiledialog.h>
-#include <QStatusBar>
 #include <QVBoxLayout>
 
 #include "mainwindowimpl.h"
@@ -246,9 +245,6 @@ void MainWindowImpl::actionDisconnectTriggered() {
 }
 
 void MainWindowImpl::actionConnectTriggered() {
-  glcdPosX = frameDisplay->geometry().x();
-  glcdPosY = frameDisplay->geometry().y();
-
   actionConnect->setEnabled(false);
   actionDisconnect->setEnabled(true); // Lookup/connection attempts can be cancelled too.
   TCPComm->connectToHost(settingsDialog->getNetworkIPAddress(),settingsDialog->getNetworkPort());
@@ -440,9 +436,7 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
     switch (byte(0)) {
     case REMOTE_COMMAND_DISPLAY_DATA:
         if (len != 1024) return;
-        for (int y = 0; y < 8; ++y)
-            for (int x = 0; x < 128; ++x) glcd_buffer[y][x] = ~byte(3 + 128*y + x);
-        update();
+        frameDisplay->setFrame(message.mid(3));
         break;
     case REMOTE_COMMAND_RX_ANT_INFO: {
         if (len < 1 || len > 14 || byte(3) >= 12) return;
@@ -735,23 +729,6 @@ void MainWindowImpl::actionKeypadTriggered() {
   keypadWindow->show();
 }
 
-void MainWindowImpl::paintEvent(QPaintEvent *event) {
-  QPainter painter(this);
-  painter.setViewport(glcdPosX+settingsDialog->getGlcdPosXOffset(),glcdPosY+settingsDialog->getGlcdPosYOffset(),512,256);
-
-	for (unsigned int y=0;y<8;y++) {
-		for (unsigned int x=0;x<128;x++) {
-			for (unsigned char row=0;row<8;row++){
-				if ((glcd_buffer[y][x] & (1<<row)) == 0) {
-					for (unsigned char x3=0;x3<3;x3++)
-						for (unsigned char y3=0;y3<3;y3++)
-							painter.drawPoint(3*x+x3,3*(y*8+row)+y3);
-				}
-			}
-		}
-	}
-}
-
 void MainWindowImpl::resetGUI() {
   currBand = BAND_UNDEFINED;
   currRXAntenna = 0;
@@ -794,9 +771,7 @@ void MainWindowImpl::resetGUI() {
       rxAntennaLayout = nullptr;
   }
 
-  for (unsigned int y=0;y<8;y++)
-    for (unsigned int x=0;x<128;x++)
-      glcd_buffer[y][x] = 255;
+  frameDisplay->clear();
 
   QPalette plt;
   plt.setColor(QPalette::WindowText, Qt::red);
@@ -939,31 +914,13 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
 
   busClient = new WMVBusClient(this);
 
-  auto *connectionDetails = new QWidget(this);
-  auto *connectionLayout = new QVBoxLayout(connectionDetails);
-  connectionLayout->setContentsMargins(0, 0, 0, 0);
-  connectionLayout->setSpacing(0);
-  statusBar()->addWidget(connectionDetails, 1);
-  auto *connectionStatus = new QLabel(tr("Disconnected"), connectionDetails);
-  connectionStatus->setObjectName(QStringLiteral("connectionStatus"));
-  connectionStatus->setTextFormat(Qt::PlainText);
-  connectionStatus->setWordWrap(true);
-  connectionStatus->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-  connectionLayout->addWidget(connectionStatus);
-  connect(TCPComm, &TCPClass::connectionStatusChanged, connectionStatus, &QLabel::setText);
-  connect(TCPComm, &TCPClass::protocolError, connectionStatus, &QLabel::setText);
-  auto *meterStatus = new QLabel(connectionDetails);
-  meterStatus->setObjectName(QStringLiteral("powerMeterConnectionStatus"));
-  meterStatus->setTextFormat(Qt::PlainText);
-  meterStatus->setWordWrap(true);
-  meterStatus->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-  meterStatus->hide();
-  connectionLayout->addWidget(meterStatus);
-  connect(busClient, &WMVBusClient::connectionStatusChanged, meterStatus,
-          [this, meterStatus](const QString &message) {
-              meterStatus->setVisible(settingsDialog->getPowerMeterEnabled());
-              meterStatus->setText(tr("Power meter: %1").arg(message));
-          });
+  labelLEDRemote->setToolTip(tr("Disconnected"));
+  const auto showConnectionStatus = [this](const QString &message) {
+      labelLEDRemote->setToolTip(message);
+      actionConnect->setToolTip(message);
+  };
+  connect(TCPComm, &TCPClass::connectionStatusChanged, this, showConnectionStatus);
+  connect(TCPComm, &TCPClass::protocolError, this, showConnectionStatus);
 
   keypadWindow->setCOMMPtr(TCPComm);
 

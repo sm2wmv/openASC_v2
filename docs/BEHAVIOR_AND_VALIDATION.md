@@ -41,10 +41,20 @@ connect. The unrelated old 15-second no-received-packet watchdog is removed.
 The panel and power-meter gateway settings accept DNS names as well as IP
 addresses. A shared Qt socket wrapper resolves names asynchronously, retains
 address fallback, bounds lookup plus connection to ten seconds, and cancels
-outstanding lookup on Disconnect. Errors remain visible until the next attempt.
-The connected message includes the chosen IP address. Existing INI keys still
+outstanding lookup on Disconnect. Connection details and errors are available in
+the Connected indicator tooltip; power-meter connection status is not displayed.
+The main window has no status bar. Existing INI keys still
 work. The portable Windows package includes Qt 6, its platform plugin and the
 MinGW runtime; CMake also stages the existing LED/map images.
+
+The main window keeps its 566x600 layout, with TX antenna buttons at least 120
+pixels tall, tall RX buttons and a compact utility-button row. The lower area
+remains available for other radios' band activity. A dedicated LCD widget decodes
+the original page bytes and preserves the original wide 347x82 rendering inside
+a 94-pixel-tall frame. Its painting is clipped and independent of window geometry
+or the RX antenna sidebar. The rotator window and its 800x600 touch layout are
+unchanged. Connected-layout tests exercise zero,
+eight and twelve RX antennas, radio activity and an unavailable power meter.
 
 ## PTT sequencing
 
