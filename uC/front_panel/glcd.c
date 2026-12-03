@@ -1,319 +1,178 @@
-/*! \file glcd.c 
- *  \brief Graphic LCD API functions. */
-//*****************************************************************************
-//
-// File Name	: 'glcd.c'
-// Title		: Graphic LCD API functions
-// Author		: Pascal Stang - Copyright (C) 2002 - Modified by Mikael Larsmark, SM3WMV
-// Date			: 5/30/2002
-// Revised		: 2007-11-24
-// Version		: 0.5
-// Target MCU	: Atmel AVR
-// Editor Tabs	: 4
-//
-// NOTE: This code is currently below version 1.0, and therefore is considered
-// to be lacking in some functionality or documentation, or may not be fully
-// tested.  Nonetheless, you can expect most functions to work.
-//
-// This code is distributed under the GNU Public License
-//		which can be found at http://www.gnu.org/licenses/gpl.txt
-//
-//*****************************************************************************
-
-#ifndef WIN32
-// AVR specific includes
-	#include <avr/io.h>
-	#include <avr/pgmspace.h>
-#endif
-
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Graphic LCD API, originally Copyright (C) 2002 Pascal Stang,
+ * modified by Mikael Larsmark. Rewritten with clipped framebuffer operations.
+ */
+#include <stdint.h>
+#include <string.h>
 #include "glcd.h"
 #include "fonts.h"
-
-// include hardware support
 #include "ks0108.h"
-
-// include fonts
 #include "pictures.h"
-#include "ethernet.h"
-#include "main.h"
-#include <string.h> 
-#include <stdio.h>
 
-extern unsigned char rxed_data;
+static uint8_t pixels[GLCD_Y_BYTES][GLCD_X_BYTES];
+static uint8_t batching;
 
-static unsigned char glcd_buffer[GLCD_Y_BYTES][GLCD_X_BYTES];
-static const unsigned char glcd_mask_array[8] = {0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80};
+const uint8_t *glcd_framebuffer(void) { return &pixels[0][0]; }
+void glcd_begin_frame(void) { batching = 1; }
+void glcd_end_frame(void) { batching = 0; glcd_update_all(); }
 
-void glcd_update_area(unsigned char x1, unsigned char x2, unsigned char y1, unsigned char y2)
+void glcd_update_area(uint8_t x1, uint8_t x2, uint8_t y1, uint8_t y2)
 {
-	glcd_set_address(x1,y1>>3);
-	
-	y1 = y1>>3;
-	y2 = y2>>3;
-	
-	for (unsigned char y=y1;y<y2;y++)
-		for (unsigned char x=x1;x<x2;x++)
-			glcd_data_write(glcd_buffer[y][x]);
+    unsigned x, page, last;
+    if (batching || x1 >= 128 || y1 >= 64 || x1 >= x2 || y1 >= y2) return;
+    if (x2 > 128) x2 = 128;
+    if (y2 > 64) y2 = 64;
+    last = (y2 + 7u) / 8u;
+    for (page = y1 / 8u; page < last; ++page) {
+        /* Each partial page starts at x1, not at the previous page's x2. */
+        glcd_set_address(x1, (uint8_t)page);
+        for (x = x1; x < x2; ++x) glcd_data_write(pixels[page][x]);
+    }
 }
 
 void glcd_update(unsigned int top, unsigned int bottom)
 {
-	glcd_set_address(0,0);
-
-	unsigned char yt, yb;
-	
-	yt = top >> 3;				/* setup bytes of range */
-	yb = bottom >> 3;
-	
-	for (unsigned char y=yt;y<yb;y++)
-		for (unsigned char x=0;x<GLCD_X_BYTES;x++)
-			glcd_data_write(glcd_buffer[y][x]);
-    
-    
-  if (ethernet_is_active() && (main_get_ethernet_local_mode() == 0)) {
-    ethernet_send_display_data(0,(unsigned char *)glcd_buffer,1024);
-    
-    #ifdef ETHERNET_DEBUG_ENABLED
-      printf("Send DISP data\r\n");
-    #endif
-  }
+    if (batching || top >= 64 || top >= bottom) return;
+    if (bottom > 64) bottom = 64;
+    glcd_update_area(0, 128, (uint8_t)top, (uint8_t)bottom);
+    glcd_ethernet_send_disp();
 }
 
-void glcd_ethernet_send_disp(void) {
-  if (ethernet_is_active() && (main_get_ethernet_local_mode() == 0)) {
-    ethernet_send_display_data(0,(unsigned char *)glcd_buffer,1024);
-    
-    #ifdef ETHERNET_DEBUG_ENABLED
-      printf("Send DISP data\r\n");
-    #endif
-  } 
-}
-
-void glcd_glyph(unsigned char left, unsigned char top, unsigned char width, unsigned char height, const prog_char *glyph, unsigned char store_width)
+void glcd_set_byte(uint8_t x, uint8_t page, uint8_t value)
 {
-	unsigned char bit_pos;
-	unsigned char byte_offset;
-	unsigned char y_bits;
-	unsigned char remaining_bits;
-	unsigned char mask;
-	unsigned char char_mask;
-	unsigned char x;
-	const prog_char *glyph_scan;
-	unsigned char glyph_offset;
-
-	bit_pos = top & 0x07;		/* get the bit offset into a byte */
-
-	glyph_offset = 0;			/* start at left side of the glyph rasters */
-	char_mask = 0x80;			/* initial character glyph mask */
-
-	for (x = left; x < (left + width); x++)
-	{
-		byte_offset = top >> 3;        	/* get the byte offset into y direction */
-		y_bits = height;				/* get length in y direction to write */
-		remaining_bits = 8 - bit_pos;	/* number of bits left in byte */
-		mask = glcd_mask_array[bit_pos];	/* get mask for this bit */
-		glyph_scan = glyph + glyph_offset;	 /* point to base of the glyph */
-
-		/* boundary checking here to account for the possibility of  */
-		/* write past the bottom of the screen.                        */
-		while((y_bits) && (byte_offset < GLCD_Y_BYTES)) /* while there are bits still to write */
-		{
-		/* check if the character pixel is set or not */
-			if(pgm_read_byte(glyph_scan) & char_mask)
-					glcd_buffer[byte_offset][x] |= mask;	/* set image pixel */
-			else
-					glcd_buffer[byte_offset][x] &= ~mask;	/* clear the image pixel */
-
-			if(glcd_mask_array[0] & 0x80)
-				mask >>= 1;
-			else
-				mask <<= 1;
-		
-			y_bits--;
-			remaining_bits--;
-			
-			if(remaining_bits == 0)
-			{
-				/* just crossed over a byte boundry, reset byte counts */
-				remaining_bits = 8;
-				byte_offset++;
-				mask = glcd_mask_array[0];
-			}
-
-		/* bump the glyph scan to next raster */
-			glyph_scan += store_width;
-		}
-
-	/* shift over to next glyph bit */
-	char_mask >>= 1;
-	if(char_mask == 0)				/* reset for next byte in raster */
-	{
-		char_mask = 0x80;
-		glyph_offset++;
-		}
-	}
+    if (x < 128 && page < 8) pixels[page][x] = value;
 }
 
-void glcd_set_byte(unsigned char x, unsigned char y, unsigned char curr_byte) {
-	glcd_buffer[y][x] = curr_byte;
-}
-
-void glcd_text(unsigned char left, unsigned char top, unsigned char font, char *str, unsigned char length)
+void glcd_set_dot(uint8_t x, uint8_t y, uint8_t mode)
 {
-	unsigned char x = left;
-	unsigned char glyph;
-	unsigned char width;
-	unsigned char height;
-	unsigned char store_width;
-	const prog_char *glyph_ptr;
-
-	for (unsigned char count=0;count<length;count++) {
-		glyph = (unsigned char)*str;
-
-		/* check to make sure the symbol is a legal one */
-		/* if not then just replace it with the default character */
-		if((glyph < fonts[font].glyph_beg) || (glyph > fonts[font].glyph_end))
-		{
-			glyph = fonts[font].glyph_def;
-		}
-
-			/* make zero based index into the font data arrays */
-		glyph -= fonts[font].glyph_beg;
-		width = fonts[font].fixed_width;	/* check if it is a fixed width */
-		if(width == 0)
-			width=fonts[font].width_table[glyph];	/* get the variable width instead */
-
-		height = fonts[font].glyph_height;
-		store_width = fonts[font].store_width;
-		
-		glyph_ptr = fonts[font].glyph_table + ((unsigned int)glyph * (unsigned int)store_width * (unsigned int)height);
-
-		/* range check / limit things here */
-		if(x > GLCD_RIGHT)
-			x = GLCD_RIGHT;
-		if((x + width) > GLCD_RIGHT+1)
-			width = GLCD_RIGHT - x + 1;
-		if(top > GLCD_BOTTOM)
-			top = GLCD_BOTTOM;
-		if((top + height) > GLCD_BOTTOM+1)
-			height = GLCD_BOTTOM - top + 1;
-
-		glcd_glyph(x,top,width,height,glyph_ptr,store_width);  /* plug symbol into buffer */
-
-		x += width;							/* move right for next character */
-		str++;								/* point to next character in string */
-	}
+    uint8_t mask;
+    if (x >= 128 || y >= 64) return;
+    mask = (uint8_t)(1u << (y & 7u));
+    if (mode == GLCD_MODE_SET) pixels[y / 8u][x] |= mask;
+    else if (mode == GLCD_MODE_CLEAR) pixels[y / 8u][x] &= (uint8_t)~mask;
+    else if (mode == GLCD_MODE_XOR) pixels[y / 8u][x] ^= mask;
 }
 
-void glcd_clear_area(unsigned char x1, unsigned char x2, unsigned char y1, unsigned char y2)
+/* Signed intermediates prevent coordinates wrapping onto the opposite edge. */
+static void dot(int x, int y)
 {
-	y1 = y1>>3;
-	y2 = y2>>3;
-	
-	for (unsigned char y=y1;y<y2;y++)
-		for (unsigned char x=x1;x<x2;x++)
-			glcd_buffer[y][x] = 0x00;
+    if (x >= 0 && x < 128 && y >= 0 && y < 64)
+        glcd_set_dot((uint8_t)x, (uint8_t)y, GLCD_MODE_SET);
 }
 
-void glcd_set_dot(unsigned char x, unsigned char y, unsigned char mode) {
-	unsigned char bitnum, bitmask, yByte;
-	
-	if ( (x>=GLCD_RIGHT) || (y>=GLCD_BOTTOM) ) return;
-	
-	yByte   = y >> 3; // / 8
-	bitnum  = y & 0x07;
-	bitmask = glcd_mask_array[bitnum];
-	switch (mode) {
-		case GLCD_MODE_SET:
-			glcd_buffer[yByte][x] |= bitmask;
-			break;
-		case GLCD_MODE_CLEAR:
-			glcd_buffer[yByte][x] &= ~bitmask;
-			break;
-		case GLCD_MODE_XOR:
-			glcd_buffer[yByte][x] ^= bitmask;
-			break;
-		default: break;
-	}
-}
-
-void glcd_invert_area(unsigned char x1, unsigned char x2, unsigned char y1, unsigned char y2)
+static uint8_t glyph_index(uint8_t font, uint8_t ch)
 {
-	for (unsigned char x=x1;x<=x2;x++)
-		for (unsigned char y=y1;y<=y2;y++)
-			glcd_set_dot(x,y,GLCD_MODE_XOR);
+    if (ch < fonts[font].glyph_beg || ch > fonts[font].glyph_end) ch = fonts[font].glyph_def;
+    return (uint8_t)(ch - fonts[font].glyph_beg);
 }
 
-// draw line
-void glcd_line(unsigned char x1, unsigned char x2, unsigned char y)
+static uint8_t glyph_width(uint8_t font, uint8_t index)
 {
-	for (unsigned char pos = x1;pos<=x2;pos++)
-		glcd_set_dot(pos,y,GLCD_MODE_SET);
+    uint8_t w = fonts[font].fixed_width;
+    if (!w) w = pgm_read_byte(fonts[font].width_table + index);
+    if (w > fonts[font].store_width * 8u) w = fonts[font].store_width * 8u;
+    return w;
 }
 
-// draw rectangle
-void glcd_rectangle(unsigned char x, unsigned char y, unsigned char a, unsigned char b)
+unsigned char glcd_text_width(const char *text, uint8_t font, uint8_t length)
 {
-  unsigned char j;
-
-  for (j = 0; j < a; j++) {
-		glcd_set_dot(x, y + j,GLCD_MODE_SET);
-		glcd_set_dot(x + b - 1, y + j,GLCD_MODE_SET);
-	}
-	
-  for (j = 0; j < b; j++)	{
-		glcd_set_dot(x + j, y,GLCD_MODE_SET);
-		glcd_set_dot(x + j, y + a - 1,GLCD_MODE_SET);
-	}
-}
-
-// draw circle
-void glcd_circle(unsigned char xcenter, unsigned char ycenter, unsigned char radius)
-{
-  int tswitch, y, x = 0;
-  unsigned char d;
-
-  d = ycenter - xcenter;
-  y = radius;
-  tswitch = 3 - 2 * radius;
-  while (x <= y) {
-    glcd_set_dot(xcenter + x, ycenter + y,GLCD_MODE_SET);     glcd_set_dot(xcenter + x, ycenter - y,GLCD_MODE_SET);
-    glcd_set_dot(xcenter - x, ycenter + y,GLCD_MODE_SET);     glcd_set_dot(xcenter - x, ycenter - y,GLCD_MODE_SET);
-    glcd_set_dot(ycenter + y - d, ycenter + x,GLCD_MODE_SET); glcd_set_dot(ycenter + y - d, ycenter - x,GLCD_MODE_SET);
-    glcd_set_dot(ycenter - y - d, ycenter + x,GLCD_MODE_SET); glcd_set_dot(ycenter - y - d, ycenter - x,GLCD_MODE_SET);
-
-    if (tswitch < 0) tswitch += (4 * x + 6);
-    else {
-      tswitch += (4 * (x - y) + 10);
-      y--;
+    unsigned width = 0, i;
+    if (!text || font >= FONT_COUNT) return 0;
+    for (i = 0; i < length && text[i]; ++i) {
+        width += glyph_width(font, glyph_index(font, (uint8_t)text[i]));
+        if (width >= 128) return 128;
     }
-    x++;
-  }
+    return (uint8_t)width;
 }
 
-void glcd_invert()
+void glcd_glyph(uint8_t left, uint8_t top, uint8_t width, uint8_t height,
+                const prog_char *glyph, uint8_t store_width)
 {
-	for (unsigned char y=0;y<GLCD_Y_BYTES;y++)
-		for (unsigned char x=0;x<GLCD_X_BYTES;x++)
-			glcd_buffer[y][x] = ~glcd_buffer[y][x];
+    unsigned x, y;
+    if (!glyph || !store_width || left >= 128 || top >= 64) return;
+    if (width > store_width * 8u) width = store_width * 8u;
+    for (y = 0; y < height && top + y < 64; ++y) {
+        for (x = 0; x < width && left + x < 128; ++x) {
+            uint8_t value = pgm_read_byte(glyph + y * store_width + x / 8u);
+            glcd_set_dot((uint8_t)(left + x), (uint8_t)(top + y),
+                         (value & (0x80u >> (x & 7u))) ? GLCD_MODE_SET : GLCD_MODE_CLEAR);
+        }
+    }
 }
 
-void glcd_clear(void)
+void glcd_text(uint8_t left, uint8_t top, uint8_t font, char *text, uint8_t length)
 {
-	memset(&glcd_buffer,0x00,GLCD_Y_BYTES*GLCD_X_BYTES);
+    unsigned x = left, i;
+    if (!text || font >= FONT_COUNT || top >= 64) return;
+    for (i = 0; i < length && text[i] && x < 128; ++i) {
+        uint8_t index = glyph_index(font, (uint8_t)text[i]);
+        uint8_t width = glyph_width(font, index);
+        const prog_char *glyph = fonts[font].glyph_table +
+            (unsigned)index * fonts[font].store_width * fonts[font].glyph_height;
+        glcd_glyph((uint8_t)x, top, width, fonts[font].glyph_height, glyph, fonts[font].store_width);
+        x += width;
+    }
 }
+
+/* Clear/update rectangles use half-open bounds; invert/line retain the legacy
+ * inclusive endpoint contract. All loops use wide counters, including x2=255. */
+void glcd_clear_area(uint8_t x1, uint8_t x2, uint8_t y1, uint8_t y2)
+{
+    unsigned x, y;
+    if (x2 > 128) x2 = 128;
+    if (y2 > 64) y2 = 64;
+    for (y = y1; y < y2; ++y)
+        for (x = x1; x < x2; ++x) glcd_set_dot((uint8_t)x, (uint8_t)y, GLCD_MODE_CLEAR);
+}
+
+void glcd_invert_area(uint8_t x1, uint8_t x2, uint8_t y1, uint8_t y2)
+{
+    unsigned x, y;
+    if (x2 > 127) x2 = 127;
+    if (y2 > 63) y2 = 63;
+    for (y = y1; y <= y2; ++y)
+        for (x = x1; x <= x2; ++x) glcd_set_dot((uint8_t)x, (uint8_t)y, GLCD_MODE_XOR);
+}
+
+void glcd_line(uint8_t x1, uint8_t x2, uint8_t y)
+{
+    unsigned x;
+    if (x2 > 127) x2 = 127;
+    for (x = x1; x <= x2; ++x) glcd_set_dot((uint8_t)x, y, GLCD_MODE_SET);
+}
+
+void glcd_rectangle(uint8_t x, uint8_t y, uint8_t height, uint8_t width)
+{
+    int i;
+    if (!height || !width) return;
+    for (i = 0; i < height; ++i) { dot(x, y + i); dot(x + width - 1, y + i); }
+    for (i = 0; i < width; ++i) { dot(x + i, y); dot(x + i, y + height - 1); }
+}
+
+void glcd_circle(uint8_t cx, uint8_t cy, uint8_t radius)
+{
+    int x = 0, y = radius, decision = 3 - 2 * (int)radius;
+    while (x <= y) {
+        dot(cx+x,cy+y); dot(cx+x,cy-y); dot(cx-x,cy+y); dot(cx-x,cy-y);
+        dot(cx+y,cy+x); dot(cx+y,cy-x); dot(cx-y,cy+x); dot(cx-y,cy-x);
+        if (decision < 0) decision += 4*x + 6;
+        else { decision += 4*(x-y) + 10; --y; }
+        ++x;
+    }
+}
+
+void glcd_invert(void)
+{
+    unsigned x, y;
+    for (y = 0; y < 8; ++y) for (x = 0; x < 128; ++x) pixels[y][x] ^= 0xffu;
+}
+
+void glcd_clear(void) { memset(pixels, 0, sizeof(pixels)); }
 
 void glcd_print_picture(void)
 {
-	unsigned int i=0;
-
-	for (unsigned char y=0;y<GLCD_Y_BYTES;y++)
-		for (unsigned char x=0;x<GLCD_X_BYTES;x++)
-		{
-			glcd_buffer[y][x] = pgm_read_byte(&openASC_logo[i]);
-			i++;
-		}
-			
-	glcd_invert();
-	glcd_update_all();
+    unsigned i;
+    for (i = 0; i < sizeof(pixels); ++i)
+        ((uint8_t *)pixels)[i] = (uint8_t)~pgm_read_byte(openASC_logo + i);
+    glcd_update_all();
 }

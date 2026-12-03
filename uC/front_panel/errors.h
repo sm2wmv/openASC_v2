@@ -24,7 +24,8 @@
 #define _ERRORS_H_
 
 //! Define which tells us how many different error types that currently exist
-#define NR_OF_ERRORS	15
+#define NR_OF_ERRORS	16
+#define ERROR_TYPE_STORAGE 15
 
 //! Error that the bus had to resend a message more times than the max limit
 #define ERROR_TYPE_BUS_RESEND						0

@@ -5,10 +5,14 @@ Rewrite of SM2WMV's openASC AVR firmware, based on `sm2wmv/openasc` commit
 `sm2wmv/openASC_v2`; the original repository and amplifier-control are reference
 projects and are not modified.
 
-This is work in progress, not a finished replacement firmware release. The first
-implemented component is the WMV bus, integrated with the existing front panel.
-The front-panel application and motherboard rewrite follow in separate changes.
-See [rewrite status](docs/REWRITE_STATUS.md) and [wire contract](docs/WMV_PROTOCOL.md).
+This is an ongoing rewrite, not a hardware-validated release. The bus, serial
+links, display state/rendering, Ethernet service, PTT timing, storage access and
+motherboard application have been replaced. The Qt Controller v2 builds with
+Qt 5/6 and has socket and UI regression tests. Antenna/band routing, the setup
+command dispatcher and radio/CAT service remain under review and rewrite.
+See [rewrite status](docs/REWRITE_STATUS.md), [wire contract](docs/WMV_PROTOCOL.md),
+[behavior and validation](docs/BEHAVIOR_AND_VALIDATION.md), and
+[requested future features](docs/FUTURE_WORK.md).
 
 ## Targets
 
@@ -16,8 +20,8 @@ See [rewrite status](docs/REWRITE_STATUS.md) and [wire contract](docs/WMV_PROTOC
 * Motherboard: ATmega128, internal USART0 link, computer USART1 link, twelve relay
   outputs, AUX outputs, BCD input, power latch and PS/2 keyboard.
 
-Other firmware and desktop applications are retained as reference. Only the two
-targets above are supported by the v2 build; other boards need their own adapter
+Other firmware and desktop applications are retained as reference, apart from
+`c/openASC_Controller_v2`. Only the two MCU targets above are supported by the v2 build; other boards need their own adapter
 before using the new bus implementation.
 
 ## Build and test
@@ -42,3 +46,19 @@ for release, particularly interrupt latency, clock drift and simultaneous traffi
 
 New firmware code is GPL-3.0-or-later, following the original WMV/openASC source.
 Retained third-party files keep their original license notices.
+
+## Qt Controller v2
+
+Install Qt Widgets, Network and Test plus CMake and a C++17 compiler. Select the
+Qt installation with `CMAKE_PREFIX_PATH` if CMake cannot discover it.
+
+```text
+cmake -S c/openASC_Controller_v2 -B build/controller -DCMAKE_PREFIX_PATH=<Qt installation>
+cmake --build build/controller
+ctest --test-dir build/controller --output-on-failure
+```
+
+The qmake project is retained. The configurable user-inactivity disconnect is
+preserved: user commands renew the timer, display/status traffic does not.
+A separate hard-coded 15-second packet-idle disconnect was removed because an
+unchanging logo/menu legitimately produces no display frames.

@@ -22,6 +22,7 @@
 
 #ifndef _MAIN_H_
 #define _MAIN_H_
+#include <stdint.h>
 
 #include "version.h"
 #include "../global.h"
@@ -376,10 +377,10 @@ typedef struct {
 #define VIEW_ANTENNAS 0
 
 //! Contains different statuses of buttons etc
-struct_status status;
+extern struct_status status;
 
 //! Contains settings which will be saved and restored each time the box is turned on/off
-struct_runtime_settings runtime_settings;
+extern struct_runtime_settings runtime_settings;
 
 void main_update_ptt_status(void);
 
@@ -387,7 +388,7 @@ void main_update_mainbox_list(unsigned char from_addr);
 
 void main_save_settings(void);
 
-void event_add_message(void (*func), unsigned int offset, unsigned char id);
+void event_add_message(void (*func)(void), unsigned int offset, unsigned char id);
 unsigned char ext_key_get_assignment(unsigned char index);
 void ext_key_set_assignment(unsigned char index, unsigned char func);
 		
@@ -428,7 +429,7 @@ void forceHardReset(void);
 
 void main_update_status_field(void);
 
-unsigned char __inline__ main_get_status_field_index(void);
+unsigned char main_get_status_field_index(void);
 
 unsigned int main_get_ms_counter(void);
 

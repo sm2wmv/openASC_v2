@@ -28,6 +28,9 @@
 #include <avr/wdt.h>
 
 #include "main.h"
+struct_status status;
+struct_runtime_settings runtime_settings;
+#include "runtime.h"
 #include "board.h"
 #include "usart.h"
 #include "init.h"
@@ -77,34 +80,21 @@ unsigned char device_online = 0;
 static int encoder_val = 0;
 
 //! Counter which is used to keep track of when we last received a sync message from the bus
-static unsigned int counter_sync = 32000;
 //! Counter which keeps track of when we should poll the buttons
-static unsigned char counter_poll_buttons = 0;
 //! Counter which keeps track of when we should poll the external inputs
-static unsigned char counter_poll_ext_devices = 0;
 //! Counter which keeps track of the screensaver timeout
-static unsigned int counter_screensaver_timeout = 0;
 //! Counter which keeps track of when we should send out a ping to the communication bus
-static unsigned int counter_ping_interval = 0;
 //! Counter which counts up each millisecond
-static unsigned int counter_ms = 0;
 //! Counter which keeps track when we should poll the rotary encoder
-static unsigned char counter_poll_rotary_encoder = 0;
 //! Counter which keeps track of when we should poll the radio
-static unsigned int counter_poll_radio = 0;
 //! Counter which keeps track of when the last pulse event did occur. This is used to sense if we should change rx antennas 
-static unsigned int counter_last_pulse_event=0;
-static unsigned int counter_powermeter_update_bargraph = 0;
-static unsigned int counter_powermeter_update_text = 0;
 
 //!After the counter reaches half of it's limit we remove that number from it by calling the function event_queue_wrap()
-static unsigned int counter_event_timer = 0;
 
 //! Counter which we use to keep track of when to check the critical cmd list
-static unsigned char counter_critical_cmd_check = 0;
 
 //! The number of devices on the bus
-static unsigned char device_count = 0;
+
 
 //! Different flags, description is found in main.h
 unsigned int main_flags = 0;
@@ -113,11 +103,11 @@ unsigned int main_flags = 0;
 static unsigned char ping_message[5];
 
 //! Variable to check if the device has actually gone through all init steps
-static unsigned char device_started = 0;
+
 
 //! Clear the screensaver timer
 void clear_screensaver_timer(void) {
-	counter_screensaver_timeout = 0;
+	runtime.counter_screensaver_timeout = 0;
 	
 	if (display_handler_screensaver_mode()) {
 		display_handler_disable_screensaver();
@@ -212,11 +202,12 @@ unsigned char main_get_current_band(void) {
 	return(status.selected_band);
 }
 
-unsigned char __inline__ main_get_status_field_index(void) {
+unsigned char main_get_status_field_index(void) {
   return(settings.status_field_index);
 }
 
 void main_set_new_band(unsigned char band) {
+  if (band > BAND_MAX) return;
   status.new_band = band;
   
   status.current_band_portion = BAND_LOW;
@@ -229,24 +220,16 @@ void main_set_new_band(unsigned char band) {
  *  \param func A function pointer to the function we want to run
  *  \param offset the time in ms when we want our function to be run
  *  \param id Which type of event this is */
-void event_add_message(void (*func), unsigned int offset, unsigned char id) {
-	EVENT_MESSAGE event;
-	
-	if (event_in_queue() == 0)
-		counter_event_timer = 0;
-
-	event.func = func;
-	event.time_target = counter_event_timer + offset;
-	event.id = id;
-	
-	event_queue_add(event);
+void event_add_message(void (*func)(void), unsigned int offset, unsigned char id) {
+    EVENT_MESSAGE event = {func, event_queue_time() + offset, id};
+    event_queue_add(event);
 }
 
 /*! Get the power meter address
  *  \param band Which band we wish to get the address of
  *  \return the address */
 unsigned char main_get_powermeter_address(unsigned char band) {
-	return(settings.powermeter_address[band]);
+	return band < BAND_MAX ? settings.powermeter_address[band] : 0;
 }
 
 /*! Get the key assignment index
@@ -258,56 +241,22 @@ unsigned char ext_key_get_assignment(unsigned char index) {
 
 /*! Get information if a band change is OK to do
  *  \return 1 if the band change is OK, 0 if not */
-unsigned char main_band_change_ok(unsigned char new_band) { 
-  unsigned char* band_info_ptr = bus_ping_get_mainbox_adresses();
-  bus_struct_ping_status* ping_status_ptr;
-  
-  #ifdef DEBUG_BAND_IN_USE
-    printf("DEBUG -> BAND IN USE\r\n");
-    printf("--------------------\r\n");
-  
-    for (unsigned char i=0;i<MAINBOX_DEVICE_COUNT;i++) {
-      //We have reached the end of the list
-      if (band_info_ptr[i] == 0)
-        break;
-      
-      ping_status_ptr = bus_ping_get_ping_data(band_info_ptr[i]-1);
-            
-      printf("Box %i [0x%02X]: Band -> %i\r\n",i+1,ping_status_ptr->addr,ping_status_ptr->data[1]);
-    }  
-  #endif
-  
-    if (new_band != 0) {
-      //Load the new band, so we can read out data from the settings
-      band_ctrl_load_band(new_band);
-      
-      for (unsigned char i=0;i<MAINBOX_DEVICE_COUNT;i++) {
-        //We have reached the end of the list
-        if (band_info_ptr[i] == 0)
-          break;
-        				
-        ping_status_ptr = bus_ping_get_ping_data(band_info_ptr[i]-1);
-        
-        if ((ping_status_ptr->addr != bus_get_address()) && (ping_status_ptr->data[1] != 0)) {
-					#ifdef DEBUG_BAND_IN_USE
-						printf("\r\n");
-						printf("COMP BANDLOCK\r\n");
-						printf("BANDLOCK: %i\r\n",band_ctrl_get_lock_conf());
-						printf("PING_STATUS1: %i\r\n",(unsigned int)(1<<(ping_status_ptr->data[1]-1)));
-						printf("ADDR: 0x%02X\r\n",ping_status_ptr->addr);
-					#endif
-
-				
-          //Compare against the band_lock conf to see if we are allowed onto this band, or if some other
-          //openASC box is using any of the bands in the band lock variable
-					if (((unsigned int)(1<<(ping_status_ptr->data[1]-1)) & band_ctrl_get_lock_conf()) != 0)
-						return(0);
-        }
-      }
+unsigned char main_band_change_ok(unsigned char band) {
+    unsigned char *addresses;
+    unsigned char i;
+    struct_band candidate;
+    if (band > BAND_MAX) return 0;
+    if (!band) return 1;
+    /* A permission check must not replace the live antenna/submenu settings. */
+    eeprom_get_band_data(band, &candidate);
+    if (!eeprom_is_healthy()) return 0;
+    addresses = bus_ping_get_mainbox_adresses();
+    for (i = 0; i < MAINBOX_DEVICE_COUNT && addresses[i]; ++i) {
+        bus_struct_ping_status *peer = bus_ping_get_ping_data(addresses[i]-1);
+        if (peer && peer->addr != bus_get_address() && peer->data[1] >= 1 && peer->data[1] <= BAND_MAX &&
+            (candidate.band_lock_conf & (1u << (peer->data[1]-1)))) return 0;
     }
-
-  //The band isn't in use, OK to change
-  return(1);
+    return 1;
 }
 
 /*! Get the key assignment index of the aux buttons
@@ -326,19 +275,13 @@ unsigned char main_get_aux_button(unsigned char buttonIndex) {
  *  \param index The index of which task we wish to set
  *  \param func The function we wish to assign to the assignment index */
 void ext_key_set_assignment(unsigned char index, unsigned char func) {
-	settings.ext_key_assignments[index] = func;
+	if (index < sizeof settings.ext_key_assignments) settings.ext_key_assignments[index] = func;
 }
 
 /*! \brief Run the first function in the event queue */
 void event_run(void) {
-	if (event_in_queue()) {
-		EVENT_MESSAGE event = event_queue_get();
-    
-    event_queue_drop();
-    
-		//Run the function in the event queue
-		event.func();
-	}
+    EVENT_MESSAGE event;
+    if (event_queue_pop_due(&event)) event.func();
 }
 
 void main_process_lock(unsigned char lock_status) {
@@ -381,20 +324,18 @@ void set_tx_ant_leds(void) {
 /*! \brief Set the rotary knob function 
  *  \param function Which type of action should occur when the knob is turned */
 void set_knob_function(unsigned char function) {
-	if (function == KNOB_FUNCTION_AUTO) {
-		if ((status.knob_prev_function == KNOB_FUNCTION_NONE) || (status.knob_prev_function == status.knob_function)) {
-			if (runtime_settings.band_change_mode == BAND_CHANGE_MODE_MANUAL)
-				status.knob_function = KNOB_FUNCTION_SELECT_BAND;
-		}
-		else if (status.knob_prev_function != KNOB_FUNCTION_SET_SUBMENU)  //We don't want to change sub menu options by misstake
-			status.knob_function = status.knob_prev_function;
-    else
-      status.knob_function = KNOB_FUNCTION_NONE;
-	} 
-	else {
-		status.knob_prev_function = status.knob_function;
-		status.knob_function = function;
-	}
+    if (function == KNOB_FUNCTION_AUTO) {
+        if ((status.function_status & (1u<<FUNC_STATUS_SUBMENU)) &&
+            status.sub_menu_antenna_index < 4 && sub_menu_get_combination_count(status.sub_menu_antenna_index))
+            function = KNOB_FUNCTION_SET_SUBMENU;
+        else if ((status.function_status & (1u<<FUNC_STATUS_ROTATE)) && status.antenna_to_rotate >= 1 && status.antenna_to_rotate <= 4)
+            function = KNOB_FUNCTION_SET_HEADING;
+        else if ((status.function_status & (1u<<FUNC_STATUS_RXANT)) && antenna_ctrl_get_rx_antenna_count())
+            function = KNOB_FUNCTION_RX_ANT;
+        else function = runtime_settings.band_change_mode == BAND_CHANGE_MODE_MANUAL ? KNOB_FUNCTION_SELECT_BAND : KNOB_FUNCTION_NONE;
+    }
+    status.knob_prev_function = status.knob_function;
+    status.knob_function = function;
 }
 
 /*! \brief Save runtime settings etc to the EEPROM */
@@ -428,18 +369,23 @@ void load_settings(void) {
 }
 
 void main_update_critical_list(void) {
-  status.curr_critical_cmd_state = event_check_critical_cmd_list();
-
-  //Checks the message queues if we are allowed to PTT or not
-  if (status.curr_critical_cmd_state != status.last_critical_cmd_state) {
-    status.last_critical_cmd_state = status.curr_critical_cmd_state;
-
-    if (status.curr_critical_cmd_state == 0) {
-      event_add_message((void *)main_update_ptt_status, CRITICAL_CMD_CHANGE_TAIL_TIME, EVENT_TYPE_CRITICAL_CMD_UPDATE);
-  }
-  else
-    main_update_ptt_status();
-  }
+    static uint32_t tail_deadline;
+    static uint8_t settling;
+    uint8_t busy = event_check_critical_cmd_list();
+    if (busy) {
+        status.curr_critical_cmd_state = 1;
+        settling = 0;
+    } else if (status.curr_critical_cmd_state) {
+        if (!settling) { settling = 1; tail_deadline = event_queue_time() + CRITICAL_CMD_CHANGE_TAIL_TIME; }
+        if ((int32_t)(event_queue_time() - tail_deadline) >= 0) {
+            status.curr_critical_cmd_state = 0;
+            settling = 0;
+        }
+    }
+    if (status.last_critical_cmd_state != status.curr_critical_cmd_state) {
+        status.last_critical_cmd_state = status.curr_critical_cmd_state;
+        main_update_ptt_status();
+    }
 }
 
 /*! \brief Function which updates the status of the PTT
@@ -492,6 +438,7 @@ void main_update_ptt_status(void) {
 	if (error_handler_is_ptt_locked() == 1) {
 		state = 3;
 	}
+    if (!eeprom_is_healthy()) state = 3;
   	//Comment this part for testing outside the bus
 	//if (event_get_errors() != 0)
 	//	state = 1;
@@ -502,8 +449,10 @@ void main_update_ptt_status(void) {
 		main_set_inhibit_state(INHIBIT_OK_TO_SEND);
 		led_set_ptt(LED_STATE_PTT_OK);
     
-    if (status.alarm_output == 1)
+    if (status.alarm_output == 1) {
       PORTB &= ~(1<<ALARM_OUTPUT_BIT);
+      status.alarm_output = 0;
+    }
 	}
 	else if (state == 1) {
     main_set_inhibit_state(INHIBIT_NOT_OK_TO_SEND);
@@ -611,28 +560,29 @@ void main_update_status_field(void ) {
   }
 
   if (main_get_status_field_index() == STATUS_FIELD_AMP_BAND_SEGMENT_STATUS) {
-    char temp[15];
+    char temp[25];
+    strcpy_P(temp, PSTR("Band: None"));
 
     if (status.amp_band == BAND_UNDEFINED)
-      sprintf_P(temp,PSTR("Band: None"));
+      snprintf_P(temp,sizeof temp,PSTR("Band: None"));
     else if (status.amp_band == BAND_160M)
-      sprintf_P(temp,PSTR("Band: 160m S%i"),status.amp_segment);
+      snprintf_P(temp,sizeof temp,PSTR("Band: 160m S%i"),status.amp_segment);
     else if (status.amp_band == BAND_80M)
-      sprintf_P(temp,PSTR("Band: 80m S%i"),status.amp_segment);
+      snprintf_P(temp,sizeof temp,PSTR("Band: 80m S%i"),status.amp_segment);
     else if (status.amp_band == BAND_40M)
-      sprintf_P(temp,PSTR("Band: 40m S%i"),status.amp_segment);
+      snprintf_P(temp,sizeof temp,PSTR("Band: 40m S%i"),status.amp_segment);
     else if (status.amp_band == BAND_30M)
-      sprintf_P(temp,PSTR("Band: 30m S%i"),status.amp_segment);
+      snprintf_P(temp,sizeof temp,PSTR("Band: 30m S%i"),status.amp_segment);
     else if (status.amp_band == BAND_20M)
-      sprintf_P(temp,PSTR("Band: 20m S%i"),status.amp_segment);
+      snprintf_P(temp,sizeof temp,PSTR("Band: 20m S%i"),status.amp_segment);
     else if (status.amp_band == BAND_17M)
-      sprintf_P(temp,PSTR("Band: 17m S%i"),status.amp_segment);
+      snprintf_P(temp,sizeof temp,PSTR("Band: 17m S%i"),status.amp_segment);
     else if (status.amp_band == BAND_15M)
-      sprintf_P(temp,PSTR("Band: 15m S%i"),status.amp_segment);
+      snprintf_P(temp,sizeof temp,PSTR("Band: 15m S%i"),status.amp_segment);
     else if (status.amp_band == BAND_12M)
-      sprintf_P(temp,PSTR("Band: 12m S%i"),status.amp_segment);
+      snprintf_P(temp,sizeof temp,PSTR("Band: 12m S%i"),status.amp_segment);
     else if (status.amp_band == BAND_10M)
-      sprintf_P(temp,PSTR("Band: 10m S%i"),status.amp_segment);
+      snprintf_P(temp,sizeof temp,PSTR("Band: 10m S%i"),status.amp_segment);
     
     display_handler_set_status_field_text(strlen(temp),temp);
   }
@@ -656,9 +606,8 @@ void main_update_status_field(void ) {
     char temp[ANTENNA_TEXT_SIZE+9];
     
         
-    if ((index > -1) && (index < 4)) {
-      sprintf_P(temp,PSTR("Rotate: %s"),antenna_ctrl_get_antenna_text(index));
-      temp[8+antenna_ctrl_get_antenna_text_length(index)] = 0;
+    if ((unsigned char)index < 4) {
+      snprintf_P(temp,sizeof temp,PSTR("Rotate: %.*s"),ANTENNA_TEXT_SIZE,antenna_ctrl_get_antenna_text(index));
 
       display_handler_set_status_field_text(strlen(temp),temp);
     }
@@ -669,6 +618,7 @@ void main_update_status_field(void ) {
 
 /*! Main function of the front panel */
 int main(void){
+    event_queue_init();
 	cli();
 	
 	MCUSR = 0;
@@ -794,6 +744,7 @@ int main(void){
 
 	//Init the realtime clock
 	ds1307_init();
+    init_timer_0();
 	
 	if (!computer_interface_is_active()) {
 		//Initialize the radio interface
@@ -826,6 +777,8 @@ int main(void){
     display_handler_tick();
     
 		while(1) {
+            front_runtime_poll();
+            display_handler_tick();
 			computer_interface_send_data();
 			
 			computer_interface_parse_data();
@@ -845,7 +798,7 @@ int main(void){
 	that is based on the external address of the device */	
 	delay_ms(19 * settings.network_address);
 	
-	device_count = settings.network_device_count;
+
 	
 	//This must be done in this order for it to work properly!
   bus_set_address(settings.network_address);
@@ -861,8 +814,6 @@ int main(void){
 	else {
 		bus_set_is_master(0,0);	
 	}
-	
-	init_timer_0();
 	
 	//Timer used for the communication bus. The interrupt is caught in bus.c
 	init_timer_2();
@@ -922,6 +873,11 @@ int main(void){
   
 	while(1) {
     wdt_reset();
+    front_runtime_poll();
+    sequencer_poll();
+    if (!eeprom_is_healthy()) error_handler_set(ERROR_TYPE_STORAGE, 1, 0);
+    if (event_queue_take_overflow())
+        error_handler_set(ERROR_TYPE_EVENT_QUEUE_FULL,1,0);
     
     if (bus_check_rx_status(&mess)) {
       event_bus_parse_message(mess);
@@ -933,7 +889,7 @@ int main(void){
 		//For example this is used when the box is about to shut down
 		if (device_online == 1) {
 			if (runtime_settings.band_change_mode != BAND_CHANGE_MODE_MANUAL) {
-				if ((counter_ms % (radio_interface_get_poll_interval()*10)) == 0) {
+				if (main_flags & (1<<FLAG_POLL_RADIO)) {
 					if (radio_get_current_band() != status.selected_band) {
 						if (main_band_change_ok(radio_get_current_band()) == 1) {
 							main_set_new_band(radio_get_current_band());
@@ -947,7 +903,7 @@ int main(void){
 			}
 			
 			//Check the VSWR and reflected power values, if they are too high we lock the PTT
-      if (status.selected_band > 0) {
+      if (status.selected_band > 0 && status.selected_band <= BAND_MAX) {
         if ((settings.powermeter_vswr_limit[status.selected_band-1] != 0) && (powermeter_get_vswr() >= settings.powermeter_vswr_limit[status.selected_band-1])) {
           //Check so that we are actually transmitting
           if (main_get_inhibit_state() == INHIBIT_NOT_OK_TO_SEND_RADIO_TX)
@@ -984,7 +940,7 @@ int main(void){
         else if (encoder_val == -1)
           event_pulse_sensor_down();
       
-        counter_last_pulse_event = 0;
+        runtime.counter_last_pulse_event = 0;
       }
 		
 			if (main_flags & (1<<FLAG_BLINK_BAND_LED)) {
@@ -1031,21 +987,13 @@ int main(void){
 				main_flags &= ~(1<<FLAG_CHANGE_SUBMENU);
 				main_flags &= ~(1<<FLAG_PROCESS_SUBMENU_CHANGE);
 			}
-		
-			if (bus_is_master()) {
-				if (counter_sync >= BUS_MASTER_SYNC_INTERVAL) {
-					bus_add_tx_message(bus_get_address(), BUS_BROADCAST_ADDR, 0, BUS_CMD_SYNC, 1, &device_count);
-
-					counter_sync = 0;
-				}
-			}
 
 			if (bus_allowed_to_send()) {
         //Check if a ping message should be sent out on the bus
-				if (counter_ping_interval >= BUS_DEVICE_STATUS_MESSAGE_INTERVAL) {
+				if (runtime.counter_ping_interval >= BUS_DEVICE_STATUS_MESSAGE_INTERVAL) {
 					send_ping();
 					
-					counter_ping_interval = 0;
+					runtime.counter_ping_interval = 0;
 				}
 			}
 		
@@ -1059,7 +1007,7 @@ int main(void){
       
       //TODO: FIX BAND IN USE???
       //Check that we aren't on the same band as another box every 250 ms
-      /*if ((counter_ms % 250) == 0) {
+      /*if ((runtime.counter_ms % 250) == 0) {
         if (main_band_change_ok(status.selected_band) == 0) {
             if (error_handler_get_state(ERROR_TYPE_BAND_IN_USE) == 0) {
               error_handler_set(ERROR_TYPE_BAND_IN_USE,1,0);
@@ -1077,167 +1025,36 @@ int main(void){
     if (ethernet_get_chip_enabled())
       ethernet_process();
 
-    if ((counter_ms % DISPLAY_HANDLER_TICK_INTERVAL) == 0) {
+    glcd_mirror_poll();
+
+    if (runtime.display_due) {
+      runtime.display_due = 0;
       display_handler_tick();
     }
 
     
-    if (counter_powermeter_update_text >= powermeter_get_text_update_rate()) {
-      counter_powermeter_update_text = 0;
+    if (powermeter_get_text_update_rate() && runtime.counter_powermeter_update_text >= powermeter_get_text_update_rate()) {
+      runtime.counter_powermeter_update_text = 0;
       display_handler_powermeter_text_tick();
     }
 
-    if (counter_powermeter_update_bargraph >= powermeter_get_bargraph_update_rate()) {
-      counter_powermeter_update_bargraph = 0;
+    if (powermeter_get_bargraph_update_rate() && runtime.counter_powermeter_update_bargraph >= powermeter_get_bargraph_update_rate()) {
+      runtime.counter_powermeter_update_bargraph = 0;
       display_handler_powermeter_bargraph_tick();
     }
     
     //Check every 10 ms if we are allowed to PTT or not
-    if ((counter_critical_cmd_check % 10) == 0) {
+    if (runtime.counter_critical_cmd_check >= 10) {
       main_update_critical_list();
       
-      counter_critical_cmd_check = 0;
+      runtime.counter_critical_cmd_check = 0;
     }
-
-		if (main_flags & (1<<FLAG_RUN_EVENT_QUEUE)) {
-			//Run the event in the queue
-			event_run();
-			main_flags &= ~(1<<FLAG_RUN_EVENT_QUEUE);
-		}
+        event_run();
 		
     event_check_pings();
 	}
 }
 
 unsigned int main_get_ms_counter() {
-  return(counter_ms);  
-}
-
-unsigned char te=0;
-
-/*!Output compare 0 interrupt - "called" with 1ms intervals*/
-ISR(SIG_OUTPUT_COMPARE0A) {
-  bus_check_ack_list();
-  
-	//If this device should act as master it should send out a SYNC command
-	//and also the number of devices (for the time slots) that are active on the bus
-	if ((device_started == 1) && (bus_is_master())) {
-		counter_sync++;
-	}
-
-	if (counter_poll_rotary_encoder >= INTERVAL_POLL_ROTARY_ENCODER) {
-		main_flags |= (1<<FLAG_POLL_PULSE_SENSOR);
-		
-		counter_poll_rotary_encoder = 0;
-	}
-
-	if (counter_poll_buttons == INTERVAL_POLL_BUTTONS) {
-		main_flags |= (1<<FLAG_POLL_BUTTONS);
-	
-		counter_poll_buttons = 0;
-	}
-	
-	if (counter_poll_ext_devices == INTERVAL_POLL_EXT_DEVICES) {
-		main_flags |= (1<<FLAG_POLL_EXT_DEVICES);
-		counter_poll_ext_devices = 0;
-	}
-	
-	if (event_in_queue()) {
-		if (counter_event_timer >= (event_queue_get()).time_target)
-			main_flags |= (1<<FLAG_RUN_EVENT_QUEUE);
-	}
-	
-	if (!display_handler_screensaver_mode()) {
-		if (counter_screensaver_timeout >= DISPLAY_SCREENSAVER_TIMEOUT) {
-			display_handler_enable_screensaver();
-
-			event_add_message((void*)display_handler_update_screensaver, 0,0);
-			display_handler_set_backlight(DISPLAY_SCREENSAVER_DEF_CONTRAST);
-			
-			counter_screensaver_timeout = 0;
-		}
-	}
-	
-	counter_last_pulse_event++;
-	counter_poll_rotary_encoder++;
-	counter_poll_buttons++;
-	counter_poll_ext_devices++;	
-  counter_critical_cmd_check++;
-  counter_powermeter_update_bargraph++;  
-  counter_powermeter_update_text++;
-	
-	if ((counter_ms % 1000) == 0)
-		counter_screensaver_timeout++;
-	
-	counter_ping_interval++;
-	counter_ms++;
-	counter_event_timer++;
-
-	radio_interface_1ms_tick();
-	
-	//This will blink the NEW BAND LED, if the new band is not the same as the old one
-	if ((counter_ms % 250) == 0) {
-		main_flags |= (1<<FLAG_BLINK_BAND_LED);
-	}
-	
-	//Update every 500 ms
-	if ((counter_ms % 500) == 0) {
-
-    if (status.function_status & (1<<FUNC_STATUS_SELECT_ANT_ROTATE)) {
-			if (main_flags & (1<<FLAG_LAST_ANTENNA_BLINK)) {
-				main_flags &= ~(1<<FLAG_LAST_ANTENNA_BLINK);
-				
-				for (unsigned char i=0;i<4;i++)
-					if (antenna_ctrl_get_rotatable() & (1<<i))
-						led_set_tx_ant(i+1,LED_STATE_ON);
-			}
-			else {
-				for (unsigned char i=0;i<4;i++)
-					if (antenna_ctrl_get_rotatable() & (1<<i))
-						led_set_tx_ant(i+1,LED_STATE_OFF);
-				
-				main_flags |= (1<<FLAG_LAST_ANTENNA_BLINK);
-			}
-		}
-	}
-	
-	if (counter_last_pulse_event > PULSE_SENSOR_RX_ANT_CHANGE_LIMIT) {
-		if (main_flags & (1<<FLAG_CHANGE_RX_ANT))
-			main_flags |= (1<<FLAG_PROCESS_RX_ANT_CHANGE);
-	}
-	
-	if (counter_last_pulse_event > PULSE_SENSOR_SUBMENU_CHANGE_LIMIT) {
-		if (main_flags & (1<<FLAG_CHANGE_SUBMENU))
-			main_flags |= (1<<FLAG_PROCESS_SUBMENU_CHANGE);
-	}
-	
-	if (runtime_settings.band_change_mode == BAND_CHANGE_MODE_AUTO) {
-    if (main_get_inhibit_state() != INHIBIT_NOT_OK_TO_SEND_RADIO_TX) {
-      if (counter_poll_radio >= (radio_interface_get_poll_interval() * 10)) {
-        main_flags |= (1<<FLAG_POLL_RADIO);
-        
-        counter_poll_radio = 0;
-      }
-			
-      counter_poll_radio++;
-    }
-	}
-	
-	//If the value equals the half of it's range then
-	//we remove that amount from all target times in the event
-	//queue and set the counter to 0 again
-	if (counter_event_timer >= 32767) {
-		event_queue_wrap(32767);
-		
-		counter_event_timer = 0;
-	}
-	
-	internal_comm_1ms_timer();
-	
-  if ((counter_ms % 100) == 0)
-    bus_ping_tick();
-}
-
-/*!Output overflow 0 interrupt */
-ISR(SIG_OVERFLOW0) {
+  return(runtime.counter_ms);
 }

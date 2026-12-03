@@ -20,8 +20,6 @@
 #include <QMessageBox>
 #include <QMutex>
 
-//Uncomment this to disable the timeout counter for disconnect, this time is ms/10, so 1500 means 15 seconds
-#define TIMER_TIMEOUT_CONNECTION_LIMIT 1500
 
 typedef struct {
 	unsigned char currentBand;
@@ -37,7 +35,8 @@ typedef struct {
 class MainWindowImpl : public QMainWindow, public Ui::MainWindowImpl {
 Q_OBJECT
 public:
-  MainWindowImpl( QWidget * parent = 0, Qt::WindowFlags f = 0 );
+  MainWindowImpl( QWidget * parent = 0, Qt::WindowFlags f = {} );
+  ~MainWindowImpl() override;
   QMessageBox *msgBox;
   RotatorDialog *rotatorWindow;
   SettingsDialog *settingsDialog;
@@ -61,7 +60,7 @@ private:
   int glcdPosX=0;
   int glcdPosY=0;
   int currBand;
-  int activityTimeoutCounter;
+  int activityTimeoutCounter = 0;
   void resetGUI();
   unsigned char currBandInfoAddr[6];
   unsigned char currBandInfoBand[6];

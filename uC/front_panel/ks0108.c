@@ -1,368 +1,176 @@
-/*! \file front_panel/ks0108.c 
- *  \brief Graphic LCD driver for HD61202/KS0108 displays. */
-//*****************************************************************************
-//
-// File Name	: 'ks0108.c'
-// Title		: Graphic LCD driver for HD61202/KS0108 displays
-// Author		: Pascal Stang - Copyright (C) 2001-2003 - Modified by Mikael Larsmark
-// Date			: 10/19/2002
-// Revised		: 24/11/2007
-// Version		: 0.5
-// Target MCU	: Atmel AVR
-// Editor Tabs	: 4
-//
-// NOTE: This code is currently below version 1.0, and therefore is considered
-// to be lacking in some functionality or documentation, or may not be fully
-// tested.  Nonetheless, you can expect most functions to work.
-//
-// This code is distributed under the GNU Public License
-//		which can be found at http://www.gnu.org/licenses/gpl.txt
-//
-//*****************************************************************************
-
-#ifndef WIN32
-// AVR specific includes
-	#include <avr/io.h>
-	#include <avr/interrupt.h>
-#endif
-
-#include "../global.h"
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * KS0108 driver, originally Copyright (C) 2001-2003 Pascal Stang,
+ * modified by Mikael Larsmark. AVR port-interface implementation.
+ */
+#include <avr/io.h>
 #include "ks0108.h"
 #include "glcd.h"
+#include <util/delay.h>
 
-// global variables
-GrLcdStateType GrLcdState;
-
-/*************************************************************/
-/********************** LOCAL FUNCTIONS **********************/
-/*************************************************************/
-
-void glcd_init_hw(void)
-{
-	// initialize I/O ports
-	// if I/O interface is in use
-#ifdef GLCD_PORT_INTERFACE
-
-	// initialize LCD control lines levels
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_RS);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_RW);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_CS0);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_CS1);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_CS2);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_CS3);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_RESET);
-	// initialize LCD control port to output
-	sbi(GLCD_CTRL_DDR, GLCD_CTRL_RS);
-	sbi(GLCD_CTRL_DDR, GLCD_CTRL_RW);
-	sbi(GLCD_CTRL_DDR, GLCD_CTRL_E);
-	sbi(GLCD_CTRL_DDR, GLCD_CTRL_CS0);
-	sbi(GLCD_CTRL_DDR, GLCD_CTRL_CS1);
-	sbi(GLCD_CTRL_DDR, GLCD_CTRL_CS2);
-	sbi(GLCD_CTRL_DDR, GLCD_CTRL_CS3);
-	sbi(GLCD_CTRL_DDR, GLCD_CTRL_RESET);
-	// initialize LCD data
-	outb(GLCD_DATA_PORT,0x00);
-	// initialize LCD data port to output
-	GLCD_DATA_DDR = 0xFF;
+#ifndef GLCD_PORT_INTERFACE
+#error This board requires the KS0108 GPIO interface
 #endif
+
+GrLcdStateType GrLcdState;
+static u08 fault;
+
+/* A disconnected/stuck LCD must not stop relay, input or communications work. */
+#define LCD_BUSY_POLLS 1024u
+static void settle(void)
+{
+    __asm__ __volatile__("nop\n\tnop\n\tnop\n\tnop\n\tnop\n\tnop\n\tnop\n\tnop");
 }
 
 void glcd_controller_select(u08 controller)
 {
-#ifdef GLCD_PORT_INTERFACE
-	// unselect all controllers
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_CS0);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_CS1);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_CS2);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_CS3);
-
-	// select requested controller
-	switch(controller)
-	{
-	case 0:	sbi(GLCD_CTRL_PORT, GLCD_CTRL_CS0); break;
-	case 1:	sbi(GLCD_CTRL_PORT, GLCD_CTRL_CS1); break;
-	case 2:	sbi(GLCD_CTRL_PORT, GLCD_CTRL_CS2); break;
-	case 3:	sbi(GLCD_CTRL_PORT, GLCD_CTRL_CS3); break;
-	default: break;
-	}
-#endif
+    GLCD_CTRL_PORT &= (u08)~((1u << GLCD_CTRL_CS0) | (1u << GLCD_CTRL_CS1));
+    if (controller == 0) sbi(GLCD_CTRL_PORT, GLCD_CTRL_CS0);
+    else if (controller == 1) sbi(GLCD_CTRL_PORT, GLCD_CTRL_CS1);
 }
 
 void glcd_busy_wait(u08 controller)
 {
-#ifdef GLCD_PORT_INTERFACE
-//	ENTER_CRIT;
-	// wait until LCD busy bit goes to zero
-	// select the controller chip
-	glcd_controller_select(controller);
-	// do a read from control register
-	outb(GLCD_DATA_PORT,0xFF);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_RS);
-	GLCD_DATA_DDR = 0x00;
-	sbi(GLCD_CTRL_PORT, GLCD_CTRL_RW);
-	sbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
-	__asm__ __volatile__("nop"); __asm__ __volatile__("nop");
-	while(inb(GLCD_DATA_PIN) & GLCD_STATUS_BUSY)
-	{
-		cbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
-		__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-		__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-		sbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
-		__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-		__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	}
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_RW);
-	GLCD_DATA_DDR = 0xFF;
-//	EXIT_CRIT;
-#else
-	// sbi(MCUCR, SRW);			// enable RAM waitstate
-	// wait until LCD busy bit goes to zero
-	while(*(volatile unsigned char *)
-		(GLCD_CONTROLLER0_CTRL_ADDR + GLCD_CONTROLLER_ADDR_OFFSET*controller) & GLCD_STATUS_BUSY);
-	// cbi(MCUCR, SRW);			// disable RAM waitstate
-#endif
+    unsigned int remaining = LCD_BUSY_POLLS;
+    if (fault) return;
+    if (controller >= GLCD_NUM_CONTROLLERS) { fault = 1; return; }
+    glcd_controller_select(controller);
+    cbi(GLCD_CTRL_PORT, GLCD_CTRL_RS);
+    GLCD_DATA_DDR = 0;
+    GLCD_DATA_PORT = 0xff;
+    sbi(GLCD_CTRL_PORT, GLCD_CTRL_RW);
+    while (remaining--) {
+        sbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
+        settle();
+        if (!(GLCD_DATA_PIN & GLCD_STATUS_BUSY)) {
+            cbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
+            break;
+        }
+        cbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
+        settle();
+        if (!remaining) fault = 1;
+    }
+    cbi(GLCD_CTRL_PORT, GLCD_CTRL_RW);
+    GLCD_DATA_DDR = 0xff;
 }
+
+u08 glcd_is_ready(void) { return !fault; }
 
 void glcd_control_write(u08 controller, u08 data)
 {
-#ifdef GLCD_PORT_INTERFACE
-	glcd_busy_wait(controller);	// wait until LCD not busy
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_RS);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_RW);
-	sbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
-	GLCD_DATA_DDR = 0xFF;
-	outb(GLCD_DATA_PORT,data);
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
-#else
-	//sbi(MCUCR, SRW);				// enable RAM waitstate
-	glcd_busy_wait(controller);		// wait until LCD not busy
-	*(volatile unsigned char *) (GLCD_CONTROLLER0_CTRL_ADDR + GLCD_CONTROLLER_ADDR_OFFSET*controller) = data;
-	//cbi(MCUCR, SRW);				// disable RAM waitstate
-#endif
+    glcd_busy_wait(controller);
+    if (fault) return;
+    cbi(GLCD_CTRL_PORT, GLCD_CTRL_RS);
+    GLCD_DATA_PORT = data;
+    sbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
+    settle();
+    cbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
 }
 
-u08 glcd_control_read(u08 controller)
+static u08 read_register(u08 controller, u08 data_register)
 {
-	register u08 data;
-#ifdef GLCD_PORT_INTERFACE
-	glcd_busy_wait(controller);		// wait until LCD not busy
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_RS);
-	GLCD_DATA_DDR = 0x00;
-	sbi(GLCD_CTRL_PORT, GLCD_CTRL_RW);
-	sbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	data = inb(GLCD_DATA_PIN);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_RW);
-	GLCD_DATA_DDR = 0xFF;
-#else
-	//sbi(MCUCR, SRW);				// enable RAM waitstate
-	glcd_busy_wait(controller);		// wait until LCD not busy
-	data = *(volatile unsigned char *) (GLCD_CONTROLLER0_CTRL_ADDR + GLCD_CONTROLLER_ADDR_OFFSET*controller);
-	//cbi(MCUCR, SRW);				// disable RAM waitstate
-#endif
-	return data;
+    u08 data;
+    glcd_busy_wait(controller);
+    if (fault) return 0;
+    if (data_register) sbi(GLCD_CTRL_PORT, GLCD_CTRL_RS);
+    else cbi(GLCD_CTRL_PORT, GLCD_CTRL_RS);
+    GLCD_DATA_DDR = 0;
+    sbi(GLCD_CTRL_PORT, GLCD_CTRL_RW);
+    sbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
+    settle();
+    data = GLCD_DATA_PIN;
+    cbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
+    cbi(GLCD_CTRL_PORT, GLCD_CTRL_RW);
+    GLCD_DATA_DDR = 0xff;
+    return data;
+}
+
+u08 glcd_control_read(u08 controller) { return read_register(controller, 0); }
+
+static void advance_address(void)
+{
+    if (++GrLcdState.lcdXAddr == GLCD_XPIXELS)
+        glcd_set_address(0, (GrLcdState.lcdYAddr + 1u) & 7u);
 }
 
 void glcd_data_write(u08 data)
 {
-	register u08 controller = (GrLcdState.lcdXAddr/GLCD_CONTROLLER_XPIXELS);
-#ifdef GLCD_PORT_INTERFACE
-	glcd_busy_wait(controller);		// wait until LCD not busy
-	sbi(GLCD_CTRL_PORT, GLCD_CTRL_RS);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_RW);
-	sbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
-	GLCD_DATA_DDR = 0xFF;
-	outb(GLCD_DATA_PORT,data);
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
-#else
-	//sbi(MCUCR, SRW);				// enable RAM waitstate
-	glcd_busy_wait(controller);		// wait until LCD not busy
-	*(volatile unsigned char *) (GLCD_CONTROLLER0_CTRL_ADDR + GLCD_CONTROLLER_ADDR_OFFSET*controller) = data;
-	//cbi(MCUCR, SRW);				// disable RAM waitstate
-#endif
-	// increment our local address counter
-	GrLcdState.ctrlr[controller].xAddr++;
-	GrLcdState.lcdXAddr++;
-	if(GrLcdState.lcdXAddr >= GLCD_XPIXELS)
-	{
-		GrLcdState.lcdYAddr++;
-		glcd_set_y_address(GrLcdState.lcdYAddr);
-		glcd_set_x_address(0);
-	}
+    u08 controller = GrLcdState.lcdXAddr / 64u;
+    glcd_busy_wait(controller);
+    if (fault) return;
+    sbi(GLCD_CTRL_PORT, GLCD_CTRL_RS);
+    GLCD_DATA_PORT = data;
+    sbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
+    settle();
+    cbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
+    advance_address();
 }
 
 u08 glcd_data_read(void)
 {
-	register u08 data;
-	register u08 controller = (GrLcdState.lcdXAddr/GLCD_CONTROLLER_XPIXELS);
-#ifdef GLCD_PORT_INTERFACE
-	glcd_busy_wait(controller);		// wait until LCD not busy
-	sbi(GLCD_CTRL_PORT, GLCD_CTRL_RS);
-	GLCD_DATA_DDR = 0x00;
-	sbi(GLCD_CTRL_PORT, GLCD_CTRL_RW);
-	sbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	__asm__ __volatile__ ("nop"); __asm__ __volatile__ ("nop");
-	data = inb(GLCD_DATA_PIN);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_E);
-	cbi(GLCD_CTRL_PORT, GLCD_CTRL_RW);
-#else
-	//sbi(MCUCR, SRW);				// enable RAM waitstate
-	glcd_busy_wait(controller);		// wait until LCD not busy
-	data = *(volatile unsigned char *) (GLCD_CONTROLLER0_CTRL_ADDR + GLCD_CONTROLLER_ADDR_OFFSET*controller);
-	//cbi(MCUCR, SRW);				// disable RAM waitstate
-#endif
-	// increment our local address counter
-	GrLcdState.ctrlr[controller].xAddr++;
-	GrLcdState.lcdXAddr++;
-	if(GrLcdState.lcdXAddr >= GLCD_XPIXELS)
-	{
-		GrLcdState.lcdYAddr++;
-		glcd_set_y_address(GrLcdState.lcdYAddr);
-		glcd_set_x_address(0);
-	}
-	return data;
+    u08 data = read_register(GrLcdState.lcdXAddr / 64u, 1);
+    if (!fault) advance_address();
+    return data;
 }
 
-void glcd_reset(u08 reset_state)
+void glcd_set_x_address(u08 x)
 {
-	// reset lcd if argument is true
-	// run lcd if argument is false
-#ifdef GLCD_PORT_INTERFACE
-	if(reset_state)
-		cbi(GLCD_CTRL_PORT, GLCD_CTRL_RESET);
-	else
-		sbi(GLCD_CTRL_PORT, GLCD_CTRL_RESET);
-#endif
+    u08 controller;
+    if (x >= GLCD_XPIXELS) return;
+    GrLcdState.lcdXAddr = x;
+    for (controller = 0; controller < GLCD_NUM_CONTROLLERS; ++controller) {
+        u08 local_x = (x / 64u == controller) ? x % 64u : 0;
+        glcd_control_write(controller, GLCD_SET_Y_ADDR | local_x);
+        GrLcdState.ctrlr[controller].xAddr = local_x;
+    }
 }
 
-u08 glcd_get_x_address()
+void glcd_set_y_address(u08 page)
 {
-	return (GrLcdState.lcdXAddr);
+    u08 controller;
+    if (page >= 8) return;
+    GrLcdState.lcdYAddr = page;
+    for (controller = 0; controller < GLCD_NUM_CONTROLLERS; ++controller)
+        glcd_control_write(controller, GLCD_SET_PAGE | page);
 }
 
-u08 glcd_get_y_address()
-{
-	return (GrLcdState.lcdYAddr);
-}
-
-
-void glcd_set_x_address(u08 xAddr)
-{
-	u08 i;
-	// record address change locally
-	GrLcdState.lcdXAddr = xAddr;
-	
-	// clear y (col) address on all controllers
-	for(i=0; i<GLCD_NUM_CONTROLLERS; i++)
-	{
-		glcd_control_write(i, GLCD_SET_Y_ADDR | 0x00);
-		GrLcdState.ctrlr[i].xAddr = 0;
-	}
-
-	// set y (col) address on destination controller
-	glcd_control_write((GrLcdState.lcdXAddr/GLCD_CONTROLLER_XPIXELS),
-		GLCD_SET_Y_ADDR | (GrLcdState.lcdXAddr & 0x3F));
-}
-
-void glcd_set_y_address(u08 yAddr)
-{
-	u08 i;
-	// record address change locally
-	GrLcdState.lcdYAddr = yAddr;
-	// set page address for all controllers
-	for(i=0; i<GLCD_NUM_CONTROLLERS; i++)
-	{
-		glcd_control_write(i, GLCD_SET_PAGE | yAddr);
-	}
-}
-
-
-/*************************************************************/
-/********************* PUBLIC FUNCTIONS **********************/
-/*************************************************************/
-
-void glcd_init()
-{
-	u08 i;
-	
-	// initialize hardware
-	glcd_init_hw();
-	// bring lcd out of reset
-	glcd_reset(FALSE);
-	// Turn on LCD
-	for(i=0; i<GLCD_NUM_CONTROLLERS; i++)
-	{
-		glcd_control_write(i, GLCD_ON_CTRL | GLCD_ON_DISPLAY);
-	}
-	// clear lcd
-	glcd_clear_screen();
-	// initialize positions
-	glcd_home();
-}
-
-void glcd_home(void)
-{
-	u08 i;
-	// initialize addresses/positions
-	glcd_start_line(0);
-	glcd_set_address(0,0);
-	// initialize local data structures
-	for(i=0; i<GLCD_NUM_CONTROLLERS; i++)
-	{
-		GrLcdState.ctrlr[i].xAddr = 0;
-		GrLcdState.ctrlr[i].yAddr = 0;
-	}
-}
-
-void glcd_clear_screen(void)
-{
-	glcd_clear();
-}
-
+u08 glcd_get_x_address(void) { return GrLcdState.lcdXAddr; }
+u08 glcd_get_y_address(void) { return GrLcdState.lcdYAddr; }
+void glcd_set_address(u08 x, u08 page) { glcd_set_y_address(page); glcd_set_x_address(x); }
 void glcd_start_line(u08 start)
 {
-	glcd_control_write(0, GLCD_START_LINE | start);
-	glcd_control_write(1, GLCD_START_LINE | start);
+    glcd_control_write(0, GLCD_START_LINE | (start & 63u));
+    glcd_control_write(1, GLCD_START_LINE | (start & 63u));
 }
-
-void glcd_set_address(u08 x, u08 yLine)
+void glcd_home(void) { glcd_start_line(0); glcd_set_address(0, 0); }
+void glcd_goto_char(u08 line, u08 col) { if (col < 22) glcd_set_address(col * 6u, line); }
+void glcd_clear_screen(void) { glcd_clear(); }
+void glcd_reset(u08 active)
 {
-	// set addresses
-	glcd_set_y_address(yLine);
-	glcd_set_x_address(x);
+    if (active) cbi(GLCD_CTRL_PORT, GLCD_CTRL_RESET);
+    else sbi(GLCD_CTRL_PORT, GLCD_CTRL_RESET);
 }
 
-void glcd_goto_char(u08 line, u08 col)
+void glcd_init_hw(void)
 {
-	glcd_set_address(col*6, line);
+    /* Preserve PK6/PK7 (panel LEDs). This display has exactly two controllers. */
+    GLCD_CTRL_PORT &= 0xc0;
+    GLCD_CTRL_DDR |= 0x3f;
+    GLCD_DATA_PORT = 0;
+    GLCD_DATA_DDR = 0xff;
 }
 
-void glcd_delay(u16 p)			// 1-8us      ...2-13us     ...5-31us
-{								// 10-60us    ...50-290us
-	unsigned int i;				// 100-580us  ...500-2,9ms
-	unsigned char j; 			// 1000-5,8ms ...5000-29ms
-								// 10000-56ms ...30000-170ms
-								// 50000-295ms...60000-345ms
-	//for (i = 0; i < p; i++) for (j = 0; j < 10; j++) __asm__ __volatile__ ("nop");
-	for (i = 0; i < p; i++) for (j = 0; j < 10; j++);
+void glcd_recover(void)
+{
+    fault = 0;
+    glcd_init_hw();
+    glcd_reset(1);
+    _delay_us(10);
+    glcd_reset(0);
+    _delay_us(10);
+    glcd_control_write(0, GLCD_ON_CTRL | GLCD_ON_DISPLAY);
+    glcd_control_write(1, GLCD_ON_CTRL | GLCD_ON_DISPLAY);
+    glcd_home();
 }
 
-
-// Higher level functionality has been moved to the API-layer glcd.c/glcd.h
+void glcd_init(void) { glcd_recover(); glcd_clear(); }
+void glcd_delay(u16 count) { while (count--) _delay_us(6); }

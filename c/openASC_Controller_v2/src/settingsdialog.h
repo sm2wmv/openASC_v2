@@ -86,7 +86,7 @@ private:
   QString strPowerMeterNetworkIPAddress;
   unsigned int iNetworkPort;
   unsigned int iPowerMeterNetworkPort;
-  bool bPowerMeterEnabled;
+  bool bPowerMeterEnabled = false;
 
   unsigned int iBargraphsUpdateRate;
   unsigned int iTextUpdateRate;
@@ -118,8 +118,8 @@ private:
   int activityTimerTimeoutLimit;
   bool showMousePointer;
 
-  unsigned char cPickupAddr[9];
-  unsigned char cPickupType[9];
+  unsigned char cPickupAddr[9]{};
+  unsigned char cPickupType[9]{};
   bool powerMeterAllBands;
 
   QString bandInfoBoxName[6];

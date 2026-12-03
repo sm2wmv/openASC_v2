@@ -71,6 +71,7 @@ typedef struct {
 } struct_eeprom_table;
 
 unsigned char eeprom_read_startup_byte(void);
+unsigned char eeprom_is_healthy(void);
 void eeprom_write_startup_byte(unsigned char val);
 
 //void eeprom_load_band(struct_band *ptr,unsigned char band);

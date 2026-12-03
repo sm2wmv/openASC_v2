@@ -110,6 +110,7 @@ typedef struct {
 unsigned char sequencer_get_ptt_active(void);
 
 void sequencer_load_eeprom(void);
+void sequencer_poll(void);
 
 void sequencer_footsw_pressed(void);
 void sequencer_footsw_released(void);

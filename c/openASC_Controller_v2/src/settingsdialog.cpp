@@ -144,7 +144,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
 
   settings.endGroup();
 
-  if (activityTimerTimeoutLimit == 0)
+  if (activityTimerTimeoutLimit <= 0)
     activityTimerTimeoutLimit = 1800;
 
   m_ui->groupBoxNetwork->setChecked(true);
@@ -473,11 +473,11 @@ bool SettingsDialog::getPowerMeterEnabled() {
 }
 
 unsigned char SettingsDialog::getPowerMeterPickupType(unsigned char band) {
-  return(cPickupType[band]);
+  return band < 9 ? cPickupType[band] : 0;
 }
 
 unsigned char SettingsDialog::getPowerMeterPickupAddr(unsigned char band) {
-  return(cPickupAddr[band]);
+  return band < 9 ? cPickupAddr[band] : 0;
 }
 
 //
@@ -492,6 +492,7 @@ void SettingsDialog::on_pushButtonCancel_clicked() {
 }
 
 void SettingsDialog::on_comboBoxPowerMeterBand_currentIndexChanged(int index) {
+  if (index < 0 || index >= 9) return;
   m_ui->spinBoxPowerMeterAddress->setValue(cPickupAddr[index]);
   m_ui->comboBoxPowerMeterScaling->setCurrentIndex(cPickupType[index]);
 }

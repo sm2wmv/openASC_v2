@@ -75,7 +75,6 @@ unsigned int powermeter_get_vswr(void);
 unsigned int powermeter_get_text_update_rate(void);
 unsigned int powermeter_get_bargraph_update_rate(void);
 
-double powermeter_get_fwd_scale_val(void);
-double powermeter_get_ref_scale_val(void);
+unsigned char powermeter_bar_percent(unsigned int power, unsigned char reflected);
 
 #endif

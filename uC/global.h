@@ -101,7 +101,7 @@
   BUS_CMD_DRIVER_DEACTIVATE_TX_ANT_COMBO,\
   BUS_CMD_DRIVER_ACTIVATE_TX_ANT_COMBO,\
   BUS_CMD_DRIVER_DEACTIVATE_RX_ANT_COMBO,\
-  BUS_CMD_DRIVER_ACTIVATE_RX_ANT_COMBO\  
+  BUS_CMD_DRIVER_ACTIVATE_RX_ANT_COMBO\
 };
 
 /*! This defines the number of main boxes on the bus, this is used in the ping list to handle

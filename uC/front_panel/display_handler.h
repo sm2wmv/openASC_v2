@@ -122,23 +122,7 @@
 #define DISPLAY_HANDLER_VIEW_CONFIG_SPLASH    7
 #define DISPLAY_HANDLER_VIEW_SCREENSAVER      8
 
-typedef struct {
-  unsigned int new_display;
-  unsigned int active_display;
-  unsigned int prev_display;
-  unsigned char force_repaint;
-  
-  unsigned int counter_powermeter_update_text;
-  unsigned int counter_powermeter_update_bargraph;
-  
-  unsigned int powermeter_bargraph_update_rate;
-  unsigned int powermeter_text_update_rate;
-  
-  double powermeter_fwd_scale_val;
-  double powermeter_ref_scale_val;
-  
-  unsigned char screensaver_mode;
-} display_handler_status_struct;
+
 
 void display_handler_text_center_adjust(unsigned char y,char *str, unsigned char length, unsigned char font);
 unsigned char display_handler_calculate_width(char *str, unsigned char font, unsigned char length);
@@ -151,7 +135,7 @@ void display_handler_show_powermeter_bargraph(unsigned int fwd_power, unsigned i
 void display_handler_show_powermeter_text(unsigned int fwd_power, unsigned int ref_power, unsigned int vswr);
 void display_handler_show_powermeter(void);
 
-void display_handler_new_view_powermeter(unsigned int bargraph_update_rate, unsigned int text_update_rate, double fwd_scale_val, double ref_scale_val);
+void display_handler_new_view_powermeter(void);
 void display_handler_new_view(unsigned int display_view);
 void display_handler_prev_view(void);
 

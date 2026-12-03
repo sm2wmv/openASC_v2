@@ -1,0 +1,29 @@
+cmake_minimum_required(VERSION 3.16)
+project(openASC_Controller_v2 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTOUIC ON)
+set(CMAKE_AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/ui")
+find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets Network Test)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Network Test)
+add_library(controller_ui STATIC
+    src/mainwindowimpl.cpp src/mainwindowimpl.h src/generic.cpp
+    src/rotatordialog.cpp src/rotatordialog.h src/settingsdialog.cpp src/settingsdialog.h
+    src/terminaldialog.cpp src/terminaldialog.h src/tcpclass.cpp src/tcpclass.h
+    src/keypad.cpp src/keypad.h src/powermeterdialog.cpp src/powermeterdialog.h
+    src/wmvbusclient.cpp src/wmvbusclient.h)
+target_include_directories(controller_ui PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/controller_ui_autogen/include")
+target_link_libraries(controller_ui PUBLIC Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network)
+enable_testing()
+add_executable(tcp_tests tests/tcp_test.cpp src/tcpclass.cpp src/tcpclass.h src/wmvbusclient.cpp)
+target_include_directories(tcp_tests PRIVATE src)
+target_link_libraries(tcp_tests PRIVATE Qt${QT_VERSION_MAJOR}::Network Qt${QT_VERSION_MAJOR}::Test)
+add_test(NAME controller_tcp COMMAND tcp_tests)
+
+add_executable(openASC_Controller_v2 src/main.cpp)
+target_link_libraries(openASC_Controller_v2 PRIVATE controller_ui)
+add_executable(controller_ui_tests tests/ui_test.cpp)
+target_link_libraries(controller_ui_tests PRIVATE controller_ui Qt${QT_VERSION_MAJOR}::Test)
+add_test(NAME controller_ui COMMAND controller_ui_tests)
+set_tests_properties(controller_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)

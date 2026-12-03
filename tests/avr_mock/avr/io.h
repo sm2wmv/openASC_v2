@@ -2,6 +2,8 @@
 #define TEST_AVR_IO_H
 #include <stdint.h>
 extern uint8_t UCSR2A, UCSR2B, UCSR2C, UDR2, UBRR2H, UBRR2L, TCNT2, TIFR2;
+extern uint8_t PORTK, DDRK, PORTF, DDRF, PINF, OCR1CH, OCR1CL;
+enum { PK0=0, PK1=1, PK2=2, PK3=3, PK4=4, PK5=5, PA0=0, PA1=1 };
 enum { RXCIE2=7, TXCIE2=6, UDRIE2=5, RXEN2=4, TXEN2=3,
        TXC2=6, FE2=4, DOR2=3, UPE2=2, UCSZ21=2, UCSZ20=1, OCF2A=1 };
 #endif

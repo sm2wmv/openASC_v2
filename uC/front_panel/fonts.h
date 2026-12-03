@@ -25,7 +25,7 @@
 #define EN_NINE_DOT
 //#define EN_TEN_DOT
 #define EN_FIFTEEN_DOT
-#define EN_EIGHTEEN_DOT
+/* The old clock-only font is no longer linked. */
 #define EN_FONT_MT1
 
 /* define number labels for the font selections */
@@ -84,42 +84,42 @@ extern const struct FONT_DEF fonts[FONT_COUNT];
 
 /* glyph bitmap and width tables for the fonts */ 
 #ifdef EN_FIVE_DOT
-  extern const uint8_t __attribute__ ((progmem)) five_dot_glyph_table[];
-  extern const uint8_t five_dot_width_table[];
+  extern const uint8_t PROGMEM five_dot_glyph_table[];
+  extern const uint8_t PROGMEM five_dot_width_table[];
 #endif
 
 #ifdef EN_SIX_DOT
-  extern const uint8_t __attribute__ ((progmem)) six_dot_glyph_table[];
-  extern const uint8_t six_dot_width_table[];
+  extern const uint8_t PROGMEM six_dot_glyph_table[];
+  extern const uint8_t PROGMEM six_dot_width_table[];
 #endif
 
 #ifdef EN_SEVEN_DOT
 #define DEG_CHAR ('~'+1)
-  extern const uint8_t __attribute__ ((progmem)) seven_dot_glyph_table[];
-  extern const uint8_t seven_dot_width_table[];
+  extern const uint8_t PROGMEM seven_dot_glyph_table[];
+  extern const uint8_t PROGMEM seven_dot_width_table[];
 #endif
 
 #ifdef EN_NINE_DOT
-  extern const uint8_t  __attribute__ ((progmem)) nine_dot_glyph_table[];
+  extern const uint8_t  PROGMEM nine_dot_glyph_table[];
 #endif
 
 #ifdef EN_TEN_DOT
-  extern const uint8_t  __attribute__ ((progmem)) ten_dot_glyph_table[];
+  extern const uint8_t  PROGMEM ten_dot_glyph_table[];
 #endif
 
 #ifdef EN_FIFTEEN_DOT
-  extern const uint8_t __attribute__ ((progmem)) fifteen_dot_glyph_table[];
-  extern const uint8_t  fifteen_dot_width_table[];
+  extern const uint8_t PROGMEM fifteen_dot_glyph_table[];
+  extern const uint8_t  PROGMEM fifteen_dot_width_table[];
 #endif
 
 #ifdef EN_EIGHTEEN_DOT
-  extern const uint8_t __attribute__ ((progmem)) eighteen_dot_glyph_table[];
-  extern const uint8_t  eighteen_dot_width_table[];
+  extern const uint8_t PROGMEM eighteen_dot_glyph_table[];
+  extern const uint8_t  PROGMEM eighteen_dot_width_table[];
 #endif
 
 #ifdef EN_FONT_MT1
-  extern const uint8_t __attribute__ ((progmem)) font_mt1_glyph_table[];
-  extern const uint8_t  font_mt1_width_table[];
+  extern const uint8_t PROGMEM font_mt1_glyph_table[];
+  extern const uint8_t  PROGMEM font_mt1_width_table[];
 #endif
 	
 #endif

@@ -100,7 +100,7 @@ void MainWindowImpl::pushButtonTX4Clicked() {
 }
 
 void MainWindowImpl::pushButtonRXAnt1Clicked() {
-  pushButtonRXAnt[0]->setChecked(false);
+  if (pushButtonRXAnt[0]) pushButtonRXAnt[0]->setChecked(false);
 
 	if (TCPComm->isConnected()) {
 		TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT,EXT_CTRL_SEL_RX_ANT1);
@@ -108,7 +108,7 @@ void MainWindowImpl::pushButtonRXAnt1Clicked() {
 }
 
 void MainWindowImpl::pushButtonRXAnt2Clicked() {
-  pushButtonRXAnt[1]->setChecked(false);
+  if (pushButtonRXAnt[1]) pushButtonRXAnt[1]->setChecked(false);
 
 	if (TCPComm->isConnected()) {
 		TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT,EXT_CTRL_SEL_RX_ANT2);
@@ -116,7 +116,7 @@ void MainWindowImpl::pushButtonRXAnt2Clicked() {
 }
 
 void MainWindowImpl::pushButtonRXAnt3Clicked() {
-  pushButtonRXAnt[2]->setChecked(false);
+  if (pushButtonRXAnt[2]) pushButtonRXAnt[2]->setChecked(false);
 
   if (TCPComm->isConnected()) {
 		TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT,EXT_CTRL_SEL_RX_ANT3);
@@ -124,7 +124,7 @@ void MainWindowImpl::pushButtonRXAnt3Clicked() {
 }
 
 void MainWindowImpl::pushButtonRXAnt4Clicked() {
-  pushButtonRXAnt[3]->setChecked(false);
+  if (pushButtonRXAnt[3]) pushButtonRXAnt[3]->setChecked(false);
 
   if (TCPComm->isConnected()) {
 		TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT,EXT_CTRL_SEL_RX_ANT4);
@@ -132,7 +132,7 @@ void MainWindowImpl::pushButtonRXAnt4Clicked() {
 }
 
 void MainWindowImpl::pushButtonRXAnt5Clicked() {
-  pushButtonRXAnt[4]->setChecked(false);
+  if (pushButtonRXAnt[4]) pushButtonRXAnt[4]->setChecked(false);
 
   if (TCPComm->isConnected()) {
 		TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT,EXT_CTRL_SEL_RX_ANT5);
@@ -140,7 +140,7 @@ void MainWindowImpl::pushButtonRXAnt5Clicked() {
 }
 
 void MainWindowImpl::pushButtonRXAnt6Clicked() {
-  pushButtonRXAnt[5]->setChecked(false);
+  if (pushButtonRXAnt[5]) pushButtonRXAnt[5]->setChecked(false);
 
   if (TCPComm->isConnected()) {
 		TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT,EXT_CTRL_SEL_RX_ANT6);
@@ -148,7 +148,7 @@ void MainWindowImpl::pushButtonRXAnt6Clicked() {
 }
 
 void MainWindowImpl::pushButtonRXAnt7Clicked() {
-  pushButtonRXAnt[6]->setChecked(false);
+  if (pushButtonRXAnt[6]) pushButtonRXAnt[6]->setChecked(false);
 
   if (TCPComm->isConnected()) {
 		TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT,EXT_CTRL_SEL_RX_ANT7);
@@ -156,7 +156,7 @@ void MainWindowImpl::pushButtonRXAnt7Clicked() {
 }
 
 void MainWindowImpl::pushButtonRXAnt8Clicked() {
-  pushButtonRXAnt[7]->setChecked(false);
+  if (pushButtonRXAnt[7]) pushButtonRXAnt[7]->setChecked(false);
 
   if (TCPComm->isConnected()) {
 		TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT,EXT_CTRL_SEL_RX_ANT8);
@@ -164,7 +164,7 @@ void MainWindowImpl::pushButtonRXAnt8Clicked() {
 }
 
 void MainWindowImpl::pushButtonRXAnt9Clicked() {
-  pushButtonRXAnt[8]->setChecked(false);
+  if (pushButtonRXAnt[8]) pushButtonRXAnt[8]->setChecked(false);
 
   if (TCPComm->isConnected()) {
 		TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT,EXT_CTRL_SEL_RX_ANT9);
@@ -172,7 +172,7 @@ void MainWindowImpl::pushButtonRXAnt9Clicked() {
 }
 
 void MainWindowImpl::pushButtonRXAnt10Clicked() {
-  pushButtonRXAnt[9]->setChecked(false);
+  if (pushButtonRXAnt[9]) pushButtonRXAnt[9]->setChecked(false);
 
   if (TCPComm->isConnected()) {
 		TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT,EXT_CTRL_SEL_RX_ANT10);
@@ -180,7 +180,7 @@ void MainWindowImpl::pushButtonRXAnt10Clicked() {
 }
 
 void MainWindowImpl::pushButtonRXAnt11Clicked() {
-  pushButtonRXAnt[10]->setChecked(false);
+  if (pushButtonRXAnt[10]) pushButtonRXAnt[10]->setChecked(false);
 
   if (TCPComm->isConnected()) {
       TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT,EXT_CTRL_SEL_RX_ANT11);
@@ -188,7 +188,7 @@ void MainWindowImpl::pushButtonRXAnt11Clicked() {
 }
 
 void MainWindowImpl::pushButtonRXAnt12Clicked() {
-  pushButtonRXAnt[11]->setChecked(false);
+  if (pushButtonRXAnt[11]) pushButtonRXAnt[11]->setChecked(false);
 
   if (TCPComm->isConnected()) {
       TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT,EXT_CTRL_SEL_RX_ANT12);
@@ -282,34 +282,11 @@ void MainWindowImpl::comboBoxBandIndexChanged(int index) {
 }
 
 void MainWindowImpl::timerPollStatusUpdate(void) {
-    if (TCPComm->isConnected() == false)
-        actionDisconnectTriggered();
-    else {
-        TCPComm->receiveMsg();
-
-        if (TCPComm->transmitMsg()) {
-          if (settingsDialog->getActivityTimer()) {
-            activityTimeoutCounter = 0;
-          }
-        }
-    }
-
-    #ifdef TIMER_TIMEOUT_CONNECTION_LIMIT
-    if (TCPComm->isConnected()) {
-      timerConnectionTimeoutCounter++;
-
-        if (timerConnectionTimeoutCounter > TIMER_TIMEOUT_CONNECTION_LIMIT) {
-            actionDisconnectTriggered();
-      QMessageBox::warning(
-        this,
-        tr("Disconnected"),
-        tr("Connection to the openASC box failed")
-      );
-
-        timerConnectionTimeoutCounter = 0;
-      }
-    }
-    #endif
+    if (TCPComm->isConnecting()) return;
+    if (!TCPComm->isConnected()) { actionDisconnectTriggered(); return; }
+    TCPComm->receiveMsg();
+    if (TCPComm->transmitMsg() && settingsDialog->getActivityTimer())
+        activityTimeoutCounter = 0;
 }
 
 void MainWindowImpl::pushButtonRXAntEnableClicked() {
@@ -435,271 +412,111 @@ void MainWindowImpl::setLEDStatus(unsigned int led_status, unsigned char led_ptt
 }
 
 void MainWindowImpl::timerPollRXQueueUpdate(void) {
-  if (busClient->isConnected()) {
-    busClient->receiveMsg();
-
-    if (busClient->messageInRXQueue()) {
-      BUS_MESSAGE message = busClient->getMessageInRXQueue();
-
-      if (status.currentBand > 0) {
-        if (message.from_addr == settingsDialog->getPowerMeterPickupAddr(comboBoxBand->currentIndex()-1)) {
-          if (message.cmd == BUS_CMD_POWERMETER_STATUS) {
-            mutex.lock();
-
-            if (settingsDialog->getPowerMeterPickupType(comboBoxBand->currentIndex()) != 0) {
-              powerMeterWindow->setValues((int)(settingsDialog->getPowerMeterPickupType(comboBoxBand->currentIndex()-1)-1),message.data[2] + (message.data[1]<<8),message.data[4] + (message.data[3]<<8),message.data[6] + (message.data[5]<<8));
+    if (busClient->isConnected()) {
+        busClient->receiveMsg();
+        if (busClient->messageInRXQueue()) {
+            const BUS_MESSAGE message = busClient->getMessageInRXQueue();
+            const int band = comboBoxBand->currentIndex() - 1;
+            if (band >= 0 && band < 9 && message.cmd == BUS_CMD_POWERMETER_STATUS &&
+                message.length >= 7 && message.from_addr == settingsDialog->getPowerMeterPickupAddr(band)) {
+                const int configuredType = settingsDialog->getPowerMeterPickupType(band);
+                powerMeterWindow->setValues(configuredType ? configuredType - 1 : message.data[0],
+                    message.data[2] + (message.data[1] << 8),
+                    message.data[4] + (message.data[3] << 8),
+                    message.data[6] + (message.data[5] << 8));
             }
-            else
-              powerMeterWindow->setValues(message.data[0],message.data[2] + (message.data[1]<<8),message.data[4] + (message.data[3]<<8),message.data[6] + (message.data[5]<<8));
-
-            mutex.unlock();
-          }
         }
-      }
     }
-  }
-
-  if (TCPComm->isConnected()) {
-    if (TCPComm->rxQueueSize() > 0) {
-        //We have recieved data from the client, reset the timeout counter
-        timerConnectionTimeoutCounter = 0;
-
-      QByteArray rxMessage = TCPComm->getMessage();
-
-      if (rxMessage.size() >= 3) {
-        unsigned int len = (rxMessage.at(1) << 8) + rxMessage.at(2);
-        unsigned char cmd = rxMessage.at(0);
-
-        if (cmd == REMOTE_COMMAND_DISPLAY_DATA) {
-          if ((len == 1024) && (rxMessage.size() == 1027)) {
-            unsigned int i=3;
-
-            for (unsigned int y=0;y<8;y++)
-              for (unsigned int x=0;x<128;x++)
-                glcd_buffer[y][x] = ~rxMessage.at(i++);
-
-            repaint();
-          }
+    if (!TCPComm->isConnected() || !TCPComm->rxQueueSize()) return;
+    const QByteArray message = TCPComm->getMessage();
+    if (message.size() < 3) return;
+    const auto byte = [&message](int i) { return quint8(message.at(i)); };
+    const unsigned len = (unsigned(byte(1)) << 8) | byte(2);
+    if (message.size() != int(len + 3)) return;
+    switch (byte(0)) {
+    case REMOTE_COMMAND_DISPLAY_DATA:
+        if (len != 1024) return;
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 128; ++x) glcd_buffer[y][x] = ~byte(3 + 128*y + x);
+        update();
+        break;
+    case REMOTE_COMMAND_RX_ANT_INFO: {
+        if (len < 1 || len > 14 || byte(3) >= 12) return;
+        const unsigned id = byte(3);
+        if (!rxAntennaLayout) {
+            rxAntennaLayout = new QVBoxLayout(frameRXAntennas);
+            labelRXAntennas = new QLabel(tr("RX Antennas"), frameRXAntennas);
+            rxAntennaLayout->addWidget(labelRXAntennas);
         }
-        else if (cmd == REMOTE_COMMAND_RX_ANT_INFO) {
-            if (rxAntennaLayout == nullptr) {
-                rxAntennaLayout = new QVBoxLayout();
-                labelRXAntennas = new QLabel("RX Antennas");
-
-                rxAntennaLayout->addWidget(labelRXAntennas);
-            }
-
-            unsigned char id=0;
-
-            if (rxMessage.at(3) < 11) {
-              pushButtonRXAnt[rxMessage.at(3)] = new QPushButton(QString(rxMessage.mid(4,len-1)));
-              pushButtonRXAnt[rxMessage.at(3)]->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);
-              pushButtonRXAnt[rxMessage.at(3)]->setCheckable(true);
-              pushButtonRXAnt[rxMessage.at(3)]->setStyleSheet("QPushButton:checked { background-color: green; }");
-              rxAntennaLayout->addWidget(pushButtonRXAnt[rxMessage.at(3)]);
-
-              if ((currRXAntenna > 0) && ((currRXAntenna-1) == rxMessage.at(3)))
-                pushButtonRXAnt[rxMessage.at(3)]->setChecked(true);
-
-            }
-
-            switch(rxMessage.at(3)) {
-            case 0:
-              connect(pushButtonRXAnt[rxMessage.at(3)], SIGNAL(clicked()), this, SLOT(pushButtonRXAnt1Clicked()));
-              break;
-            case 1:
-                connect(pushButtonRXAnt[rxMessage.at(3)], SIGNAL(clicked()), this, SLOT(pushButtonRXAnt2Clicked()));
-                break;
-            case 2:
-                connect(pushButtonRXAnt[rxMessage.at(3)], SIGNAL(clicked()), this, SLOT(pushButtonRXAnt3Clicked()));
-                break;
-            case 3:
-                connect(pushButtonRXAnt[rxMessage.at(3)], SIGNAL(clicked()), this, SLOT(pushButtonRXAnt4Clicked()));
-              break;
-            case 4:
-                connect(pushButtonRXAnt[rxMessage.at(3)], SIGNAL(clicked()), this, SLOT(pushButtonRXAnt5Clicked()));
-              break;
-            case 5:
-                connect(pushButtonRXAnt[rxMessage.at(3)], SIGNAL(clicked()), this, SLOT(pushButtonRXAnt6Clicked()));
-              break;
-            case 6:
-                connect(pushButtonRXAnt[rxMessage.at(3)], SIGNAL(clicked()), this, SLOT(pushButtonRXAnt7Clicked()));
-              break;
-            case 7:
-                connect(pushButtonRXAnt[rxMessage.at(3)], SIGNAL(clicked()), this, SLOT(pushButtonRXAnt8Clicked()));
-              break;
-            case 8:
-                connect(pushButtonRXAnt[rxMessage.at(3)], SIGNAL(clicked()), this, SLOT(pushButtonRXAnt9Clicked()));
-              break;
-            case 9:
-                connect(pushButtonRXAnt[rxMessage.at(3)], SIGNAL(clicked()), this, SLOT(pushButtonRXAnt10Clicked()));
-              break;
-            case 10:
-                connect(pushButtonRXAnt[rxMessage.at(3)], SIGNAL(clicked()), this, SLOT(pushButtonRXAnt11Clicked()));
-              break;
-            case 11:
-                connect(pushButtonRXAnt[rxMessage.at(3)], SIGNAL(clicked()), this, SLOT(pushButtonRXAnt12Clicked()));
-              break;
-            default:
-              break;
-          }
-
-            frameRXAntennas->setLayout(rxAntennaLayout);
-            frameRXAntennas->show();
-
-//            QSpacerItem *verticalSpacerRXAntennas = new QSpacerItem(22,1500, QSizePolicy::Fixed, QSizePolicy::Expanding);
-//            rxAntennaLayout->addItem(verticalSpacerRXAntennas);
+        if (!pushButtonRXAnt[id]) {
+            auto *button = new QPushButton(frameRXAntennas);
+            pushButtonRXAnt[id] = button;
+            button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+            button->setCheckable(true);
+            button->setStyleSheet("QPushButton:checked { background-color: green; }");
+            rxAntennaLayout->addWidget(button);
+            connect(button, &QPushButton::clicked, this, [this, id, button] {
+                button->setChecked(currRXAntenna == id + 1);
+                static const unsigned char commands[12] = {
+                    EXT_CTRL_SEL_RX_ANT1, EXT_CTRL_SEL_RX_ANT2, EXT_CTRL_SEL_RX_ANT3,
+                    EXT_CTRL_SEL_RX_ANT4, EXT_CTRL_SEL_RX_ANT5, EXT_CTRL_SEL_RX_ANT6,
+                    EXT_CTRL_SEL_RX_ANT7, EXT_CTRL_SEL_RX_ANT8, EXT_CTRL_SEL_RX_ANT9,
+                    EXT_CTRL_SEL_RX_ANT10, EXT_CTRL_SEL_RX_ANT11, EXT_CTRL_SEL_RX_ANT12};
+                TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT, commands[id]);
+            });
         }
-        else if (cmd == REMOTE_COMMAND_STATUS) {
-          if (rxMessage.size() > 7) {
-            setLEDStatus((rxMessage.at(4) << 8) | rxMessage.at(5),rxMessage.at(3));
-
+        pushButtonRXAnt[id]->setText(QString::fromLatin1(message.constData() + 4, len - 1));
+        pushButtonRXAnt[id]->setChecked(currRXAntenna == id + 1);
+        frameRXAntennas->show();
+        break;
+    }
+    case REMOTE_COMMAND_STATUS: {
+        if (len < 5) return;
+        setLEDStatus((unsigned(byte(4)) << 8) | byte(5), byte(3));
+        const int band = byte(6) <= 9 ? byte(6) : 0;
+        if (currBand != band) {
             comboBoxBand->blockSignals(true);
-
-            if (currBand != rxMessage.at(6)) {
-              switch(rxMessage.at(6)) {
-                case BAND_UNDEFINED:
-                  comboBoxBand->setCurrentIndex(0);
-                  rotatorWindow->loadBand(BAND_UNDEFINED);
-                  break;
-                case BAND_160M:
-                  comboBoxBand->setCurrentIndex(1);
-                  rotatorWindow->loadBand(BAND_160M);
-                  break;
-                case BAND_80M:
-                  comboBoxBand->setCurrentIndex(2);
-                  rotatorWindow->loadBand(BAND_80M);
-                  break;
-                case BAND_40M:
-                  comboBoxBand->setCurrentIndex(3);
-                  rotatorWindow->loadBand(BAND_40M);
-                  break;
-                case BAND_30M:
-                  comboBoxBand->setCurrentIndex(4);
-                  rotatorWindow->loadBand(BAND_30M);
-                  break;
-                case BAND_20M:
-                  comboBoxBand->setCurrentIndex(5);
-                  rotatorWindow->loadBand(BAND_20M);
-                  break;
-                case BAND_17M:
-                  comboBoxBand->setCurrentIndex(6);
-                  rotatorWindow->loadBand(BAND_17M);
-                  break;
-                case BAND_15M:
-                  comboBoxBand->setCurrentIndex(7);
-                  rotatorWindow->loadBand(BAND_15M);
-                  break;
-                case BAND_12M:
-                  comboBoxBand->setCurrentIndex(8);
-                  rotatorWindow->loadBand(BAND_12M);
-                  break;
-                case BAND_10M:
-                  comboBoxBand->setCurrentIndex(9);
-                  rotatorWindow->loadBand(BAND_10M);
-                  break;
-                default:
-                  comboBoxBand->setCurrentIndex(0);
-                  rotatorWindow->loadBand(BAND_UNDEFINED);
-                  break;
-              }
-
-              currBand = rxMessage.at(6);
-            }
-
+            comboBoxBand->setCurrentIndex(band);
             comboBoxBand->blockSignals(false);
-
-            if (rxMessage.size() > 8) { //This is just so we are backwards compatible
-              currRXAntenna = rxMessage.at(8);
-              rotatorWindow->updateRXAntenna(currRXAntenna);
-
-              for (int i=0;i<12;i++) {
-                if ((currRXAntenna > 0) && ((currRXAntenna-1) == i)) {
-                  if (pushButtonRXAnt[i] != nullptr)
-                    pushButtonRXAnt[i]->setChecked(true);
-
-                }
-                else {
-                  if (pushButtonRXAnt[i] != nullptr)
-                    pushButtonRXAnt[i]->setChecked(false);
-                }
-              }
-            }
-          }
+            rotatorWindow->loadBand(band);
+            currBand = band;
         }
-        else if (cmd == REMOTE_COMMAND_TERMINAL_DATA) {
-          terminalWindow->addNewMessage(rxMessage);
+        if (len >= 6) {
+            currRXAntenna = byte(8) <= 12 ? byte(8) : 0;
+            rotatorWindow->updateRXAntenna(currRXAntenna);
+            for (int i = 0; i < 12; ++i)
+                if (pushButtonRXAnt[i]) pushButtonRXAnt[i]->setChecked(currRXAntenna == i + 1);
         }
-        else if (cmd == REMOTE_COMMAND_CONNECTED) {
-          labelLEDRemote->setPixmap(QPixmap(PIXMAP_GREEN_ON));
-          actionConnect->setEnabled(false);
-          actionDisconnect->setEnabled(true);
-        }
-        else if (cmd == REMOTE_COMMAND_ROTATOR_SET_HEADING) {
-          unsigned char temp[2];
-          temp[0] = rxMessage.at(4);
-          temp[1] = rxMessage.at(5);
-          rotatorWindow->setRotatorAngle(rxMessage.at(3),(temp[0] << 8) + temp[1]);
-          rotatorWindow->setRotatorStatusText(rxMessage.at(3),rxMessage.at(6));
-        }
-        else if (cmd == REMOTE_COMMAND_BAND_INFO) {
-          bool bUpdateBandInfo = false;
-          bool bUpdateAntInfo = false;
-
-          for (unsigned char i=0;i<6;i++) {
-            unsigned char temp = currBandInfoAddr[i];
-            currBandInfoAddr[i] = rxMessage.at(3+i);
-
-            if (temp != currBandInfoAddr[i])
-              bUpdateBandInfo = true;
-          }
-
-          for (unsigned char i=0;i<6;i++) {
-            unsigned char temp1 = currBandInfoBand[i];
-            unsigned char temp2 = currBandInfoAntComb[i];
-           // unsigned char temp3 = currBandInfoRXAnt[i];
-            //unsigned char temp4 = currBandInfoPTTState[i];
-
-            currBandInfoBand[i] = rxMessage.at(9+i);
-
-            if (temp1 != currBandInfoBand[i])
-                bUpdateBandInfo = true;
-
-            //This check is so we are backwards compatible, so the program at least does not crash
-            //when not receiving a message that is not long enough
-            if (rxMessage.length() > 15) {
-                currBandInfoAntComb[i] = rxMessage.at(15+i);
-
-                currBandInfoRXAnt[i] = rxMessage.at(21+i) & 0x7F;
-
-                //Check the PTT state flag
-                if (rxMessage.at(21+i) & 0x80)
-                    currBandInfoPTTState[i] = true;
-                else
-                    currBandInfoPTTState[i] = false;
-
-                if (temp2 != currBandInfoAntComb[i])
-                    bUpdateAntInfo = true;
-
-               // if (temp3 != currBandInfoRXAnt[i])
-              //      bUpdateRxAntInfo = true;
-
-                //if (temp4 != currBandInfoPTTState[i])
-                //    bUpdatePTTInfo = true;
-            }
-          }
-
-          if (bUpdateBandInfo) {
-            updateBandInfo();
-			updateAntInfo();
-		  }
-
-          if (bUpdateAntInfo)
-            updateAntInfo();
-        }
-      }
+        break;
     }
-  }
+    case REMOTE_COMMAND_TERMINAL_DATA:
+        terminalWindow->addNewMessage(message);
+        break;
+    case REMOTE_COMMAND_CONNECTED:
+        labelLEDRemote->setPixmap(QPixmap(PIXMAP_GREEN_ON));
+        actionConnect->setEnabled(false);
+        actionDisconnect->setEnabled(true);
+        break;
+    case REMOTE_COMMAND_ROTATOR_SET_HEADING:
+        if (len < 4 || byte(3) >= 4) return;
+        rotatorWindow->setRotatorAngle(byte(3), (unsigned(byte(4)) << 8) | byte(5));
+        rotatorWindow->setRotatorStatusText(byte(3), byte(6));
+        break;
+    case REMOTE_COMMAND_BAND_INFO:
+        if (len < 12) return;
+        for (int i = 0; i < 6; ++i) {
+            currBandInfoAddr[i] = byte(3 + i);
+            currBandInfoBand[i] = byte(9 + i);
+            currBandInfoAntComb[i] = len >= 24 ? byte(15 + i) : 0;
+            currBandInfoRXAnt[i] = len >= 24 ? byte(21 + i) & 0x7f : 0;
+            currBandInfoPTTState[i] = len >= 24 && (byte(21 + i) & 0x80);
+        }
+        updateBandInfo();
+        updateAntInfo();
+        break;
+    default:
+        break;
+    }
 }
 
 QString MainWindowImpl::translateBoxName(int radioIndex) {
@@ -932,6 +749,16 @@ void MainWindowImpl::paintEvent(QPaintEvent *event) {
 }
 
 void MainWindowImpl::resetGUI() {
+  currBand = BAND_UNDEFINED;
+  currRXAntenna = 0;
+  currStatus = 0;
+  for (int i = 0; i < 6; ++i) {
+      currBandInfoAddr[i] = currBandInfoBand[i] = currBandInfoAntComb[i] = 0;
+      currBandInfoRXAnt[i] = currBandInfoPTTState[i] = 0;
+  }
+  for (auto &button : pushButtonRXAnt) button = nullptr;
+  frameRXAntennas->hide();
+
   labelLEDPTT->setPixmap(QPixmap(PIXMAP_BLANK));
   labelLEDError->setPixmap(QPixmap(PIXMAP_RED_OFF));
   labelLEDTX1->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
@@ -959,8 +786,8 @@ void MainWindowImpl::resetGUI() {
           delete child;   // delete the layout item
       }
 
+      delete rxAntennaLayout;
       rxAntennaLayout = nullptr;
-      frameRXAntennas->layout()->deleteLater();
   }
 
   for (unsigned int y=0;y<8;y++)
@@ -1012,9 +839,10 @@ void MainWindowImpl::resetGUI() {
 }
 
 void MainWindowImpl::timerActivityUpdate() {
+  if (!settingsDialog->getActivityTimer() || !TCPComm->isConnected()) return;
   activityTimeoutCounter++;
 
-  if (activityTimeoutCounter > settingsDialog->getActivityTimerTimeoutLimit()) {
+  if (activityTimeoutCounter >= settingsDialog->getActivityTimerTimeoutLimit()) {
     actionDisconnectTriggered();
     activityTimeoutCounter = 0;
 
@@ -1277,3 +1105,5 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
   repaint();
 }
 //
+
+MainWindowImpl::~MainWindowImpl() { delete busClient; }
