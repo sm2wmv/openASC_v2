@@ -56,6 +56,12 @@ uint8_t bus_allowed_to_send(void)
     }
     return result;
 }
+uint8_t bus_tx_available(void)
+{
+    uint8_t available;
+    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { available=BUS_TX_QUEUE_SIZE-bus_instance.tx_count; }
+    return available;
+}
 static uint8_t make_message(BUS_MESSAGE *m, uint8_t from, uint8_t to,
     uint8_t flags, uint8_t command, uint8_t length, const uint8_t *data)
 {

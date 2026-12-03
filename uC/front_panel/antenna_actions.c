@@ -1,0 +1,104 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2008 Mikael Larsmark, SM2WMV.
+ * One selection path for all four TX and RX antenna buttons.
+ */
+#include "event_handler.h"
+#include "antenna_ctrl.h"
+#include "radio_interface.h"
+#include "sub_menu.h"
+#include "led_control.h"
+#include "display_handler.h"
+static uint8_t usable(uint8_t index)
+{
+    return status.selected_band && status.selected_band<=BAND_MAX && index<4 &&
+        !(runtime_settings.antenna_disabled[status.selected_band-1u]&(1u<<index)) &&
+        (antenna_ctrl_get_flags(index)&(1u<<ANTENNA_EXIST_FLAG));
+}
+static void antenna_button(uint8_t index,uint8_t receive)
+{
+    uint8_t old,mask,bit=1u<<index,i;
+    clear_screensaver_timer();
+    if(!receive && (status.function_status&(1u<<FUNC_STATUS_SUBMENU)) && status.knob_function==KNOB_FUNCTION_SET_SUBMENU) {
+        if(sub_menu_get_combination_count(index)) {
+            status.sub_menu_antenna_index=index; display_handler_new_view(DISPLAY_HANDLER_VIEW_SUBMENU);
+        }
+        return;
+    }
+    if(radio_get_ptt_status() || !usable(index)) return;
+    if(!receive && (status.function_status&(1u<<FUNC_STATUS_SELECT_ANT_ROTATE))) {
+        if(!antenna_ctrl_get_rotator_addr(index)) return;
+        status.antenna_to_rotate=index+1u; antenna_ctrl_set_antenna_to_rotate(index);
+        status.function_status&=~(1u<<FUNC_STATUS_SELECT_ANT_ROTATE);
+        status.new_beamheading=antenna_ctrl_get_direction(index);
+        display_handler_new_view(DISPLAY_HANDLER_VIEW_SET_ROTATOR_DIR); set_tx_ant_leds(); return;
+    }
+    if(receive && !status.txrx_mode) return;
+    old=receive ? status.selected_ant>>4 : status.selected_ant&15u;
+    mask=(old^bit)&(uint8_t)~runtime_settings.antenna_disabled[status.selected_band-1u];
+    if(!antenna_ctrl_comb_allowed(mask)) {
+        mask=(old&bit) ? 0 : bit;
+        if(!antenna_ctrl_comb_allowed(mask)) {
+            /* Legacy fallback to antenna 1, but only when configured and allowed. */
+            if(receive || (old&bit) || !usable(0) || !antenna_ctrl_comb_allowed(1)) return;
+            mask=1;
+        }
+    }
+    if(mask==old) return;
+    if(receive) {
+        status.selected_ant=(status.selected_ant&15u)|(mask<<4);
+        antenna_ctrl_send_rx_ant_comb_to_bus();
+        for(i=0;i<4;++i) led_set_rx_ant(i+1u,(mask&(1u<<i)) ? LED_STATE_ON : LED_STATE_OFF);
+    } else {
+        status.selected_ant=(status.selected_ant&0xf0u)|mask;
+        if(status.txrx_mode) antenna_ctrl_send_tx_ant_comb_to_bus(); else antenna_ctrl_send_ant_data_to_bus();
+        set_tx_ant_leds(); event_handler_amplifier_send_tx_ant();
+    }
+    display_handler_repaint(); send_ping(); main_update_ptt_status();
+}
+void event_tx_button1_pressed(void) { antenna_button(0,0); }
+void event_tx_button2_pressed(void) { antenna_button(1,0); }
+void event_tx_button3_pressed(void) { antenna_button(2,0); }
+void event_tx_button4_pressed(void) { antenna_button(3,0); }
+void event_rx_button1_pressed(void) { antenna_button(0,1); }
+void event_rx_button2_pressed(void) { antenna_button(1,1); }
+void event_rx_button3_pressed(void) { antenna_button(2,1); }
+void event_rx_button4_pressed(void) { antenna_button(3,1); }
+void event_txrx_mode_pressed(void)
+{
+    uint8_t i;
+    clear_screensaver_timer();
+    if(radio_get_ptt_status() || !main_get_ptt_interlock_input() || !status.selected_band || status.selected_band>BAND_MAX) return;
+    status.txrx_mode=!status.txrx_mode;
+    if(status.txrx_mode) {
+        status.function_status|=1u<<FUNC_STATUS_TXRX_MODE;
+        status.selected_ant=(status.selected_ant&15u)|((status.selected_ant&15u)<<4);
+        antenna_ctrl_enable_txrx_mode();
+    } else {
+        status.function_status&=~(1u<<FUNC_STATUS_TXRX_MODE);
+        status.selected_ant&=15u; antenna_ctrl_disable_txrx_mode();
+    }
+    led_set_txrx(status.txrx_mode ? LED_STATE_ON : LED_STATE_OFF);
+    for(i=0;i<4;++i) led_set_rx_ant(i+1u,(status.selected_ant&(1u<<(i+4u))) ? LED_STATE_ON : LED_STATE_OFF);
+    display_handler_repaint(); send_ping(); main_update_ptt_status();
+}
+void event_set_rx_antenna(unsigned char selection)
+{
+    if(radio_get_ptt_status() || (selection && !antenna_ctrl_rx_exists(selection))) return;
+    status.selected_rx_antenna=selection;
+    if(selection) { status.last_rx_antenna=selection; status.function_status|=1u<<FUNC_STATUS_RXANT; }
+    else status.function_status&=~(1u<<FUNC_STATUS_RXANT);
+    led_set_rxant(selection ? LED_STATE_ON : LED_STATE_OFF);
+    antenna_ctrl_change_rx_ant(selection); display_handler_repaint();
+}
+void event_rxant_button_pressed(void)
+{
+    uint8_t selection;
+    clear_screensaver_timer();
+    if(radio_get_ptt_status()) return;
+    if((status.function_status&(1u<<FUNC_STATUS_RXANT)) && status.knob_function==KNOB_FUNCTION_RX_ANT) {
+        event_set_rx_antenna(0); set_knob_function(KNOB_FUNCTION_AUTO); return;
+    }
+    selection=antenna_ctrl_rx_exists(status.last_rx_antenna) ? status.last_rx_antenna : antenna_ctrl_next_rx(0,1);
+    event_set_rx_antenna(selection);
+    set_knob_function(selection ? KNOB_FUNCTION_RX_ANT : KNOB_FUNCTION_AUTO);
+}

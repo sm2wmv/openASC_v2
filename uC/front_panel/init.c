@@ -26,13 +26,20 @@
 #include "usart.h"
 #include "board.h"
 
+static int debug_putchar(char byte,FILE *stream)
+{
+    (void)stream;
+    return usart1_write((const uint8_t*)&byte,1) ? 0 : _FDEV_ERR;
+}
+static FILE debug_output=FDEV_SETUP_STREAM(debug_putchar,0,_FDEV_SETUP_WRITE);
+
 //! Used for timer compare to match 1 ms
 #define OCR0_1MS 14
 
 /*! Init the UART for the computer communication */
 void init_usart_computer(void) {
 	usart1_init(7,1);
-	fdevopen((void*)usart1_transmit, (void*)usart1_receive_loopback);
+	stdout=&debug_output;
 }
 
 /*!Initializes the USART for the internal communication */

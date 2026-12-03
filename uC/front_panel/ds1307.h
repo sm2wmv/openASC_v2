@@ -33,6 +33,6 @@ unsigned char ds1307_get_seconds(void);
 unsigned char ds1307_get_minutes(void);
 unsigned char ds1307_get_hours(void);
 
-void ds1307_set_time(char *data);
+unsigned char ds1307_set_time(char *data);
 
 #endif

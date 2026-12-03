@@ -1,0 +1,151 @@
+#include "front_panel/antenna_ctrl.h"
+#include "front_panel/output_routes.h"
+#include "front_panel/event_handler.h"
+#include "front_panel/eeprom.h"
+#include "front_panel/display_handler.h"
+#include "front_panel/led_control.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+struct_status status;
+unsigned int main_flags;
+struct_runtime_settings runtime_settings;
+static struct_antenna fixture_ant;
+static struct_band fixture_band;
+static struct_rx_antennas fixture_rx;
+static struct_sub_menu_array fixture_sub;
+static BUS_MESSAGE sent[400];
+static unsigned sent_count,errors,critical_updates;
+static uint8_t transmitting,bus_space=1,internal_full,connected=1;
+static uint8_t rx_leds[4];
+void main_update_critical_list(void) { ++critical_updates; status.curr_critical_cmd_state=output_routes_busy(); }
+void main_update_ptt_status(void) {}
+void main_update_status_field(void) {}
+void main_set_inhibit_state(enum enum_inhibit_state state) { runtime_settings.inhibit_state=state; }
+enum enum_inhibit_state main_get_inhibit_state(void) { return runtime_settings.inhibit_state; }
+unsigned char main_band_change_ok(unsigned char band) { return band<=9; }
+void main_set_new_band(unsigned char band) { band_ctrl_change_band(band); }
+unsigned char main_get_amp_func_flags(void) { return 0; }
+unsigned char main_get_amp_sub_addr(void) { return 0; }
+unsigned char main_get_amp_addr(void) { return 0; }
+uint8_t main_get_ptt_interlock_input(void) { return 1; }
+void set_knob_function(unsigned char function) { status.knob_function=function; }
+void set_tx_ant_leds(void) {}
+void send_ping(void) {}
+void clear_screensaver_timer(void) {}
+void event_handler_amplifier_send_tx_ant(void) {}
+void display_handler_repaint(void) {}
+void display_handler_new_view(unsigned int view) { (void)view; }
+void error_handler_set(unsigned char type,unsigned char active,unsigned int data) { (void)type;(void)active;(void)data; ++errors; }
+unsigned char radio_get_ptt_status(void) { return transmitting; }
+unsigned char radio_interface_get_interface(void) { return RADIO_INTERFACE_MANUAL; }
+unsigned char radio_get_band_portion(void) { return BAND_LOW; }
+unsigned char ethernet_is_active(void) { return 0; }
+void ethernet_send_data(unsigned char s,unsigned char c,unsigned char n,unsigned char *p) { (void)s;(void)c;(void)n;(void)p; }
+void led_set_txrx(enum enum_led_state s) { (void)s; }
+void led_set_ptt(enum enum_led_ptt_state s) { (void)s; }
+void led_set_band_none(void) {}
+void led_set_band(unsigned char b) { assert(b<=9); }
+void led_set_tx_ant(unsigned char i,enum enum_led_state s) { assert(i>=1 && i<=4); (void)s; }
+void led_set_rx_ant(unsigned char i,enum enum_led_state s) { assert(i>=1 && i<=4); rx_leds[i-1]=s; }
+void led_set_rotate(enum enum_led_state s) { (void)s; }
+void led_set_submenu(enum enum_led_state s) { (void)s; }
+void led_set_rxant(enum enum_led_state s) { (void)s; }
+void eeprom_get_band_data(unsigned char b,struct_band *p) { assert(b>=1 && b<=9); *p=fixture_band; }
+void eeprom_get_antenna_data(struct_antenna *p,unsigned char b) { assert(b>=1 && b<=9); *p=fixture_ant; }
+void eeprom_get_rx_antenna_data(struct_rx_antennas *p) { *p=fixture_rx; }
+void eeprom_get_ant_sub_menu_array_structure(unsigned char b,unsigned char i,struct_sub_menu_array *p)
+{ assert(b>=1 && b<=9 && i<4); *p=fixture_sub; }
+void eeprom_get_ant_sub_menu_stack_structure(unsigned char b,unsigned char i,struct_sub_menu_stack *p)
+{ assert(b>=1 && b<=9 && i<4); memset(p,0,sizeof *p); }
+unsigned char bus_get_address(void) { return 1; }
+unsigned char bus_allowed_to_send(void) { return connected; }
+unsigned char bus_tx_available(void) { return bus_space; }
+unsigned char internal_comm_is_tx_queue_full(void) { return internal_full; }
+static void record(uint8_t address,uint8_t command,uint8_t length,const uint8_t *p)
+{
+    BUS_MESSAGE *m=sent+sent_count++;
+    assert(sent_count<400 && length<=15 && !transmitting);
+    memset(m,0,sizeof *m); m->to_addr=address; m->cmd=command; m->length=length;
+    if(length) memcpy(m->data,p,length);
+}
+bus_result bus_add_tx_message(uint8_t from,uint8_t to,uint8_t flags,uint8_t command,uint8_t length,const uint8_t *p)
+{ assert(bus_space && connected && from==1 && flags==1); record(to,command,length,p); return WMV_OK; }
+unsigned char internal_comm_add_tx_message(unsigned char command,unsigned char n,char *p)
+{ assert(!internal_full); record(0,command,n,(uint8_t*)p); return 1; }
+static void drain(void)
+{
+    unsigned n=0;
+    while(output_routes_busy() && ++n<200) { unsigned before=sent_count; output_routes_poll(); assert(sent_count-before<=1); }
+    assert(n<200);
+}
+static void clear(void) { uint8_t i; for(i=0;i<ROUTE_COUNT;++i) output_route_clear(i); drain(); sent_count=0; }
+int main(void)
+{
+    uint8_t route[]={1,255,2,2,255,3,3,255,0,4,255,4,5,255,5};
+    unsigned i,n;
+    assert(output_route_set(ROUTE_BAND,route,15)); assert(output_routes_busy() && critical_updates);
+    bus_space=0; output_routes_poll(); assert(!sent_count);
+    bus_space=1; connected=0; output_routes_poll(); assert(!sent_count);
+    connected=1; output_routes_poll(); assert(sent_count==1 && sent[0].to_addr==2);
+    output_routes_poll(); assert(sent_count==2 && sent[1].to_addr==3);
+    internal_full=1; output_routes_poll(); assert(sent_count==2); internal_full=0;
+    drain(); assert(sent_count==5);
+    for(i=0;i<5;++i) assert(sent[i].length==1 && sent[i].data[0]==i+1 && sent[i].cmd==0x18);
+    assert(output_route_uses(ROUTE_BAND,5));
+    n=sent_count; assert(output_route_set(ROUTE_BAND,route,15)); drain(); assert(sent_count==n); /* No unnecessary relay cycle. */
+    assert(!output_route_set(ROUTE_BAND,(uint8_t[]){1,255},2)); assert(errors==1 && sent_count==n);
+    output_route_clear(ROUTE_BAND); drain(); assert(sent_count==10);
+    for(i=5;i<10;++i) assert(sent[i].cmd==0x23 && !sent[i].length);
+    clear();
+    assert(output_route_set(ROUTE_ANT,(uint8_t[]){1,255,2},3)); output_routes_poll();
+    assert(sent_count==1 && output_route_uses(ROUTE_ANT,2));
+    /* Coalesce a change while the first activation is in flight, then replace it again. */
+    output_route_set(ROUTE_ANT,(uint8_t[]){2,255,3},3);
+    output_route_set(ROUTE_ANT,(uint8_t[]){3,255,4},3); drain();
+    assert(sent_count==3 && sent[1].cmd==0x22 && sent[1].to_addr==2 && sent[2].to_addr==4);
+    clear();
+    output_route_set(ROUTE_TX_COMB,(uint8_t[]){1,255,2},3);
+    output_route_set(ROUTE_RX_COMB,(uint8_t[]){2,255,2},3); drain();
+    assert(sent_count==4 && sent[0].cmd==0x12 && sent[1].cmd==0x10 && sent[2].cmd==0x14 && sent[3].cmd==0x10);
+    output_route_clear(ROUTE_TX_COMB); drain(); assert(sent_count==5 && sent[4].cmd==0x32);
+    output_route_clear(ROUTE_RX_COMB); drain(); assert(sent_count==7 && sent[5].cmd==0x33 && sent[6].cmd==0x11);
+    clear();
+    /* Copy tests exercise the production setters that formerly copied &pointer. */
+    memset(&fixture_ant,0,sizeof fixture_ant); fixture_ant.antenna_comb_allowed=0xffff;
+    for(i=0;i<4;++i) { fixture_ant.antenna_flag[i]=(1u<<ANTENNA_EXIST_FLAG); fixture_ant.antenna_output_length[i]=3;
+        memcpy(fixture_ant.antenna_comb_output_str[i],(uint8_t[]){(uint8_t)(i+1),255,2},3); }
+    fixture_ant.sub_menu_type[0]=SUBMENU_VERT_ARRAY; fixture_sub.direction_count=1;
+    fixture_sub.output_str_dir_length[0]=3; memcpy(fixture_sub.output_str_dir[0],(uint8_t[]){5,255,4},3);
+    fixture_band.band_high_output_str_length=15; memcpy(fixture_band.band_high_output_str,route,15);
+    fixture_band.band_low_output_str_length=3; memcpy(fixture_band.band_low_output_str,(uint8_t[]){6,255,3},3);
+    fixture_rx.name_length[11]=6; memcpy(fixture_rx.name[11],"LastRX",6);
+    fixture_rx.output_length[11]=3; memcpy(fixture_rx.output_str[11],(uint8_t[]){7,255,0},3);
+    antenna_ctrl_set_antenna_data(&fixture_ant); antenna_ctrl_set_rx_antenna_data(&fixture_rx);
+    assert(!memcmp(antenna_ctrl_get_antenna_ptr(),&fixture_ant,sizeof fixture_ant));
+    assert(antenna_ctrl_get_rx_antenna_count()==1 && antenna_ctrl_next_rx(0,1)==12 && antenna_ctrl_next_rx(12,0)==12);
+    for(i=4;i<256;++i) { assert(!antenna_ctrl_get_flags((uint8_t)i)); assert(!antenna_ctrl_get_direction((uint8_t)i)); }
+    for(i=1;i<16;++i) assert(antenna_ctrl_get_comb_value((uint8_t)i)<15);
+    assert(antenna_ctrl_get_comb_value(0)==15);
+    status.current_band_portion=BAND_LOW; status.function_status=1u<<FUNC_STATUS_MENU_ACTIVE;
+    band_ctrl_change_band(1); drain();
+    assert(status.selected_band==1 && status.selected_ant==1 && (status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE)));
+    assert(antenna_ctrl_check_address_in_use(4) && band_ctrl_check_address_in_use(3));
+    /* No TX selection while outputs still active, even if a fault changed the inhibit reason. */
+    transmitting=1; runtime_settings.inhibit_state=INHIBIT_NOT_OK_TO_SEND; n=sent_count;
+    event_tx_button2_pressed(); event_rxant_button_pressed(); band_ctrl_change_band(2);
+    output_routes_poll(); assert(sent_count==n && status.selected_band==1 && status.selected_ant==1);
+    transmitting=0;
+    event_set_rx_antenna(12); drain(); assert(status.selected_rx_antenna==12);
+    event_set_rx_antenna(1); assert(status.selected_rx_antenna==12); /* A hole is not an antenna. */
+    event_set_rx_antenna(0); drain(); assert(!(status.function_status&(1u<<FUNC_STATUS_RXANT)));
+    event_txrx_mode_pressed(); drain(); assert(status.txrx_mode && status.selected_ant==0x11);
+    event_rx_button1_pressed(); drain(); assert(status.selected_ant==1); /* Zero RX mask never indexes route 15. */
+    event_tx_button1_pressed(); drain(); assert(status.selected_ant==0); /* Zero TX mask clears old output. */
+    event_txrx_mode_pressed(); drain();
+    band_ctrl_change_band_portion(BAND_HIGH); drain();
+    n=sent_count; band_ctrl_change_band(0); drain(); assert(sent_count>n && status.selected_band==0);
+    assert(!antenna_ctrl_check_address_in_use(4) && !band_ctrl_check_address_in_use(3));
+    puts("Routing integration: queue backpressure/coalescing, five destinations, empty routes, TX/RX ownership, menu retention, sparse RX slots and PTT release guards passed");
+    return 0;
+}

@@ -631,6 +631,8 @@ void BandClass::sendSettings(CommClass& serialPort) {
 	serialPort.addTXMessage(CTRL_SET_ANT_DATA,26,tx_buff);
 
 	for (int i=0;i<4;i++) {
+		if (subMenuType[i] != SUBMENU_VERT_ARRAY && subMenuType[i] != SUBMENU_STACK)
+			continue;
 		if (subMenuType[i] == SUBMENU_VERT_ARRAY) {
 				tx_buff[0] = CTRL_SET_ANT_SUB_MENU_DATA;
 				tx_buff[1] = i;	//Antenna index

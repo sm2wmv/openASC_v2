@@ -4,6 +4,8 @@
  */
 #include <string.h>
 #include "sub_menu.h"
+#include "output_routes.h"
+#include "radio_interface.h"
 #include "antenna_ctrl.h"
 #include "eeprom.h"
 #include "ethernet.h"
@@ -15,7 +17,7 @@
 
 typedef union { struct_sub_menu_array array; struct_sub_menu_stack stack; } submenu_config;
 static submenu_config config[4];
-static unsigned char selected[4], destinations[4][SUB_MENU_ARRAY_STR_SIZE], destination_count[4];
+static unsigned char selected[4];
 
 struct_sub_menu_array *sub_menu_get_array_ptr(unsigned char i) { return i < 4 ? &config[i].array : 0; }
 struct_sub_menu_stack *sub_menu_get_stack_ptr(unsigned char i) { return i < 4 ? &config[i].stack : 0; }
@@ -51,7 +53,7 @@ unsigned char *sub_menu_get_text(unsigned char i, unsigned char pos)
 unsigned char sub_menu_get_current_pos(unsigned char i) { return i < 4 ? selected[i] : 0; }
 void sub_menu_set_current_pos(unsigned char i, unsigned char pos)
 {
-    if (pos >= sub_menu_get_combination_count(i)) return;
+    if (pos >= sub_menu_get_combination_count(i) || radio_get_ptt_status()) return;
     selected[i] = pos;
     if (sub_menu_get_type(i) == SUBMENU_VERT_ARRAY && ethernet_is_active()) {
         unsigned char data[4] = { i, 0, pos, 0 };
@@ -67,59 +69,26 @@ unsigned char sub_menu_get_count(void)
 void sub_menu_pos_up(unsigned char i)
 {
     unsigned char count = sub_menu_get_combination_count(i);
-    if (count && main_get_inhibit_state() != INHIBIT_NOT_OK_TO_SEND_RADIO_TX)
+    if (count && !radio_get_ptt_status())
         sub_menu_set_current_pos(i, (selected[i] + 1u) % count);
 }
 void sub_menu_pos_down(unsigned char i)
 {
     unsigned char count = sub_menu_get_combination_count(i);
-    if (count && main_get_inhibit_state() != INHIBIT_NOT_OK_TO_SEND_RADIO_TX)
+    if (count && !radio_get_ptt_status())
         sub_menu_set_current_pos(i, selected[i] ? selected[i] - 1u : count - 1u);
 }
-static void deactivate(unsigned char i)
+void sub_menu_send_data_to_bus(unsigned char i,unsigned char pos)
 {
-    if (destination_count[i]) {
-        antenna_ctrl_deactivate_outputs(destinations[i], destination_count[i], BUS_CMD_DRIVER_DEACTIVATE_ALL_SUBMENU_ANT1_OUTPUTS + 3u * i);
-        destination_count[i] = 0;
-    }
-}
-void sub_menu_send_data_to_bus(unsigned char i, unsigned char pos)
-{
-    unsigned char length, *route, p, begin = 0, command;
-    if (pos >= sub_menu_get_combination_count(i) || main_get_inhibit_state() == INHIBIT_NOT_OK_TO_SEND_RADIO_TX) return;
-    command = BUS_CMD_DRIVER_ACTIVATE_SUBMENU_ANT1_OUTPUT + 3u * i;
-    if (sub_menu_get_type(i) == SUBMENU_VERT_ARRAY) {
-        length = config[i].array.output_str_dir_length[pos]; route = config[i].array.output_str_dir[pos];
-    } else {
-        length = config[i].stack.output_str_comb_length[pos]; route = config[i].stack.output_str_comb[pos];
-    }
-    if (length > SUB_MENU_ARRAY_STR_SIZE) return;
-    /* Each group is OUTPUTS, FF, ADDRESS. Validate all groups before changing relays. */
-    for (p = 0; p < length; ++p) {
-        if (!route[p]) return;
-        if (route[p] == OUTPUT_ADDR_DELIMITER) {
-            if (p == begin || p + 1u >= length) return;
-            ++p; begin = p + 1u;
-        }
-    }
-    if (begin != length) return;
-    deactivate(i);
-    begin = 0;
-    for (p = 0; p < length; ++p) {
-        if (route[p] == OUTPUT_ADDR_DELIMITER) {
-            unsigned char address = route[p + 1u];
-            destinations[i][destination_count[i]++] = address;
-            if (address) bus_add_tx_message(bus_get_address(), address, (1u << BUS_MESSAGE_FLAGS_NEED_ACK), command, p - begin, route + begin);
-            else internal_comm_add_tx_message(command, p - begin, (char *)route + begin);
-            ++p; begin = p + 1u;
-        }
-    }
+    if(pos>=sub_menu_get_combination_count(i) || radio_get_ptt_status()) return;
+    if(sub_menu_get_type(i)==SUBMENU_VERT_ARRAY)
+        output_route_set(ROUTE_SUBMENU1+i,config[i].array.output_str_dir[pos],config[i].array.output_str_dir_length[pos]);
+    else output_route_set(ROUTE_SUBMENU1+i,config[i].stack.output_str_comb[pos],config[i].stack.output_str_comb_length[pos]);
 }
 void sub_menu_deactivate_all(void)
 {
     unsigned char i;
-    if (main_get_inhibit_state() == INHIBIT_NOT_OK_TO_SEND_RADIO_TX) return;
-    for (i = 0; i < 4; ++i) deactivate(i);
+    for(i=0;i<4;++i) output_route_clear(ROUTE_SUBMENU1+i);
 }
 void sub_menu_activate_all(void)
 {
@@ -129,7 +98,7 @@ void sub_menu_activate_all(void)
 static void set_first(unsigned char type, unsigned char pos)
 {
     unsigned char i;
-    if (main_get_inhibit_state() == INHIBIT_NOT_OK_TO_SEND_RADIO_TX) return;
+    if (radio_get_ptt_status()) return;
     for (i = 0; i < 4; ++i) if (sub_menu_get_type(i) == type) {
         if (pos >= sub_menu_get_combination_count(i)) return;
         status.sub_menu_antenna_index = i;
