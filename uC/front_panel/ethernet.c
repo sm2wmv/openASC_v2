@@ -62,6 +62,7 @@ void ethernet_init(void)
     net_config config;
     net_port port = { read_register, write_register, healthy, reset_io, receive };
     const uint8_t prefix[5] = { 0x00, 0x1c, 0x25, 0x70, 0xcd };
+    remote_control_reset_connection();
     memcpy(config.mac, prefix, 5); config.mac[5] = bus_get_address();
     memcpy(config.ip, settings->ethernet_ip_addr, 4);
     memcpy(config.subnet, settings->ethernet_submask, 4);
@@ -103,7 +104,7 @@ void ethernet_process(void)
     }
     events = net_poll(&network, now);
     if (events & NET_EVENT_CONNECTED) { startup_step = 1; last_status = now; }
-    if (events & NET_EVENT_DISCONNECTED) startup_step = 0;
+    if (events & NET_EVENT_DISCONNECTED) { startup_step=0; remote_control_reset_connection(); }
     if (network.connected) {
         send_initial_state();
         /* Existing status packets also probe a quiet connection. This releases

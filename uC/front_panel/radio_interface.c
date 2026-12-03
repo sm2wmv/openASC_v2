@@ -89,10 +89,8 @@ void radio_ptt_active(void) {
 		ptt_status |= (1<<RADIO_FLAG_RADIO_PTT);
 		main_update_ptt_status();
 		
-		if ((runtime_settings.powermeter_address != 0x00) || (main_get_powermeter_address(status.selected_band-1) != 0x00))
-			powermeter_set_active(1);
-    else
-      display_handler_repaint();
+        powermeter_set_active(runtime_settings.powermeter_address || main_get_powermeter_address(status.selected_band-1));
+        display_handler_repaint();
 	}
 }
 
@@ -104,9 +102,9 @@ void radio_ptt_deactive(void) {
 	ptt_status &= ~(1<<RADIO_FLAG_RADIO_PTT);
 	main_update_ptt_status();
 	
-	if ((runtime_settings.powermeter_address != 0x00) || (main_get_powermeter_address(status.selected_band-1) != 0x00))
+    /* A menu edit can remove the source while PTT is held. Always release
+     * the transient power view, independent of the current source address. */
     powermeter_set_active(0);
-  else
     display_handler_repaint();
   
 }

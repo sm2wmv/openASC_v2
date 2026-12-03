@@ -8,8 +8,10 @@
 #include "sequencer.h"
 #include "band_ctrl.h"
 #include "output_routes.h"
+#include "rotator_commands.h"
 #include "display_handler.h"
 #include "led_control.h"
+#include "event_handler.h"
 #include "../event_queue.h"
 #include "../internal_comm.h"
 #include "../internal_comm_commands.h"
@@ -23,6 +25,8 @@ void shutdown_request(void)
 {
     if(phase) return;
     status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;
+    /* Local held rotation buttons cease to be polled once the UI goes offline. */
+    event_aux1_button_released(); event_aux2_button_released();
     main_set_device_online(0);
     main_update_ptt_status();
     sequencer_lock_all();
@@ -45,7 +49,7 @@ void shutdown_poll(void)
         break;
     case DRAIN_ROUTES:
         if(!expired(now,minimum)) return;
-        if(!expired(now,deadline) && (output_routes_busy() || status.curr_critical_cmd_state)) return;
+        if(!expired(now,deadline) && (output_routes_busy() || rotator_stops_pending() || status.curr_critical_cmd_state)) return;
         /* A disconnected driver must not prevent the power button working
          * forever. Give cleanup ten seconds after PTT has fully released. */
         phase=ANNOUNCE;
@@ -58,7 +62,7 @@ void shutdown_poll(void)
         break;
     case POWER_OFF:
         if(!expired(now,minimum) || radio_get_ptt_status()) return;
-        if(!computer_interface_is_active() && !expired(now,deadline) && !bus_tx_idle()) return;
+        if(!computer_interface_is_active() && !expired(now,deadline) && (!bus_tx_idle() || rotator_stops_pending())) return;
         if(internal_comm_is_tx_queue_full()) return;
         if(internal_comm_add_tx_message(INT_COMM_PULL_THE_PLUG,0,0)) {
             led_set_error(LED_STATE_ON); phase=DONE;

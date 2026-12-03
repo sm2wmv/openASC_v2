@@ -27,7 +27,7 @@ static uint8_t healthy=1,flags=1,allowed=1,route_busy,wire_busy,ptt_outputs,idle
 static uint16_t vswr,reflected,lock_mask;
 static enum enum_led_ptt_state ptt_led;
 static struct_ptt config;
-static uint8_t setup;
+static uint8_t setup,radio_model;
 static struct_setting saved_settings;
 static struct_runtime_settings saved_runtime;
 static unsigned char peers[6];
@@ -80,6 +80,7 @@ void eeprom_get_runtime_settings(struct_runtime_settings *data) { *data=saved_ru
 void eeprom_get_settings_structure(struct_setting *data) { *data=saved_settings; }
 void computer_interface_activate_setup(void) { setup=1; }
 unsigned char radio_interface_get_interface(void) { return RADIO_INTERFACE_MANUAL; }
+unsigned char radio_interface_get_model(void) { return radio_model; }
 unsigned char radio_get_cat_enabled(void) { return 0; }
 unsigned char radio_interface_get_baudrate(void) { return 0; }
 unsigned char radio_interface_get_stopbits(void) { return 1; }
@@ -167,6 +168,9 @@ int main(void)
     application_load_settings(); assert(!setup && runtime_settings.lcd_backlight_value==20 && !runtime_settings.radio_ptt_output);
     saved_settings.network_address=255; application_load_settings(); assert(setup);
     setup=0; saved_settings.network_address=1; config.footswitch.active=255; application_load_settings(); assert(setup);
+    config.footswitch.active=0; setup=0; radio_model=RADIO_MODEL_FT2000;
+    application_load_settings(); assert(!setup); /* Retain every existing model identifier. */
+    radio_model=RADIO_MODEL_FT2000+1u; application_load_settings(); assert(setup);
     puts("Application/PTT integration: antenna and band guards, legacy amplifier status, ACK settling, reflected-power lock, held-input suppression and peer conflicts passed");
     return 0;
 }

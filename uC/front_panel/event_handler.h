@@ -117,6 +117,8 @@ void event_aux2_button_pressed(void);
 
 void event_aux1_button_released(void);
 void event_aux2_button_released(void);
+/* Continue retrying released AUX destinations even while the UI shuts down. */
+void event_poll_aux_releases(void);
 
 void event_process_task(unsigned char task_index);
 

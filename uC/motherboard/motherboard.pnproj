@@ -1,1 +1,45 @@
-<Project name="motherboard"><Folder name="Header"><File path="board.h"></File><File path="computer_interface.h"></File><File path="init.h"></File><File path="main.h"></File><File path="usart.h"></File><File path="remote_ctrl.h"></File></Folder><Folder name="Source"><File path="computer_interface.c"></File><File path="init.c"></File><File path="main.c"></File><File path="usart.c"></File><File path="remote_ctrl.c"></File></Folder><File path="makefile"></File></Project>
+<Project name="motherboard">
+  <Folder name="Header">
+    <File path="board.h" />
+    <File path="computer_comm_commands.h" />
+    <File path="controller.h" />
+    <File path="init.h" />
+    <File path="keyboard.h" />
+    <File path="main.h" />
+    <File path="usart.h" />
+  </Folder>
+  <Folder name="Source">
+    <File path="controller.c" />
+    <File path="init.c" />
+    <File path="keyboard.c" />
+    <File path="main.c" />
+    <File path="ps2_decoder.c" />
+    <File path="usart.c" />
+  </Folder>
+  <Folder name="Shared sources">
+    <File path="../internal_comm.c" />
+    <File path="../internal_comm.h" />
+    <File path="../comm_interface.c" />
+    <File path="../comm_interface.h" />
+    <File path="../serial_link.c" />
+    <File path="../serial_link.h" />
+    <File path="../atomic.h" />
+    <File path="../serial_avr.inc" />
+    <File path="../millisecond_clock.h" />
+  </Folder>
+  <Folder name="Legacy reference (not built)">
+    <File path="computer_comm.c" />
+    <File path="computer_comm.h" />
+    <File path="computer_comm_rx_queue.c" />
+    <File path="computer_comm_rx_queue.h" />
+    <File path="computer_comm_tx_queue.c" />
+    <File path="computer_comm_tx_queue.h" />
+    <File path="computer_interface.c" />
+    <File path="computer_interface.h" />
+    <File path="ps2kbd.c" />
+    <File path="ps2kbd.h" />
+    <File path="remote_ctrl.c" />
+    <File path="remote_ctrl.h" />
+  </Folder>
+  <File path="makefile" />
+</Project>

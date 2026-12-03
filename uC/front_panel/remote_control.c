@@ -44,6 +44,7 @@
 #define FLAG_REMOTE_CONTROL_MODE_ACTIVE	0
 
 static unsigned char ascii_comm_dev_addr = 0;
+void remote_control_reset_connection(void) { ascii_comm_dev_addr=0; }
 
 /*! \brief Parses an ethernet remote command */
 void remote_control_parse_command(unsigned char command, unsigned char length, char *data) {
@@ -64,6 +65,7 @@ void remote_control_parse_command(unsigned char command, unsigned char length, c
     break;
   default: return;
   }
+  clear_screensaver_timer(); /* Direct rotator/band/terminal actions are user activity too. */
   switch(command) {
     case REMOTE_COMMAND_BUTTON_EVENT: 
       event_process_task(data[0]);
@@ -92,7 +94,7 @@ void remote_control_parse_command(unsigned char command, unsigned char length, c
       #endif
 
       if (length > 2)
-        antenna_ctrl_rotate(data[0],(data[1]<<8) + data[2]);
+        antenna_ctrl_rotate((uint8_t)data[0],((uint16_t)(uint8_t)data[1]<<8) | (uint8_t)data[2]);
       break;
     case REMOTE_COMMAND_ROTATOR_STOP:
       #ifdef DEBUG_COMPUTER_USART_ENABLED

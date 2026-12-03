@@ -16,6 +16,11 @@ static struct_ptt config;
 static uint32_t now;
 static uint8_t setup,available=1,idle=1,full=1,busy=1;
 static unsigned saves,clears,announcements,off,locks;
+static unsigned aux_releases;
+static uint8_t stop_pending;
+void event_aux1_button_released(void) { ++aux_releases; }
+void event_aux2_button_released(void) { ++aux_releases; }
+uint8_t rotator_stops_pending(void) { return stop_pending; }
 uint32_t event_queue_time(void) { return now; }
 void main_set_device_online(unsigned char value) { assert(!value); }
 void main_update_ptt_status(void) { assert(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)); }
@@ -47,7 +52,7 @@ int main(int argc,char **argv)
     config.ptt_input=1;
     config.footswitch=(struct_ptt_sequencer){0,255,0,100,0,150,1,7};
     ptt_engine_input(&engine,PTT_ACTIVE_FOOTSWITCH,1); ptt_engine_poll(&engine,&config,1,now);
-    shutdown_request(); shutdown_request(); assert(locks==1);
+    shutdown_request(); shutdown_request(); assert(locks==1 && aux_releases==2);
     advance(2549); assert(!saves && !off && !clears);
     advance(1); assert(saves==1 && clears==!setup && !off);
     advance(450); assert(!off);
@@ -57,7 +62,8 @@ int main(int argc,char **argv)
             advance(1); advance(0); advance(0); assert(!off);
         } else {
             busy=0; status.curr_critical_cmd_state=1; advance(0); assert(!announcements);
-            status.curr_critical_cmd_state=0; advance(0); advance(0); assert(announcements==1);
+            status.curr_critical_cmd_state=0; stop_pending=1; advance(0); assert(!announcements);
+            stop_pending=0; advance(0); advance(0); assert(announcements==1);
             advance(50); assert(!off); idle=1; advance(0); assert(!off);
         }
     }

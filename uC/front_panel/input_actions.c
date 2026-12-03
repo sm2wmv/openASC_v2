@@ -16,6 +16,8 @@
 #include "menu.h"
 #include "display_handler.h"
 extern unsigned int main_flags;
+static struct { uint8_t address, sub_address; } aux_rotator[2];
+static uint8_t aux_release_pending;
 void event_handler_process_ps2(unsigned char code)
 {
     static const uint8_t keys[21] PROGMEM={
@@ -206,7 +208,7 @@ void event_pulse_button_pressed(void) {
   }
   else if (status.knob_function == KNOB_FUNCTION_SET_HEADING) {
     if (status.antenna_to_rotate != 0) {
-      antenna_ctrl_rotate(status.antenna_to_rotate-1,status.new_beamheading);
+      if(!antenna_ctrl_rotate(status.antenna_to_rotate-1,status.new_beamheading)) return;
     
       led_set_rotate(LED_STATE_OFF);
       status.function_status &= ~(1<<FUNC_STATUS_ROTATE);
@@ -263,25 +265,39 @@ void event_poll_ext_device(void) {
 	status.ext_devices_last_state = status.ext_devices_current_state;
 }
 
-void event_aux1_button_pressed(void) {
-  clear_screensaver_timer();
-  event_process_task(main_get_aux_button(1));
+static void aux_pressed(uint8_t index)
+{
+    uint8_t task=main_get_aux_button(index+1u);
+    if(aux_release_pending&(1u<<index)) return; /* Keep an older stop's destination. */
+    aux_rotator[index].address=0;
+    if(task==EXT_CTRL_ROTATE_CW || task==EXT_CTRL_ROTATE_CCW) {
+        uint8_t antenna=antenna_ctrl_get_antenna_to_rotate();
+        aux_rotator[index].address=antenna_ctrl_get_rotator_addr(antenna);
+        aux_rotator[index].sub_address=antenna_ctrl_get_rotator_sub_addr(antenna);
+    }
+    event_process_task(task);
 }
-
-void event_aux2_button_pressed(void) {
-  clear_screensaver_timer();
-	event_process_task(main_get_aux_button(2));
+void event_poll_aux_releases(void)
+{
+    uint8_t i;
+    for(i=0;i<2;++i) if((aux_release_pending&(1u<<i)) &&
+        antenna_ctrl_rotate_stop_target(aux_rotator[i].address,aux_rotator[i].sub_address)) {
+        aux_release_pending&=(uint8_t)~(1u<<i); aux_rotator[i].address=0;
+    }
 }
-
-void event_aux1_button_released(void) {
-  if ((main_get_aux_button(1) == EXT_CTRL_ROTATE_CW) || (main_get_aux_button(1) == EXT_CTRL_ROTATE_CCW))
-    antenna_ctrl_rotate_stop();
+static void aux_released(uint8_t index)
+{
+    /* The selected antenna, band or button assignment may have changed since
+     * the press. Stop the original physical destination, not the current one. */
+    if(aux_rotator[index].address) {
+        aux_release_pending|=1u<<index;
+        event_poll_aux_releases();
+    }
 }
-
-void event_aux2_button_released(void) {
-  if ((main_get_aux_button(2) == EXT_CTRL_ROTATE_CW) || (main_get_aux_button(2) == EXT_CTRL_ROTATE_CCW))
-    antenna_ctrl_rotate_stop();
-}
+void event_aux1_button_pressed(void) { aux_pressed(0); }
+void event_aux2_button_pressed(void) { aux_pressed(1); }
+void event_aux1_button_released(void) { aux_released(0); }
+void event_aux2_button_released(void) { aux_released(1); }
 
 void event_sub_button_pressed(void) {
 	clear_screensaver_timer();

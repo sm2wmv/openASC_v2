@@ -4,6 +4,8 @@
 #include "front_panel/eeprom.h"
 #include "front_panel/display_handler.h"
 #include "front_panel/led_control.h"
+#include "front_panel/powermeter.h"
+#include "front_panel/rotator_commands.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -36,6 +38,7 @@ void clear_screensaver_timer(void) {}
 void event_handler_amplifier_send_tx_ant(void) {}
 void event_reset_rotators(void) {}
 void display_handler_repaint(void) {}
+void display_handler_new_view_powermeter(void) {}
 void display_handler_new_view(unsigned int view) { (void)view; }
 void error_handler_set(unsigned char type,unsigned char active,unsigned int data) { (void)type;(void)active;(void)data; ++errors; }
 unsigned char radio_get_ptt_status(void) { return transmitting; }
@@ -130,7 +133,10 @@ int main(void)
     for(i=1;i<16;++i) assert(antenna_ctrl_get_comb_value((uint8_t)i)<15);
     assert(antenna_ctrl_get_comb_value(0)==15);
     status.current_band_portion=BAND_LOW; status.function_status=1u<<FUNC_STATUS_MENU_ACTIVE;
+    powermeter_init(100,50); powermeter_update_values(1000,200,300,1);
     band_ctrl_change_band(1); drain();
+    assert(!powermeter_get_fwd_power() && !powermeter_get_ref_power() && !powermeter_get_vswr());
+    assert(!powermeter_bar_percent(1000,0) && powermeter_get_text_update_rate()==100);
     assert(status.selected_band==1 && status.selected_ant==1 && (status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE)));
     assert(antenna_ctrl_check_address_in_use(4) && band_ctrl_check_address_in_use(3));
     runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO; radio_interface=RADIO_INTERFACE_CAT_MON;
@@ -154,6 +160,20 @@ int main(void)
     band_ctrl_change_band_portion(BAND_HIGH); drain();
     n=sent_count; band_ctrl_change_band(0); drain(); assert(sent_count>n && status.selected_band==0);
     assert(!antenna_ctrl_check_address_in_use(4) && !band_ctrl_check_address_in_use(3));
+    fixture_ant.antenna_flag[0]|=1u<<ANTENNA_ROTATOR_FLAG;
+    fixture_ant.rotator_addr[0]=8; fixture_ant.rotator_sub_addr[0]=2;
+    fixture_ant.rotator_min_heading[0]=300; fixture_ant.rotator_max_rotation[0]=360;
+    antenna_ctrl_ant_read_eeprom(1);
+    n=sent_count; assert(antenna_ctrl_rotate(0,500));
+    assert(sent_count==n+1 && sent[n].to_addr==8 && sent[n].data[0]==2 && sent[n].data[1]==1 && sent[n].data[2]==244);
+    bus_space=0; assert(!antenna_ctrl_rotate(0,600));
+    antenna_ctrl_rotate_stop(); assert(rotator_stops_pending());
+    fixture_ant.rotator_addr[0]=9; fixture_ant.rotator_sub_addr[0]=3;
+    antenna_ctrl_ant_read_eeprom(2); /* Loading another band cannot retarget a pending stop. */
+    bus_space=1; rotator_commands_poll();
+    assert(!rotator_stops_pending() && sent_count==n+2 && sent[n+1].to_addr==8 && sent[n+1].data[0]==2);
+    assert(sent[n+1].cmd==BUS_CMD_ROTATOR_STOP && !antenna_ctrl_rotate(0,700));
+    assert(!antenna_ctrl_rotate(255,500));
     puts("Routing integration: queue backpressure/coalescing, five destinations, empty routes, TX/RX ownership, menu retention, sparse RX slots and PTT release guards passed");
     return 0;
 }

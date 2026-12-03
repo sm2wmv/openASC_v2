@@ -4,6 +4,7 @@
  */
 #include "serial_link.h"
 #include <string.h>
+enum { RX_DISCARD = 2 };
 static uint8_t slot(uint8_t head, uint8_t count, uint8_t capacity)
 { return (uint8_t)(((unsigned)head + count) % capacity); }
 static void reset_rx(serial_link *s)
@@ -72,6 +73,11 @@ void sl_rx_byte(serial_link *s, uint8_t byte)
         else s->preamble = byte == 0xfe;
         return;
     }
+    if(s->receiving==RX_DISCARD) {
+        if(s->position) --s->position;
+        else { reset_rx(s); s->preamble=byte==0xfe; }
+        return;
+    }
     position = s->position++;
     if (position >= 3 && position == (uint8_t)(3 + s->incoming.length)) {
         if (byte == 0xfd) accept(s);
@@ -82,7 +88,9 @@ void sl_rx_byte(serial_link *s, uint8_t byte)
     else {
         if (position == 1) s->incoming.cmd = byte;
         else if (position == 2) {
-            if (byte > s->max_payload) { reset_rx(s); return; }
+            /* A rejected payload must not be reinterpreted as relay commands
+             * or ACKs. Reuse position as the remaining-byte discard count. */
+            if (byte > s->max_payload) { s->receiving=RX_DISCARD; s->position=byte; return; }
             s->incoming.length = byte;
         } else s->incoming.data[position - 3] = (char)byte;
         s->checksum = (uint8_t)(s->checksum + byte);
@@ -91,7 +99,7 @@ void sl_rx_byte(serial_link *s, uint8_t byte)
 void sl_rx_error(serial_link *s) { reset_rx(s); }
 void sl_tick(serial_link *s)
 {
-    if (s->receiving && ++s->rx_age >= 10) reset_rx(s);
+    if ((s->receiving || s->preamble) && ++s->rx_age >= 10) reset_rx(s);
     if (s->transmitting) {
         if (++s->tx_age_physical >= 100) {
             s->transmitting = 0; s->faults |= SL_FAULT_DELIVERY;
