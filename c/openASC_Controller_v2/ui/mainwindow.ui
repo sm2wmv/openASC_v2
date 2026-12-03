@@ -166,13 +166,13 @@
                <property name="minimumSize">
                 <size>
                  <width>0</width>
-                 <height>60</height>
+                 <height>100</height>
                 </size>
                </property>
                <property name="maximumSize">
                 <size>
                  <width>16777215</width>
-                 <height>60</height>
+                 <height>100</height>
                 </size>
                </property>
                <property name="frameShape">
@@ -272,13 +272,13 @@
                     <property name="minimumSize">
                      <size>
                       <width>65</width>
-                      <height>30</height>
+                      <height>70</height>
                      </size>
                     </property>
                     <property name="maximumSize">
                      <size>
                       <width>16777215</width>
-                      <height>16777215</height>
+                      <height>70</height>
                      </size>
                     </property>
                     <property name="font">
@@ -307,13 +307,13 @@
                     <property name="minimumSize">
                      <size>
                       <width>65</width>
-                      <height>30</height>
+                      <height>70</height>
                      </size>
                     </property>
                     <property name="maximumSize">
                      <size>
                       <width>16777215</width>
-                      <height>16777215</height>
+                      <height>70</height>
                      </size>
                     </property>
                     <property name="font">
@@ -373,13 +373,13 @@
                     <property name="minimumSize">
                      <size>
                       <width>65</width>
-                      <height>30</height>
+                      <height>70</height>
                      </size>
                     </property>
                     <property name="maximumSize">
                      <size>
                       <width>16777215</width>
-                      <height>16777215</height>
+                      <height>70</height>
                      </size>
                     </property>
                     <property name="font">
@@ -439,13 +439,13 @@
                     <property name="minimumSize">
                      <size>
                       <width>65</width>
-                      <height>30</height>
+                      <height>70</height>
                      </size>
                     </property>
                     <property name="maximumSize">
                      <size>
                       <width>16777215</width>
-                      <height>16777215</height>
+                      <height>70</height>
                      </size>
                     </property>
                     <property name="font">
@@ -521,7 +521,7 @@
                  <number>4</number>
                 </property>
                 <item>
-                 <layout class="QGridLayout" name="gridLayout_3" rowstretch="0,1,0,0">
+                 <layout class="QGridLayout" name="gridLayout_3" rowstretch="0,1,0,1">
                   <property name="verticalSpacing">
                    <number>10</number>
                   </property>
@@ -567,13 +567,13 @@
                     <property name="minimumSize">
                      <size>
                       <width>60</width>
-                      <height>120</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="maximumSize">
                      <size>
                       <width>16777215</width>
-                      <height>16777215</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="font">
@@ -633,13 +633,13 @@
                     <property name="minimumSize">
                      <size>
                       <width>60</width>
-                      <height>120</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="maximumSize">
                      <size>
                       <width>16777215</width>
-                      <height>16777215</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="font">
@@ -705,7 +705,7 @@
                     <property name="maximumSize">
                      <size>
                       <width>16777215</width>
-                      <height>16777215</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="font">
@@ -740,7 +740,7 @@
                     <property name="maximumSize">
                      <size>
                       <width>16777215</width>
-                      <height>16777215</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="font">
@@ -837,7 +837,7 @@
                     <property name="maximumSize">
                      <size>
                       <width>16777215</width>
-                      <height>16777215</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="font">
@@ -897,13 +897,13 @@
                     <property name="minimumSize">
                      <size>
                       <width>60</width>
-                      <height>120</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="maximumSize">
                      <size>
                       <width>16777215</width>
-                      <height>16777215</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="font">
@@ -1000,7 +1000,7 @@
                     <property name="maximumSize">
                      <size>
                       <width>16777215</width>
-                      <height>16777215</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="font">
@@ -1029,13 +1029,13 @@
                     <property name="minimumSize">
                      <size>
                       <width>60</width>
-                      <height>120</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="maximumSize">
                      <size>
                       <width>16777215</width>
-                      <height>16777215</height>
+                      <height>90</height>
                      </size>
                     </property>
                     <property name="font">
