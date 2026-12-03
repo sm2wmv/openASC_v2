@@ -96,9 +96,9 @@ static void malformed_and_queues(void)
     CHECK(wmv_send(&b, &m) == WMV_FULL);
     m.length = 16; CHECK(wmv_send(&b, &m) == WMV_INVALID); CHECK(!wmv_encode(&m, wire));
     sync_bus(&b); n = wmv_encode(&(wmv_message){3,2,0,0,0x80,0,{0}}, wire);
-    wire[7] = 255; feed(&b, wire, n); CHECK(b.stats.malformed == 1 && !b.receiving);
+    wire[7] = 255; feed(&b, wire, n); CHECK(b.stats.malformed == 1 && b.receiving);
     for (i = 0; i < 5; ++i) wmv_tick(&b);
-    CHECK(!b.occupied);
+    CHECK(!b.occupied && !b.receiving);
     n = wmv_encode(&(wmv_message){3,2,0,0,0x80,0,{0}}, wire);
     feed(&b, wire, n); CHECK(wmv_receive(&b, &received));
     feed(&b, wire, 5); wmv_rx_error(&b); CHECK(!b.receiving && b.stats.uart_errors == 1);
@@ -146,7 +146,9 @@ static void hostile_stream(void)
         random = random * 1664525U + 1013904223U;
         wmv_rx_byte(&guarded.b, (uint8_t)(random >> 24));
         if (!(i % 7)) wmv_tick(&guarded.b);
-        CHECK(guarded.b.position <= 22 && guarded.b.tx_count <= BUS_TX_QUEUE_SIZE && guarded.b.rx_count <= BUS_RX_QUEUE_SIZE);
+        /* In discard state position counts remaining rejected payload bytes. */
+        CHECK(guarded.b.receiving<=2 && (guarded.b.receiving==2 || guarded.b.position<=22) &&
+              guarded.b.tx_count<=BUS_TX_QUEUE_SIZE && guarded.b.rx_count<=BUS_RX_QUEUE_SIZE);
         CHECK(guarded.before == 0xa5c35a3c && guarded.after == 0xa5c35a3c);
     }
 }

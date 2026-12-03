@@ -4,6 +4,7 @@
  */
 #include "protocol.h"
 #include <string.h>
+enum { RX_DISCARD = 2 };
 
 #if BUS_TX_QUEUE_SIZE < 1 || BUS_TX_QUEUE_SIZE > 127 || BUS_RX_QUEUE_SIZE < 1 || BUS_RX_QUEUE_SIZE > 127
 #error WMV queue capacities must be between 1 and 127
@@ -170,6 +171,11 @@ uint8_t wmv_rx_byte(wmv_bus *b, uint8_t byte)
         else b->preamble = byte == 0xfe;
         return 0;
     }
+    if(b->receiving==RX_DISCARD) {
+        if(b->position) --b->position;
+        else { reset_rx(b,byte!=0xfd); b->preamble=byte==0xfe; }
+        return 0;
+    }
     pos = ++b->position;
     if (pos >= 7 && pos == (uint8_t)(7 + b->incoming.length)) {
         if (byte == 0xfd) accept_frame(b);
@@ -183,7 +189,11 @@ uint8_t wmv_rx_byte(wmv_bus *b, uint8_t byte)
     case 4: b->incoming.flags = byte; break;
     case 5: b->incoming.cmd = byte; break;
     case 6:
-        if (byte > WMV_PAYLOAD_MAX) { INC(b->stats.malformed); reset_rx(b, 1); return 0; }
+        /* Keep the declared payload opaque after rejecting its length. In
+         * particular, embedded SYNC bytes must not rephase this node. */
+        if (byte > WMV_PAYLOAD_MAX) {
+            INC(b->stats.malformed); b->receiving=RX_DISCARD; b->position=byte; return 0;
+        }
         b->incoming.length = byte;
         break;
     default:

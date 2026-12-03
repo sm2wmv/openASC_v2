@@ -5,6 +5,7 @@
 #include <string.h>
 #include <avr/pgmspace.h>
 #include "antenna_ctrl.h"
+#include "rotator_commands.h"
 #include "output_routes.h"
 #include "route_codec.h"
 #include "radio_interface.h"
@@ -153,24 +154,26 @@ unsigned char antenna_ctrl_get_rotatable(void)
 void antenna_ctrl_set_antenna_to_rotate(unsigned char index)
 { last_rotated_antenna=antenna_ctrl_get_rotator_addr(index) ? index : 255; main_update_status_field(); }
 unsigned char antenna_ctrl_get_antenna_to_rotate(void) { return last_rotated_antenna; }
-void antenna_ctrl_rotate(unsigned char index,unsigned int heading)
+unsigned char antenna_ctrl_rotate(unsigned char index,unsigned int heading)
 {
-    uint8_t address=antenna_ctrl_get_rotator_addr(index), data[3];
-    if(!address) return;
+    uint8_t address=antenna_ctrl_get_rotator_addr(index);
+    if(!address) return 0;
     if(heading<current_antennas.rotator_min_heading[index] ||
-       (uint32_t)heading>(uint32_t)current_antennas.rotator_min_heading[index]+current_antennas.rotator_max_rotation[index]) return;
-    data[0]=current_antennas.rotator_sub_addr[index]; data[1]=heading>>8; data[2]=heading;
-    bus_add_tx_message(bus_get_address(),address,WMV_ACK_REQUEST,BUS_CMD_ROTATOR_SET_ANGLE,3,data);
+       (uint32_t)heading>(uint32_t)current_antennas.rotator_min_heading[index]+current_antennas.rotator_max_rotation[index]) return 0;
+    if(!rotator_command(address,current_antennas.rotator_sub_addr[index],BUS_CMD_ROTATOR_SET_ANGLE,heading)) return 0;
     last_rotated_antenna=index;
+    return 1;
 }
 static void rotate(uint8_t command)
 {
     uint8_t address=antenna_ctrl_get_rotator_addr(last_rotated_antenna);
-    if(address) bus_add_tx_message(bus_get_address(),address,WMV_ACK_REQUEST,command,1,current_antennas.rotator_sub_addr+last_rotated_antenna);
+    if(address) rotator_command(address,current_antennas.rotator_sub_addr[last_rotated_antenna],command,0);
 }
 void antenna_ctrl_rotate_cw(void) { rotate(BUS_CMD_ROTATOR_ROTATE_CW); }
 void antenna_ctrl_rotate_ccw(void) { rotate(BUS_CMD_ROTATOR_ROTATE_CCW); }
 void antenna_ctrl_rotate_stop(void) { rotate(BUS_CMD_ROTATOR_STOP); }
+unsigned char antenna_ctrl_rotate_stop_target(unsigned char address,unsigned char sub_address)
+{ return rotator_command(address,sub_address,BUS_CMD_ROTATOR_STOP,0); }
 void antenna_ctrl_set_comb_allowed(unsigned int value) { current_antennas.antenna_comb_allowed=value; }
 unsigned int antenna_ctrl_get_comb_allowed(void) { return current_antennas.antenna_comb_allowed; }
 void antenna_ctrl_set_direction(unsigned int value,unsigned char index) { if(index<4) current_antennas.antenna_direction[index]=value; }

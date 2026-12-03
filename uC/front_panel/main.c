@@ -19,6 +19,7 @@
 #include "output_routes.h"
 #include "menu.h"
 #include "rotary_encoder.h"
+#include "rotator_commands.h"
 #include "event_handler.h"
 #include "interrupt_handler.h"
 #include "powermeter.h"
@@ -94,13 +95,17 @@ static void poll_inputs(void)
 static void poll_normal(void)
 {
     BUS_MESSAGE message;
+    rotator_commands_poll();
+    event_poll_aux_releases();
     output_routes_poll();
     if(!eeprom_is_healthy()) error_handler_set(ERROR_TYPE_STORAGE,1,0);
     if(bus_check_rx_status(&message)) event_bus_parse_message(message);
     bus_check_tx_status(); event_check_pings();
     radio_process_tasks(); /* Drain CAT observation during startup too. */
-    if(!(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)) &&
-       (int32_t)(event_queue_time()-online_at)>=0) online=1;
+    if(!online && !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)) &&
+       (int32_t)(event_queue_time()-online_at)>=0) {
+        rotary_encoder_init(); online=1;
+    }
     if(online) {
         application_check_protection();
         if(main_flags&(1u<<FLAG_POLL_RADIO)) {

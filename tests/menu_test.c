@@ -1,6 +1,7 @@
 #include "front_panel/menu.h"
 #include "front_panel/main.h"
 #include "front_panel/errors.h"
+#include "front_panel/powermeter.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -17,6 +18,7 @@ void glcd_line(unsigned char x,unsigned char r,unsigned char y) { assert(x<128 &
 void glcd_invert_area(unsigned char x,unsigned char r,unsigned char y,unsigned char b) { assert(x<=r && r<128 && y<=b && b<64); }
 void glcd_update(unsigned int top,unsigned int bottom) { (void)top;(void)bottom; }
 void display_handler_repaint(void) { ++redraws; }
+void display_handler_new_view_powermeter(void) { ++redraws; }
 void display_handler_set_backlight(unsigned char value) { assert(value<=100); }
 unsigned char radio_get_ptt_status(void) { return transmitting; }
 unsigned char error_handler_get_state(unsigned char type) { assert(type<16); return !!(faults&(1u<<type)); }
@@ -50,6 +52,15 @@ int main(void)
     assert(runtime_settings.lcd_backlight_value==100);
     for(i=0;i<120;++i) menu_action(MENU_SCROLL_DOWN);
     assert(!runtime_settings.lcd_backlight_value);
+    powermeter_init(100,50); powermeter_update_values(1000,200,300,1);
+    menu_set_pos(MENU_POS_SHOW_POWERMETER_ADDR); menu_action(MENU_BUTTON_PRESSED); menu_action(MENU_SCROLL_UP);
+    assert(runtime_settings.powermeter_address==1 && !powermeter_get_fwd_power() && !powermeter_get_vswr());
+    assert(powermeter_get_text_update_rate()==100 && powermeter_get_bargraph_update_rate()==50);
+    powermeter_update_values(1500,100,150,2); menu_action(MENU_SCROLL_DOWN);
+    assert(!runtime_settings.powermeter_address && !powermeter_get_ref_power());
+    /* A click at the address bound keeps the current source and its reading. */
+    powermeter_update_values(150,10,110,0); menu_action(MENU_SCROLL_DOWN);
+    assert(powermeter_get_fwd_power()==150);
     faults=0xffff; menu_set_pos(MENU_POS_SHOW_ERRORS); show();
     assert(!strcmp(drawn[1],"Bus resend") && !strcmp(drawn[5],"P1/4  Push: clear"));
     menu_action(MENU_SCROLL_UP); show(); assert(!strcmp(drawn[1],"Int. comm resend"));

@@ -34,6 +34,15 @@ length; client-to-panel uses one byte. Parsers treat FE/FD inside payloads as da
 not frame boundaries. Qt clears pending commands on disconnect so an old reset,
 relay or rotation command cannot replay after reconnect. RX antenna buttons are
 reused, bounded to twelve, and cleared when disconnected.
+The terminal destination is cleared on Ethernet initialization and disconnect;
+a new client must select its own target. Valid direct rotator, band and terminal
+commands wake the panel just as button events do. Invalid commands do not.
+
+Ethernet, internal serial and WMV decoders discard oversized payloads through
+their declared end, rather than searching rejected payload bytes for a new
+preamble. Embedded commands, ACKs or SYNC-like frames cannot escape that discard
+state. Normal inter-byte timeouts still recover from truncated frames. A lone
+serial preamble byte now expires too, so it cannot consume a later valid packet.
 
 The configurable Controller user-inactivity timeout is preserved. Its tests drive
 the actual UI timer handler: user commands restart it; inbound status/display
@@ -79,16 +88,56 @@ accepted without inventing an antenna-combination value; extended packets retain
 the antenna match check. Band-conflict and reflected-power protection use the
 actual sequencer lock/release path in integration tests.
 
+Releasing radio PTT always releases the transient power-meter view, even when
+the operator changed its source to AUTO/no configured meter while transmitting.
+Changing band or the runtime meter source clears the previous source's readings
+and scale; update rates and existing latched alarms are retained.
+
 ## Runtime, input and shutdown
 
 Elapsed application time is processed with bounded arithmetic rather than a loop
 for every missed millisecond. Both boards average 1 ms using timer0 at /64 and
 alternating 230/231 counter ticks. WMV timer2 cadence is unchanged. Buttons require
 four stable 10 ms samples independently; PTT inputs are polled separately.
+The encoder uses INT6/INT7 on both phase changes. Each interrupt takes a single
+port snapshot and advances the original half-step state table. Completed steps
+are queued in order for the foreground, including quick direction reversals.
+The 32-event FIFO uses four direction bytes; overflow drops new events without
+wrapping the queue or inventing a direction. Ambiguous two-bit changes resynchronize
+at a resting phase. Capture starts when the normal UI becomes ready, so startup
+movement is not replayed later. Interrupts do not draw, switch antennas or edit
+menus. Both startup phases, edge bounce, partial reversals, duplicate IRQs,
+movement without foreground polling and queue wrap/overflow have host tests.
+
+Motherboard PS/2 start/stop/parity errors, incomplete-frame timeouts and receive overflow
+discard the damaged receive sequence and its release prefix. A later make code
+cannot inherit that prefix and become an unintended command. Abandoned release
+prefixes expire, and periodic scan-enable waits until receiving and pending key
+delivery are idle. Adapter tests drive the actual interrupt handler, including
+release recovery and delivery under internal-link backpressure.
+Fault-injection tests flip each of the eleven bits in a release-code frame and
+verify that the following make code is never forwarded as a release.
+
 Local and remote controls share validated actions, including delayed RX/submenu
 selection and heading limits. Deferred submenu commits apply every antenna's
 selected position, so changing focus during the knob delay cannot lose a pending
 selection. Unchanged routes do not generate redundant relay commands.
+Local AUX rotation buttons retain the physical address and sub-address selected
+at press time. Release therefore stops that same rotator even if the band,
+selection or AUX assignment changes while held. Pending local releases are
+retried, including after the normal UI goes offline for shutdown.
+
+Rotator stop requests use a foreground queue of six unique physical destinations
+(four configured rotators plus two earlier AUX destinations). Repeated stops
+share a slot. The worker retries until the WMV queue accepts each stop and runs
+before ordinary output routing. If staging is full, a further request reports
+the existing bus-queue error without overwriting an accepted stop; local AUX
+releases also retain their destination until staging accepts it. New movement
+requires immediate WMV queue acceptance and waits behind staged stops, so a failed
+start cannot unexpectedly replay after a later stop. A rejected heading command
+leaves the local editor open and reports the bus error. Existing WMV ACK/retry
+handling remains responsible for delivery after queue acceptance.
+
 Automatic CAT follows band-portion changes even
 when the band itself is unchanged, and waits while transmitting.
 Motherboard power-button timers saturate at their startup, debounce and release
@@ -101,6 +150,8 @@ announces shutdown and then requests motherboard power-off. A failed bus permits
 power-off after ten seconds following PTT release; that timeout never shortens
 a radio/amplifier release tail. Configuration mode follows the same power-button
 path. Repeated shutdown requests cannot restart the deadlines.
+Shutdown releases any held local AUX rotation controls and includes pending
+rotator stops in its existing bounded drain period.
 
 Station snapshots reserve a slot for this panel and remove expired peers. LED
 changes are sent only when their logical state changes. Rotator faults are tracked
@@ -157,6 +208,17 @@ Additional integration tests cover application protections and bus dispatch,
 independent rotator errors, GPIO LED mapping, all keypad byte values, button
 debounce, station-list rebuilding, elapsed-time saturation and shutdown under
 queue pressure/offline conditions.
+Encoder and PS/2 adapter tests exercise the production interrupt handlers with
+register mocks. Power-meter regression tests exercise the actual radio-PTT,
+menu and band-change code, including source changes while PTT is held.
+Rotator tests cover full/offline queues, duplicate and excess stops, bounded
+polling, ordering, failed heading commands, and a band configuration reload
+between requesting and delivering a stop. Input tests change the AUX selection
+and assignment while held and exercise release retry and shutdown coordination.
+Stream recovery tests cover every oversized length and every possible offset
+of an embedded valid packet; WMV also checks that embedded SYNC cannot rephase
+the node. Remote-dispatch tests cover session reset, direct-command wake,
+unsigned heading bytes, malformed inputs and PTT/shutdown guards.
 
 Qt tests use real localhost sockets and an offscreen actual MainWindow in an
 isolated temporary settings directory. The AVR build uses the actual target
@@ -170,6 +232,8 @@ USART/RS485 enable and slot edges, exercise all sequencer timing/polarity profil
 unplug/reconnect W5100 clients and I2C devices, confirm both LCD controller halves,
 and exercise PS/2 key transmit/receive with the actual board. Measure worst-case
 stack use and loop/interrupt latency with LCD, CAT, Ethernet and bus load together.
+Check encoder direction, steps per detent and rapid reversals under that same
+load, and confirm the knob's physical bounce does not produce extra steps.
 
 Hardware implementation references consulted:
 
@@ -177,5 +241,6 @@ Hardware implementation references consulted:
 - [WIZnet W5100 reference driver](https://github.com/Wiznet/ioLibrary_Driver/blob/master/Ethernet/W5100/w5100.c)
 - [Microchip AVR313 PS/2 keyboard application note](https://ww1.microchip.com/downloads/en/appnotes/91056c.pdf)
 - [Microchip ATmega128 datasheet, timer0 clock selection](https://ww1.microchip.com/downloads/en/devicedoc/doc2467.pdf)
+- [Microchip ATmega2560 datasheet, external interrupt sensing](https://www.microchip.com/content/dam/mchp/documents/OTH/ProductDocuments/DataSheets/ATmega640-1280-1281-2560-2561-Datasheet-DS40002211A.pdf#page=111)
 - [Qt asynchronous hostname connection](https://doc.qt.io/qt-6/qabstractsocket.html#connectToHost)
 - [Kenwood TS-590 command reference](https://www.kenwood.com/i/products/info/amateur/pdf/ts590_g_pc_command_en_rev3.pdf)

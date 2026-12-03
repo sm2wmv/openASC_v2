@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "keyboard.h"
-uint8_t ps2_receive_bit(ps2_decoder *d, uint8_t high, uint8_t *byte)
+uint8_t ps2_receive_bit(volatile ps2_decoder *d, uint8_t high, uint8_t *byte)
 {
     high=high!=0;
     if (!d->bit) {

@@ -23,6 +23,9 @@
 #ifndef _ROTARY_ENCODER_H_
 #define _ROTARY_ENCODER_H_
 
+/* Enable short edge-capture IRQs once the normal UI is ready. */
+void rotary_encoder_init(void);
+/* Pop one completed half-step in arrival order; application work stays outside IRQs. */
 int rotary_encoder_poll(void);
 
 #endif

@@ -11,9 +11,14 @@ static uint16_t full_scale;
 static const uint16_t ranges[] PROGMEM = {150,1000,1500,2000,3000,5000,10000,15000};
 void powermeter_init(unsigned int text_rate, unsigned int bar_rate)
 {
-    values.curr_fwd_pwr_value = values.curr_ref_pwr_value = values.curr_vswr_value = 0;
+    powermeter_reset_values();
     values.text_update_rate = text_rate; values.bargraph_update_rate = bar_rate;
-    active = 0; full_scale = 0;
+    active = 0;
+}
+void powermeter_reset_values(void)
+{
+    values.curr_fwd_pwr_value = values.curr_ref_pwr_value = values.curr_vswr_value = 0;
+    full_scale = 0;
 }
 void powermeter_set_active(unsigned char state)
 {

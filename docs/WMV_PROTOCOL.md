@@ -45,6 +45,11 @@ removed while preserving the original wire format.
 access, allocation, waits or application callbacks. All access to an instance is
 serialized by its adapter. Queues have fixed compile-time capacities.
 
+An oversized frame is discarded through its declared payload and postamble.
+Embedded frames cannot become relay requests, ACKs or early SYNC rephasing.
+The existing five-idle-tick timeout also abandons an incomplete discard. This
+changes malformed-stream recovery only; valid wire frames and timing are retained.
+
 `bus_usart.c` owns USART2 and timer2 interrupts on the ATmega2560. TX uses the
 data-register-empty interrupt; only final transmit-complete releases the frame.
 RX remains enabled for echo. There is no invented RS485 direction pin.

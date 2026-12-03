@@ -65,6 +65,8 @@ typedef struct {
 
 void powermeter_update_values(unsigned int fwd_pwr, unsigned int ref_pwr, unsigned int vswr, unsigned char type);
 void powermeter_init(unsigned int text_update_rate, unsigned int bargraph_update_rate);
+/* A different band/source must wait for its own measurement. Keep update rates. */
+void powermeter_reset_values(void);
 void powermeter_set_active(unsigned char state);
 unsigned char powermeter_is_active(void);
 

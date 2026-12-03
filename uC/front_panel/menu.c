@@ -14,6 +14,7 @@
 #include "led_control.h"
 #include "display_handler.h"
 #include "version.h"
+#include "powermeter.h"
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_commands.h"
 #define MENU_COUNT 11
@@ -156,10 +157,12 @@ static void scroll(uint8_t up)
             value=&runtime_settings.antenna_disabled[status.selected_band-1u]; maximum=15;
         }
         if(value) {
+            uint8_t previous=*value;
             if(up && *value<maximum) ++*value;
             if(!up && *value) --*value;
             if(position==MENU_POS_BACKLIGHT_LEVEL) display_handler_set_backlight(*value);
             if(position==MENU_POS_ANT_STATUS) main_update_ptt_status();
+            if(position==MENU_POS_SHOW_POWERMETER_ADDR && *value!=previous) powermeter_reset_values();
         }
     }
 }

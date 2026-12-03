@@ -1,0 +1,70 @@
+#include "front_panel/remote_control.h"
+#include "front_panel/main.h"
+#include "front_panel/sub_menu.h"
+#include "remote_commands.h"
+#include "wmv_bus/bus.h"
+#include "wmv_bus/bus_commands.h"
+#include <assert.h>
+#include <stdio.h>
+struct_status status;
+struct_runtime_settings runtime_settings;
+static unsigned sent,resets,wakes,movements,tasks;
+static uint8_t transmitting,destination,rotator,last_task;
+static uint16_t heading;
+void clear_screensaver_timer(void) { ++wakes; }
+void event_process_task(unsigned char task) { last_task=task; ++tasks; }
+unsigned char ext_key_get_assignment(unsigned char key) { assert(key<21); return key+10; }
+unsigned char radio_get_ptt_status(void) { return transmitting; }
+void main_set_new_band(unsigned char band) { assert(band<=9); status.selected_band=band; }
+void forceHardReset(void) { ++resets; }
+uint8_t bus_get_address(void) { return 1; }
+bus_result bus_add_tx_message(uint8_t from,uint8_t to,uint8_t flags,uint8_t command,uint8_t n,const uint8_t *data)
+{ assert(from==1 && to && flags==WMV_ACK_REQUEST && command==BUS_CMD_ASCII_DATA && n==1 && data[0]==0xfd); destination=to; ++sent; return WMV_OK; }
+unsigned char antenna_ctrl_rotate(unsigned char index,unsigned int value)
+{ assert(index<4); rotator=index; heading=value; ++movements; return 1; }
+void antenna_ctrl_set_antenna_to_rotate(unsigned char index) { assert(index<4); rotator=index; }
+void antenna_ctrl_rotate_stop(void) { ++movements; }
+void antenna_ctrl_rotate_cw(void) { ++movements; }
+void antenna_ctrl_rotate_ccw(void) { ++movements; }
+unsigned char sub_menu_get_combination_count(unsigned char index) { assert(index<4); return 3; }
+unsigned char sub_menu_get_type(unsigned char index) { assert(index<4); return SUBMENU_VERT_ARRAY; }
+void sub_menu_set_current_pos(unsigned char index,unsigned char position) { assert(index<4 && position<3); }
+void sub_menu_send_data_to_bus(unsigned char index,unsigned char position) { assert(index<4 && position<3); }
+void display_handler_repaint(void) {}
+unsigned char led_get_ptt_status(void) { return 0; }
+unsigned int led_get_status(void) { return 0; }
+void led_status_clear(void) {}
+void ethernet_send_data(unsigned char s,unsigned char c,unsigned char n,unsigned char *p)
+{ (void)s; (void)c; (void)n; (void)p; }
+unsigned char antenna_ctrl_rx_exists(unsigned char index) { assert(index<=12); return 0; }
+char *antenna_ctrl_get_rx_antenna_name(unsigned char index) { (void)index; return ""; }
+unsigned char antenna_ctrl_get_rx_antenna_name_length(unsigned char index) { (void)index; return 0; }
+int main(void)
+{
+    char target=8,data=(char)0xfd,angle[]={2,(char)0x80,(char)0xfe};
+    unsigned before;
+    remote_control_parse_command(REMOTE_COMMAND_TERMINAL_DATA,1,&data); assert(!sent);
+    remote_control_parse_command(REMOTE_COMMAND_TERMINAL_CONNECT,1,&target);
+    remote_control_parse_command(REMOTE_COMMAND_TERMINAL_DATA,1,&data); assert(sent==1 && destination==8);
+    remote_control_reset_connection();
+    remote_control_parse_command(REMOTE_COMMAND_TERMINAL_DATA,1,&data); assert(sent==1);
+    target=9; remote_control_parse_command(REMOTE_COMMAND_TERMINAL_CONNECT,1,&target);
+    remote_control_parse_command(REMOTE_COMMAND_TERMINAL_DATA,1,&data); assert(sent==2 && destination==9);
+    before=wakes; remote_control_parse_command(REMOTE_COMMAND_ROTATOR_SET_HEADING,3,angle);
+    assert(wakes==before+1 && movements==1 && rotator==2 && heading==0x80fe);
+    angle[0]=4; before=wakes;
+    remote_control_parse_command(REMOTE_COMMAND_ROTATOR_SET_HEADING,3,angle);
+    remote_control_parse_command(REMOTE_COMMAND_ROTATOR_SET_HEADING,3,0);
+    remote_control_parse_command(REMOTE_COMMAND_ROTATOR_SET_HEADING,2,angle);
+    assert(wakes==before && movements==1);
+    data=20; remote_control_parse_command(REMOTE_COMMAND_KEYPAD_BUTTON_EVENT,1,&data); assert(tasks==1 && last_task==30);
+    data=21; remote_control_parse_command(REMOTE_COMMAND_KEYPAD_BUTTON_EVENT,1,&data); assert(tasks==1);
+    transmitting=1; remote_control_parse_command(REMOTE_COMMAND_FORCE_RESET,0,0); assert(!resets);
+    transmitting=0; remote_control_parse_command(REMOTE_COMMAND_FORCE_RESET,0,0); assert(resets==1);
+    status.function_status=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;
+    before=wakes; remote_control_parse_command(REMOTE_COMMAND_FORCE_RESET,0,0);
+    remote_control_parse_command(REMOTE_COMMAND_TERMINAL_DATA,1,&data);
+    assert(resets==1 && sent==2 && wakes==before);
+    puts("Remote dispatcher: session destination reset, direct-command wake, unsigned headings, malformed inputs and PTT/shutdown guards passed");
+    return 0;
+}

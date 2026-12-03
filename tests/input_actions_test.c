@@ -16,6 +16,7 @@ static uint16_t buttons;
 static uint8_t transmitting,rotatable=4,last_rotator,aux=EXT_CTRL_ROTATE_CW;
 static unsigned keys,tx1,tx2,rx4,txrx,stops,critical,menu_actions,rotations;
 static uint8_t last_data[4];
+static uint8_t rotator_base=30,stop_address,stop_sub,accept_rotation=1,accept_stop=1;
 unsigned char ext_key_get_assignment(unsigned char index) { assert(index<21); ++keys; return 0; }
 uint8_t bus_get_address(void) { return 1; }
 unsigned char main_get_amp_addr(void) { return 2; }
@@ -47,7 +48,12 @@ void event_rxant_button_pressed(void) {}
 void antenna_ctrl_rotate_cw(void) { ++rotations; }
 void antenna_ctrl_rotate_ccw(void) { ++rotations; }
 void antenna_ctrl_rotate_stop(void) { ++stops; }
-void antenna_ctrl_rotate(unsigned char index,unsigned int heading) { assert(index<4 && heading>=300 && heading<=660); ++rotations; }
+unsigned char antenna_ctrl_rotate(unsigned char index,unsigned int heading) { assert(index<4 && heading>=300 && heading<=660); if(!accept_rotation) return 0; ++rotations; return 1; }
+unsigned char antenna_ctrl_get_antenna_to_rotate(void) { return last_rotator; }
+unsigned char antenna_ctrl_get_rotator_addr(unsigned char index) { return index<4 ? rotator_base+index : 0; }
+unsigned char antenna_ctrl_get_rotator_sub_addr(unsigned char index) { return index<4 ? 4+index : 0; }
+unsigned char antenna_ctrl_rotate_stop_target(unsigned char address,unsigned char sub_address)
+{ if(!accept_stop) return 0; stop_address=address; stop_sub=sub_address; ++stops; return 1; }
 unsigned char antenna_ctrl_get_rotatable(void) { return rotatable; }
 void antenna_ctrl_set_antenna_to_rotate(unsigned char index) { assert(index==2); last_rotator=index; }
 unsigned int antenna_ctrl_get_direction(unsigned char index) { assert(index==2); return 500; }
@@ -105,7 +111,20 @@ int main(void)
     sample(3,3); assert(tx1==1 && tx2==1);
     sample(0,4); sample(1,4); assert(tx1==2);
     sample(0,4); sample(1u<<FLAG_BUTTON_AUX1_BIT,4); assert(rotations==1);
-    sample(0,4); assert(stops==1);
+    /* A band, selection and assignment change while held must not retarget stop. */
+    last_rotator=0; rotator_base=60; aux=EXT_CTRL_TOGGLE_RX_ANT4;
+    sample(0,4); assert(stops==1 && stop_address==32 && stop_sub==6);
+    event_aux1_button_released(); assert(stops==1);
+    aux=EXT_CTRL_ROTATE_CCW;
+    event_aux2_button_pressed(); last_rotator=1;
+    accept_stop=0; event_aux2_button_released(); assert(stops==1);
+    event_aux2_button_pressed(); /* A new press must not overwrite the retained stop. */
+    accept_stop=1; event_poll_aux_releases(); assert(stops==2 && stop_address==60 && stop_sub==4);
+    event_poll_aux_releases(); assert(stops==2);
+    status.function_status=1u<<FUNC_STATUS_ROTATE; status.knob_function=KNOB_FUNCTION_SET_HEADING;
+    status.antenna_to_rotate=3; status.new_beamheading=500; accept_rotation=0;
+    event_pulse_button_pressed(); assert(status.antenna_to_rotate==3 && (status.function_status&(1u<<FUNC_STATUS_ROTATE)));
+    accept_rotation=1; event_pulse_button_pressed(); assert(!status.antenna_to_rotate && !(status.function_status&(1u<<FUNC_STATUS_ROTATE)));
     status.function_status=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;
     event_process_task(EXT_CTRL_TOGGLE_RX_ANT4); assert(rx4==1);
     puts("Inputs: all keypad bytes, shared remote/local actions, heading limits, menu ownership, deferred RX selection, debounce and AUX release passed");

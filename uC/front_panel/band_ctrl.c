@@ -10,6 +10,7 @@
 #include "sub_menu.h"
 #include "led_control.h"
 #include "display_handler.h"
+#include "powermeter.h"
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_commands.h"
 extern unsigned int main_flags;
@@ -47,6 +48,7 @@ void band_ctrl_change_band(unsigned char band)
     antenna_ctrl_deactivate_all(); antenna_ctrl_change_rx_ant(0);
     band_ctrl_deactivate_all(); sub_menu_deactivate_all();
     status.selected_band=status.new_band=band;
+    powermeter_reset_values();
     status.txrx_mode=0;
     status.function_status&=~((1u<<FUNC_STATUS_TXRX_MODE)|(1u<<FUNC_STATUS_SUBMENU)|
         (1u<<FUNC_STATUS_ROTATE)|(1u<<FUNC_STATUS_SELECT_ANT_ROTATE)|(1u<<FUNC_STATUS_RXANT));

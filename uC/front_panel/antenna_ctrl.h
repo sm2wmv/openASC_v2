@@ -149,11 +149,12 @@ unsigned char antenna_ctrl_get_sub_menu_type(unsigned char ant_index);
 
 void antenna_ctrl_deactivate_all(void);
 
-void antenna_ctrl_rotate(unsigned char ant_index, unsigned int heading);
+unsigned char antenna_ctrl_rotate(unsigned char ant_index, unsigned int heading);
 
 void antenna_ctrl_rotate_cw(void);
 void antenna_ctrl_rotate_ccw(void);
 void antenna_ctrl_rotate_stop(void);
+unsigned char antenna_ctrl_rotate_stop_target(unsigned char address, unsigned char sub_address);
 
 unsigned char antenna_ctrl_antenna_selected(void);
 unsigned char antenna_ctrl_rx_antenna_selected(void);
