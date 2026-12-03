@@ -17,7 +17,7 @@ def run_suite(compiler, name, sources, extra=()):
     subprocess.run([compiler, "-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O2", "-g",
                     "-I", str(ROOT / "uC"), *extra,
                     *[str(ROOT / s) for s in sources], "-o", str(exe)], env=env, check=True)
-    subprocess.run([str(exe)], env=env, check=True)
+    subprocess.run([str(exe)], env=env, check=True, timeout=30)
 
 
 if __name__ == "__main__":
@@ -26,7 +26,21 @@ if __name__ == "__main__":
     args = parser.parse_args()
     run_suite(args.compiler, "protocol", ["uC/wmv_bus/protocol.c", "tests/protocol_test.c"])
     run_suite(args.compiler, "presence", ["uC/wmv_bus/bus_ping.c", "tests/presence_test.c"])
+    run_suite(args.compiler, "serial-link", ["uC/serial_link.c", "tests/serial_link_test.c"])
+    run_suite(args.compiler, "serial-link-front", ["uC/serial_link.c", "tests/serial_link_test.c"], ["-DSL_PAYLOAD_MAX=15"])
+    run_suite(args.compiler, "sequencer", ["uC/front_panel/ptt_engine.c", "tests/sequencer_test.c"])
+    run_suite(args.compiler, "events", ["uC/event_queue.c", "tests/events_test.c"])
+    run_suite(args.compiler, "display-views", ["uC/front_panel/view_model.c", "tests/view_model_test.c"])
+    run_suite(args.compiler, "remote-stream", ["uC/front_panel/remote_stream.c", "tests/remote_stream_test.c"])
+    run_suite(args.compiler, "ethernet", ["uC/front_panel/net_engine.c", "uC/front_panel/remote_stream.c", "tests/net_engine_test.c"])
+    run_suite(args.compiler, "motherboard", ["uC/motherboard/controller.c", "uC/motherboard/ps2_decoder.c", "tests/motherboard_test.c"])
+    run_suite(args.compiler, "storage", ["uC/front_panel/eeprom_m24.c", "uC/front_panel/ds1307.c", "tests/storage_test.c"])
     mock = ["-I", str(ROOT / "tests/avr_mock")]
+    run_suite(args.compiler, "powermeter", ["uC/front_panel/powermeter.c", "tests/powermeter_test.c"], mock)
+    run_suite(args.compiler, "graphics", ["uC/front_panel/glcd.c", "uC/front_panel/fonts.c", "tests/glcd_test.c"], mock)
+    run_suite(args.compiler, "lcd-driver", ["uC/front_panel/ks0108.c", "tests/lcd_driver_test.c"], mock)
+    run_suite(args.compiler, "submenus", ["uC/front_panel/sub_menu.c", "tests/submenu_test.c"], mock)
+    run_suite(args.compiler, "display-integration", ["uC/front_panel/display_handler.c", "uC/front_panel/view_model.c", "uC/front_panel/glcd.c", "uC/front_panel/fonts.c", "uC/event_queue.c", "tests/display_handler_test.c"], [*mock, "-Wno-old-style-declaration"])
     run_suite(args.compiler, "avr-adapter", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_usart.c", "tests/avr_adapter_test.c"], [*mock, "-DDEVICE_TYPE_MAIN_FRONT_UNIT"])
     reference = ROOT / "build/reference"
     for path in ["wmv_bus/bus.c", "wmv_bus/bus.h", "wmv_bus/bus_commands.h", "wmv_bus/bus_ping.h", "wmv_bus/bus_usart.h", "wmv_bus/global.h", "queue.c", "queue.h", "global.h"]:

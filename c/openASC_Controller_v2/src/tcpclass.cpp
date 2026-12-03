@@ -1,163 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "tcpclass.h"
+#include "commands.h"
 
-QByteArray PREAMBLE;
-
-TCPClass::TCPClass(QObject *parent) : QObject(parent) {
-	PREAMBLE.append(0xFE);
-	PREAMBLE.append(0xFE);
-
-    client = new QTcpSocket(this);
-
-    rxTimeout = 0;
+TCPClass::TCPClass(QObject *parent) : QObject(parent), client(new QTcpSocket(this))
+{
+    client->setReadBufferSize(8192);
+    client->setSocketOption(QAbstractSocket::KeepAliveOption, 1);
+    connectTimeout.setSingleShot(true);
+    connect(&connectTimeout, &QTimer::timeout, this, &TCPClass::stopConnection);
+    connect(client, &QTcpSocket::connected, this, [this] { connectTimeout.stop(); });
+    connect(client, &QTcpSocket::disconnected, this, [this] { connectTimeout.stop(); clearQueues(); });
+    connect(client, &QTcpSocket::readyRead, this, &TCPClass::receiveMsg);
 }
-
-void TCPClass::connectToHost(QString address, unsigned int port) {
-	QHostAddress addr(address);
-
-    client->connectToHost(addr, port);
+void TCPClass::clearQueues() { decoder.reset(); txQueue.clear(); rxQueue.clear(); }
+void TCPClass::connectToHost(QString address, unsigned int port)
+{
+    stopConnection();
+    if (address.trimmed().isEmpty() || !port || port > 65535) {
+        emit protocolError(QStringLiteral("Invalid host or TCP port")); return;
+    }
+    client->connectToHost(address.trimmed(), quint16(port));
+    connectTimeout.start(10000);
 }
-
-
-void TCPClass::stopConnection(void) {
-    client->abort();
+bool TCPClass::isConnected() const { return client->state() == QAbstractSocket::ConnectedState; }
+bool TCPClass::isConnecting() const
+{ return client->state() == QAbstractSocket::ConnectingState || client->state() == QAbstractSocket::HostLookupState; }
+void TCPClass::stopConnection() { connectTimeout.stop(); client->abort(); clearQueues(); }
+unsigned int TCPClass::rxQueueSize() const { return unsigned(rxQueue.size()); }
+QByteArray TCPClass::getMessage() { return rxQueue.isEmpty() ? QByteArray() : rxQueue.dequeue(); }
+void TCPClass::receiveMsg()
+{
+    if (!isConnected()) return;
+    // At most one bounded chunk per invocation. Leave the GUI event loop responsive.
+    if (!decoder.append(client->read(4096))) {
+        emit protocolError(QStringLiteral("Receive buffer limit exceeded")); stopConnection(); return;
+    }
+    QByteArray message;
+    while (decoder.next(message)) {
+        if (quint8(message[0]) == REMOTE_COMMAND_DISPLAY_DATA) {
+            // Stale images have no value; preserve ordered control/status messages.
+            for (int i = int(rxQueue.size()) - 1; i >= 0; --i)
+                if (quint8(rxQueue[i][0]) == REMOTE_COMMAND_DISPLAY_DATA) rxQueue.removeAt(i);
+        }
+        if (rxQueue.size() >= 64) {
+            emit protocolError(QStringLiteral("Receive queue limit exceeded")); stopConnection(); return;
+        }
+        rxQueue.enqueue(message);
+    }
 }
-
-bool TCPClass::isConnected() {
-    return(client->isOpen());
+bool TCPClass::transmitMsg()
+{
+    if (!isConnected() || txQueue.isEmpty() || client->bytesToWrite() >= 16384) return false;
+    QByteArray &frame = txQueue.head();
+    const qint64 written = client->write(frame);
+    if (written < 0) { stopConnection(); return false; }
+    if (!written) return false;
+    frame.remove(0, int(written));
+    if (frame.isEmpty()) txQueue.dequeue();
+    return true;
 }
-
-void TCPClass::receiveMsg() {
-	QByteArray buff;
-    unsigned int numBytes = client->bytesAvailable();
-
-  rxTimeout++;
-
-  if (rxTimeout > 100) {
-    rxMessage.clear();
-    rxTimeout = 0;
-  }
-
-  if (numBytes > 0) {
-		if (numBytes > TCP_BUF_LEN)
-			numBytes = TCP_BUF_LEN;
-
-         buff = client->read(TCP_BUF_LEN);
-
-		//rxMessage.clear();
-		rxMessage.append(buff,buff.length());
-
-		int postamble_pos = -1;
-		int preamble_pos = -1;
-		int char_count = 0;
-
-		while(char_count < rxMessage.size()) {
-			preamble_pos = -1;
-      postamble_pos = -1;
-
-			preamble_pos = rxMessage.indexOf(PREAMBLE,0);
-			int curr_pos = preamble_pos+5;
-
-			if (preamble_pos != -1) {
-				unsigned char data_size[2];
-
-				data_size[0] = rxMessage.at(preamble_pos+3);
-				data_size[1] = rxMessage.at(preamble_pos+4);
-				int msg_size = (data_size[0] << 8) + data_size[1];
-
-				while(curr_pos < rxMessage.size()) {
-					if ((rxMessage.at(curr_pos) == (char)0xFD) && (msg_size == (curr_pos-5))) {
-						postamble_pos = curr_pos;
-						break;
-					}
-
-					curr_pos++;
-				}
-
-				if (postamble_pos != -1) {
-					//The message seem to be of valid size
-					if ((postamble_pos-preamble_pos - 5) == msg_size) {
-            rxTimeout = 0;
-						rxQueue.append(rxMessage.mid(preamble_pos+2,preamble_pos+postamble_pos-2));
-						rxMessage.remove(preamble_pos,postamble_pos-preamble_pos+1);
-					}
-				}
-			}
-			else {
-				//If we dont find any preamble in the data, then its corrupt and we clear the whole buffer
-				rxMessage.clear();
-        rxTimeout = 0;
-			}
-
-			char_count++;
-		}
-	}
+void TCPClass::addTXMessage(unsigned char cmd, unsigned char length, QByteArray data)
+{
+    if (!isConnected()) return;
+    if (data.size() != length || length > 44) {
+        emit protocolError(QStringLiteral("Invalid command payload length")); return;
+    }
+    if (txQueue.size() >= 128) {
+        emit protocolError(QStringLiteral("Transmit queue limit exceeded")); stopConnection(); return;
+    }
+    QByteArray frame(2, char(0xfe));
+    frame.append(char(cmd)); frame.append(char(length)); frame.append(data); frame.append(char(0xfd));
+    txQueue.enqueue(frame);
 }
-
-unsigned int TCPClass::rxQueueSize(void) {
-	return(rxQueue.size());
-}
-
-QByteArray TCPClass::getMessage(void) {
-	return(rxQueue.takeFirst());
-}
-
-bool TCPClass::transmitMsg() {
-	if (txQueue.size() > 0) {
-        client->write(txQueue.takeFirst());
-
-    return(true);
-	}
-
-  return(false);
-}
-
-void TCPClass::addTXMessage(unsigned char cmd, unsigned char length, QByteArray data) {
-	QByteArray temp;
-
-	temp.append(0xFE);
-	temp.append(0xFE);
-	temp.append(cmd);
-	temp.append(length);
-	temp.append(data);
-	temp.append(0xFD);
-
-	txQueue.append(temp);
-}
-
-void TCPClass::addTXMessage(unsigned char cmd, unsigned char length, QString data) {
-	QByteArray temp;
-
-	temp.append(0xFE);
-	temp.append(0xFE);
-	temp.append(cmd);
-	temp.append(length);
-	temp.append(data);
-	temp.append(0xFD);
-
-	txQueue.append(temp);
-}
-
-void TCPClass::addTXMessage(unsigned char cmd, unsigned char data) {
-	QByteArray temp;
-
-	temp.append(0xFE);
-	temp.append(0xFE);
-	temp.append(cmd);
-	temp.append(1);
-	temp.append(data);
-	temp.append(0xFD);
-
-	txQueue.append(temp);
-}
-
-void TCPClass::addTXMessage(unsigned char cmd) {
-	QByteArray temp;
-
-	temp.append(0xFE);
-	temp.append(0xFE);
-	temp.append(cmd);
-	temp.append((char)0);
-	temp.append(0xFD);
-
-	txQueue.append(temp);
-}
+void TCPClass::addTXMessage(unsigned char cmd, unsigned char length, QString data)
+{ addTXMessage(cmd, length, data.toLatin1()); }
+void TCPClass::addTXMessage(unsigned char cmd, unsigned char data)
+{ addTXMessage(cmd, 1, QByteArray(1, char(data))); }
+void TCPClass::addTXMessage(unsigned char cmd) { addTXMessage(cmd, 0, QByteArray()); }

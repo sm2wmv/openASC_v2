@@ -26,7 +26,7 @@
 /* definition tables for fonts as follows:                         */
 /* all fonts include 96 glyphs from 0x20 to 0x7F that are in ASCII order */
 
-const const struct FONT_DEF fonts[FONT_COUNT] = {
+const struct FONT_DEF fonts[FONT_COUNT] = {
 #ifdef EN_FIVE_DOT
                    {1,  7, (const prog_char *)five_dot_glyph_table, 0, (const prog_char *)five_dot_width_table,' ','~','.'},
 #endif
@@ -64,7 +64,7 @@ const const struct FONT_DEF fonts[FONT_COUNT] = {
 
 
 #ifdef EN_FIVE_DOT
-const uint8_t __attribute__ ((progmem)) five_dot_glyph_table[] = {
+const uint8_t PROGMEM five_dot_glyph_table[] = {
 		/* ' ' charwidth: 2 */
 		0x00, 	/*  [  ]  */
 		0x00, 	/*  [  ]  */
@@ -921,7 +921,7 @@ const uint8_t __attribute__ ((progmem)) five_dot_glyph_table[] = {
 		0x00, 	/*  [       ]  */
 };
 
-const uint8_t  five_dot_width_table[] = {
+const uint8_t  PROGMEM five_dot_width_table[] = {
 		 2, /* ' ' */
 		 2, /* '!' */
 		 4, /* '"' */
@@ -1021,7 +1021,7 @@ const uint8_t  five_dot_width_table[] = {
 #endif
 
 #ifdef EN_SIX_DOT
-const uint8_t __attribute__ ((progmem)) six_dot_glyph_table[] = {
+const uint8_t PROGMEM six_dot_glyph_table[] = {
 		/* ' ' charwidth: 2 */
 		0x00, 0x00, 	/*  [  ]  */
 		0x00, 0x00, 	/*  [  ]  */
@@ -1974,7 +1974,7 @@ const uint8_t __attribute__ ((progmem)) six_dot_glyph_table[] = {
 };
 
 
-const uint8_t  six_dot_width_table[] = {
+const uint8_t  PROGMEM six_dot_width_table[] = {
 		 2, /* ' ' */
 		 2, /* '!' */
 		 4, /* '"' */
@@ -2074,7 +2074,7 @@ const uint8_t  six_dot_width_table[] = {
 #endif
 
 #ifdef EN_SEVEN_DOT
-const uint8_t  __attribute__ ((progmem)) seven_dot_glyph_table[] = {
+const uint8_t  PROGMEM seven_dot_glyph_table[] = {
 		/* ' ' charwidth: 5 */
 		0x00, 0x00, 	/*  [     ]  */
 		0x00, 0x00, 	/*  [     ]  */
@@ -3036,7 +3036,7 @@ const uint8_t  __attribute__ ((progmem)) seven_dot_glyph_table[] = {
 		0x00, 0x00, 	/*  [       ]  */
 };
 
-const uint8_t seven_dot_width_table[] = {
+const uint8_t PROGMEM seven_dot_width_table[] = {
 /* widths modified by M. Thomas */
 		 5, /* ' ' */
 		 4, /* '!' */
@@ -3138,7 +3138,7 @@ const uint8_t seven_dot_width_table[] = {
 #endif
 
 #ifdef EN_NINE_DOT
-const uint8_t __attribute__ ((progmem)) nine_dot_glyph_table[] = {
+const uint8_t PROGMEM nine_dot_glyph_table[] = {
 		/* ' ' charwidth: 8 */
 		0x00, 	/*  [        ]  */
 		0x00, 	/*  [        ]  */
@@ -4472,7 +4472,7 @@ const uint8_t __attribute__ ((progmem)) nine_dot_glyph_table[] = {
 #endif
 
 #ifdef EN_TEN_DOT
-const uint8_t __attribute__ ((progmem)) ten_dot_glyph_table[] = {
+const uint8_t PROGMEM ten_dot_glyph_table[] = {
 		/* ' ' charwidth: 9 */
 		0x00, 0x00, 	/*  [         ]  */
 		0x00, 0x00, 	/*  [         ]  */
@@ -5806,7 +5806,7 @@ const uint8_t __attribute__ ((progmem)) ten_dot_glyph_table[] = {
 #endif
 
 #ifdef EN_FIFTEEN_DOT
-const uint8_t __attribute__ ((progmem)) fifteen_dot_glyph_table[] = {
+const uint8_t PROGMEM fifteen_dot_glyph_table[] = {
 		/* ' ' charwidth: 6 */
 		0x00, 0x00, 0x00, 	/*  [      ]  */
 		0x00, 0x00, 0x00, 	/*  [      ]  */
@@ -7708,7 +7708,7 @@ const uint8_t __attribute__ ((progmem)) fifteen_dot_glyph_table[] = {
 		0x00, 0x00, 0x00, 	/*  [             ]  */
 };
 
-const uint8_t  fifteen_dot_width_table[] = {
+const uint8_t  PROGMEM fifteen_dot_width_table[] = {
 		 6, /* ' ' */
 		 6, /* '!' */
 		 8, /* '"' */
@@ -7808,7 +7808,7 @@ const uint8_t  fifteen_dot_width_table[] = {
 #endif
 
 #ifdef EN_EIGHTEEN_DOT
-const uint8_t __attribute__ ((progmem)) eighteen_dot_glyph_table[] = {
+const uint8_t PROGMEM eighteen_dot_glyph_table[] = {
 		/* ' ' charwidth: 6 */
 		0x00, 0x00, 0x00, 	/*  [      ]  */
 		0x00, 0x00, 0x00, 	/*  [      ]  */
@@ -8352,7 +8352,7 @@ const uint8_t __attribute__ ((progmem)) eighteen_dot_glyph_table[] = {
 };
 
 
-const uint8_t  eighteen_dot_width_table[] = {
+const uint8_t  PROGMEM eighteen_dot_width_table[] = {
 		 6, /* ' ' */
 		 8, /* '!' */
 		 9, /* '"' */
@@ -8387,7 +8387,7 @@ const uint8_t  eighteen_dot_width_table[] = {
 /* font MT1 created using fontgen, was not
    included in the MJK-Code. M. Thomas */ 
 #ifdef EN_FONT_MT1
-const uint8_t __attribute__ ((progmem)) font_mt1_glyph_table[] = {
+const uint8_t PROGMEM font_mt1_glyph_table[] = {
 		0x00, 0x00, 0x00,0x00, 	/*  [                   ]  */
 		0x00, 0x00, 0x00,0x00, 	/*  [                   ]  */
 		0x00, 0x00, 0x00,0x00, 	/*  [                   ]  */
@@ -8933,7 +8933,7 @@ const uint8_t __attribute__ ((progmem)) font_mt1_glyph_table[] = {
 };
 
 
-const uint8_t  font_mt1_width_table[] = {
+const uint8_t  PROGMEM font_mt1_width_table[] = {
 		16, /* '.' */
 		16, /* '.' */
 		29, /* '0' */

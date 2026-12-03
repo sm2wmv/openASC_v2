@@ -88,6 +88,8 @@ u08 glcd_get_y_address(void);
 u08 get_data_port(void);
 //! Initialize the display, clear it, and prepare it for access
 void glcd_init(void);
+u08 glcd_is_ready(void);
+void glcd_recover(void);
 //! Clear the display
 void glcd_clear_screen(void);
 //! Set display memory access point back to upper,left corner

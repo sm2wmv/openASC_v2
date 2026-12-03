@@ -40,7 +40,7 @@ class RotatorDialog : public QDialog, public Ui::Dialog
 {
 Q_OBJECT
 public:
-    RotatorDialog( QWidget * parent = 0, Qt::WindowFlags f = 0 );
+    RotatorDialog( QWidget * parent = 0, Qt::WindowFlags f = {} );
 	QPainter painter;
 	void setTargetDir(int antIndex, int targetAngle);
 	void setAntName(int antIndex, QString name);

@@ -15,7 +15,7 @@ void RotatorDialog::paintEvent(QPaintEvent *event) {
 	QPainter painter(this);
 
 	image = QImage(imagePath);
-	image.convertToFormat(QImage::Format_ARGB32_Premultiplied ,Qt::ColorOnly);
+	image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied, Qt::ColorOnly);
 
 	painter.drawImage(0 , 0 , image);
 
@@ -832,7 +832,7 @@ void RotatorDialog::loadBand(int bandIndex) {
 }
 
 void RotatorDialog::setRotatorAngle(int antIndex, unsigned int angle) {
-	if (antIndex < 4) {
+	if (antIndex >= 0 && antIndex < 4) {
 		if (antVerticalArray[antIndex]) {
 			if (angle < 4)
 				currAzimuthAngle[antIndex] = angle;
@@ -1226,7 +1226,7 @@ RotatorDialog::RotatorDialog( QWidget * parent, Qt::WindowFlags f) : QDialog(par
   labelAnt4Status->setPalette(plt);
   pushButtonAnt4->setPalette(plt);
   labelAnt4UsedBy->setPalette(plt);
-  plt.setColor(QPalette::Background, Qt::lightGray);
+  plt.setColor(QPalette::Window, Qt::lightGray);
   frameAnt4->setAutoFillBackground(true);
   frameAnt4->setPalette(plt);
 

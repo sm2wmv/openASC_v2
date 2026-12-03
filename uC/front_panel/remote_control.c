@@ -22,7 +22,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <avr/io.h>x
+#include <avr/io.h>
 #include <avr/interrupt.h>
 #include <string.h>
 #include <avr/pgmspace.h>
@@ -46,6 +46,23 @@ static unsigned char ascii_comm_dev_addr = 0;
 
 /*! \brief Parses an ethernet remote command */
 void remote_control_parse_command(unsigned char command, unsigned char length, char *data) {
+  if (length && !data) return;
+  switch (command) {
+  case REMOTE_COMMAND_BUTTON_EVENT: if (length != 1) return; break;
+  case REMOTE_COMMAND_KEYPAD_BUTTON_EVENT: if (length != 1 || (unsigned char)data[0] >= 21) return; break;
+  case REMOTE_COMMAND_SET_NEW_BAND: if (length != 1 || (unsigned char)data[0] > BAND_MAX) return; break;
+  case REMOTE_COMMAND_FORCE_RESET: if (length) return; break;
+  case REMOTE_COMMAND_TERMINAL_CONNECT: if (length != 1) return; break;
+  case REMOTE_COMMAND_TERMINAL_DATA: if (length > BUS_MESSAGE_DATA_SIZE) return; break;
+  case REMOTE_COMMAND_ROTATOR_SET_HEADING: if (length != 3 || (unsigned char)data[0] >= 4) return; break;
+  case REMOTE_COMMAND_ROTATOR_STOP:
+  case REMOTE_COMMAND_ROTATOR_TURN_CW:
+  case REMOTE_COMMAND_ROTATOR_TURN_CCW: if (length != 1 || (unsigned char)data[0] >= 4) return; break;
+  case REMOTE_COMMAND_SET_ARRAY_DIR:
+    if (length != 2 || (unsigned char)data[0] >= 4 || (unsigned char)data[1] >= sub_menu_get_combination_count(data[0])) return;
+    break;
+  default: return;
+  }
   switch(command) {
     case REMOTE_COMMAND_BUTTON_EVENT: 
       event_process_task(data[0]);
@@ -99,7 +116,8 @@ void remote_control_parse_command(unsigned char command, unsigned char length, c
       break;
     case REMOTE_COMMAND_SET_ARRAY_DIR:
       if (sub_menu_get_type(data[0]) == SUBMENU_VERT_ARRAY) {
-        sub_menu_set_array_dir(data[1]);
+        sub_menu_set_current_pos(data[0], data[1]);
+        sub_menu_send_data_to_bus(data[0], data[1]);
         
         display_handler_repaint();
       }
@@ -134,10 +152,12 @@ void remote_control_send_rx_antennas(void) {
     
     buff[0] = i;  //Antenna index
     
-    for (unsigned char cnt=0;cnt<antenna_ctrl_get_rx_antenna_name_length(i);cnt++) {
+    unsigned char length = antenna_ctrl_get_rx_antenna_name_length(i);
+    if (length > RX_ANTENNA_NAME_LENGTH) length = RX_ANTENNA_NAME_LENGTH;
+    for (unsigned char cnt=0;cnt<length;cnt++) {
       buff[1+cnt] = *(rx_ant_name+cnt);
     }
     
-    ethernet_send_data(0,REMOTE_COMMAND_RX_ANT_INFO,antenna_ctrl_get_rx_antenna_name_length(i)+1,buff);
+    ethernet_send_data(0,REMOTE_COMMAND_RX_ANT_INFO,length+1,buff);
   }
 }

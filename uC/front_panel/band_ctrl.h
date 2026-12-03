@@ -63,7 +63,7 @@ typedef struct{
 } struct_band_limits;
 
 //! The band limits, an array with size 9
-struct_band_limits band_limits[9];
+extern struct_band_limits band_limits[9];
 
 unsigned char band_ctrl_check_address_in_use(unsigned char addr);
 

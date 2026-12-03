@@ -36,6 +36,8 @@
 #ifndef GLCD_H
 #define GLCD_H
 
+#include <stdint.h>
+
 #ifndef WIN32
 // AVR specific includes
 	#include <avr/io.h>
@@ -54,7 +56,7 @@
 #define GLCD_MAXPAGE 		 8
 #define GLCD_MAXADDRESS		 64
 
-#define glcd_update_all() glcd_update(GLCD_TOP, GLCD_BOTTOM);
+#define glcd_update_all() glcd_update(GLCD_TOP, GLCD_BOTTOM)
 
 #define GLCD_MODE_CLEAR     0
 #define GLCD_MODE_SET       1
@@ -99,5 +101,10 @@ void glcd_clear_area(unsigned char x1, unsigned char x2, unsigned char y1, unsig
 
 void glcd_set_byte(unsigned char x, unsigned char y, unsigned char curr_byte);
 void glcd_ethernet_send_disp(void);
+void glcd_mirror_poll(void);
+const uint8_t *glcd_framebuffer(void);
+unsigned char glcd_text_width(const char *text, unsigned char font, unsigned char length);
+void glcd_begin_frame(void);
+void glcd_end_frame(void);
 
 #endif

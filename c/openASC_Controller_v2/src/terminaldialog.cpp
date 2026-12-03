@@ -28,10 +28,7 @@ void terminalDialog::lineEditCommandReturnPressed(){
 }
 
 void terminalDialog::addNewMessage(QByteArray message) {
-	QString strTextEdit;
-	for (unsigned char i=3;i<message.length();i++) {
-		strTextEdit.append(message.at(i));
-	}
+	const QString strTextEdit = QString::fromLatin1(message.mid(3));
 	ui->textEdit->setTextColor(Qt::black);
 	appendText(strTextEdit);
 }

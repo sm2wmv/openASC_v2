@@ -1,39 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #ifndef TCPCLASS_H
 #define TCPCLASS_H
-
-#include <QtNetwork>
-#include <QString>
-#include <QTcpSocket>
 #include <QObject>
-#include <QHostAddress>
-#include <QDebug>
-
-#define TCP_BUF_LEN	2048
+#include <QQueue>
+#include <QTcpSocket>
+#include <QTimer>
+#include "tcpframing.h"
 
 class TCPClass : public QObject {
-Q_OBJECT
+    Q_OBJECT
 public:
-    explicit TCPClass(QObject *parent);
+    explicit TCPClass(QObject *parent = nullptr);
     void connectToHost(QString address, unsigned int port);
-    bool isConnected();
-    QByteArray getMessage(void);
-    unsigned int rxQueueSize(void);
+    bool isConnected() const;
+    bool isConnecting() const;
+    QByteArray getMessage();
+    unsigned int rxQueueSize() const;
     void addTXMessage(unsigned char cmd, unsigned char length, QByteArray data);
     void addTXMessage(unsigned char cmd, unsigned char length, QString data);
     void addTXMessage(unsigned char cmd, unsigned char data);
     void addTXMessage(unsigned char cmd);
-    void stopConnection(void);
+    void stopConnection();
     void receiveMsg();
     bool transmitMsg();
+signals:
+    void protocolError(const QString &message);
 private:
-		unsigned int tcpPort;
-        QTcpSocket *client;
-		QByteArray rxMessage;
-		QLinkedList<QByteArray> txQueue;
-		QLinkedList<QByteArray> rxQueue;
-        unsigned int rxTimeout;
-protected:
-
+    void clearQueues();
+    QTcpSocket *client;
+    QTimer connectTimeout;
+    TCPFrameDecoder decoder;
+    QQueue<QByteArray> txQueue, rxQueue;
 };
-
-#endif // TCPCLASS_H
+#endif

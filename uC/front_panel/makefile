@@ -78,14 +78,14 @@ BUS_TX_QUEUE_SIZE = 12
 WMV_BUS_SRC = bus.c bus_usart.c bus_ping.c protocol.c
 
 # Global sources
-GLOBAL_SRC =  i2c.c delay.c queue.c internal_comm.c event_queue.c
+GLOBAL_SRC =  delay.c queue.c internal_comm.c serial_link.c event_queue.c
 
 # Board related sources
 #BOARD_SRC =
 
 # Local sources
-LOCAL_SRC = $(TARGET).c bus_service.c init.c usart.c ks0108.c glcd.c fonts.c \
-	    radio_interface.c sequencer.c led_control.c interrupt_handler.c \
+LOCAL_SRC = $(TARGET).c runtime.c bus_service.c init.c usart.c twi_master.c ks0108.c glcd.c glcd_mirror.c view_model.c remote_stream.c net_engine.c fonts.c \
+	    radio_interface.c sequencer.c ptt_engine.c led_control.c interrupt_handler.c \
 	    eeprom.c ds1307.c computer_interface.c antenna_ctrl.c band_ctrl.c \
 	    eeprom_m24.c menu.c rotary_encoder.c event_handler.c \
 	    remote_control.c sub_menu.c powermeter.c errors.c \
@@ -111,6 +111,7 @@ EXTRAINCDIRS = $(ROOT)
 CDEFS += -DEVENT_LIST_SIZE=$(EVENT_LIST_SIZE)
 CDEFS += -DINTERNAL_COMM_RX_QUEUE_SIZE=$(INTERNAL_COMM_RX_QUEUE_SIZE)
 CDEFS += -DINTERNAL_COMM_TX_QUEUE_SIZE=$(INTERNAL_COMM_TX_QUEUE_SIZE)
+CDEFS += -DSL_PAYLOAD_MAX=15
 
 #Use this to compile with the latest version of avr-libc
 #CDEFS += -Wno-deprecated-declarations -D__PROG_TYPES_COMPAT__

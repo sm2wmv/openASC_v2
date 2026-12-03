@@ -93,7 +93,7 @@ void event_check_pings(void) {
 	if (bus_ping_get_failed_count() > 0) {
 		bus_struct_ping_status ping_data = bus_ping_get_failed_ping();
 		
-		if ((ping_data.device_type == DEVICE_ID_DRIVER_POS) && (ping_data.device_type == DEVICE_ID_DRIVER_NEG) && (ping_data.device_type == DEVICE_ID_GENERAL_IO)) {
+		if ((ping_data.device_type == DEVICE_ID_DRIVER_POS) || (ping_data.device_type == DEVICE_ID_DRIVER_NEG) || (ping_data.device_type == DEVICE_ID_GENERAL_IO)) {
 			if (antenna_ctrl_check_address_in_use(ping_data.addr) == 1) {
 				error_handler_set(ERROR_TYPE_ANT_PING_TIMEOUT,1,ping_data.addr);
 			}
@@ -108,6 +108,10 @@ void event_check_pings(void) {
 /*! \brief Function which will parse the internal communication message 
  *  \param message The message that we wish to parse */
 void event_internal_comm_parse_message(struct_comm_interface_msg message) {
+    if ((message.cmd == INT_COMM_PS2_KEYPRESSED || message.cmd == INT_COMM_GET_BAND_BCD_STATUS ||
+         message.cmd == INT_COMM_PC_CONNECT_TO_ADDR) && message.length != 1) return;
+    if (message.cmd == INT_COMM_TURN_DEVICE_OFF && message.length) return;
+
 	#ifdef INT_COMM_DEBUG
 		printf("0x%02X\n",message.cmd);
 	#endif
@@ -153,7 +157,7 @@ void event_internal_comm_parse_message(struct_comm_interface_msg message) {
       break;
     case INT_COMM_GET_BAND_BCD_STATUS:
       if (message.data[0] != radio_get_current_band()) {
-        if ((message.data[0] >= BAND_UNDEFINED) && (message.data[0] <= BAND_10M))
+        if (message.data[0] <= BAND_10M)
           radio_set_current_band(message.data[0]);
         else
           radio_set_current_band(BAND_UNDEFINED);
@@ -1006,6 +1010,7 @@ void __inline__ event_handler_set_ptt_status(void) {
 
 /*! \brief Perform the action of RX antenna button 1 if it was pressed */
 void event_rx_button1_pressed(void) {
+    if (!status.selected_band || status.selected_band > BAND_MAX) return;
 	clear_screensaver_timer();
 	
   if (status.function_status & (1<<FUNC_STATUS_TXRX_MODE)) {
@@ -1072,6 +1077,7 @@ void event_rx_button1_pressed(void) {
 
 /*! \brief Perform the action of RX antenna button 2 if it was pressed */
 void event_rx_button2_pressed(void) {
+    if (!status.selected_band || status.selected_band > BAND_MAX) return;
 	clear_screensaver_timer();
   
   if (status.function_status & (1<<FUNC_STATUS_TXRX_MODE)) {
@@ -1147,6 +1153,7 @@ void event_rx_button2_pressed(void) {
 
 /*! \brief Perform the action of RX antenna button 3 if it was pressed */
 void event_rx_button3_pressed(void) {
+    if (!status.selected_band || status.selected_band > BAND_MAX) return;
 	clear_screensaver_timer();
   
   if (status.function_status & (1<<FUNC_STATUS_TXRX_MODE)) {
@@ -1222,6 +1229,7 @@ void event_rx_button3_pressed(void) {
 
 /*! \brief Perform the action of RX antenna button 4 if it was pressed */
 void event_rx_button4_pressed(void) {
+    if (!status.selected_band || status.selected_band > BAND_MAX) return;
 	clear_screensaver_timer();
   
   if (status.function_status & (1<<FUNC_STATUS_TXRX_MODE)) {
@@ -1296,7 +1304,20 @@ void event_rx_button4_pressed(void) {
 }
 
 /*! \brief Perform the action of TX antenna button 1 if it was pressed */
+static unsigned char select_submenu(unsigned char index)
+{
+    if (!(status.function_status & (1u << FUNC_STATUS_SUBMENU)) ||
+        status.knob_function != KNOB_FUNCTION_SET_SUBMENU) return 0;
+    if (sub_menu_get_combination_count(index)) {
+        status.sub_menu_antenna_index = index;
+        display_handler_new_view(DISPLAY_HANDLER_VIEW_SUBMENU);
+    }
+    return 1;
+}
+
 void event_tx_button1_pressed(void) {
+    if (!status.selected_band || status.selected_band > BAND_MAX) return;
+    if (select_submenu(0)) { clear_screensaver_timer(); return; }
 	clear_screensaver_timer();
 	
 	if ((main_get_inhibit_state() != INHIBIT_NOT_OK_TO_SEND_RADIO_TX) && ((runtime_settings.antenna_disabled[status.selected_band-1] & (1<<0)) == 0)) {
@@ -1394,6 +1415,8 @@ void event_tx_button1_pressed(void) {
 
 /*! \brief Perform the action of TX antenna button 2 if it was pressed */
 void event_tx_button2_pressed(void) {
+    if (!status.selected_band || status.selected_band > BAND_MAX) return;
+    if (select_submenu(1)) { clear_screensaver_timer(); return; }
 	clear_screensaver_timer();
 
   if ((main_get_inhibit_state() != INHIBIT_NOT_OK_TO_SEND_RADIO_TX) && ((runtime_settings.antenna_disabled[status.selected_band-1] & (1<<1)) == 0)) {
@@ -1504,6 +1527,8 @@ void event_tx_button2_pressed(void) {
 
 /*! \brief Perform the action of TX antenna button 3 if it was pressed */
 void event_tx_button3_pressed(void) {
+    if (!status.selected_band || status.selected_band > BAND_MAX) return;
+    if (select_submenu(2)) { clear_screensaver_timer(); return; }
 	clear_screensaver_timer();
 	
 	if ((main_get_inhibit_state() != INHIBIT_NOT_OK_TO_SEND_RADIO_TX) && ((runtime_settings.antenna_disabled[status.selected_band-1] & (1<<2)) == 0)) {
@@ -1612,6 +1637,8 @@ void event_tx_button3_pressed(void) {
 
 /*! \brief Perform the action of TX antenna button 4 if it was pressed */
 void event_tx_button4_pressed(void) {
+    if (!status.selected_band || status.selected_band > BAND_MAX) return;
+    if (select_submenu(3)) { clear_screensaver_timer(); return; }
 	clear_screensaver_timer();
   
 	if ((main_get_inhibit_state() != INHIBIT_NOT_OK_TO_SEND_RADIO_TX) && ((runtime_settings.antenna_disabled[status.selected_band-1] & (1<<3)) == 0)) {
@@ -1752,13 +1779,9 @@ void event_sub_button_pressed(void) {
       status.function_status |= (1<<FUNC_STATUS_SUBMENU);
       set_knob_function(KNOB_FUNCTION_SET_SUBMENU);
             
-      if (sub_menu_get_count() == 1) {
-        for (unsigned char i=0;i<4;i++)
-          if ((antenna_ctrl_get_sub_menu_type(i) == SUBMENU_VERT_ARRAY) || (antenna_ctrl_get_sub_menu_type(i) == SUBMENU_STACK))
-            status.sub_menu_antenna_index = i;
-        
-          display_handler_new_view(DISPLAY_HANDLER_VIEW_SUBMENU);
-      }
+      for (unsigned char i=0;i<4;i++)
+        if (sub_menu_get_combination_count(i)) { status.sub_menu_antenna_index=i; break; }
+      display_handler_new_view(DISPLAY_HANDLER_VIEW_SUBMENU);
     }
     else if (status.knob_function != KNOB_FUNCTION_SET_SUBMENU) {
       set_knob_function(KNOB_FUNCTION_SET_SUBMENU);
@@ -1828,6 +1851,18 @@ void event_rotate_button_pressed(void) {
 
 /*! \brief Parse a message from the communication bus */
 void event_bus_parse_message(BUS_MESSAGE bus_message) {
+    if (bus_message.length > BUS_MESSAGE_DATA_SIZE) return;
+    switch (bus_message.cmd) {
+    case BUS_CMD_ACK: if (bus_message.length) return; break;
+    case BUS_CMD_NACK: case BUS_CMD_PING: case BUS_CMD_AMPLIFIER_ERROR:
+        if (!bus_message.length) return; break;
+    case BUS_CMD_ROTATOR_STATUS_UPDATE: case BUS_CMD_POWERMETER_STATUS:
+        if (bus_message.length < 7) return; break;
+    case BUS_CMD_ROTATOR_ERROR: if (bus_message.length < 3) return; break;
+    case BUS_CMD_AMPLIFIER_GET_STATUS: if (bus_message.length < 5) return; break;
+    default: break;
+    }
+
 	#ifdef DEBUG_WMV_BUS
 		printf("DEBUG-> From addr: 0x%02X\n",bus_message.from_addr);
 		printf("DEBUG-> To addr:   0x%02X\n",bus_message.to_addr);

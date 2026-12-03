@@ -59,6 +59,7 @@ const char error_11[] PROGMEM = "Event queue full";
 const char error_12[] PROGMEM = "High ref power";
 const char error_13[] PROGMEM = "PA Error";
 const char error_14[] PROGMEM = "Rotator Error";
+const char error_15[] PROGMEM = "Settings storage";
 
 /*//! Menu options - Errors
 const struct_menu_option menu_errors[NR_OF_ERRORS] = {
@@ -69,7 +70,12 @@ const struct_menu_option menu_errors[NR_OF_ERRORS] = {
 
 //const char *menu_errors[] PROGMEM =  {error_0,error_1,error_2,error_3,error_4,error_5,error_6,error_7,error_8,error_9,error_10,error_11,error_12,error_13,error_14};
 
-const struct_menu_option menu_misc[] = {{"Reboot"}};
+static const char option_manual[] PROGMEM = "Manual";
+static const char option_auto[] PROGMEM = "Auto";
+static const char option_on[] PROGMEM = "ON";
+static const char option_off[] PROGMEM = "OFF";
+static const char option_reboot[] PROGMEM = "Reboot";
+const struct_menu_option menu_misc[] PROGMEM = {{(char *)option_reboot}};
 //! The current selected menu option
 unsigned char current_menu_option_selected[MENU_OPTIONS];
 
@@ -80,15 +86,15 @@ unsigned char current_menu_pos   = 0;
 
 /********* SETUP MENU OPTIONS *********/
 //! Menu system option - band selection mode
-const struct_menu_option menu_option_band_selection_mode[] = {{"Manual"},{"Auto"}};
+const struct_menu_option menu_option_band_selection_mode[] PROGMEM = {{(char *)option_manual},{(char *)option_auto}};
 //! Menu system option - amp ptt output
-const struct_menu_option menu_option_amp_ptt_output[] = {{"ON"},{"OFF"}};
+const struct_menu_option menu_option_amp_ptt_output[] PROGMEM = {{(char *)option_on},{(char *)option_off}};
 //! Menu system option - radio ptt output
-const struct_menu_option menu_option_radio_ptt_output[] = {{"ON"},{"OFF"}};
+const struct_menu_option menu_option_radio_ptt_output[] PROGMEM = {{(char *)option_on},{(char *)option_off}};
 //! Menu system option - Amplifier ON/OFF
-const struct_menu_option menu_option_amp_status[] = {{"ON"},{"OFF"}};
+const struct_menu_option menu_option_amp_status[] PROGMEM = {{(char *)option_on},{(char *)option_off}};
 //! Menu system option - Ethernet local mode ON/OFF
-const struct_menu_option menu_option_ethernet_localmode[] = {{"ON"},{"OFF"}};
+const struct_menu_option menu_option_ethernet_localmode[] PROGMEM = {{(char *)option_on},{(char *)option_off}};
 
 /********* SETUP MENUS *********/
 const prog_char header_1[] PROGMEM = "Band change";
@@ -104,7 +110,7 @@ const prog_char header_10[] PROGMEM = "Errors";
 const prog_char header_11[] PROGMEM = "Ethernet";
 
 //! Menu system
-const struct_menu_text menu_system_text[] = {
+static const struct_menu_text menu_system_text[] PROGMEM = {
 {MENU_POS_BAND_MODE, header_1, (struct_menu_option *)menu_option_band_selection_mode, 2,MENU_OPTION_TYPE_NORMAL},
 {MENU_POS_RADIO_PTT, header_2, (struct_menu_option *)menu_option_radio_ptt_output, 2,MENU_OPTION_TYPE_NORMAL},
 {MENU_POS_AMP_PTT, header_3, (struct_menu_option *)menu_option_amp_ptt_output, 2,MENU_OPTION_TYPE_NORMAL},
@@ -169,6 +175,8 @@ void menu_show_text(struct_menu_text menu_text) {
           strcpy_P(temp_str,error_13);
         else if (i==14)
           strcpy_P(temp_str,error_14);
+        else if (i==15)
+          strcpy_P(temp_str,error_15);
         //strcpy_P(temp_str, (char*)pgm_read_word(&(menu_errors[i])));
         
 				glcd_text(MENU_OPTION_LEFT_POS,18+count*10,FONT_SEVEN_DOT,temp_str,strlen(temp_str));
@@ -309,13 +317,17 @@ void menu_show_text(struct_menu_text menu_text) {
 		if (menu_text.option_type == MENU_OPTION_TYPE_NORMAL) {
 			//Print the different options, mark the current selected with an inverted background
 			for (unsigned char i=0;i<menu_text.option_count;i++) {
-				glcd_text(MENU_OPTION_LEFT_POS,18+i*10,FONT_SEVEN_DOT,menu_text.options[i].text,strlen(menu_text.options[i].text));
+                struct_menu_option option;
+                memcpy_P(&option, &menu_text.options[i], sizeof option);
+                strncpy_P(temp_str, option.text, sizeof(temp_str)-1);
+                temp_str[sizeof(temp_str)-1] = 0;
+				glcd_text(MENU_OPTION_LEFT_POS,18+i*10,FONT_SEVEN_DOT,temp_str,strlen(temp_str));
 				
 				if (current_menu_option_selected[current_menu_pos] == i) {
 					glcd_text(0,18+i*10,FONT_SEVEN_DOT,"->",2);
 				
 					if (current_menu_level == 1) {
-						glcd_invert_area(MENU_OPTION_LEFT_POS,display_handler_calculate_width(menu_text.options[i].text,FONT_SEVEN_DOT,strlen(menu_text.options[i].text))+MENU_OPTION_LEFT_POS,18+i*10-1,18+i*10+7);
+						glcd_invert_area(MENU_OPTION_LEFT_POS,display_handler_calculate_width(temp_str,FONT_SEVEN_DOT,strlen(temp_str))+MENU_OPTION_LEFT_POS,18+i*10-1,18+i*10+7);
 					}
 				}
 			}
@@ -414,13 +426,19 @@ void menu_reset(void) {
 
 /*! \brief Shows the menu */
 void menu_show(unsigned char pos) {
+	if (pos >= MENU_OPTIONS) return;
 	current_menu_pos = pos;
-	menu_show_text(menu_system_text[current_menu_pos]);
+	struct_menu_text item;
+	memcpy_P(&item, &menu_system_text[current_menu_pos], sizeof item);
+	menu_show_text(item);
 }
 
 /*! This function will handle an menu action "event"
  *  \param  menu_action_type Which action did occur? */
 void menu_action(unsigned char menu_action_type) {
+    struct_menu_text item;
+    if (current_menu_pos >= MENU_OPTIONS) return;
+    memcpy_P(&item, &menu_system_text[current_menu_pos], sizeof item);
 	if (menu_action_type == MENU_SCROLL_UP) {
 		if (current_menu_level == 0) {
 			if (current_menu_pos < (MENU_OPTIONS - 1))
@@ -429,22 +447,22 @@ void menu_action(unsigned char menu_action_type) {
 				current_menu_pos = 0;
 		}
 		else if (current_menu_level == 1) {
-			if (menu_system_text[current_menu_pos].option_type == MENU_OPTION_TYPE_NORMAL) {
-				if (current_menu_option_selected[current_menu_pos] < (menu_system_text[current_menu_pos].option_count - 1))
+			if (item.option_type == MENU_OPTION_TYPE_NORMAL && item.option_count) {
+				if (current_menu_option_selected[current_menu_pos] < (item.option_count - 1))
 					current_menu_option_selected[current_menu_pos]++;
 			}
-			else if (menu_system_text[current_menu_pos].option_type == MENU_OPTION_TYPE_SCROLL_NUMBERS) {
-				if (menu_system_text[current_menu_pos].pos == MENU_POS_BACKLIGHT_LEVEL) {
+			else if (item.option_type == MENU_OPTION_TYPE_SCROLL_NUMBERS) {
+				if (item.pos == MENU_POS_BACKLIGHT_LEVEL) {
 					if (runtime_settings.lcd_backlight_value < 100)
 						runtime_settings.lcd_backlight_value++;
 
 					display_handler_set_backlight(runtime_settings.lcd_backlight_value);
 				}
-				else if (menu_system_text[current_menu_pos].pos == MENU_POS_SHOW_POWERMETER_ADDR) {
+				else if (item.pos == MENU_POS_SHOW_POWERMETER_ADDR) {
 					if (runtime_settings.powermeter_address < 0xFF)
 						runtime_settings.powermeter_address++;
 				}
-				else if (menu_system_text[current_menu_pos].pos == MENU_POS_ANT_STATUS) {
+				else if (item.pos == MENU_POS_ANT_STATUS) {
           if (status.selected_band != 0)
             if (runtime_settings.antenna_disabled[status.selected_band-1] < 15)
               runtime_settings.antenna_disabled[status.selected_band-1]++;
@@ -452,7 +470,7 @@ void menu_action(unsigned char menu_action_type) {
 			}
 		}
 		
-		menu_show(current_menu_pos);
+		display_handler_repaint();
 	}
 	else if (menu_action_type == MENU_SCROLL_DOWN) {
 		if (current_menu_level == 0) {
@@ -462,22 +480,22 @@ void menu_action(unsigned char menu_action_type) {
 				current_menu_pos = MENU_OPTIONS-1;
 		}
 		else if (current_menu_level == 1) {
-			if (menu_system_text[current_menu_pos].option_type == MENU_OPTION_TYPE_NORMAL) {
+			if (item.option_type == MENU_OPTION_TYPE_NORMAL && item.option_count) {
 				if (current_menu_option_selected[current_menu_pos] > 0)
 					current_menu_option_selected[current_menu_pos]--;
 			}
-			else if (menu_system_text[current_menu_pos].option_type == MENU_OPTION_TYPE_SCROLL_NUMBERS) {
-				if (menu_system_text[current_menu_pos].pos == MENU_POS_BACKLIGHT_LEVEL) {
+			else if (item.option_type == MENU_OPTION_TYPE_SCROLL_NUMBERS) {
+				if (item.pos == MENU_POS_BACKLIGHT_LEVEL) {
 					if (runtime_settings.lcd_backlight_value > 0)
 						runtime_settings.lcd_backlight_value--;
 
 					display_handler_set_backlight(runtime_settings.lcd_backlight_value);
 				}
-				else if (menu_system_text[current_menu_pos].pos == MENU_POS_SHOW_POWERMETER_ADDR) {
+				else if (item.pos == MENU_POS_SHOW_POWERMETER_ADDR) {
 					if (runtime_settings.powermeter_address > 0)
 						runtime_settings.powermeter_address--;
 				}
-        else if (menu_system_text[current_menu_pos].pos == MENU_POS_ANT_STATUS) {
+        else if (item.pos == MENU_POS_ANT_STATUS) {
           if (status.selected_band != 0)
             if (runtime_settings.antenna_disabled[status.selected_band-1] > 0)
               runtime_settings.antenna_disabled[status.selected_band-1]--;
@@ -485,7 +503,7 @@ void menu_action(unsigned char menu_action_type) {
 			}
 		}
 		
-		menu_show(current_menu_pos);
+		display_handler_repaint();
 	}
 	else if (menu_action_type == MENU_BUTTON_PRESSED) {
 		if (current_menu_level == 0) {
@@ -511,7 +529,7 @@ void menu_action(unsigned char menu_action_type) {
 				else
 					runtime_settings.ethernet_local_mode = 1;
 			}
-			else if (menu_system_text[current_menu_pos].option_type != MENU_OPTION_TYPE_NONE)
+			else if (item.option_type != MENU_OPTION_TYPE_NONE && (item.option_count || item.option_type == MENU_OPTION_TYPE_SCROLL_NUMBERS))
 				current_menu_level = 1;
 		}
 		else {
@@ -548,7 +566,7 @@ void menu_action(unsigned char menu_action_type) {
 			}
 		}
 		
-		menu_show(current_menu_pos);
+		display_handler_repaint();
 	}
 }
 
@@ -557,5 +575,5 @@ unsigned char menu_curr_pos(void) {
 }
 
 void menu_set_pos(unsigned char pos) {
-  current_menu_pos = pos;
+  if (pos < MENU_OPTIONS) current_menu_pos = pos;
 }

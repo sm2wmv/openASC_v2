@@ -26,6 +26,7 @@
 #include <avr/interrupt.h>
 
 #include "band_ctrl.h"
+struct_band_limits band_limits[9];
 #include "main.h"
 #include "eeprom.h"
 #include "led_control.h"
@@ -173,6 +174,7 @@ void band_ctrl_change_band_portion(unsigned char band_portion) {
 /*! \brief Function used to change band
  *  \param band The band we wish to change to */
 void band_ctrl_change_band(unsigned char band) {
+    if (band > BAND_MAX) return;
 	if (main_get_inhibit_state() != INHIBIT_NOT_OK_TO_SEND_RADIO_TX) {
     main_set_inhibit_state(INHIBIT_NOT_OK_TO_SEND);
     led_set_ptt(LED_STATE_PTT_INHIBIT);
@@ -210,6 +212,9 @@ void band_ctrl_change_band(unsigned char band) {
 			band_ctrl_deactivate_all();
 		
 			sub_menu_deactivate_all();
+            status.function_status &= ~((1u<<FUNC_STATUS_SUBMENU)|(1u<<FUNC_STATUS_ROTATE)|(1u<<FUNC_STATUS_SELECT_ANT_ROTATE));
+            status.antenna_to_rotate = 0;
+            led_set_rotate(LED_STATE_OFF);
 			led_set_submenu(LED_STATE_OFF);
 			led_set_rxant(LED_STATE_OFF);
 			set_knob_function(KNOB_FUNCTION_AUTO);
