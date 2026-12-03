@@ -4,6 +4,7 @@
 #include <QTemporaryDir>
 #include <QDir>
 #include <QSettings>
+#include <QFontDatabase>
 #include "mainwindowimpl.h"
 #include "commands.h"
 static QByteArray frame(quint8 command, QByteArray data) {
@@ -14,6 +15,51 @@ static QByteArray frame(quint8 command, QByteArray data) {
 class UITest : public QObject {
     Q_OBJECT
 private slots:
+    void initTestCase() {
+#ifdef Q_OS_WIN
+        // The offscreen plugin does not discover Windows system fonts itself.
+        const int font = QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/segoeui.ttf");
+        if (font >= 0) QApplication::setFont(QFont(QFontDatabase::applicationFontFamilies(font).first(), 9));
+#endif
+    }
+    void hostnameSettingsAndCancel() {
+        QTemporaryDir directory; QVERIFY(directory.isValid());
+        const QString previous = QDir::currentPath();
+        QVERIFY(QDir::setCurrent(directory.path()));
+        {
+            SettingsDialog settings;
+            auto *panel = settings.findChild<QLineEdit*>("lineEditIP");
+            auto *meter = settings.findChild<QLineEdit*>("lineEditPowerMeterIP");
+            QVERIFY(panel && meter);
+            panel->setText("  localhost  "); meter->setText(" gateway.example.net ");
+            settings.saveSettings();
+            QCOMPARE(panel->text(), QStringLiteral("localhost"));
+            QCOMPARE(settings.getPowerMeterNetworkIPAddress(), QStringLiteral("gateway.example.net"));
+            if (qEnvironmentVariableIsSet("OPENASC_TEST_SCREENSHOTS")) {
+                settings.resize(settings.sizeHint());
+                QVERIFY(settings.grab().save(QCoreApplication::applicationDirPath()+"/hostname-settings.png"));
+            }
+        }
+        {
+            SettingsDialog reloaded;
+            QCOMPARE(reloaded.getNetworkIPAddress(), QStringLiteral("localhost"));
+            QCOMPARE(reloaded.getPowerMeterNetworkIPAddress(), QStringLiteral("gateway.example.net"));
+        }
+        {
+            MainWindowImpl window;
+            window.actionConnectTriggered();
+            QVERIFY(!window.actionConnect->isEnabled());
+            QVERIFY(window.actionDisconnect->isEnabled());
+            window.actionDisconnectTriggered();
+            QTest::qWait(100);
+            QVERIFY(!window.TCPComm->isConnecting()); QVERIFY(!window.TCPComm->isConnected());
+            QVERIFY(window.actionConnect->isEnabled());
+            QVERIFY(!window.actionDisconnect->isEnabled());
+            const auto *label = window.findChild<QLabel*>("connectionStatus");
+            QVERIFY(label); QCOMPARE(label->text(), QStringLiteral("Disconnected"));
+        }
+        QVERIFY(QDir::setCurrent(previous));
+    }
     void inactivityAndReconnect() {
         QTemporaryDir directory; QVERIFY(directory.isValid());
         const QString previous = QDir::currentPath();
@@ -22,7 +68,7 @@ private slots:
         {
             QSettings settings("settings.ini", QSettings::IniFormat);
             settings.setValue("Settings/mainWindowPosX", 0);
-            settings.setValue("Settings/networkIPAddress", "127.0.0.1");
+            settings.setValue("Settings/networkIPAddress", "localhost");
             settings.setValue("Settings/networkPort", server.serverPort());
             settings.setValue("Settings/activityTimer", true);
             settings.setValue("Settings/activityTimerTimeoutLimit", 30);
@@ -33,6 +79,10 @@ private slots:
             for (auto *timer : window.findChildren<QTimer*>()) timer->stop();
             window.timerPollStatusUpdate(); // A pending connection must not be aborted.
             QTRY_VERIFY(window.TCPComm->isConnected());
+            QVERIFY(window.findChild<QLabel*>("connectionStatus")->text().contains("Connected to localhost ("));
+            QVERIFY(!QPixmap(QCoreApplication::applicationDirPath()+"/leds/led_green_on_15x15.png").isNull());
+            if (qEnvironmentVariableIsSet("OPENASC_TEST_SCREENSHOTS"))
+                QVERIFY(window.grab().save(QCoreApplication::applicationDirPath()+"/hostname-connected.png"));
             QTRY_VERIFY(server.hasPendingConnections());
             QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
             // Quiet connection survives the old 15-second packet-idle watchdog.

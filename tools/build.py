@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-FRONT = "main runtime init usart ks0108 glcd glcd_mirror fonts view_model remote_stream net_engine radio_interface cat_stream setup_stream configuration route_codec output_routes sequencer ptt_engine led_control interrupt_handler eeprom ds1307 computer_interface antenna_ctrl antenna_actions band_ctrl eeprom_m24 menu rotary_encoder event_handler remote_control sub_menu powermeter errors display_handler ethernet bus_service".split()
+FRONT = "main application input_actions station_status shutdown runtime init usart ks0108 glcd glcd_mirror fonts view_model remote_stream net_engine radio_interface cat_stream setup_stream configuration route_codec output_routes sequencer ptt_engine led_control interrupt_handler eeprom ds1307 computer_interface antenna_ctrl antenna_actions band_ctrl eeprom_m24 menu rotary_encoder event_handler remote_control sub_menu powermeter errors display_handler ethernet bus_service".split()
 
 
 def compiler_path(explicit):
@@ -35,7 +35,7 @@ def build(board, compiler):
         definitions = "DEVICE_TYPE_MAIN_MOTHERBOARD_UNIT COMM_UART_INTERFACE1 INTERNAL_COMM_TX_QUEUE_SIZE=15 INTERNAL_COMM_RX_QUEUE_SIZE=15 COMM_INTERFACE_TX_QUEUE_SIZE=20 COMM_INTERFACE_RX_QUEUE_SIZE=20".split()
     flags = ["-mmcu=" + mcu, "-std=gnu99", "-fgnu89-inline", "-fcommon", "-Os", "-g",
              "-funsigned-char", "-funsigned-bitfields", "-fpack-struct", "-fshort-enums",
-             "-ffunction-sections", "-fdata-sections", "-Wall", "-Wextra", "-Wstrict-prototypes", "-Werror=implicit-function-declaration",
+             "-ffunction-sections", "-fdata-sections", "-Wall", "-Wextra", "-Wstrict-prototypes", "-Werror",
              "-Wno-deprecated-declarations", "-D__AVR_LIBC_DEPRECATED_ENABLE__", "-D__PROG_TYPES_COMPAT__",
              "-I", str(ROOT / "uC"), "-I", str(ROOT / "uC" / board)]
     flags += ["-D" + definition for definition in definitions]

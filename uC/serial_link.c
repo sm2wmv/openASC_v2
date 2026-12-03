@@ -46,14 +46,20 @@ uint8_t sl_receive(serial_link *s, sl_message *m)
 static void accept(serial_link *s)
 {
     sl_message *m = &s->incoming;
-    if (s->checksum != m->checksum) { if (s->nacks != 255) ++s->nacks; }
+    uint8_t reply_space=s->reply_count<s->rx_capacity && s->reply_count<32;
+    if (s->checksum != m->checksum) {
+        /* Never answer a damaged ACK/NACK, which can create reply loops. */
+        if(m->cmd!=0xfa && m->cmd!=0xfb && reply_space) {
+            s->replies|=UINT32_C(1)<<s->reply_count++;
+        }
+    }
     else if (m->cmd == 0xfa || m->cmd == 0xfb) {
         if (!m->length && s->waiting_ack && s->tx_count) {
             if (m->cmd == 0xfa) drop_tx(s); else s->retry_due = 1;
         }
-    } else if (s->rx_count < s->rx_capacity && s->acks < s->rx_capacity) {
+    } else if (s->rx_count < s->rx_capacity && reply_space) {
         s->rx[slot(s->rx_head, s->rx_count, s->rx_capacity)] = *m;
-        ++s->rx_count; ++s->acks;
+        ++s->rx_count; ++s->reply_count;
     } else s->faults |= SL_FAULT_RX_FULL;
     reset_rx(s);
 }
@@ -89,7 +95,7 @@ void sl_tick(serial_link *s)
     if (s->transmitting) {
         if (++s->tx_age_physical >= 100) {
             s->transmitting = 0; s->faults |= SL_FAULT_DELIVERY;
-            s->acks = s->nacks = 0; s->tx_count = 0; drop_tx(s);
+            s->reply_count = 0; s->replies = 0; s->tx_count = 0; drop_tx(s);
         }
     } else if (s->waiting_ack && s->tx_age < s->retry_ms && ++s->tx_age >= s->retry_ms)
         s->retry_due = 1;
@@ -105,8 +111,10 @@ uint8_t sl_next_tx(serial_link *s, uint8_t frame[SL_FRAME_MAX])
     }
     memset(&response, 0, sizeof response);
     m = &response;
-    if (s->acks) { --s->acks; response.cmd = response.checksum = 0xfa; }
-    else if (s->nacks) { --s->nacks; response.cmd = response.checksum = 0xfb; }
+    if (s->reply_count) {
+        response.cmd = response.checksum = (s->replies & 1u) ? 0xfb : 0xfa;
+        s->replies>>=1; --s->reply_count;
+    }
     else if (s->tx_count && !s->waiting_ack) {
         m = &s->tx[s->tx_head]; s->waiting_ack = 1; ++s->attempts; s->tx_age = 0;
     } else return 0;

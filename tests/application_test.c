@@ -1,0 +1,172 @@
+#include "front_panel/application.h"
+#include "front_panel/main.h"
+#include "front_panel/runtime.h"
+#include "front_panel/sequencer.h"
+#include "front_panel/errors.h"
+#include "front_panel/led_control.h"
+#include "front_panel/display_handler.h"
+#include "front_panel/band_ctrl.h"
+#include "front_panel/eeprom.h"
+#include "front_panel/board.h"
+#include "front_panel/event_handler.h"
+#include "front_panel/ethernet.h"
+#include "front_panel/powermeter.h"
+#include "internal_comm.h"
+#include "event_queue.h"
+#include "wmv_bus/bus_ping.h"
+#include "wmv_bus/bus.h"
+#include "wmv_bus/bus_commands.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+front_runtime_state runtime;
+extern unsigned int main_flags;
+uint8_t PORTB;
+static uint32_t now;
+static uint8_t healthy=1,flags=1,allowed=1,route_busy,wire_busy,ptt_outputs,idle_inhibit;
+static uint16_t vswr,reflected,lock_mask;
+static enum enum_led_ptt_state ptt_led;
+static struct_ptt config;
+static uint8_t setup;
+static struct_setting saved_settings;
+static struct_runtime_settings saved_runtime;
+static unsigned char peers[6];
+static bus_struct_ping_status peer;
+static unsigned int headings[4];
+static unsigned char rotator_flags[4];
+unsigned char bus_ping_get_failed_count(void) { return 0; }
+bus_struct_ping_status bus_ping_get_failed_ping(void) { return peer; }
+void bus_ping_new_stamp(unsigned char a,unsigned char t,unsigned char n,unsigned char *d) { (void)a;(void)t;(void)n;(void)d; }
+void bus_ping_clear_device(unsigned char address) { (void)address; }
+unsigned char antenna_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
+unsigned char band_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
+void event_handler_process_ps2(unsigned char code) { (void)code; }
+void radio_set_current_band(unsigned char band) { (void)band; }
+unsigned char antenna_ctrl_get_rotator_addr(unsigned char index) { return index+4; }
+unsigned char antenna_ctrl_get_rotator_sub_addr(unsigned char index) { (void)index; return 0; }
+unsigned int antenna_ctrl_get_direction(unsigned char index) { return headings[index]; }
+void antenna_ctrl_set_direction(unsigned int heading,unsigned char index) { headings[index]=heading; }
+unsigned char antenna_ctrl_get_rotator_flags(unsigned char index) { return rotator_flags[index]; }
+void antenna_ctrl_set_rotator_flags(unsigned char index,unsigned char value) { rotator_flags[index]=value; }
+void led_set_rotation_active(enum enum_led_state state) { (void)state; }
+unsigned char ethernet_is_active(void) { return 0; }
+void ethernet_send_data(unsigned char s,unsigned char c,unsigned char n,unsigned char *d) { (void)s;(void)c;(void)n;(void)d; }
+void powermeter_update_values(unsigned int f,unsigned int r,unsigned int v,unsigned char type) { (void)f;(void)type; reflected=r; vswr=v; }
+unsigned char internal_comm_add_tx_message(unsigned char c,unsigned char n,char *d) { (void)c;(void)n;(void)d; return 1; }
+unsigned char ih_poll_ext_devices(void) { return 255; }
+int8_t event_queue_add(EVENT_MESSAGE event) { (void)event; return 1; }
+void eeprom_get_band_data(unsigned char band,struct_band *data) { assert(band>=1 && band<=9); memset(data,0,sizeof *data); data->band_lock_conf=lock_mask; }
+unsigned char *bus_ping_get_mainbox_adresses(void) { return peers; }
+bus_struct_ping_status *bus_ping_get_ping_data(unsigned char index) { (void)index; return &peer; }
+void shutdown_request(void) {}
+void led_set_tx_ant(unsigned char index,enum enum_led_state state) { assert(index>=1 && index<=4); (void)state; }
+unsigned char sub_menu_get_combination_count(unsigned char index) { (void)index; return 0; }
+unsigned char antenna_ctrl_get_rx_antenna_count(void) { return 0; }
+void eeprom_save_runtime_settings(struct_runtime_settings *data) { saved_runtime=*data; }
+void display_handler_set_status_field_text_P(unsigned char length,const char *text) { (void)length;(void)text; }
+void display_handler_set_status_field_text(unsigned char length,char *text) { (void)length;(void)text; }
+unsigned char antenna_ctrl_get_antenna_to_rotate(void) { return 255; }
+char *antenna_ctrl_get_antenna_text(unsigned char index) { (void)index; return ""; }
+uint8_t bus_allowed_to_send(void) { return 0; }
+uint8_t bus_tx_available(void) { return 0; }
+void main_update_mainbox_list(unsigned char address) { (void)address; }
+bus_result bus_add_tx_message(uint8_t f,uint8_t t,uint8_t flags,uint8_t c,uint8_t n,const uint8_t *d)
+{ (void)f;(void)t;(void)flags;(void)c;(void)n;(void)d; return WMV_OK; }
+void band_ctrl_change_band(unsigned char band) { assert(band<=9); status.selected_band=band; }
+void eeprom_read_table(void) {}
+void radio_interface_load_eeprom(void) {}
+void antenna_ctrl_rx_ant_read_eeprom(void) {}
+void eeprom_get_runtime_settings(struct_runtime_settings *data) { *data=saved_runtime; }
+void eeprom_get_settings_structure(struct_setting *data) { *data=saved_settings; }
+void computer_interface_activate_setup(void) { setup=1; }
+unsigned char radio_interface_get_interface(void) { return RADIO_INTERFACE_MANUAL; }
+unsigned char radio_get_cat_enabled(void) { return 0; }
+unsigned char radio_interface_get_baudrate(void) { return 0; }
+unsigned char radio_interface_get_stopbits(void) { return 1; }
+uint32_t event_queue_time(void) { return now; }
+uint8_t output_routes_busy(void) { return route_busy; }
+unsigned char internal_comm_check_critical_cmd_state(void) { return wire_busy; }
+uint8_t bus_check_critical_cmd_state(void) { return 0; }
+unsigned char eeprom_is_healthy(void) { return healthy; }
+void eeprom_get_ptt_data(struct_ptt *p) { *p=config; }
+unsigned char antenna_ctrl_comb_allowed(unsigned char mask) { assert(mask<16); return allowed; }
+unsigned char antenna_ctrl_get_flags(unsigned char index) { assert(index<4); return flags; }
+unsigned char radio_get_ptt_status(void) { return ptt_outputs; }
+#define RADIO_OUTPUT(name,bit,on) void name(void) { if(on) ptt_outputs|=bit; else ptt_outputs&=~bit; main_update_ptt_status(); }
+RADIO_OUTPUT(radio_tx_active,4,1) RADIO_OUTPUT(radio_tx_deactive,4,0)
+RADIO_OUTPUT(radio_ptt_active,1,1) RADIO_OUTPUT(radio_ptt_deactive,1,0)
+RADIO_OUTPUT(radio_amp_ptt_active,2,1) RADIO_OUTPUT(radio_amp_ptt_deactive,2,0)
+void radio_inhibit_low(void) { idle_inhibit=0; }
+void radio_inhibit_high(void) { idle_inhibit=1; }
+unsigned int band_ctrl_get_lock_conf(void) { return lock_mask; }
+unsigned int powermeter_get_vswr(void) { return vswr; }
+unsigned int powermeter_get_ref_power(void) { return reflected; }
+uint8_t bus_get_address(void) { return 1; }
+void led_set_ptt(enum enum_led_ptt_state state) { ptt_led=state; }
+void led_set_error(enum enum_led_state state) { (void)state; }
+void led_set_menu(enum enum_led_state state) { (void)state; }
+unsigned char display_handler_screensaver_mode(void) { return 0; }
+void display_handler_disable_screensaver(void) {}
+void display_handler_set_backlight(unsigned char level) { (void)level; }
+void display_handler_repaint(void) {}
+void display_handler_new_view(unsigned int view) { assert(view==DISPLAY_HANDLER_VIEW_MENU); }
+void menu_reset(void) {}
+void menu_set_pos(unsigned char pos) { (void)pos; }
+static void check(uint8_t expected) { main_update_ptt_status(); assert(main_get_inhibit_state()==expected); }
+int main(void)
+{
+    struct_setting *settings=main_get_settings_ptr();
+    BUS_MESSAGE message={0};
+    status.selected_band=5; status.current_band_portion=BAND_LOW; status.selected_ant=1;
+    check(INHIBIT_OK_TO_SEND); assert(ptt_led==LED_STATE_PTT_OK && !(PORTB&(1u<<ALARM_OUTPUT_BIT)));
+    status.selected_band=255; check(INHIBIT_NOT_OK_TO_SEND); status.selected_band=5;
+    status.current_band_portion=0; check(INHIBIT_NOT_OK_TO_SEND); status.current_band_portion=BAND_LOW;
+    runtime_settings.antenna_disabled[4]=1; check(INHIBIT_NOT_OK_TO_SEND); runtime_settings.antenna_disabled[4]=0;
+    allowed=0; check(INHIBIT_NOT_OK_TO_SEND); allowed=1; flags=0; check(INHIBIT_NOT_OK_TO_SEND); flags=1;
+    settings->amp_ctrl_enabled=1; settings->amp_addr=8;
+    message.from_addr=8; message.cmd=BUS_CMD_AMPLIFIER_GET_STATUS; message.length=5;
+    message.data[1]=(1u<<AMP_STATUS_MAINS)|(1u<<AMP_STATUS_OPR_STBY);
+    message.data[2]=AMP_OP_STATUS_READY; message.data[3]=5;
+    event_bus_parse_message(message); assert(!status.amp_antenna_known); check(INHIBIT_OK_TO_SEND);
+    message.length=6; message.data[5]=2;
+    event_bus_parse_message(message); assert(status.amp_antenna_known); check(INHIBIT_NOT_OK_TO_SEND);
+    message.length=4; event_bus_parse_message(message); assert(status.amp_antenna_comb==2);
+    message.length=6; message.data[5]=1; event_bus_parse_message(message);
+    check(INHIBIT_OK_TO_SEND); settings->amp_ctrl_enabled=0;
+    message.cmd=BUS_CMD_ROTATOR_ERROR; message.length=3; message.from_addr=4; message.data[1]=1;
+    event_bus_parse_message(message); message.from_addr=5; event_bus_parse_message(message);
+    message.data[1]=0; event_bus_parse_message(message); assert(error_handler_get_state(ERROR_TYPE_ROTATOR_ERROR));
+    message.from_addr=4; event_bus_parse_message(message); assert(!error_handler_get_state(ERROR_TYPE_ROTATOR_ERROR));
+    message.data[1]=1; event_bus_parse_message(message); event_reset_rotators();
+    assert(!error_handler_get_state(ERROR_TYPE_ROTATOR_ERROR));
+    now=UINT32_MAX-100u; route_busy=1; main_update_critical_list(); check(INHIBIT_NOT_OK_TO_SEND);
+    route_busy=0; wire_busy=1; main_update_critical_list(); assert(status.curr_critical_cmd_state);
+    wire_busy=0; main_update_critical_list(); now+=199; main_update_critical_list(); assert(status.curr_critical_cmd_state);
+    ++now; main_update_critical_list(); check(INHIBIT_OK_TO_SEND);
+    main_flags=1u<<FLAG_CHANGE_RX_ANT; main_update_critical_list(); check(INHIBIT_NOT_OK_TO_SEND);
+    main_flags=0; main_update_critical_list(); now+=200; main_update_critical_list(); check(INHIBIT_OK_TO_SEND);
+    config.ptt_input=1u<<PTT_INPUT_FOOTSWITCH; config.footswitch=(struct_ptt_sequencer){0,20,0,10,0,5,1,7};
+    sequencer_load_eeprom(); assert(idle_inhibit==1);
+    sequencer_footsw_pressed(); assert(ptt_outputs==7);
+    settings->powermeter_ref_power_limit[4]=100; reflected=100;
+    application_check_protection(); assert(error_handler_get_state(ERROR_TYPE_HIGH_REF_POWER) && ptt_outputs==7);
+    now+=100; sequencer_poll(); assert(ptt_outputs==5);
+    now+=100; sequencer_poll(); assert(!ptt_outputs);
+    error_handler_clear_all(); sequencer_poll(); assert(!ptt_outputs); /* Held input stays suppressed. */
+    reflected=0; sequencer_footsw_released(); sequencer_footsw_pressed(); assert(ptt_outputs==7);
+    status.mainbox_status[1][0]=2; status.mainbox_status[1][1]=5; lock_mask=1u<<4;
+    application_check_protection(); assert(error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+    now+=200; sequencer_poll(); assert(!ptt_outputs);
+    lock_mask=0; error_handler_clear_all(); healthy=0; check(INHIBIT_NOT_OK_TO_SEND); healthy=1;
+    status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS; check(INHIBIT_NOT_OK_TO_SEND);
+    assert(!ext_key_get_assignment(255) && !main_get_powermeter_address(255));
+    peers[0]=2; peer.addr=2; peer.data[1]=5; lock_mask=1u<<4;
+    assert(!main_band_change_ok(5) && status.selected_band==5); peer.data[1]=255; assert(main_band_change_ok(5));
+    saved_settings.network_address=1; saved_settings.network_device_is_master=1; saved_settings.network_device_count=2;
+    saved_runtime.lcd_backlight_value=255; saved_runtime.radio_ptt_output=255;
+    application_load_settings(); assert(!setup && runtime_settings.lcd_backlight_value==20 && !runtime_settings.radio_ptt_output);
+    saved_settings.network_address=255; application_load_settings(); assert(setup);
+    setup=0; saved_settings.network_address=1; config.footswitch.active=255; application_load_settings(); assert(setup);
+    puts("Application/PTT integration: antenna and band guards, legacy amplifier status, ACK settling, reflected-power lock, held-input suppression and peer conflicts passed");
+    return 0;
+}

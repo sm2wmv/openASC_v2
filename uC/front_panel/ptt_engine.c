@@ -22,7 +22,7 @@ static void release(ptt_engine *e, uint32_t now)
 }
 void ptt_engine_input(ptt_engine *e, uint8_t source, uint8_t pressed)
 {
-    if (source != PTT_ACTIVE_FOOTSWITCH && source != PTT_ACTIVE_COMPUTER_RTS) return;
+    if (source != PTT_ACTIVE_FOOTSWITCH && source != PTT_ACTIVE_COMPUTER_RTS && source != PTT_ACTIVE_REMOTE) return;
     if (pressed) e->held |= bit(source);
     else { e->held &= (uint8_t)~bit(source); e->suppressed &= (uint8_t)~bit(source); }
 }
@@ -34,7 +34,7 @@ void ptt_engine_lock(ptt_engine *e, uint32_t now)
 void ptt_engine_poll(ptt_engine *e, const struct_ptt *config, uint8_t allowed, uint32_t now)
 {
     uint8_t i, enabled = 0, requested;
-    if (config->ptt_input & bit(PTT_INPUT_FOOTSWITCH)) enabled |= bit(PTT_ACTIVE_FOOTSWITCH);
+    if (config->ptt_input & bit(PTT_INPUT_FOOTSWITCH)) enabled |= bit(PTT_ACTIVE_FOOTSWITCH)|bit(PTT_ACTIVE_REMOTE);
     if (config->ptt_input & bit(PTT_INPUT_COMPUTER_RTS)) enabled |= bit(PTT_ACTIVE_COMPUTER_RTS);
     requested = e->held & enabled & (uint8_t)~e->suppressed;
     if (e->phase == PTT_IDLE && requested && !allowed) {
@@ -43,7 +43,7 @@ void ptt_engine_poll(ptt_engine *e, const struct_ptt *config, uint8_t allowed, u
     }
     if (e->phase == PTT_TRANSMITTING && !requested) release(e, now);
     if (e->phase == PTT_IDLE && requested && allowed) {
-        e->profile = (requested & bit(PTT_ACTIVE_FOOTSWITCH)) ? config->footswitch : config->computer;
+        e->profile = (requested & (bit(PTT_ACTIVE_FOOTSWITCH)|bit(PTT_ACTIVE_REMOTE))) ? config->footswitch : config->computer;
         e->phase = PTT_TRANSMITTING;
         e->pending = (e->profile.active & 7u) | bit(PTT_OUT_TX);
         e->due[PTT_OUT_RADIO] = now + (uint16_t)e->profile.radio_pre_delay * 10u;

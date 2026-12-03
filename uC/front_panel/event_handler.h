@@ -80,6 +80,7 @@
 #define MAX_ASCII_CMD_ARGS  5
 
 void event_check_pings(void);
+void event_reset_rotators(void);
 void event_internal_comm_parse_message(struct_comm_interface_msg message);
 void event_handler_process_ps2(unsigned char key_code);
 

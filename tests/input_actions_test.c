@@ -1,0 +1,113 @@
+#include "front_panel/event_handler.h"
+#include "front_panel/main.h"
+#include "front_panel/runtime.h"
+#include "front_panel/board.h"
+#include "front_panel/led_control.h"
+#include "front_panel/menu.h"
+#include "front_panel/display_handler.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+struct_status status;
+struct_runtime_settings runtime_settings;
+front_runtime_state runtime;
+unsigned int main_flags;
+static uint16_t buttons;
+static uint8_t transmitting,rotatable=4,last_rotator,aux=EXT_CTRL_ROTATE_CW;
+static unsigned keys,tx1,tx2,rx4,txrx,stops,critical,menu_actions,rotations;
+static uint8_t last_data[4];
+unsigned char ext_key_get_assignment(unsigned char index) { assert(index<21); ++keys; return 0; }
+uint8_t bus_get_address(void) { return 1; }
+unsigned char main_get_amp_addr(void) { return 2; }
+unsigned char main_get_amp_ctrl_enabled(void) { return 1; }
+unsigned char main_get_amp_sub_addr(void) { return 3; }
+unsigned char main_get_current_band(void) { return 5; }
+bus_result bus_add_tx_message(uint8_t f,uint8_t t,uint8_t flags,uint8_t c,uint8_t n,const uint8_t *d)
+{ assert(f==1 && t==2 && flags==1 && c==BUS_CMD_AMPLIFIER_TUNE && n==4); memcpy(last_data,d,4); return WMV_OK; }
+void clear_screensaver_timer(void) {}
+void display_handler_repaint(void) {}
+void display_handler_prev_view(void) {}
+void display_handler_new_view(unsigned int view) { (void)view; }
+void main_update_critical_list(void) { ++critical; }
+void main_set_new_band(unsigned char band) { assert(band<=9); if(!transmitting) status.selected_band=band; }
+void set_knob_function(unsigned char function) { status.knob_function=function; }
+void set_tx_ant_leds(void) {}
+unsigned char main_get_aux_button(unsigned char index) { assert(index==1 || index==2); return aux; }
+void event_set_rx_antenna(unsigned char ant) { assert(ant<=12); }
+void event_tx_button1_pressed(void) { ++tx1; }
+void event_tx_button2_pressed(void) { ++tx2; }
+void event_tx_button3_pressed(void) {}
+void event_tx_button4_pressed(void) {}
+void event_rx_button1_pressed(void) {}
+void event_rx_button2_pressed(void) {}
+void event_rx_button3_pressed(void) {}
+void event_rx_button4_pressed(void) { ++rx4; }
+void event_txrx_mode_pressed(void) { ++txrx; }
+void event_rxant_button_pressed(void) {}
+void antenna_ctrl_rotate_cw(void) { ++rotations; }
+void antenna_ctrl_rotate_ccw(void) { ++rotations; }
+void antenna_ctrl_rotate_stop(void) { ++stops; }
+void antenna_ctrl_rotate(unsigned char index,unsigned int heading) { assert(index<4 && heading>=300 && heading<=660); ++rotations; }
+unsigned char antenna_ctrl_get_rotatable(void) { return rotatable; }
+void antenna_ctrl_set_antenna_to_rotate(unsigned char index) { assert(index==2); last_rotator=index; }
+unsigned int antenna_ctrl_get_direction(unsigned char index) { assert(index==2); return 500; }
+unsigned int antenna_ctrl_get_start_heading(unsigned char index) { assert(index==2); return 300; }
+unsigned int antenna_ctrl_get_max_rotation(unsigned char index) { assert(index==2); return 360; }
+unsigned char antenna_ctrl_next_rx(unsigned char current,unsigned char up) { (void)current; return up ? 12 : 2; }
+unsigned char radio_get_ptt_status(void) { return transmitting; }
+unsigned char radio_interface_get_interface(void) { return 0; }
+void band_ctrl_change_band_portion(unsigned char portion) { assert(portion==1 || portion==2); }
+void sub_menu_set_array_dir(unsigned char pos) { assert(pos<8); }
+void sub_menu_set_stack_comb(unsigned char pos) { assert(pos<6); }
+void sub_menu_pos_up(unsigned char index) { assert(index<4); }
+void sub_menu_pos_down(unsigned char index) { assert(index<4); }
+unsigned char sub_menu_get_count(void) { return 1; }
+unsigned char sub_menu_get_combination_count(unsigned char index) { return index==2 ? 4 : 0; }
+unsigned int led_get_status(void) { return 0; }
+#define LED_MOCK(name) void name(enum enum_led_state state) { assert(state<=LED_STATE_OFF); }
+LED_MOCK(led_set_rotate) LED_MOCK(led_set_submenu) LED_MOCK(led_set_menu)
+void menu_reset(void) {}
+void menu_set_pos(unsigned char pos) { (void)pos; }
+void menu_action(unsigned char action) { assert(action<=MENU_BUTTON_PRESSED); ++menu_actions; }
+int ih_poll_buttons(void) { return buttons; }
+unsigned char ih_poll_ext_devices(void) { return 0; }
+void event_parse_ext_event(unsigned int change) { (void)change; }
+static void sample(uint16_t value,unsigned n) { buttons=value; while(n--) event_poll_buttons(); }
+int main(void)
+{
+    unsigned i;
+    for(i=0;i<256;++i) event_handler_process_ps2(i);
+    assert(keys==21);
+    event_process_task(EXT_CTRL_TOGGLE_RX_ANT4); event_process_task(EXT_CTRL_TOGGLE_TXRX_MODE);
+    assert(rx4==1 && txrx==1);
+    status.selected_ant=3; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6);
+    assert(last_data[0]==3 && last_data[1]==5 && last_data[2]==5 && last_data[3]==3);
+    event_process_task(EXT_CTRL_TOGGLE_ROTATE_BUTTON);
+    assert(status.antenna_to_rotate==3 && last_rotator==2 && status.new_beamheading==500);
+    status.rotator_step_resolution=5;
+    event_pulse_sensor_up(); assert(status.new_beamheading==505);
+    status.new_beamheading=660; event_pulse_sensor_up(); assert(status.new_beamheading==300);
+    event_pulse_sensor_down(); assert(status.new_beamheading==660);
+    status.new_beamheading=302; event_pulse_sensor_down(); assert(status.new_beamheading==660);
+    status.function_status|=1u<<FUNC_STATUS_MENU_ACTIVE;
+    event_pulse_sensor_up(); event_pulse_button_pressed(); assert(status.new_beamheading==660 && menu_actions==2 && !rotations);
+    status.function_status&=~(1u<<FUNC_STATUS_MENU_ACTIVE);
+    event_rotate_button_pressed(); assert(!status.antenna_to_rotate);
+    rotatable=5; event_rotate_button_pressed(); assert(status.function_status&(1u<<FUNC_STATUS_SELECT_ANT_ROTATE));
+    status.function_status=1u<<FUNC_STATUS_RXANT; status.knob_function=KNOB_FUNCTION_RX_ANT;
+    main_flags=1u<<FLAG_PROCESS_RX_ANT_CHANGE; runtime.counter_last_pulse_event=1000;
+    event_pulse_sensor_up(); assert(status.selected_rx_antenna==12 && !runtime.counter_last_pulse_event && critical);
+    assert(!(main_flags&(1u<<FLAG_PROCESS_RX_ANT_CHANGE)) && (main_flags&(1u<<FLAG_CHANGE_RX_ANT)));
+    transmitting=1; event_pulse_sensor_down(); assert(status.selected_rx_antenna==12); transmitting=0;
+    /* A bouncing first button cannot prevent the second being accepted. */
+    sample(1,1); sample(2,1); sample(3,1); sample(2,1); sample(3,1);
+    assert(tx1==0 && tx2==1);
+    sample(3,3); assert(tx1==1 && tx2==1);
+    sample(0,4); sample(1,4); assert(tx1==2);
+    sample(0,4); sample(1u<<FLAG_BUTTON_AUX1_BIT,4); assert(rotations==1);
+    sample(0,4); assert(stops==1);
+    status.function_status=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;
+    event_process_task(EXT_CTRL_TOGGLE_RX_ANT4); assert(rx4==1);
+    puts("Inputs: all keypad bytes, shared remote/local actions, heading limits, menu ownership, deferred RX selection, debounce and AUX release passed");
+    return 0;
+}

@@ -20,7 +20,9 @@
 #ifndef _DELAY_H_
 #define _DELAY_H_
 
-#define  F_CPU  14745600   /* The AVR clock frequency in Hertz */
+#ifndef F_CPU
+#define F_CPU 14745600UL
+#endif
 
 void delay_ms(unsigned char ms);	//MAX 255ms
 void delay_s(unsigned char s);

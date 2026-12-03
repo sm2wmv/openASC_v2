@@ -5,12 +5,13 @@ Rewrite of SM2WMV's openASC AVR firmware, based on `sm2wmv/openasc` commit
 `sm2wmv/openASC_v2`; the original repository and amplifier-control are reference
 projects and are not modified.
 
-This is an ongoing rewrite, not a hardware-validated release. The bus, serial
+This is a software-tested rewrite candidate awaiting hardware qualification. The bus, serial
 links, display state/rendering, Ethernet service, PTT timing, storage access and
 motherboard application have been replaced, along with antenna/band routing,
-menus, the setup dispatcher and radio/CAT service. The Qt Controller v2 supports
-Qt 5/6; it builds with Qt 6.5 and has socket and UI regression tests. Remaining
-application, input and shutdown paths are under review and rewrite.
+menus, the setup dispatcher and radio/CAT service. Application policy, input
+handling and shutdown now have separate foreground services and integration tests.
+The Qt Controller v2 supports Qt 5/6; it builds with Qt 6.5 and has socket and UI
+regression tests, including DNS lookup and cancellation.
 See [rewrite status](docs/REWRITE_STATUS.md), [wire contract](docs/WMV_PROTOCOL.md),
 [behavior and validation](docs/BEHAVIOR_AND_VALIDATION.md), and
 [requested future features](docs/FUTURE_WORK.md).
@@ -22,7 +23,7 @@ See [rewrite status](docs/REWRITE_STATUS.md), [wire contract](docs/WMV_PROTOCOL.
   outputs, AUX outputs, BCD input, power latch and PS/2 keyboard.
 
 Other firmware and desktop applications are retained as reference, apart from
-`c/openASC_Controller_v2` and two legacy Configurator packet-generation fixes.
+`c/openASC_Controller_v2` and compatibility fixes in the legacy Configurator.
 Only the two MCU targets above are supported by the v2 build; other boards need their own adapter
 before using the new bus implementation.
 
@@ -55,7 +56,7 @@ Install Qt Widgets, Network and Test plus CMake and a C++17 compiler. Select the
 Qt installation with `CMAKE_PREFIX_PATH` if CMake cannot discover it.
 
 ```text
-cmake -S c/openASC_Controller_v2 -B build/controller -DCMAKE_PREFIX_PATH=<Qt installation>
+cmake -S c/openASC_Controller_v2 -B build/controller -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<Qt installation>
 cmake --build build/controller
 ctest --test-dir build/controller --output-on-failure
 ```
@@ -64,3 +65,21 @@ The qmake project is retained. The configurable user-inactivity disconnect is
 preserved: user commands renew the timer, display/status traffic does not.
 A separate hard-coded 15-second packet-idle disconnect was removed because an
 unchanging logo/menu legitimately produces no display frames.
+
+Both connection settings accept a DNS hostname or a numeric IP address. Lookup
+runs asynchronously, and the status area shows lookup, connection, resolved
+address or failure. Disconnect cancels a pending attempt. Lookup plus connection
+is limited to ten seconds; the station protocol and stored settings keys are unchanged.
+
+For a portable Windows x64 package, build in `build/controller-release`, then run:
+
+```text
+python tools/package_controller.py --qt-bin C:/Qt/6.5.0/mingw_64/bin --compiler-bin C:/Qt/Tools/mingw1120_64/bin
+```
+
+Use the Qt and MinGW versions matching the build. The script runs `windeployqt`
+and includes Qt DLLs, the Windows platform plugin, compiler runtime, LED images
+and maps. It creates `build/openASC_Controller_v2_windows_x64/` and a matching ZIP,
+with a source revision and file hashes. It refuses to overwrite an existing
+package. Extract the whole ZIP and run `openASC_Controller_v2.exe`; no separate
+Qt installation is needed. Station INI files are not included.

@@ -13,7 +13,8 @@ typedef struct {
     uint8_t tx_head, tx_count, rx_head, rx_count;
     uint8_t position, preamble, receiving, checksum, rx_age, tx_age;
     uint8_t waiting_ack, retry_due, attempts, transmitting, tx_age_physical;
-    uint8_t acks, nacks, faults;
+    uint32_t replies; /* FIFO bits: 1 = NACK, 0 = ACK, oldest in bit zero. */
+    uint8_t reply_count, faults;
 } serial_link;
 #define SL_FAULT_DELIVERY 1
 #define SL_FAULT_RX_FULL 2

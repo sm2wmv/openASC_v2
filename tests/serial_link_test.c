@@ -37,7 +37,14 @@ int main(void)
     feed(&a,reply,6); CHECK(a.retry_due); CHECK(sl_next_tx(&a,frame)==7);
     sl_tx_complete(&a); sl_tx_complete(&b);
     for (i=0;i<4;++i) feed(&b,frame,7);
-    CHECK(b.rx_count==3 && b.acks==3 && (b.faults & SL_FAULT_RX_FULL));
+    CHECK(b.rx_count==3 && b.reply_count==3 && (b.faults & SL_FAULT_RX_FULL));
+    /* A bad frame followed by a valid one must receive NACK then ACK. */
+    sl_init(&b,bt,3,br,3,15,100,6);
+    frame[2]++; feed(&b,frame,7); frame[2]--; feed(&b,frame,7);
+    CHECK(b.rx_count==1 && b.reply_count==2);
+    CHECK(sl_next_tx(&b,reply)==6 && reply[3]==0xfb); sl_tx_complete(&b);
+    CHECK(sl_next_tx(&b,reply)==6 && reply[3]==0xfa); sl_tx_complete(&b);
+    reply[2]++; feed(&b,reply,6); CHECK(!b.reply_count);
     sl_init(&a,at,3,ar,3,15,100,6);
     sl_rx_byte(&a,0xfe); sl_rx_byte(&a,0xfe); sl_rx_byte(&a,0x80);
     for (i=0;i<10;++i) sl_tick(&a);

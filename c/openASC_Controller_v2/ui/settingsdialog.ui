@@ -62,7 +62,7 @@
                <enum>Qt::LeftToRight</enum>
               </property>
               <property name="text">
-               <string>Address:</string>
+               <string>Hostname or IP:</string>
               </property>
               <property name="alignment">
                <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -70,7 +70,14 @@
              </widget>
             </item>
             <item row="0" column="1">
-             <widget class="QLineEdit" name="lineEditIP"/>
+             <widget class="QLineEdit" name="lineEditIP">
+              <property name="placeholderText">
+               <string>station.example.net or 192.168.1.100</string>
+              </property>
+              <property name="toolTip">
+               <string>Enter a DNS hostname or IP address. Set the port below.</string>
+              </property>
+             </widget>
             </item>
             <item row="1" column="0">
              <widget class="QLabel" name="labelPort">
@@ -166,7 +173,7 @@
                <enum>Qt::LeftToRight</enum>
               </property>
               <property name="text">
-               <string>Address:</string>
+               <string>Hostname or IP:</string>
               </property>
               <property name="alignment">
                <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -187,7 +194,14 @@
              </widget>
             </item>
             <item row="0" column="1">
-             <widget class="QLineEdit" name="lineEditPowerMeterIP"/>
+             <widget class="QLineEdit" name="lineEditPowerMeterIP">
+              <property name="placeholderText">
+               <string>gateway.example.net or 192.168.1.101</string>
+              </property>
+              <property name="toolTip">
+               <string>Enter the power-meter gateway DNS hostname or IP address. Set the port below.</string>
+              </property>
+             </widget>
             </item>
             <item row="1" column="1">
              <widget class="QSpinBox" name="spinBoxPowerMeterPort">

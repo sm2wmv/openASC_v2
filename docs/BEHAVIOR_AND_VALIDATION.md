@@ -24,6 +24,8 @@ bounded recovery paths. Control/status traffic takes priority over display copie
 A display copy is abandoned before SEND if its source framebuffer changes; only
 the newest complete frame is sent, at no more than ten frames per second. No
 second 1 KB framebuffer is allocated. A quiet screen sends no repeated images.
+An existing status packet is sent every five seconds when there is queue space,
+so the SEND timeout can recover a quiet connection whose client disappeared.
 
 Both asymmetric TCP formats remain unchanged: panel-to-client uses a two-byte
 length; client-to-panel uses one byte. Parsers treat FE/FD inside payloads as data,
@@ -35,6 +37,14 @@ The configurable Controller user-inactivity timeout is preserved. Its tests driv
 the actual UI timer handler: user commands restart it; inbound status/display
 traffic does not. Expiration disconnects the socket so another operator can
 connect. The unrelated old 15-second no-received-packet watchdog is removed.
+
+The panel and power-meter gateway settings accept DNS names as well as IP
+addresses. A shared Qt socket wrapper resolves names asynchronously, retains
+address fallback, bounds lookup plus connection to ten seconds, and cancels
+outstanding lookup on Disconnect. Errors remain visible until the next attempt.
+The connected message includes the chosen IP address. Existing INI keys still
+work. The portable Windows package includes Qt 6, its platform plugin and the
+MinGW runtime; CMake also stages the existing LED/map images.
 
 ## PTT sequencing
 
@@ -50,6 +60,33 @@ antenna tail is shorter. Radio-sense input functions remain unimplemented,
 matching the original firmware; wiring/feedback behavior must be specified before
 adding this function.
 
+Remote bus PTT is a separate held source from the physical footswitch. Releasing
+one cannot cancel the other. Five-byte legacy amplifier status packets are
+accepted without inventing an antenna-combination value; extended packets retain
+the antenna match check. Band-conflict and reflected-power protection use the
+actual sequencer lock/release path in integration tests.
+
+## Runtime, input and shutdown
+
+Elapsed application time is processed with bounded arithmetic rather than a loop
+for every missed millisecond. Both boards average 1 ms using timer0 at /64 and
+alternating 230/231 counter ticks. WMV timer2 cadence is unchanged. Buttons require
+four stable 10 ms samples independently; PTT inputs are polled separately.
+Local and remote controls share validated actions, including delayed RX/submenu
+selection and heading limits. Automatic CAT follows band-portion changes even
+when the band itself is unchanged, and waits while transmitting.
+
+Shutdown has its own state machine. It inhibits new transmissions, waits for all
+PTT tails, saves runtime state once, clears routed outputs, waits for ACK/settling,
+announces shutdown and then requests motherboard power-off. A failed bus permits
+power-off after ten seconds following PTT release; that timeout never shortens
+a radio/amplifier release tail. Configuration mode follows the same power-button
+path. Repeated shutdown requests cannot restart the deadlines.
+
+Station snapshots reserve a slot for this panel and remove expired peers. LED
+changes are sent only when their logical state changes. Rotator faults are tracked
+individually so one recovered rotator cannot clear another's error.
+
 ## Configuration, CAT and output routing
 
 Setup writes validate the entire packet before changing state. Legacy packet and
@@ -58,6 +95,9 @@ bytes. Its truncated duplicate submenu packet is accepted only when it exactly
 matches a preceding validated full packet; the Configurator sources also fix
 that packet generation and an uninitialized radio packet byte. Setup ACK follows
 the write, and boot/reset waits for physical UART completion of the ACK.
+The legacy table's used record addresses are validated before use. A corrupt
+table or storage failure blocks further record writes until explicit recovery,
+preventing configuration writes from overwriting unrelated records.
 
 USART interrupts only move bytes through fixed rings. Foreground parsers handle
 setup and Kenwood/Icom CAT data, with overflow/timeout recovery. CAT polling
@@ -85,10 +125,17 @@ wrap/overflow, sequencer overlap/re-key/locks, storage page/bounds failures,
 view ownership, fonts/clipping, failed LCD recovery, menus, submenus, integrated
 output routing, CAT ASCII/BCD, setup framing and legacy write fixtures, UART
 backpressure, W5100 state/stream handling, motherboard relay bounds and PS/2 parity.
+Additional integration tests cover application protections and bus dispatch,
+independent rotator errors, GPIO LED mapping, all keypad byte values, button
+debounce, station-list rebuilding, elapsed-time saturation and shutdown under
+queue pressure/offline conditions.
 
 Qt tests use real localhost sockets and an offscreen actual MainWindow in an
 isolated temporary settings directory. The AVR build uses the actual target
 headers and legacy packed data/enum ABI. No tests program hardware.
+Qt socket/UI tests also cover hostname connection, failed lookup, cancellation,
+superseding a lookup, timeout, settings persistence and reconnect; they use a
+local TCP server and the reserved `.invalid` domain for failed lookups.
 
 Before release, verify mixed old/new devices under simultaneous traffic, scope
 USART/RS485 enable and slot edges, exercise all sequencer timing/polarity profiles,
@@ -101,4 +148,6 @@ Hardware implementation references consulted:
 - [WIZnet W5100 datasheet](https://docs.wiznet.io/assets/files/W5100_DS_V128E-68b8612e5ec92bb4cdf8f53cf6bfb8a9.pdf)
 - [WIZnet W5100 reference driver](https://github.com/Wiznet/ioLibrary_Driver/blob/master/Ethernet/W5100/w5100.c)
 - [Microchip AVR313 PS/2 keyboard application note](https://ww1.microchip.com/downloads/en/appnotes/91056c.pdf)
+- [Microchip ATmega128 datasheet, timer0 clock selection](https://ww1.microchip.com/downloads/en/devicedoc/doc2467.pdf)
+- [Qt asynchronous hostname connection](https://doc.qt.io/qt-6/qabstractsocket.html#connectToHost)
 - [Kenwood TS-590 command reference](https://www.kenwood.com/i/products/info/amateur/pdf/ts590_g_pc_command_en_rev3.pdf)

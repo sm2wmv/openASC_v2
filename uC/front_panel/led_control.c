@@ -1,385 +1,80 @@
-/*! \file front_panel/led_control.c
- *  \brief Front panel LED control functions
- *  \ingroup front_panel_group 
- *  \author Mikael Larsmark, SM2WMV
- *  \date 2010-01-25
- *  \code #include "front_panel/led_control.c" \endcode
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2008 Mikael Larsmark, SM2WMV.
+ * GPIO updates preserve unrelated pins; network status changes only on change.
  */
-//    Copyright (C) 2008  Mikael Larsmark, SM2WMV
-//
-//    This program is free software: you can redistribute it and/or modify
-//    it under the terms of the GNU General Public License as published by
-//    the Free Software Foundation, either version 3 of the License, or
-//    (at your option) any later version.
-//
-//    This program is distributed in the hope that it will be useful,
-//    but WITHOUT ANY WARRANTY; without even the implied warranty of
-//    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//    GNU General Public License for more details.
-//
-//    You should have received a copy of the GNU General Public License
-//    along with this program.  If not, see <http://www.gnu.org/licenses/>.
-
-#include <stdio.h>
 #include <avr/io.h>
-
+#include <stdint.h>
 #include "led_control.h"
 #include "board.h"
 #include "../global.h"
-
-static unsigned char flag_led_status_ptt_changed = 0;
-static unsigned char flag_led_status_changed = 0;
-
-
-static unsigned int led_status;
-static unsigned char led_ptt_status;
-
-/*! \brief Set the band LEDs to the proper band
- *  \param band The band we wish to turn on the LED for */
-void led_set_band(unsigned char band) {
-	if ((band >= BAND_160M) && (band <= BAND_12M))
-		PORTA |= (1<<(7-band+1));
-	else if (band == BAND_10M)
-		PORTJ |= (1<<7);
+static uint16_t led_status;
+static uint8_t led_ptt_status,dirty;
+static void pin(volatile uint8_t *port,uint8_t mask,uint8_t high)
+{ if(high) *port|=mask; else *port&=(uint8_t)~mask; }
+static void indicator(volatile uint8_t *port,uint8_t pin_bit,uint8_t status_bit,enum enum_led_state state)
+{
+    uint16_t before=led_status,mask=1u<<status_bit;
+    pin(port,1u<<pin_bit,state==LED_STATE_ON);
+    if(state==LED_STATE_ON) led_status|=mask; else led_status&=~mask;
+    if(before!=led_status) dirty=1;
 }
-
-/*! \brief  Turn off all band leds */
-void led_set_band_none(void) {
-		PORTJ &= ~(1<<7);
-		PORTA = 0;
+void led_set_band(unsigned char band)
+{
+    uint8_t before_a=PORTA,before_j=PORTJ;
+    if(band>=BAND_160M && band<=BAND_12M) PORTA|=1u<<(8u-band);
+    else if(band==BAND_10M) PORTJ|=1u<<7;
+    if(PORTA!=before_a || PORTJ!=before_j) dirty=1;
 }
-
-/*! \brief  Set the PTT LED
- *  \param state The state of the LED */
-void led_set_ptt(enum enum_led_ptt_state state) {
-	if (state == LED_STATE_PTT_ACTIVE) {
-		//Turn off the red led and turn on the green led
-		PORTC |= (1<<LED_PTT_GREEN_BIT);
-		PORTC &= ~(1<<LED_PTT_RED_BIT);
-    led_ptt_status = LED_PTT_STATUS_ACTIVE;
-	}
-	else if (state == LED_STATE_PTT_INHIBIT) {
-		//Turn off the green led and turn on the red led
-		PORTC |= (1<<LED_PTT_RED_BIT);
-		PORTC &= ~(1<<LED_PTT_GREEN_BIT);
-    led_ptt_status = LED_PTT_STATUS_INHIBIT;
-	}
-	else if (state == LED_STATE_PTT_OK) {
-		//Turn off both
-		PORTC &= ~(1<<LED_PTT_GREEN_BIT);
-		PORTC &= ~(1<<LED_PTT_RED_BIT);
-    led_ptt_status = LED_PTT_STATUS_OK;
-	}
-	
-  flag_led_status_ptt_changed = 1;
+void led_set_band_none(void)
+{
+    if(PORTA || (PORTJ&(1u<<7))) dirty=1;
+    PORTA=0; PORTJ&=~(1u<<7);
 }
-
-/*! \brief  Set the error LED status
- *  \param state The state of the LED */
-void led_set_error(enum enum_led_state state) {
-	if (state == LED_STATE_ON) {
-		PORTH |= (1<<LED_ERROR_BIT);
-    led_status |= (1<<LED_STATUS_ERROR);
-  }
-	else {
-		PORTH &= ~(1<<LED_ERROR_BIT);
-    led_status &= ~(1<<LED_STATUS_ERROR);
-  }
-  
-  flag_led_status_changed = 1;
+void led_set_ptt(enum enum_led_ptt_state state)
+{
+    uint8_t next;
+    switch(state) {
+    case LED_STATE_PTT_ACTIVE: next=LED_PTT_STATUS_ACTIVE; break;
+    case LED_STATE_PTT_INHIBIT: next=LED_PTT_STATUS_INHIBIT; break;
+    case LED_STATE_PTT_OK: next=LED_PTT_STATUS_OK; break;
+    default: return;
+    }
+    pin(&PORTC,1u<<LED_PTT_GREEN_BIT,state==LED_STATE_PTT_ACTIVE);
+    pin(&PORTC,1u<<LED_PTT_RED_BIT,state==LED_STATE_PTT_INHIBIT);
+    if(led_ptt_status!=next) dirty=1;
+    led_ptt_status=next;
 }
-
-/*! \brief  Set the rotating led to active state, indicates if any antenna on the current band is rotating
- *  \param state The state of the LED */
-void led_set_rotation_active(enum enum_led_state state) {
-	if (state == LED_STATE_ON) {
-		PORTC |= (1<<LED_ROTATION_ACTIVE_BIT);
-    led_status |= (1<<LED_STATUS_ROTATING);
-  }
-	else {
-		PORTC &= ~(1<<LED_ROTATION_ACTIVE_BIT);
-    led_status &= ~(1<<LED_STATUS_ROTATING);
-  }
-  
-  flag_led_status_changed = 1;
+void led_set_tx_ant(unsigned char index,enum enum_led_state state)
+{
+    uint8_t i;
+    if(index>4) return;
+    for(i=1;i<=4;++i) if(!index || i==index)
+        indicator(&PORTL,9u-2u*i,LED_STATUS_TX_ANT1+i-1u,state);
 }
-
-/*! \brief  Set the TX Antenna LED status
- *  \param index Which LED we wish to change the status of
- *  \param state The state of the LED */
-void led_set_tx_ant(unsigned char index, enum enum_led_state state) {
-	switch(index) {
-		case 0: if (state == LED_STATE_ON) {
-							PORTL |= (1<<LED_TX_BUTTON1_BIT);
-							PORTL |= (1<<LED_TX_BUTTON2_BIT);
-							PORTL |= (1<<LED_TX_BUTTON3_BIT);
-							PORTL |= (1<<LED_TX_BUTTON4_BIT);
-              
-              led_status |= (1<<LED_STATUS_TX_ANT1) | (1<<LED_STATUS_TX_ANT2) | (1<<LED_STATUS_TX_ANT3) | (1<<LED_STATUS_TX_ANT4);
-						}
-						else {
-							PORTL &= ~(1<<LED_TX_BUTTON1_BIT);
-							PORTL &= ~(1<<LED_TX_BUTTON2_BIT);
-							PORTL &= ~(1<<LED_TX_BUTTON3_BIT);
-							PORTL &= ~(1<<LED_TX_BUTTON4_BIT);
-              
-              led_status &= ~(1<<LED_STATUS_TX_ANT1);
-              led_status &= ~(1<<LED_STATUS_TX_ANT2);
-              led_status &= ~(1<<LED_STATUS_TX_ANT3);
-              led_status &= ~(1<<LED_STATUS_TX_ANT4);
-						}
-						break;
-		case 1: if (state == LED_STATE_ON) {
-							PORTL |= (1<<LED_TX_BUTTON1_BIT);
-              led_status |= (1<<LED_STATUS_TX_ANT1);
-            }
-						else {
-							PORTL &= ~(1<<LED_TX_BUTTON1_BIT);
-              led_status &= ~(1<<LED_STATUS_TX_ANT1);
-            }
-						break;
-		case 2: if (state == LED_STATE_ON) {
-							PORTL |= (1<<LED_TX_BUTTON2_BIT);
-              led_status |= (1<<LED_STATUS_TX_ANT2);
-            }
-						else {
-							PORTL &= ~(1<<LED_TX_BUTTON2_BIT);
-              led_status &= ~(1<<LED_STATUS_TX_ANT2);
-            }
-						break;
-		case 3: if (state == LED_STATE_ON) {
-							PORTL |= (1<<LED_TX_BUTTON3_BIT);
-              led_status |= (1<<LED_STATUS_TX_ANT3);
-            }
-						else {
-							PORTL &= ~(1<<LED_TX_BUTTON3_BIT);
-              led_status &= ~(1<<LED_STATUS_TX_ANT3);
-            }
-						break;
-		case 4: if (state == LED_STATE_ON) {
-							PORTL |= (1<<LED_TX_BUTTON4_BIT);
-              led_status |= (1<<LED_STATUS_TX_ANT4);
-            }
-						else {
-							PORTL &= ~(1<<LED_TX_BUTTON4_BIT);
-              led_status &= ~(1<<LED_STATUS_TX_ANT4);
-            }
-						break;
-		default: break;
-  }
-
-  flag_led_status_changed = 1;
+void led_set_rx_ant(unsigned char index,enum enum_led_state state)
+{
+    uint8_t i;
+    if(index>4) return;
+    for(i=1;i<=4;++i) if(!index || i==index)
+        indicator(i<=2 ? &PORTH : &PORTB,i<=2 ? 2u*i+1u : 2u*i-2u,LED_STATUS_RX_ANT1+i-1u,state);
 }
-
-/*! \brief Set the RX Antenna LED status
- *  \param index Which LED we wish to change the status of
- *  \param state The state of the LED */
-void led_set_rx_ant(unsigned char index, enum enum_led_state state) {
-	switch(index) {
-		case 0: if (state == LED_STATE_ON) {
-							PORTH |= (1<<LED_RX_BUTTON1_BIT);
-							PORTH |= (1<<LED_RX_BUTTON2_BIT);
-							PORTB |= (1<<LED_RX_BUTTON3_BIT);
-							PORTB |= (1<<LED_RX_BUTTON4_BIT);
-              
-              led_status |= (1<<LED_STATUS_RX_ANT1);
-              led_status |= (1<<LED_STATUS_RX_ANT2);
-              led_status |= (1<<LED_STATUS_RX_ANT3);
-              led_status |= (1<<LED_STATUS_RX_ANT4);
-						}
-						else {
-							PORTH &= ~(1<<LED_RX_BUTTON1_BIT);
-							PORTH &= ~(1<<LED_RX_BUTTON2_BIT);
-							PORTB &= ~(1<<LED_RX_BUTTON3_BIT);
-							PORTB &= ~(1<<LED_RX_BUTTON4_BIT);
-
-              led_status &= ~(1<<LED_STATUS_RX_ANT1);
-              led_status &= ~(1<<LED_STATUS_RX_ANT2);
-              led_status &= ~(1<<LED_STATUS_RX_ANT3);
-              led_status &= ~(1<<LED_STATUS_RX_ANT4);
-						}
-						break;
-		case 1: if (state == LED_STATE_ON) {
-							PORTH |= (1<<LED_RX_BUTTON1_BIT);
-              led_status |= (1<<LED_STATUS_RX_ANT1);
-            }
-						else {
-							PORTH &= ~(1<<LED_RX_BUTTON1_BIT);
-              led_status &= ~(1<<LED_STATUS_RX_ANT1);
-            }
-						break;
-		case 2: if (state == LED_STATE_ON) {
-							PORTH |= (1<<LED_RX_BUTTON2_BIT);
-              led_status |= (1<<LED_STATUS_RX_ANT2);
-            }
-						else {
-							PORTH &= ~(1<<LED_RX_BUTTON2_BIT);
-              led_status &= ~(1<<LED_STATUS_RX_ANT2);
-            }
-						break;
-		case 3: if (state == LED_STATE_ON) {
-							PORTB |= (1<<LED_RX_BUTTON3_BIT);
-              led_status |= (1<<LED_STATUS_RX_ANT3);
-            }
-						else {
-							PORTB &= ~(1<<LED_RX_BUTTON3_BIT);
-              led_status &= ~(1<<LED_STATUS_RX_ANT3);
-            }
-						break;
-		case 4: if (state == LED_STATE_ON) {
-							PORTB |= (1<<LED_RX_BUTTON4_BIT);
-              led_status |= (1<<LED_STATUS_RX_ANT4);
-            }
-						else {
-							PORTB &= ~(1<<LED_RX_BUTTON4_BIT);
-              led_status &= ~(1<<LED_STATUS_RX_ANT4);
-            }
-						break;
-		default: 
-      break;
-	}
-
-  flag_led_status_changed = 1;
+void led_set_error(enum enum_led_state s) { indicator(&PORTH,LED_ERROR_BIT,LED_STATUS_ERROR,s); }
+void led_set_rotation_active(enum enum_led_state s) { indicator(&PORTC,LED_ROTATION_ACTIVE_BIT,LED_STATUS_ROTATING,s); }
+void led_set_rotate(enum enum_led_state s) { indicator(&PORTC,LED_ROTATE_BIT,LED_STATUS_ROTATE,s); }
+void led_set_txrx(enum enum_led_state s) { indicator(&PORTC,LED_TXRX_BIT,LED_STATUS_TXRX,s); }
+void led_set_rxant(enum enum_led_state s) { indicator(&PORTD,LED_RXANT_BIT,LED_STATUS_RXANT,s); }
+void led_set_aux(enum enum_led_state s) { indicator(&PORTC,LED_AUX_BIT,LED_STATUS_AUX,s); }
+void led_set_submenu(enum enum_led_state s) { indicator(&PORTD,LED_SUBMENU_BIT,LED_STATUS_SUB,s); }
+void led_set_menu(enum enum_led_state s) { indicator(&PORTK,LED_MENU_BIT,LED_STATUS_MENU,s); }
+void led_set_all(enum enum_led_state s)
+{
+    led_set_rx_ant(0,s); led_set_tx_ant(0,s); led_set_error(s);
+    led_set_rotation_active(s); led_set_rxant(s); led_set_txrx(s);
+    led_set_rotate(s); led_set_aux(s); led_set_submenu(s); led_set_menu(s);
+    led_set_ptt(s==LED_STATE_ON ? LED_STATE_PTT_ACTIVE : LED_STATE_PTT_OK);
+    if(s==LED_STATE_OFF) led_set_band_none();
 }
-
-/*! \brief Set the Rotate LED status
- *  \param state The state of the LED */
-void led_set_rotate(enum enum_led_state state) {
-	if (state == LED_STATE_ON) {
-		PORTC |= (1<<LED_ROTATE_BIT);
-    led_status |= (1<<LED_STATUS_ROTATE);
-  }
-	else {
-		PORTC &= ~(1<<LED_ROTATE_BIT);
-    led_status &= ~(1<<LED_STATUS_ROTATE);
-  }
-  
-  flag_led_status_changed = 1;
-}
-
-/*! \brief Set the TX/RX mode LED status
- *  \param state The state of the LED */
-void led_set_txrx(enum enum_led_state state) {
-	if (state == LED_STATE_ON) {
-		PORTC |= (1<<LED_TXRX_BIT);
-    led_status |= (1<<LED_STATUS_TXRX);
-  }
-	else {
-		PORTC &= ~(1<<LED_TXRX_BIT);
-    led_status &= ~(1<<LED_STATUS_TXRX);
-  }
-  
-  flag_led_status_changed = 1;
-} 
-
-/*! \brief Set the RX antenna LED status
- *  \param state The state of the LED */
-void led_set_rxant(enum enum_led_state state) {
-	if (state == LED_STATE_ON) {
-		PORTD |= (1<<LED_RXANT_BIT);
-    led_status |= (1<<LED_STATUS_RXANT);
-	}
-	else {
-		PORTD &= ~(1<<LED_RXANT_BIT);
-    led_status &= ~(1<<LED_STATUS_RXANT);
-	}
-	
-	flag_led_status_changed = 1;
-}
-
-/*! \brief Set the AUX LED status
- *  \param state The state of the LED */
-void led_set_aux(enum enum_led_state state) {
-	if (state == LED_STATE_ON) {
-		PORTC |= (1<<LED_AUX_BIT);
-    led_status |= (1<<LED_STATUS_AUX);
-  }
-	else {
-		PORTC &= ~(1<<LED_AUX_BIT);
-    led_status &= ~(1<<LED_STATUS_AUX);
-  }
-  
-  flag_led_status_changed = 1;
-}
-
-/*! \brief Set the AUX LED status
- *  \param state The state of the LED */
-void led_set_submenu(enum enum_led_state state) {
-	if (state == LED_STATE_ON) {
-		PORTD |= (1<<LED_SUBMENU_BIT);
-    led_status |= (1<<LED_STATUS_SUB);
-  }
-	else {
-		PORTD &= ~(1<<LED_SUBMENU_BIT);
-    led_status &= ~(1<<LED_STATUS_SUB);
-  }
-  
-  flag_led_status_changed = 1;
-}
-
-/*! \brief Set the menu LED status
- *  \param state The state of the LED */
-void led_set_menu(enum enum_led_state state) {
-	if (state == LED_STATE_ON) {
-		PORTK |= (1<<LED_MENU_BIT);
-    led_status |= (1<<LED_STATUS_MENU);
-  }
-	else {
-		PORTK &= ~(1<<LED_MENU_BIT);
-    led_status &= ~(1<<LED_STATUS_MENU);
-  }
-  
-  flag_led_status_changed = 1;
-}
-
-/*! \brief Set all the LEDs
- *  \param state The state of the LED */
-void led_set_all(enum enum_led_state state) {
-	if (state == LED_STATE_ON) {
-		led_set_rx_ant(0,LED_STATE_ON);
-		led_set_tx_ant(0,LED_STATE_ON);
-		led_set_error(LED_STATE_ON);
-		led_set_ptt(LED_STATE_PTT_ACTIVE);
-		led_set_rxant(LED_STATE_ON);
-		led_set_txrx(LED_STATE_ON);
-		led_set_rotate(LED_STATE_ON);
-		led_set_aux(LED_STATE_ON);
-		led_set_menu(LED_STATE_ON);
-	}
-	else {
-		led_set_rx_ant(0,LED_STATE_OFF);
-		led_set_tx_ant(0,LED_STATE_OFF);
-		led_set_error(LED_STATE_OFF);
-		led_set_ptt(LED_STATE_PTT_OK);
-		led_set_rxant(LED_STATE_OFF);
-		led_set_txrx(LED_STATE_OFF);
-		led_set_rotate(LED_STATE_OFF);
-		led_set_aux(LED_STATE_OFF);
-		led_set_menu(LED_STATE_OFF);
-		led_set_band(BAND_UNDEFINED);
-	}
-	
-	flag_led_status_changed = 1;
-}
-
-unsigned char led_status_changed(void) {
-  if (flag_led_status_changed)
-    return(1);
-  if(flag_led_status_ptt_changed)
-    return(1);
-  
-  return(0);
-}
-
-unsigned int led_get_status(void) {
-  return(led_status);
-}
-
-unsigned char led_get_ptt_status(void) {
-  return(led_ptt_status);
-}
-
-void led_status_clear(void) {
-  flag_led_status_changed = 0;
-  flag_led_status_ptt_changed = 0;
-}
+unsigned char led_status_changed(void) { return dirty; }
+unsigned int led_get_status(void) { return led_status; }
+unsigned char led_get_ptt_status(void) { return led_ptt_status; }
+void led_status_clear(void) { dirty=0; }

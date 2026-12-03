@@ -51,6 +51,8 @@
 #define PTT_ACTIVE_RADIO_SENSE    1
 //! \brief The computer PTT input is active
 #define PTT_ACTIVE_COMPUTER_RTS   2
+/* Bus requests use the footswitch profile but own an independent held bit. */
+#define PTT_ACTIVE_REMOTE         3
 
 
 /* 
@@ -129,6 +131,7 @@ unsigned char sequencer_ptt_active(void);
 unsigned char sequencer_get_radio_sense(void);
 
 void sequencer_lock_all(void);
+void sequencer_remote_ptt(unsigned char pressed);
 struct_ptt* sequencer_get_ptt_ptr(void);
 
 #endif

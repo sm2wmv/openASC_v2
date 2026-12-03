@@ -1,5 +1,6 @@
 #include "motherboard/controller.h"
 #include "motherboard/keyboard.h"
+#include "millisecond_clock.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +10,10 @@ int main(void)
     mb_controller c;
     mb_power_button button={0};
     unsigned value,i;
+    uint8_t fraction=MILLISECOND_CLOCK_INITIAL_FRACTION, compare=MILLISECOND_CLOCK_INITIAL_COMPARE;
+    uint32_t cycles=0;
+    for(i=0;i<1000;++i) { cycles+=compare+1u; compare=millisecond_clock_next(&fraction); }
+    CHECK(cycles==230400);
     for (value=0;value<256;++value) {
         uint8_t data=(uint8_t)value;
         mb_init(&c);

@@ -9,7 +9,6 @@ typedef struct {
     uint16_t counter_screensaver_timeout;
     uint16_t counter_ping_interval;
     uint16_t counter_ms;
-    uint8_t counter_poll_rotary_encoder;
     uint16_t counter_poll_radio;
     uint16_t counter_last_pulse_event;
     uint16_t counter_powermeter_update_bargraph;
@@ -18,4 +17,5 @@ typedef struct {
 } front_runtime_state;
 extern front_runtime_state runtime;
 void front_runtime_poll(void);
+void front_runtime_advance(uint16_t elapsed);
 #endif

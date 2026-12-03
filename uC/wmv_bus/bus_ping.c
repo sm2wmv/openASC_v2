@@ -44,16 +44,21 @@ void bus_ping_new_stamp(unsigned char address, unsigned char type, unsigned char
     }
 }
 void bus_ping_tick(void)
+{ bus_ping_advance(1); }
+void bus_ping_advance(uint16_t ticks)
 {
     uint8_t i, changed = 0;
+    if(!ticks) return;
     OPENASC_ATOMIC {
         for (i = 0; i < DEF_NR_DEVICES; ++i) {
             bus_struct_ping_status *device = &devices[i];
             if (device->flags & (1U << PING_FLAG_DEV_PRESENT)) {
-                if (++device->time_last_ping > BUS_PING_TIMEOUT_LIMIT) {
+                uint16_t remaining=BUS_PING_TIMEOUT_LIMIT+1u-device->time_last_ping;
+                if (ticks>=remaining) {
+                    device->time_last_ping=BUS_PING_TIMEOUT_LIMIT+1u;
                     device->flags &= (uint8_t)~(1U << PING_FLAG_DEV_PRESENT);
                     changed = 1;
-                }
+                } else device->time_last_ping+=ticks;
             }
         }
         if (changed) rebuild_mainboxes();

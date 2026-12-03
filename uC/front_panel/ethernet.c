@@ -16,7 +16,7 @@
 
 static net_engine network;
 static uint8_t io_fault, initialized, startup_step, startup_antenna;
-static uint32_t last_poll;
+static uint32_t last_poll,last_status;
 
 static uint8_t spi_byte(uint8_t value)
 {
@@ -102,9 +102,17 @@ void ethernet_process(void)
         net_hide_display(&network);
     }
     events = net_poll(&network, now);
-    if (events & NET_EVENT_CONNECTED) startup_step = 1;
+    if (events & NET_EVENT_CONNECTED) { startup_step = 1; last_status = now; }
     if (events & NET_EVENT_DISCONNECTED) startup_step = 0;
-    if (network.connected) send_initial_state();
+    if (network.connected) {
+        send_initial_state();
+        /* Existing status packets also probe a quiet connection. This releases
+         * a dead client's socket through SEND_OK timeout even with a static
+         * logo and no working WMV peers; it does not repaint the LCD. */
+        if (!startup_step && net_has_room(&network) && (uint32_t)(now-last_status)>=5000u) {
+            remote_control_send_status(); last_status=now;
+        }
+    }
 }
 unsigned char ethernet_is_active(void) { return initialized && network.connected; }
 unsigned char ethernet_get_chip_enabled(void) { return initialized; }

@@ -8,7 +8,7 @@ uint8_t route_valid(const uint8_t *route, uint8_t length, uint8_t capacity)
         if (!route[pos]) return 0;
         if (route[pos]==0xff) {
             uint8_t i;
-            if (pos==begin || pos+1u>=length || pos-begin>15) return 0;
+            if (pos==begin || pos+1u>=length || pos-begin>15 || route[pos+1u]==255) return 0;
             if (!route[pos+1u]) for(i=begin;i<pos;++i) if(route[i]>12) return 0;
             ++pos; begin=pos+1u;
         }

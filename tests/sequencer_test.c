@@ -48,6 +48,11 @@ int main(void)
     poll(&e,&c,1251); assert(e.outputs==12);
     poll(&e,&c,1300); assert(e.outputs==12);
     poll(&e,&c,1301); assert(!e.outputs);
-    puts("PTT sequencer: independent deadlines, overlapping inputs, rapid re-key, lock/release and clock wrap passed");
+    ptt_engine_input(&e,PTT_ACTIVE_REMOTE,1); poll(&e,&c,1400); assert(e.outputs==15);
+    ptt_engine_input(&e,PTT_ACTIVE_FOOTSWITCH,1); poll(&e,&c,1401);
+    ptt_engine_input(&e,PTT_ACTIVE_REMOTE,0); poll(&e,&c,1402); assert(e.phase==PTT_TRANSMITTING);
+    ptt_engine_input(&e,PTT_ACTIVE_FOOTSWITCH,0); poll(&e,&c,1403); assert(e.phase==PTT_RELEASING);
+    poll(&e,&c,1703); assert(!e.outputs);
+    puts("PTT sequencer: independent deadlines, local/remote overlap, rapid re-key, lock/release and clock wrap passed");
     return 0;
 }

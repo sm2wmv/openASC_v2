@@ -35,6 +35,7 @@ typedef struct {
 
 void bus_ping_init(void);
 void bus_ping_tick(void);
+void bus_ping_advance(uint16_t ticks);
 int8_t bus_ping_device_is_present(uint8_t fm_addr);
 void bus_ping_new_stamp(unsigned char from_addr, unsigned char device_type, unsigned char data_len, unsigned char *data);
 bus_struct_ping_status bus_ping_get_failed_ping(void);
