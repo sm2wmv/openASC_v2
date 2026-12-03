@@ -63,13 +63,18 @@ uint8_t mb_port_a(const mb_controller *c)
 }
 uint8_t mb_bcd(uint8_t port)
 { return (uint8_t)(((port>>2)&3)|((port&3)<<2)); }
+static uint16_t advance_to(uint16_t value, uint16_t elapsed, uint16_t limit)
+{
+    /* Compare before adding: AVR unsigned-int arithmetic is only 16 bits. */
+    return elapsed >= limit-value ? limit : value+elapsed;
+}
 void mb_power_tick(mb_power_button *b, uint8_t level, uint16_t elapsed)
 {
     level=level!=0;
-    if (b->startup<5000) { b->startup+=elapsed; b->candidate=b->stable=level; return; }
+    if (b->startup<5000) { b->startup=advance_to(b->startup,elapsed,5000); b->candidate=b->stable=level; return; }
     if (level!=b->candidate) { b->candidate=level; b->debounce=0; }
     else if (b->debounce<20) {
-        b->debounce=(uint16_t)(b->debounce+elapsed>20 ? 20 : b->debounce+elapsed);
+        b->debounce=(uint8_t)advance_to(b->debounce,elapsed,20);
         if (b->debounce==20 && b->stable!=level) {
             b->stable=level;
             if (level) b->pressed=1;
@@ -77,7 +82,7 @@ void mb_power_tick(mb_power_button *b, uint8_t level, uint16_t elapsed)
         }
     }
     if (b->waiting) {
-        b->delay+=elapsed;
+        b->delay=advance_to(b->delay,elapsed,1000);
         if (b->delay>=1000) { b->pending=1; b->waiting=0; }
     }
 }

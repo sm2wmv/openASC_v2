@@ -30,19 +30,18 @@ WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
 | Image | Original flash | Current flash | Original static RAM | Current static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 66,746 | 5,814 | 5,176 |
-| Motherboard | 7,496 | 5,826 | 1,926 | 1,863 |
+| Front panel | 73,416 | 66,668 | 5,814 | 5,176 |
+| Motherboard | 7,496 | 5,820 | 1,926 | 1,858 |
 
-Front-panel static RAM is reduced by 638 bytes and flash by 6,670 bytes. The
+Front-panel static RAM is reduced by 638 bytes and flash by 6,748 bytes. The
 linked image no longer contains malloc/free; fixed UART rings replace the old
 radio/configurator allocation. RAM values exclude the stack, so the current RAM
 total is not a guarantee of stack headroom. Both AVR builds now treat warnings
 as errors. The Qt build retains some Qt 5 API deprecation warnings under Qt 6.
 
-The legacy bootloader entry expression is retained. AVR disassembly shows its
-function pointer truncates to word address 0xfe00 with EIND=0; the installed
-bootloader image and intended entry address must be verified before that feature
-can be qualified. No bootloader image was found in the repository. Local
+The boards are programmed via ISP. The unsupported legacy setup bootloader
+command now returns NACK instead of using the old truncated function-pointer
+jump. Normal reset still waits for the physical completion of its ACK. Local
 motherboard TX/RX combination commands remain unsupported as in the original;
 external driver units provide that function.
 

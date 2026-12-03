@@ -42,16 +42,6 @@ void forceHardReset(void) {
   while(1); // wait for watchdog to reset processor 
 }
 
-void main_enter_bootloader(void)
-{
-    cli();
-    wdt_disable();
-    UCSR0B=UCSR1B=UCSR2B=UCSR3B=0;
-    /* Retain the legacy entry expression until the installed bootloader image
-     * is verified. AVR function pointers truncate it to 0xfe00 words (EIND=0). */
-    ((void (*)(void))0x1fe00)();
-}
-
 static void prepare_settings(void)
 {
     if(!(PIND&(1u<<5))) { PORTC|=1u<<7; computer_interface_activate_setup(); }
@@ -96,7 +86,7 @@ static void poll_inputs(void)
             main_flags&=~((1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE));
         }
         if(main_flags&(1u<<FLAG_PROCESS_SUBMENU_CHANGE)) {
-            sub_menu_send_data_to_bus(status.sub_menu_antenna_index,sub_menu_get_current_pos(status.sub_menu_antenna_index));
+            sub_menu_activate_all();
             main_flags&=~((1u<<FLAG_CHANGE_SUBMENU)|(1u<<FLAG_PROCESS_SUBMENU_CHANGE));
         }
     }

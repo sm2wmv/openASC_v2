@@ -11,6 +11,7 @@ struct_status status;
 struct_runtime_settings runtime_settings;
 uint8_t OCR1CH, OCR1CL;
 static uint8_t meter, ready=1, fail_frame, submenu;
+static uint16_t rx_slots=1;
 static unsigned menus, writes, frames, clocks, recoveries;
 static char antenna[ANTENNA_TEXT_SIZE]; /* Deliberately not NUL terminated. */
 unsigned char powermeter_bar_percent(unsigned int power, unsigned char reflected) { (void)power; (void)reflected; return 100; }
@@ -26,7 +27,10 @@ char *antenna_ctrl_get_antenna_text(unsigned char index) { assert(index<4); retu
 unsigned char antenna_ctrl_get_flags(unsigned char index) { assert(index<4); return (1u<<ANTENNA_IN_USE_FLAG); }
 unsigned int antenna_ctrl_get_direction(unsigned char index) { assert(index<4); return 65535; }
 unsigned char antenna_ctrl_get_rx_antenna_count(void) { return 1; }
-char *antenna_ctrl_get_rx_antenna_name(unsigned char index) { assert(index==0); return "WWWWWWWWWWWWW"; }
+unsigned char antenna_ctrl_rx_exists(unsigned char selection)
+{ return selection && selection<=12 && (rx_slots&(1u<<(selection-1u)))!=0; }
+char *antenna_ctrl_get_rx_antenna_name(unsigned char index)
+{ assert(index==0 || index==11); return index==11 ? "LastRX" : "WWWWWWWWWWWWW"; }
 unsigned char menu_curr_pos(void) { return 0; }
 void menu_show(unsigned char pos) { assert(pos==0); ++menus; glcd_set_byte(0,0,(uint8_t)menus); glcd_update_all(); }
 void ds1307_read(void) { ++clocks; }
@@ -44,6 +48,12 @@ static void check(unsigned expected)
     display_handler_tick();
     assert(display_handler_get_view()==expected);
 }
+static unsigned char rx_label_visible(void)
+{
+    unsigned x;
+    for(x=0;x<128;++x) if(glcd_framebuffer()[7*128+x]&0xfcu) return 1;
+    return 0;
+}
 int main(void)
 {
     unsigned n;
@@ -52,6 +62,15 @@ int main(void)
     check(UI_VIEW_LOGO);
     status.selected_band=1; status.selected_ant=15;
     check(UI_VIEW_ANTENNAS);
+    /* A sole antenna in slot 12 must be shown; an empty slot must stay blank. */
+    rx_slots=1u<<11; status.selected_rx_antenna=12;
+    status.function_status=1u<<FUNC_STATUS_RXANT;
+    display_handler_repaint(); check(UI_VIEW_ANTENNAS); assert(rx_label_visible());
+    status.selected_rx_antenna=1;
+    display_handler_repaint(); check(UI_VIEW_ANTENNAS); assert(!rx_label_visible());
+    status.selected_rx_antenna=13;
+    display_handler_repaint(); check(UI_VIEW_ANTENNAS); assert(!rx_label_visible());
+    status.selected_rx_antenna=0; rx_slots=1;
     status.function_status=(1u<<FUNC_STATUS_MENU_ACTIVE);
     check(UI_VIEW_MENU); assert(menus==1);
     meter=1;

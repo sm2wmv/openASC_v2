@@ -6,9 +6,8 @@
 typedef struct { uint16_t outputs; uint8_t types[MB_OUTPUT_COUNT], aux, power; } mb_controller;
 typedef enum { MB_IGNORED, MB_APPLIED, MB_INVALID, MB_READ_BCD, MB_FORWARD_PC } mb_result;
 typedef struct {
-    uint32_t startup, delay;
-    uint16_t debounce;
-    uint8_t candidate, stable, pressed, waiting, pending;
+    uint16_t startup, delay;
+    uint8_t debounce, candidate, stable, pressed, waiting, pending;
 } mb_power_button;
 void mb_init(mb_controller *controller);
 mb_result mb_command(mb_controller *controller, uint8_t command, uint8_t length, const uint8_t *data);

@@ -13,6 +13,8 @@ remains accepted for configurator compatibility.
 Drawing is clipped and a full frame is committed once. LCD busy waits have a
 fixed limit; failure retains the repaint request and retries recovery once per
 second. The host test renders the actual legacy bitmap to `build/tests/screensaver.pbm`.
+RX labels use the selected slot's validity, so a configured antenna in slot 12
+is shown even when earlier slots are empty.
 
 ## Ethernet and Controller
 
@@ -84,8 +86,14 @@ for every missed millisecond. Both boards average 1 ms using timer0 at /64 and
 alternating 230/231 counter ticks. WMV timer2 cadence is unchanged. Buttons require
 four stable 10 ms samples independently; PTT inputs are polled separately.
 Local and remote controls share validated actions, including delayed RX/submenu
-selection and heading limits. Automatic CAT follows band-portion changes even
+selection and heading limits. Deferred submenu commits apply every antenna's
+selected position, so changing focus during the knob delay cannot lose a pending
+selection. Unchanged routes do not generate redundant relay commands.
+Automatic CAT follows band-portion changes even
 when the band itself is unchanged, and waits while transmitting.
+Motherboard power-button timers saturate at their startup, debounce and release
+limits; large elapsed-time samples cannot wrap their AVR arithmetic. Narrower
+counters reduce static RAM without changing the power-button behavior.
 
 Shutdown has its own state machine. It inhibits new transmissions, waits for all
 PTT tails, saves runtime state once, clears routed outputs, waits for ACK/settling,
@@ -105,7 +113,10 @@ EEPROM layouts are retained, including the old Configurator's spare radio/RX-sav
 bytes. Its truncated duplicate submenu packet is accepted only when it exactly
 matches a preceding validated full packet; the Configurator sources also fix
 that packet generation and an uninitialized radio packet byte. Setup ACK follows
-the write, and boot/reset waits for physical UART completion of the ACK.
+the write, and reset waits for physical UART completion of the ACK. The boards
+use ISP programming: the unsupported legacy bootloader command returns the
+existing NACK response and leaves configuration available. It cannot jump to
+an unverified address in flash.
 The legacy table's used record addresses are validated before use. A corrupt
 table or storage failure blocks further record writes until explicit recovery,
 preventing configuration writes from overwriting unrelated records.
