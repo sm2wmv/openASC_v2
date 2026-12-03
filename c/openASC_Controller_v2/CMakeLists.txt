@@ -17,6 +17,13 @@ add_library(controller_ui STATIC
     src/wmvbusclient.cpp src/wmvbusclient.h)
 target_include_directories(controller_ui PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/controller_ui_autogen/include")
 target_link_libraries(controller_ui PUBLIC Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network)
+# These sources include the main-window form, directly or through generic.h.
+# On the MinGW/Ninja toolchain, AUTOUIC's changed header can otherwise be noticed
+# only on the next build, leaving an older inlined setupUi in the executable.
+set_property(SOURCE src/mainwindowimpl.cpp src/generic.cpp src/rotatordialog.cpp
+    src/settingsdialog.cpp src/main.cpp tests/ui_test.cpp APPEND PROPERTY
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ui/mainwindow.ui")
+
 enable_testing()
 add_executable(tcp_tests tests/tcp_test.cpp src/tcpclass.cpp src/tcpclass.h src/wmvbusclient.cpp src/hostsocket.cpp src/hostsocket.h)
 target_include_directories(tcp_tests PRIVATE src)

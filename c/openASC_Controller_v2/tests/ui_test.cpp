@@ -105,6 +105,9 @@ private slots:
             settings.setValue("Settings/BoxCName", "3");
         }
         MainWindowImpl window;
+        // Settle the hidden dialog's initial Qt layout before recording it.
+        const QPixmap initialRotator = window.rotatorWindow->grab();
+        QVERIFY(!initialRotator.isNull());
         const QSize rotatorSize = window.rotatorWindow->size();
         QCOMPARE(rotatorSize, QSize(800, 600));
         QMap<QWidget*, QRect> rotatorControls;
@@ -143,6 +146,16 @@ private slots:
         while (window.TCPComm->rxQueueSize()) window.timerPollRXQueueUpdate();
         QCOMPARE(window.frameRXAntennas->findChildren<QPushButton*>().size(), antennas);
         QTest::qWait(50);
+        // A render completes deferred Qt layout/polish before geometry checks.
+        const QPixmap layoutPreview = window.grab();
+        if (qEnvironmentVariableIsSet("OPENASC_TEST_SCREENSHOTS")) {
+            QVERIFY(layoutPreview.save(QCoreApplication::applicationDirPath()+QString("/layout-rx-%1.png").arg(antennas)));
+            qInfo() << "Frames" << window.frameMisc->geometry() << window.frameTXRXAntButtons->geometry()
+                    << window.frameMenu->geometry() << window.frameRadioInfo->geometry();
+            for (auto *button : {window.pushButtonRotate, window.pushButtonTXRXMode, window.pushButtonRXAntEnable,
+                                 window.pushButtonSub, window.pushButtonTX1, window.pushButtonRX1})
+                qInfo() << button->objectName() << button->geometry();
+        }
         QCOMPARE(window.size(), QSize(566, 600));
         QCOMPARE(window.rotatorWindow->size(), rotatorSize);
         for (auto it=rotatorControls.cbegin(); it!=rotatorControls.cend(); ++it)
@@ -153,12 +166,14 @@ private slots:
         QCOMPARE(window.labelBoxABand->text(), QStringLiteral("40m"));
         QCOMPARE(window.labelBoxBBand->text(), QStringLiteral("20m"));
         QCOMPARE(window.labelBoxCBand->text(), QStringLiteral("10m"));
-        for (auto *button : {window.pushButtonTX1, window.pushButtonTX2, window.pushButtonTX3, window.pushButtonTX4}) {
-            QVERIFY(button->height() >= 120);
-            QVERIFY(button->height() >= 3*window.pushButtonRotate->height());
-        }
+        // Match the supplied original layout: 70-pixel utility buttons and
+        // equal 90-pixel TX/RX rows, rather than giving the TX row extra height.
+        for (auto *button : {window.pushButtonRotate, window.pushButtonTXRXMode, window.pushButtonRXAntEnable, window.pushButtonSub})
+            QCOMPARE(button->height(), 70);
+        for (auto *button : {window.pushButtonTX1, window.pushButtonTX2, window.pushButtonTX3, window.pushButtonTX4})
+            QCOMPARE(button->height(), 90);
         for (auto *button : {window.pushButtonRX1, window.pushButtonRX2, window.pushButtonRX3, window.pushButtonRX4})
-            QVERIFY(button->height() >= 90);
+            QCOMPARE(button->height(), 90);
         for (auto *button : window.centralWidget()->findChildren<QPushButton*>()) {
             if (!button->isVisible()) continue;
             QVERIFY2(button->visibleRegion().contains(button->rect()), qPrintable(button->text()));
@@ -191,8 +206,6 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(!window.findChild<QStatusBar*>());
         window.TCPComm->connectionStatusChanged(connection);
-        if (qEnvironmentVariableIsSet("OPENASC_TEST_SCREENSHOTS"))
-            QVERIFY(window.grab().save(QCoreApplication::applicationDirPath()+QString("/layout-rx-%1.png").arg(antennas)));
         window.actionDisconnectTriggered();
     }
     void inactivityAndReconnect() {
