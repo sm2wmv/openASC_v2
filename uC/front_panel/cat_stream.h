@@ -15,6 +15,8 @@ uint8_t cat_stream_tx_frequency(const cat_stream *stream,uint16_t *frequency);
 /* Valid frequency replies only. Units remain kHz (legacy 16-bit ABI).
  * Legacy Kenwood IF and Icom CI-V 00/03; FTDX101, K3 and TS-590
  * select the transmit VFO and apply XIT before conversion to kHz.
- * New profiles publish only after the required TX state is known. */
+ * Icom TX uses the radio's explicit 1C 03 frequency, without synthesising
+ * XIT or substituting an RX-only 00/03 message. New profiles publish only
+ * after the required TX state is known. */
 uint8_t cat_stream_byte(cat_stream *stream,uint8_t byte,uint32_t now,uint16_t *frequency);
 #endif

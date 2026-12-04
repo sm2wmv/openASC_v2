@@ -13,6 +13,7 @@ uint8_t PORTJ, PORTG, PORTE;
 static uint8_t meter_address;
 static unsigned redraws, views, ptt_updates,critical_updates;
 static const char *incoming;
+static unsigned incoming_size,last_poll_size;
 static uint8_t receive_loss;
 static char last_poll[20];
 static unsigned polls;
@@ -25,12 +26,17 @@ void usart_set_cat_mode(uint8_t enabled,uint8_t model) { (void)enabled; (void)mo
 void usart1_init(unsigned int baud,unsigned char stop) { (void)baud; (void)stop; }
 void usart3_init(unsigned int baud,unsigned char stop) { (void)baud; (void)stop; }
 uint8_t usart_receive(uint8_t *byte) {
-    if(receive_loss) { receive_loss=0; incoming=0; return 2; }
+    if(receive_loss) { receive_loss=0; incoming=0; incoming_size=0; return 2; }
+    if(incoming_size) {
+        *byte=(uint8_t)*incoming++;
+        if(!--incoming_size) incoming=0;
+        return 1;
+    }
     if(!incoming || !*incoming) return 0;
     *byte=(uint8_t)*incoming++; return 1;
 }
 uint8_t usart3_poll(const uint8_t *bytes,uint8_t n) {
-    assert(n<sizeof last_poll); memcpy(last_poll,bytes,n); last_poll[n]=0; ++polls; return 1;
+    assert(n<sizeof last_poll); memcpy(last_poll,bytes,n); last_poll[n]=0; last_poll_size=n; ++polls; return 1;
 }
 unsigned char internal_comm_add_tx_message(unsigned char c,unsigned char n,char *data)
 { (void)c; (void)n; (void)data; return 1; }
@@ -63,7 +69,7 @@ int main(void)
     radio_tx_deactive(); radio_amp_ptt_deactive(); assert(!radio_get_ptt_status());
     assert(redraws && ptt_updates && critical_updates==1);
     assert(radio_freq_to_band(1800)==1 && radio_freq_to_band(2000)==1 && !radio_freq_to_band(2001));
-    for(model=RADIO_MODEL_FTDX101;model<=RADIO_MODEL_MAX;++model) {
+    for(model=RADIO_MODEL_FTDX101;model<=RADIO_MODEL_TS590;++model) {
         settings->radio_model=(uint8_t)model; settings->cat_enabled=1; settings->interface_type=RADIO_INTERFACE_CAT_POLL;
         settings->baudrate=RADIO_SERIAL_BAUDRATE_9600; settings->stopbits=1;
         radio_interface_init(); assert(!radio_get_current_freq());
@@ -85,6 +91,43 @@ int main(void)
         assert(!radio_get_current_freq()); /* Receive loss must invalidate cached frequencies and offsets. */
         settings->interface_type=RADIO_INTERFACE_CAT_POLL;
         radio_tx_active(); assert(radio_poll_status() && !polls); radio_tx_deactive();
+    }
+    settings->radio_model=RADIO_MODEL_ICOM_TX; settings->civ_addr=0x94;
+    radio_interface_init(); assert(!radio_poll_status() && last_poll_size==7);
+    assert(!memcmp(last_poll,(uint8_t[]){0xfe,0xfe,0x94,0xe1,0x1c,3,0xfd},7));
+    incoming=(const char*)(uint8_t[]){0xfe,0xfe,0xe1,0x94,0x1c,3,0x99,0x99,0x89,1,0,0xfd}; incoming_size=12;
+    radio_process_tasks(); assert(radio_get_current_freq()==1899 && radio_get_current_band()==1);
+    incoming=(const char*)(uint8_t[]){0xfe,0xfe,0xe0,0x94,3,0,0,7,0,0,0xfd}; incoming_size=11;
+    radio_process_tasks(); assert(radio_get_current_freq()==1899); /* RX VFO cannot replace TX. */
+    polls=0; settings->interface_type=RADIO_INTERFACE_CAT_MON;
+    assert(radio_poll_status() && !polls);
+    incoming=(const char*)(uint8_t[]){0xfe,0xfe,0,0x94,0x1c,3,0,0,0x90,1,0,0xfd}; incoming_size=12;
+    radio_process_tasks(); assert(radio_get_current_freq()==1900 && radio_get_band_portion()==BAND_HIGH);
+    incoming=(const char*)(uint8_t[]){0xfe,0xfe,0xe1,0x94,0xfa,0xfd}; incoming_size=6;
+    radio_process_tasks(); assert(!radio_get_current_freq() && !radio_get_current_band());
+    incoming=(const char*)(uint8_t[]){0xfe,0xfe,0,0x94,0x1c,3,0,0,0x90,1,0,0xfd}; incoming_size=12;
+    radio_process_tasks(); receive_loss=1; radio_process_tasks(); assert(!radio_get_current_freq());
+    settings->interface_type=RADIO_INTERFACE_CAT_POLL;
+    settings->radio_model=RADIO_MODEL_ICOM; settings->civ_addr=0x98;
+    radio_interface_init(); assert(!radio_poll_status() && last_poll_size==6);
+    assert(!memcmp(last_poll,(uint8_t[]){0xfe,0xfe,0x98,0xe1,3,0xfd},6));
+    incoming=(const char*)(uint8_t[]){0xfe,0xfe,0xe1,0x98,3,0,0,0x80,1,0,0xfd}; incoming_size=11;
+    radio_process_tasks(); assert(radio_get_current_freq()==1800);
+    /* Existing Yaesu IDs must stay readable, but currently have no poll/parser.
+     * Configurator labels them unavailable instead of claiming support. */
+    for(model=RADIO_MODEL_FT1000;model<=RADIO_MODEL_FT2000;++model) {
+        settings->radio_model=model; radio_interface_init(); polls=0;
+        assert(radio_poll_status() && !polls);
+        incoming="IF00014175000;"; radio_process_tasks(); assert(!radio_get_current_freq());
+    }
+    for(model=RADIO_MODEL_FTDX101;model<=RADIO_MODEL_MAX;++model) {
+        unsigned mode;
+        settings->radio_model=model;
+        for(mode=RADIO_INTERFACE_MANUAL;mode<=RADIO_INTERFACE_BCD;mode+=RADIO_INTERFACE_BCD) {
+            settings->interface_type=mode; radio_interface_init(); radio_set_current_band(1);
+            radio_process_tasks(); assert(radio_get_current_band()==1);
+            receive_loss=1; radio_process_tasks(); assert(radio_get_current_band()==1);
+        }
     }
     puts("Radio interface: PTT/meter source changes, power view release, GPIO and frequency bounds passed");
     return 0;

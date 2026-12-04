@@ -8,6 +8,7 @@
 #include "serialports.h"
 #include "generic.h"
 #include "../../../uC/config_readback.h"
+#include "../../../uC/front_panel/radio_interface.h"
 #include <cstring>
 
 static QByteArray frame(int command,const QByteArray &payload={}) {
@@ -120,8 +121,9 @@ class ConfiguratorTest : public QObject {
 private slots:
     void catProfilesRoundTrip() {
         QTemporaryDir directory; MainWindowImpl window; QString error;
-        for(int model=6;model<=8;++model) {
+        for(int model=0;model<=RADIO_MODEL_MAX;++model) {
             ConfigDocument d; d.radioInterface.setRadioType(model); d.radioInterface.setRadioMode(1);
+            d.radioInterface.setCIVAddress(0x94); d.radioInterface.setCATEnable(true);
             QVERIFY2(d.validate(error),qPrintable(error));
             window.applyDocument(d); QCOMPARE(window.comboBoxRadioType->currentIndex(),model);
             QVERIFY(!window.comboBoxRadioType->currentText().isEmpty());
@@ -129,13 +131,36 @@ private slots:
             d.save(ini); ini.sync(); ConfigDocument loaded;
             QVERIFY2(loaded.load(ini,error),qPrintable(error));
             QCOMPARE(loaded.radioInterface.getRadioType(),quint8(model));
+            QCOMPARE(loaded.radioInterface.getCIVAddress(),quint8(0x94));
             QCOMPARE(messages(loaded),messages(d));
             exportFrames(QString("radio-%1").arg(model),messages(d));
             auto records=fixture(); records[CONFIG_RECORD_RADIO<<8][2]=char(model);
             ConfigDocument read; QVERIFY2(ConfigDocument::decode(records,read,error),qPrintable(error));
             QCOMPARE(read.radioInterface.getRadioType(),quint8(model));
         }
-        ConfigDocument bad; bad.radioInterface.setRadioType(9); QVERIFY(!bad.validate(error));
+        QCOMPARE(window.comboBoxRadioType->itemText(RADIO_MODEL_FTDX101),QString("FTDX101D / FTDX101MP"));
+        QCOMPARE(window.comboBoxRadioType->itemText(RADIO_MODEL_ELECRAFT_K3),QString("Elecraft K3"));
+        QCOMPARE(window.comboBoxRadioType->itemText(RADIO_MODEL_TS590),QString("Kenwood TS-590S / TS-590SG"));
+        QVERIFY(window.comboBoxRadioType->itemText(RADIO_MODEL_ICOM_TX).contains("Icom CI-V TX"));
+        QCOMPARE(window.spinBoxCIVAddress->value(),0x94);
+        QCOMPARE(window.spinBoxCIVAddress->displayIntegerBase(),16);
+        QCOMPARE(window.spinBoxCIVAddress->prefix(),QString("0x"));
+        window.comboBoxRadioType->setCurrentIndex(RADIO_MODEL_ICOM);
+        window.comboBoxRadioType->setCurrentIndex(RADIO_MODEL_ICOM_TX);
+        window.spinBoxCIVAddress->setValue(0x98);
+        QCOMPARE(window.radioInterface.getRadioType(),quint8(RADIO_MODEL_ICOM_TX));
+        QCOMPARE(window.radioInterface.getCIVAddress(),quint8(0x98));
+        const auto path=directory.filePath("icom-gui.ini");
+        QVERIFY2(window.saveToFile(path,error),qPrintable(error));
+        MainWindowImpl reopened; QVERIFY2(reopened.loadFromFile(path,error),qPrintable(error));
+        QCOMPARE(reopened.comboBoxRadioType->currentIndex(),RADIO_MODEL_ICOM_TX);
+        QCOMPARE(reopened.spinBoxCIVAddress->value(),0x98);
+        QCOMPARE(messages(reopened),messages(window));
+        exportFrames("radio-icom-gui",messages(reopened));
+        window.show();
+        QDir().mkpath(QStringLiteral(OPENASC_ROOT "/build/configurator-cat/screenshots"));
+        QVERIFY(window.grab().save(QStringLiteral(OPENASC_ROOT "/build/configurator-cat/screenshots/icom.png")));
+        ConfigDocument bad; bad.radioInterface.setRadioType(RADIO_MODEL_MAX+1); QVERIFY(!bad.validate(error));
     }
     void routesAndDefaults() {
         QCOMPARE(config_read_crc(reinterpret_cast<const uint8_t*>("123456789"),9),uint16_t(0x29b1));

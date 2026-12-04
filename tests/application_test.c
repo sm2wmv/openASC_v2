@@ -207,6 +207,7 @@ int main(void)
     radio_model=RADIO_MODEL_FTDX101; application_load_settings(); assert(!setup);
     radio_model=RADIO_MODEL_ELECRAFT_K3; application_load_settings(); assert(!setup);
     radio_model=RADIO_MODEL_TS590; application_load_settings(); assert(!setup);
+    radio_model=RADIO_MODEL_ICOM_TX; application_load_settings(); assert(!setup);
     radio_model=RADIO_MODEL_MAX+1u; application_load_settings(); assert(setup);
     config.ptt_input=(1u<<PTT_INPUT_FOOTSWITCH)|(1u<<PTT_INPUT_COMPUTER_RTS);
     sequencer_load_eeprom(); status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;

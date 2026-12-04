@@ -19,7 +19,8 @@ See [rewrite status](docs/REWRITE_STATUS.md), [wire contract](docs/WMV_PROTOCOL.
 [behavior and validation](docs/BEHAVIOR_AND_VALIDATION.md), and
 [requested future features](docs/FUTURE_WORK.md).
 See [radio CAT and TX-frequency support](docs/RADIO_CAT.md) for FTDX101D/MP,
-Elecraft K3 and Kenwood TS-590S/SG profiles and logger-isolated polling.
+Elecraft K3, Kenwood TS-590S/SG and Icom CI-V TX profiles, logger-isolated
+polling, and the status of the older radio choices.
 
 ## Targets
 
