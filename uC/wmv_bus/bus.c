@@ -72,7 +72,7 @@ uint8_t bus_tx_available(void)
 uint8_t bus_tx_idle(void)
 {
     uint8_t idle;
-    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { idle=!bus_instance.tx_count && !bus_instance.transmitting; }
+    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { idle=!bus_instance.tx_count && !bus_instance.transmitting && !bus_instance.reply_count; }
     return idle;
 }
 static uint8_t make_message(BUS_MESSAGE *m, uint8_t from, uint8_t to,

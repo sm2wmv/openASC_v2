@@ -68,3 +68,9 @@ unsigned char internal_comm_is_tx_queue_full(void)
     OPENASC_ATOMIC { full = link.tx_count == link.tx_capacity; }
     return full;
 }
+unsigned char internal_comm_tx_idle(void)
+{
+    uint8_t idle;
+    OPENASC_ATOMIC { idle=!link.tx_count && !link.transmitting && !link.reply_count && !wire_length; }
+    return idle;
+}

@@ -16,8 +16,8 @@ Compiler checks have been run, but no new distribution package has been created.
   The state table filters contact bounce and resynchronizes after ambiguous
   transitions. Up to
   32 completed steps are buffered; further steps are dropped until space is free.
-  The direction buffer uses four bytes. Including the additional rotator fixes,
-  the front-panel changes add 28 bytes of static RAM over the previous 2.0.0 build.
+  The direction buffer uses four bytes. Including the subsequent routing and
+  startup recovery fixes, static RAM is 120 bytes above the previous 2.0.0 build.
 - Releasing PTT exits the transient power-meter view even if its source was
   changed during transmission. Band/source changes clear old meter samples and
   scale, so readings from the previous source are not used on the new selection.
@@ -99,12 +99,22 @@ Sequencer tests check 256 profiles, enabled-output combinations, minimum step ga
 and clock wrap under irregular polling. The ten changed control/transport modules
 also pass host GCC analysis without diagnostics.
 
+Startup recovery now clears only this panel's outputs and TX/RX state on each
+discovered/used receiver, then waits for both links and settling before new routes.
+It uses existing commands and sends no extra cleanup for repeated PINGs or normal
+PTT cycles. Controlled restart waits for held sources, sequencer tails, critical
+delivery and physical UART completion. Configurator restart preserves freshly
+written settings. A failed restart can still be changed into power-off with the
+power button. These behaviors have integrated retained-output, other-radio-TX,
+lost-ACK, held-input, clock-wrap and UART register tests.
+
 For hardware qualification, scope both link traffic and radio/amplifier/TX-active
 outputs during band and antenna changes, including delayed replies and rapid
-selection changes. Cold-start the affected output boards: resetting only the panel
-does not establish the state retained by external relays. Automatic warm-restart
-reconciliation remains a firmware follow-up; this development review is not a
-release or hardware qualification claim.
+selection changes. Test controlled restart while updated output boards remain
+powered, and verify that another radio's outputs are retained. The complete TX/RX
+cleanup requires the rewritten driver firmware. Unexpected panel resets during
+TX remain deferred: its TX ACTIVE signal supplies the driver interlock. This
+development review is not a release or hardware qualification claim.
 
 The front-panel image can be tested with the old motherboard firmware. Update
 the motherboard as well to test the PS/2 recovery changes. Program via ISP,
@@ -128,7 +138,7 @@ retaining the existing hardware fuse settings and station EEPROM settings.
 
 | Image | MCU | Flash bytes | Static RAM bytes |
 | --- | --- | ---: | ---: |
-| Front panel | ATmega2560 | 70,512 | 5,204 |
+| Front panel | ATmega2560 | 71,650 | 5,296 |
 | Motherboard | ATmega128 | 6,468 | 1,865 |
 | Driver unit v2 | ATmega128 | 9,610 | 911 |
 

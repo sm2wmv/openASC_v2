@@ -37,7 +37,8 @@ extern unsigned int main_flags;
 static uint8_t online;
 static uint32_t online_at;
 void main_set_device_online(unsigned char value) { online=value!=0; }
-void forceHardReset(void) { 
+void forceHardReset(void) { restart_request(); }
+void main_restart_now(void) {
   cli(); // disable interrupts 
   wdt_enable(WDTO_15MS); // enable watchdog 
   while(1); // wait for watchdog to reset processor 
@@ -69,7 +70,6 @@ static void poll_inputs(void)
 {
     int movement;
     if(main_flags&(1u<<FLAG_POLL_BUTTONS)) { main_flags&=~(1u<<FLAG_POLL_BUTTONS); event_poll_buttons(); }
-    if(main_flags&(1u<<FLAG_POLL_EXT_DEVICES)) { main_flags&=~(1u<<FLAG_POLL_EXT_DEVICES); event_poll_ext_device(); }
     movement=rotary_encoder_poll();
     if(movement>0) event_pulse_sensor_up(); else if(movement<0) event_pulse_sensor_down();
     if(main_flags&(1u<<FLAG_BLINK_BAND_LED)) {
@@ -147,17 +147,22 @@ int main(void)
         display_handler_new_view(DISPLAY_HANDLER_VIEW_OPENASC_LOGO);
         led_set_all(LED_STATE_ON); delay_ms(250); led_set_all(LED_STATE_OFF);
         ethernet_init(); menu_init(); set_knob_function(KNOB_FUNCTION_AUTO);
-        main_update_status_field(); event_check_ptt_inputs();
+        main_update_status_field();
         /* Allow discovery before choosing a band; no blocking address delay. */
         online_at=event_queue_time()+3000u+19u*settings->network_address;
+        output_routes_startup(online_at);
         init_timer_2();
     }
+    event_check_ptt_inputs();
     led_set_ptt(LED_STATE_PTT_INHIBIT);
     display_handler_repaint(); display_handler_tick();
     init_timer_0(); wdt_enable(WDTO_8S); sei();
     for(;;) {
         EVENT_MESSAGE event;
-        wdt_reset(); front_runtime_poll(); sequencer_poll(); shutdown_poll();
+        wdt_reset(); front_runtime_poll();
+        /* PTT releases must remain observable during startup and restart. */
+        if(main_flags&(1u<<FLAG_POLL_EXT_DEVICES)) { main_flags&=~(1u<<FLAG_POLL_EXT_DEVICES); event_poll_ext_device(); }
+        sequencer_poll(); shutdown_poll();
         internal_comm_poll_rx_queue(); internal_comm_poll_tx_queue();
         if(computer_interface_is_active()) {
             if(!(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) {

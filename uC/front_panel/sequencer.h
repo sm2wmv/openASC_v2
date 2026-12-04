@@ -131,6 +131,7 @@ unsigned char sequencer_ptt_active(void);
 unsigned char sequencer_get_radio_sense(void);
 
 void sequencer_lock_all(void);
+unsigned char sequencer_inputs_held(void);
 void sequencer_remote_ptt(unsigned char pressed);
 struct_ptt* sequencer_get_ptt_ptr(void);
 

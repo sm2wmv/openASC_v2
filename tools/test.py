@@ -39,8 +39,11 @@ if __name__ == "__main__":
     run_suite(args.compiler, "cat-stream", ["uC/front_panel/cat_stream.c", "tests/cat_stream_test.c"])
     run_suite(args.compiler, "setup-stream", ["uC/front_panel/setup_stream.c", "tests/setup_stream_test.c"])
     mock = ["-I", str(ROOT / "tests/avr_mock")]
+    run_suite(args.compiler, "internal-uart", ["uC/internal_comm.c", "uC/serial_link.c", "tests/internal_uart_test.c"], [*mock, "-DINTERNAL_COMM_TX_QUEUE_SIZE=3", "-DINTERNAL_COMM_RX_QUEUE_SIZE=3"])
     run_suite(args.compiler, "driver-unit", ["uC/driver_unit_v2/control.c", "uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_ping.c", "tests/driver_unit_test.c"], mock)
     run_suite(args.compiler, "switching-integration", ["uC/front_panel/output_routes.c", "uC/front_panel/route_codec.c", "uC/front_panel/ptt_engine.c", "uC/driver_unit_v2/control.c", "uC/motherboard/controller.c", "uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_ping.c", "uC/serial_link.c", "tests/switching_integration_test.c"], mock)
+    for mode in ["startup", "startup-no-ping", "startup-wmv-failure", "startup-uart-failure"]:
+        subprocess.run([str(ROOT / "build/tests" / ("switching-integration.exe" if os.name == "nt" else "switching-integration")), mode], check=True, timeout=30)
     run_suite(args.compiler, "remote-control", ["uC/front_panel/remote_control.c", "tests/remote_control_test.c"], mock)
     run_suite(args.compiler, "rotator-commands", ["uC/front_panel/rotator_commands.c", "tests/rotator_commands_test.c"])
     run_suite(args.compiler, "rotary-encoder", ["uC/front_panel/rotary_encoder.c", "tests/rotary_encoder_test.c"], mock)
@@ -53,7 +56,7 @@ if __name__ == "__main__":
     run_suite(args.compiler, "station-status", ["uC/front_panel/station_status.c", "uC/wmv_bus/bus_ping.c", "tests/station_status_test.c"], mock)
     run_suite(args.compiler, "runtime", ["uC/front_panel/runtime.c", "uC/event_queue.c", "tests/runtime_test.c"], mock)
     run_suite(args.compiler, "shutdown", ["uC/front_panel/shutdown.c", "uC/front_panel/ptt_engine.c", "tests/shutdown_test.c"], mock)
-    for mode in ["timeout", "setup"]:
+    for mode in ["timeout", "setup", "restart", "restart-setup", "restart-failure"]:
         subprocess.run([str(ROOT / "build/tests" / ("shutdown.exe" if os.name == "nt" else "shutdown")), mode], check=True, timeout=30)
     run_suite(args.compiler, "front-uart", ["uC/front_panel/usart.c", "tests/front_uart_test.c"], mock)
     run_suite(args.compiler, "setup-integration", ["uC/front_panel/computer_interface.c", "uC/front_panel/setup_stream.c", "tests/computer_interface_test.c"], mock)

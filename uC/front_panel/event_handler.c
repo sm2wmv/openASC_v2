@@ -11,6 +11,7 @@
 #include "antenna_ctrl.h"
 #include "radio_interface.h"
 #include "sequencer.h"
+#include "output_routes.h"
 #include "interrupt_handler.h"
 #include "errors.h"
 #include "powermeter.h"
@@ -82,6 +83,10 @@ void event_bus_parse_message(BUS_MESSAGE message)
          * must not replace a known band's ownership with zero-filled data. */
         if(data[0]==DEVICE_ID_MAINBOX && (message.length<5 || data[2]>BAND_MAX)) return;
         bus_ping_new_stamp(message.from_addr,data[0],message.length-1,message.data+1);
+        if(data[0]==DEVICE_ID_DRIVER_POS || data[0]==DEVICE_ID_DRIVER_NEG) {
+            output_routes_discovered(message.from_addr);
+            main_update_critical_list();
+        }
         main_update_mainbox_list(message.from_addr);
         break;
     case BUS_CMD_SHUTTING_DOWN:
@@ -139,7 +144,10 @@ void event_bus_parse_message(BUS_MESSAGE message)
             error_handler_set(ERROR_TYPE_PA_ERROR,1,0);
         break;
     case BUS_CMD_SET_PTT_STATUS:
-        if (message.length==2 && data[1]<=1 && !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)))
+        /* Restart waits for held sources to release. Reject new presses while
+         * stopping, but never discard the release of an existing bus source. */
+        if (message.length==2 && data[1]<=1 &&
+            (!data[1] || !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))))
             sequencer_remote_ptt(data[1]);
         break;
     default: break; /* ACK/NACK belong to the transport, not the application. */

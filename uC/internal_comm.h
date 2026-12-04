@@ -17,5 +17,6 @@ unsigned char internal_comm_add_tx_message(unsigned char command, unsigned char 
 void internal_comm_1ms_timer(void);
 unsigned char internal_comm_check_critical_cmd_state(void);
 unsigned char internal_comm_is_tx_queue_full(void);
+unsigned char internal_comm_tx_idle(void);
 void internal_comm_application_faults(unsigned char faults);
 #endif

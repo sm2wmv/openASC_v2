@@ -14,6 +14,8 @@
 #include "sub_menu.h"
 #include "powermeter.h"
 #include "menu.h"
+#include "shutdown.h"
+#include "sequencer.h"
 #include "../event_queue.h"
 
 static view_model views = { UI_VIEW_LOGO, UI_VIEW_COUNT, UI_VIEW_COUNT, 1 };
@@ -134,8 +136,8 @@ void display_handler_setup_view(void)
 }
 void display_handler_shutdown_view(void)
 {
-    display_handler_text_center_adjust(10, "Shutdown", 8, FONT_FIFTEEN_DOT);
-    display_handler_text_center_adjust(30, "in progress", 11, FONT_FIFTEEN_DOT);
+    display_handler_text_center_adjust(10, restart_requested() ? "Restart" : "Shutdown", restart_requested() ? 7 : 8, FONT_FIFTEEN_DOT);
+    display_handler_text_center_adjust(30, restart_requested() && sequencer_inputs_held() ? "Release PTT" : "in progress", 11, FONT_FIFTEEN_DOT);
 }
 
 static unsigned char antenna_label(unsigned char index, char *text)

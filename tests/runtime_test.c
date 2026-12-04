@@ -51,7 +51,7 @@ int main(void)
     transmitting=0; interval=0; runtime.counter_poll_radio=0; main_flags=0;
     front_runtime_advance(999); assert(!(main_flags&(1u<<FLAG_POLL_RADIO)));
     front_runtime_advance(1); assert(main_flags&(1u<<FLAG_POLL_RADIO));
-    setup=1; main_flags=0; front_runtime_advance(UINT16_MAX); assert(!main_flags);
+    setup=1; main_flags=0; front_runtime_advance(UINT16_MAX); assert(main_flags==(1u<<FLAG_POLL_EXT_DEVICES));
     puts("Runtime: exact application clock average, bounded catch-up, saturation, menu/sleep ownership, CAT interval and setup passed");
     return 0;
 }

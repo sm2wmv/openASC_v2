@@ -6,6 +6,7 @@
 #include "radio_interface.h"
 #include "errors.h"
 #include "main.h"
+#include "sequencer.h"
 #include "../internal_comm.h"
 #include "../event_queue.h"
 #include "../wmv_bus/bus.h"
@@ -19,6 +20,30 @@ static uint8_t desired[ROUTE_COUNT*10+5], destinations[ROUTE_COUNT*3+2];
 static uint16_t invalid;
 static uint8_t release_wait;
 static uint32_t release_deadline;
+enum { REC_OFF, REC_DISCOVER, REC_CLEAR, REC_SETTLE, REC_IDLE };
+/* One bit per address: a receiver is cleared at most once per panel boot. */
+static uint8_t recovery_seen[32],recovery_pending[32],recovery_count,recovery_phase,recovery_cursor;
+static uint32_t recovery_due;
+void output_routes_discovered(uint8_t address)
+{
+    uint8_t mask=1u<<(address&7u),index=address>>3;
+    if(!recovery_phase || address==255 || address==bus_get_address() || (recovery_seen[index]&mask)) return;
+    recovery_seen[index]|=mask; recovery_pending[index]|=mask; ++recovery_count;
+}
+void output_routes_startup(uint32_t discover_until)
+{
+    memset(states,0,sizeof states); invalid=release_wait=0;
+    memset(recovery_seen,0,sizeof recovery_seen); memset(recovery_pending,0,sizeof recovery_pending);
+    recovery_count=recovery_cursor=0; recovery_due=discover_until; recovery_phase=REC_DISCOVER;
+    output_routes_discovered(0); /* The motherboard can also retain outputs. */
+}
+static uint8_t recovery_busy(void)
+{
+    if(!recovery_phase) return 0;
+    /* A late, unrelated driver PING must not interrupt a transmission. It is
+     * recovered at the next idle interval, before another transmission starts. */
+    return recovery_phase!=REC_IDLE || (recovery_count && !radio_get_ptt_status());
+}
 static const uint8_t commands[ROUTE_COUNT][2] PROGMEM={
     {0x16,0x22},{0x12,0x32},{0x14,0x33},{0x1a,0x24},{0x1e,0x1d},{0x18,0x23},
     {0x26,0x28},{0x29,0x2b},{0x2c,0x2e},{0x2f,0x31}
@@ -53,6 +78,10 @@ uint8_t output_route_set(uint8_t group,const uint8_t *route,uint8_t length)
         invalid|=1u<<group; error_handler_set(ERROR_TYPE_STORAGE,1,0); main_update_critical_list(); return 0;
     }
     invalid&=~(1u<<group);
+    {
+        uint8_t i;
+        for(i=0;i<length;++i) if(route[i]==255) output_routes_discovered(route[++i]);
+    }
     if(s->length==length && (!length || !memcmp(target,route,length))) return 1;
     if(length) memcpy(target,route,length);
     s->length=length; s->position=0; s->phase=CLEAR;
@@ -63,7 +92,7 @@ void output_route_clear(uint8_t group) { (void)output_route_set(group,0,0); }
 uint8_t output_routes_busy(void)
 {
     uint8_t i;
-    if(invalid || release_wait) return 1;
+    if(invalid || release_wait || recovery_busy()) return 1;
     for(i=0;i<ROUTE_COUNT;++i) if(states[i].phase!=IDLE) return 1;
     return 0;
 }
@@ -84,10 +113,47 @@ static uint8_t send(uint8_t address,uint8_t command,uint8_t n,const uint8_t *dat
     if(internal_comm_is_tx_queue_full()) return 0;
     return internal_comm_add_tx_message(command,n,(char*)data);
 }
+static void recovery_poll(void)
+{
+    uint32_t now;
+    uint8_t i;
+    if(!recovery_phase || (recovery_phase==REC_IDLE && !recovery_count) || sequencer_inputs_held()) return;
+    now=event_queue_time();
+    if(recovery_phase==REC_DISCOVER) {
+        if((int32_t)(now-recovery_due)<0) return;
+        recovery_phase=REC_CLEAR;
+    }
+    if(recovery_phase==REC_IDLE) {
+        if(!recovery_count) return;
+        recovery_phase=REC_CLEAR;
+    }
+    if(recovery_count) {
+        recovery_phase=REC_CLEAR;
+        /* Bound each search and enqueue at most one owner-specific clear. */
+        for(i=0;i<16;++i,++recovery_cursor) {
+            uint8_t mask=1u<<(recovery_cursor&7u),index=recovery_cursor>>3;
+            if(!(recovery_pending[index]&mask)) continue;
+            if(send(recovery_cursor,BUS_CMD_DRIVER_DEACTIVATE_ALL_OUTPUTS,0,0)) {
+                recovery_pending[index]&=(uint8_t)~mask; --recovery_count; ++recovery_cursor;
+            }
+            return;
+        }
+        return;
+    }
+    if(bus_check_critical_cmd_state() || internal_comm_check_critical_cmd_state()) {
+        recovery_phase=REC_CLEAR; return;
+    }
+    if(recovery_phase==REC_CLEAR) {
+        recovery_due=now+CRITICAL_CMD_CHANGE_TAIL_TIME; recovery_phase=REC_SETTLE;
+    }
+    if((int32_t)(now-recovery_due)>=0) recovery_phase=REC_IDLE;
+}
 void output_routes_poll(void)
 {
     uint8_t group;
     if(radio_get_ptt_status()) return;
+    recovery_poll();
+    if(recovery_busy()) return;
     /* Release every changed group before making any new connection. Only one
      * command is queued per call; full transports leave the work pending. */
     for(group=0;group<ROUTE_COUNT;++group) {

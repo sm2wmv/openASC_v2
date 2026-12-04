@@ -18,6 +18,13 @@ static uint8_t setup,available=1,idle=1,full=1,busy=1;
 static unsigned saves,clears,announcements,off,locks;
 static unsigned aux_releases;
 static uint8_t stop_pending;
+static uint8_t serial_idle=1,delivery_failed;
+static unsigned resets;
+unsigned char sequencer_inputs_held(void) { return engine.held; }
+unsigned char internal_comm_tx_idle(void) { return serial_idle; }
+unsigned char internal_comm_check_critical_cmd_state(void) { return delivery_failed; }
+unsigned char bus_check_critical_cmd_state(void) { return delivery_failed; }
+void main_restart_now(void) { assert(!engine.outputs && !engine.held && serial_idle && !delivery_failed); ++resets; }
 void event_aux1_button_released(void) { ++aux_releases; }
 void event_aux2_button_released(void) { ++aux_releases; }
 uint8_t rotator_stops_pending(void) { return stop_pending; }
@@ -56,6 +63,28 @@ int main(int argc,char **argv)
     config.ptt_input=1;
     config.footswitch=(struct_ptt_sequencer){0,255,0,100,0,150,1,7};
     ptt_engine_input(&engine,PTT_ACTIVE_FOOTSWITCH,1); ptt_engine_poll(&engine,&config,1,now);
+    if(argc>1 && !strncmp(argv[1],"restart",7)) {
+        setup=!strcmp(argv[1],"restart-setup");
+        restart_request(); restart_request(); assert(locks==1 && restart_requested() && aux_releases==2);
+        advance(2549); assert(!resets && !saves);
+        advance(20000); assert(!resets && !saves); /* Held PTT still blocks reset after the full tail. */
+        ptt_engine_input(&engine,PTT_ACTIVE_FOOTSWITCH,0); advance(0);
+        assert(saves==!setup && !clears && !announcements && !off);
+        serial_idle=0; busy=0; status.curr_critical_cmd_state=0; advance(0); advance(0); assert(!resets);
+        serial_idle=1; delivery_failed=1; advance(20000); assert(!resets);
+        if(!strcmp(argv[1],"restart-failure")) {
+            advance(20000); assert(!resets && !off && !announcements);
+            shutdown_request(); assert(!restart_requested());
+            full=0; advance(0); advance(10000); advance(0); advance(0);
+            assert(off==1 && !resets); /* A stalled restart never disables the power button. */
+        } else {
+            delivery_failed=0; idle=0; if(!setup) { advance(0); assert(!resets); }
+            idle=1; advance(0); assert(resets==1);
+            restart_request(); advance(0); assert(resets==1 && locks==1);
+        }
+        puts("Controlled restart: PTT release, full tails, held-source suppression, drained links, setup preservation and no failure timeout bypass passed");
+        return 0;
+    }
     shutdown_request(); shutdown_request(); assert(locks==1 && aux_releases==2);
     advance(2549); assert(!saves && !off && !clears);
     advance(1); assert(saves==1 && clears==!setup && !off);

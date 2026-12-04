@@ -123,6 +123,9 @@ void radio_tx_deactive(void) {
 	PORTG &= ~(1<<TX_ACTIVE_OUTPUT_BIT);
 	
 	ptt_status &= ~(1<<RADIO_FLAG_TX_ACTIVE);
+	/* A driver discovered during TX may now need startup cleanup. Refresh its
+	 * inhibit before a held source can re-key at the end of the release tail. */
+	main_update_critical_list();
 	main_update_ptt_status();
 }
 /*! \brief Set the inhibit signal to high */

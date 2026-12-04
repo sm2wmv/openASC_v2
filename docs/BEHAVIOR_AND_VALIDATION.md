@@ -171,6 +171,33 @@ path. Repeated shutdown requests cannot restart the deadlines.
 Shutdown releases any held local AUX rotation controls and includes pending
 rotator stops in its existing bounded drain period.
 
+Controlled restart uses the same release path. Menu, Ethernet and Configurator
+reset requests cannot jump directly into the watchdog reset. Restart inhibits new
+PTT, completes the configured release tails, waits for all enabled held PTT sources
+to release, and drains routes, critical acknowledgements, rotator stops and UART
+transmission. Remote PTT releases remain accepted while stopping; new presses do
+not. The display says `Restart` and shows `Release PTT` while a source is held.
+A failed critical delivery cannot be bypassed by a restart timeout. The power
+button can still change a stalled restart into the existing bounded shutdown.
+Configurator reset waits for its physical ACK and does not save the stale runtime
+copy over freshly programmed settings. It accepts no further writes while waiting.
+
+Startup recovery retains the existing discovery interval, then sends one reliable
+owner-specific `0x21` clear to the motherboard and each discovered output driver.
+Route destinations are also registered directly, so a dropped PING does not skip
+their cleanup. All configured PTT sources must be released before recovery sends
+commands. Both links must finish their critical commands, followed by 200 ms
+settling, before any desired route is applied. The final normal PTT holdoff remains.
+CAT/manual band selection works as before; no new remembered-band EEPROM fields
+or automatic re-key are introduced.
+
+Each receiver is cleared once per panel boot. Repeated PINGs produce no extra
+cleanup traffic; a newly discovered driver waits until the current transmission
+finishes. No periodic query or per-transmission handshake is added. Driver firmware
+from this rewrite is required for complete owner-specific TX/RX cleanup: old `0x21`
+handlers clear physical outputs but can retain saved combinations and mode flags.
+The legacy motherboard clear command remains compatible.
+
 Station snapshots reserve a slot for this panel and remove expired peers. LED
 changes are sent only when their logical state changes. Rotator faults are tracked
 individually so one recovered rotator cannot clear another's error.
@@ -227,8 +254,10 @@ still ACKs queue acceptance and retains its original implementation bugs.
 See [driver review](DRIVER_UNIT_V2.md) for board mappings and qualification limits.
 
 Missing-PING output cleanup remains disabled, as requested until after initial
-hardware tests. Automatic warm-restart reconciliation is also outstanding: resetting
-the panel alone does not establish the retained output state of another board.
+hardware tests. Unexpected resets during TX are explicitly deferred: the user
+confirmed that driver PTT inputs come from the panel's TX ACTIVE output, so its
+reset can look like normal un-keying before the new startup routine can run.
+Startup recovery does not claim to protect that interval or to measure RF/contacts.
 
 ## Tests and hardware acceptance
 
