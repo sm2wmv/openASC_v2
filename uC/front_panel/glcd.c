@@ -11,15 +11,33 @@
 
 static uint8_t pixels[GLCD_Y_BYTES][GLCD_X_BYTES];
 static uint8_t batching;
+static uint8_t changed_left[8],changed_right[8];
 
 const uint8_t *glcd_framebuffer(void) { return &pixels[0][0]; }
 void glcd_begin_frame(void) { batching = 1; }
-void glcd_end_frame(void) { batching = 0; glcd_update_all(); }
+void glcd_begin_partial_frame(void)
+{
+    batching=2;
+    memset(changed_left,128,sizeof changed_left);
+    memset(changed_right,0,sizeof changed_right);
+}
+void glcd_end_frame(void)
+{
+    uint8_t page,changed=0,partial=batching==2;
+    batching=0;
+    if(!partial) { glcd_update_all(); return; }
+    for(page=0;page<8;++page) if(changed_left[page]<changed_right[page]) {
+        glcd_update_area(changed_left[page],changed_right[page],page*8u,page*8u+8u);
+        changed=1;
+    }
+    /* Publish one complete software frame, even when the physical LCD failed. */
+    if(changed) glcd_ethernet_send_disp();
+}
 
 void glcd_update_area(uint8_t x1, uint8_t x2, uint8_t y1, uint8_t y2)
 {
     unsigned x, page, last;
-    if (batching || x1 >= 128 || y1 >= 64 || x1 >= x2 || y1 >= y2) return;
+    if (batching || !glcd_is_ready() || x1 >= 128 || y1 >= 64 || x1 >= x2 || y1 >= y2) return;
     if (x2 > 128) x2 = 128;
     if (y2 > 64) y2 = 64;
     last = (y2 + 7u) / 8u;
@@ -27,6 +45,7 @@ void glcd_update_area(uint8_t x1, uint8_t x2, uint8_t y1, uint8_t y2)
         /* Each partial page starts at x1, not at the previous page's x2. */
         glcd_set_address(x1, (uint8_t)page);
         for (x = x1; x < x2; ++x) glcd_data_write(pixels[page][x]);
+        if(!glcd_is_ready()) return;
     }
 }
 
@@ -40,17 +59,24 @@ void glcd_update(unsigned int top, unsigned int bottom)
 
 void glcd_set_byte(uint8_t x, uint8_t page, uint8_t value)
 {
-    if (x < 128 && page < 8) pixels[page][x] = value;
+    if (x >= 128 || page >= 8 || pixels[page][x]==value) return;
+    pixels[page][x] = value;
+    if(batching==2) {
+        if(x<changed_left[page]) changed_left[page]=x;
+        if(x>=changed_right[page]) changed_right[page]=x+1u;
+    }
 }
 
 void glcd_set_dot(uint8_t x, uint8_t y, uint8_t mode)
 {
-    uint8_t mask;
+    uint8_t mask,value;
     if (x >= 128 || y >= 64) return;
     mask = (uint8_t)(1u << (y & 7u));
-    if (mode == GLCD_MODE_SET) pixels[y / 8u][x] |= mask;
-    else if (mode == GLCD_MODE_CLEAR) pixels[y / 8u][x] &= (uint8_t)~mask;
-    else if (mode == GLCD_MODE_XOR) pixels[y / 8u][x] ^= mask;
+    value=pixels[y/8u][x];
+    if (mode == GLCD_MODE_SET) value |= mask;
+    else if (mode == GLCD_MODE_CLEAR) value &= (uint8_t)~mask;
+    else if (mode == GLCD_MODE_XOR) value ^= mask;
+    glcd_set_byte(x,y/8u,value);
 }
 
 /* Signed intermediates prevent coordinates wrapping onto the opposite edge. */
@@ -164,15 +190,20 @@ void glcd_circle(uint8_t cx, uint8_t cy, uint8_t radius)
 void glcd_invert(void)
 {
     unsigned x, y;
-    for (y = 0; y < 8; ++y) for (x = 0; x < 128; ++x) pixels[y][x] ^= 0xffu;
+    for (y = 0; y < 8; ++y) for (x = 0; x < 128; ++x) glcd_set_byte(x,y,pixels[y][x]^0xffu);
 }
 
-void glcd_clear(void) { memset(pixels, 0, sizeof(pixels)); }
+void glcd_clear(void)
+{
+    uint8_t x,page;
+    if(batching!=2) { memset(pixels,0,sizeof pixels); return; }
+    for(page=0;page<8;++page) for(x=0;x<128;++x) glcd_set_byte(x,page,0);
+}
 
 void glcd_print_picture(void)
 {
     unsigned i;
     for (i = 0; i < sizeof(pixels); ++i)
-        ((uint8_t *)pixels)[i] = (uint8_t)~pgm_read_byte(openASC_logo + i);
+        glcd_set_byte(i%128u,i/128u,(uint8_t)~pgm_read_byte(openASC_logo + i));
     glcd_update_all();
 }

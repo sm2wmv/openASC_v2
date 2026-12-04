@@ -9,7 +9,7 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Internal and PC serial links | Rewritten; ordered ACK/NACK FIFO, bounded queues, interrupt TX, malformed-frame isolation and preamble timeout tests pass |
 | Scheduler and foreground runtime | Rewritten; bounded elapsed-time catch-up, accurate average millisecond clocks, stable deadlines and wrap tests pass |
 | PTT sequencing | Dedicated four-output state machine; delayed polls preserve configured gaps; explicit inhibits stop active sequences; 256 profiles and wrap tests pass |
-| Display ownership, GLCD, LCD driver | Rewritten; actual-renderer and failed-LCD tests pass |
+| Display ownership, GLCD, LCD driver | Changed-range meter updates, separate text/bar rates, live remote rendering during LCD failure, full recovery redraw, and pixel-equivalence tests pass |
 | Power meter | Integer scaling; live pickup types, saturation, source/band sample reset and PTT view release tested |
 | EEPROM/TWI, RTC configuration | Bounded transfers/page writes; corrupt table addresses block writes; explicit recovery and storage tests pass; no RTC polling |
 | Submenus | Shared union storage, bounded counts/strings, route checks; tests pass |
@@ -36,13 +36,14 @@ WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
 | Image | Original flash | Current flash | Original static RAM | Current static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 71,650 | 5,814 | 5,296 |
+| Front panel | 73,416 | 72,738 | 5,814 | 5,325 |
 | Motherboard | 7,496 | 6,468 | 1,926 | 1,865 |
 | Driver unit v2 | Not measured | 9,610 | Not measured | 911 |
 
-Front-panel static RAM is reduced by 518 bytes and flash by 1,766 bytes. Startup
-recovery/restart adds 92 bytes of static RAM over the preceding development image,
-including two address bitmaps and the restart display text. The
+Front-panel static RAM is reduced by 489 bytes and flash by 678 bytes. Startup
+recovery/restart added 92 bytes of static RAM, including two address bitmaps and
+the restart display text. Partial display updates and the associated state add
+another 29 bytes: 16 for changed ranges and 13 for displayed values/prompts. The
 linked image no longer contains malloc/free; fixed UART rings replace the old
 radio/configurator allocation. RAM values exclude the stack, so the current RAM
 total is not a guarantee of stack headroom. All three AVR builds treat warnings

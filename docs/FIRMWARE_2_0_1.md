@@ -17,11 +17,20 @@ Compiler checks have been run, but no new distribution package has been created.
   transitions. Up to
   32 completed steps are buffered; further steps are dropped until space is free.
   The direction buffer uses four bytes. Including the subsequent routing and
-  startup recovery fixes, static RAM is 120 bytes above the previous 2.0.0 build.
+  startup recovery and display fixes, static RAM is 149 bytes above the previous 2.0.0 build.
 - Releasing PTT exits the transient power-meter view even if its source was
   changed during transmission. Band/source changes clear old meter samples and
   scale, so readings from the previous source are not used on the new selection.
   Open menus retain display ownership.
+- Power-meter text and bars now honor their separate update rates and write only
+  changed LCD ranges. The regression's representative updates write 46 text bytes
+  or 29 bar bytes rather than a full 1,024-byte frame; unchanged values write none.
+  This adds 29 bytes of static RAM, with no second framebuffer. Large reflected
+  power/VSWR values fit without overlap, and shrinking/blank values clear correctly.
+- A failed physical LCD no longer freezes the remote display. Recovery stays
+  limited to one attempt per second and restores a full physical frame. Cleared
+  errors and released restart/PTT prompts now refresh; repeated identical
+  amplifier status packets no longer force unnecessary redraws.
 - Damaged or incomplete PS/2 frames and FIFO overflow invalidate the pending
   release prefix. A subsequent key press cannot be mistaken for that release.
   Periodic scan-enable waits for an idle receive/delivery path.
@@ -146,7 +155,7 @@ cleanup and fixes inside the driver require updating that board separately. See
 
 | Image | MCU | Flash bytes | Static RAM bytes |
 | --- | --- | ---: | ---: |
-| Front panel | ATmega2560 | 71,650 | 5,296 |
+| Front panel | ATmega2560 | 72,738 | 5,325 |
 | Motherboard | ATmega128 | 6,468 | 1,865 |
 | Driver unit v2 | ATmega128 | 9,610 | 911 |
 

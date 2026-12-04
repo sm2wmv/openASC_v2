@@ -6,6 +6,7 @@
 
 static unsigned current_x, current_page, writes, addresses, publishes;
 static unsigned char physical[8][128];
+unsigned char glcd_is_ready(void) { return 1; }
 void glcd_set_address(unsigned char x, unsigned char page)
 {
     assert(x < 128 && page < 8);
@@ -43,6 +44,26 @@ int main(void)
     glcd_begin_frame(); glcd_update_all(); glcd_update_area(0,128,0,64);
     assert(!writes && !publishes);
     glcd_end_frame(); assert(writes==1024 && publishes==1);
+    writes=addresses=publishes=0;
+    glcd_begin_partial_frame();
+    glcd_set_byte(63,2,glcd_framebuffer()[2*128+63]^1u);
+    glcd_set_byte(64,2,glcd_framebuffer()[2*128+64]^2u);
+    glcd_set_dot(127,63,GLCD_MODE_XOR);
+    glcd_end_frame();
+    assert(writes==3 && addresses==2 && publishes==1);
+    assert(!memcmp(physical,glcd_framebuffer(),sizeof physical));
+    writes=addresses=publishes=0;
+    glcd_begin_partial_frame(); glcd_set_byte(63,2,glcd_framebuffer()[2*128+63]); glcd_end_frame();
+    assert(!writes && !addresses && !publishes);
+    /* Each drawing primitive must participate in partial-frame tracking. */
+    glcd_begin_partial_frame(); glcd_clear(); glcd_end_frame();
+    assert(!memcmp(physical,glcd_framebuffer(),sizeof physical));
+    glcd_begin_partial_frame(); glcd_invert(); glcd_end_frame();
+    assert(!memcmp(physical,glcd_framebuffer(),sizeof physical));
+    glcd_begin_partial_frame(); glcd_clear_area(63,65,6,11); glcd_text(12,13,FONT_NINE_DOT,"Partial",7); glcd_end_frame();
+    assert(!memcmp(physical,glcd_framebuffer(),sizeof physical));
+    glcd_begin_partial_frame(); glcd_print_picture(); glcd_end_frame();
+    assert(!memcmp(physical,glcd_framebuffer(),sizeof physical));
     memcpy(before,glcd_framebuffer(),sizeof before);
     for (x=128;x<256;++x) {
         glcd_set_byte((unsigned char)x,0,0);
@@ -73,6 +94,6 @@ int main(void)
         assert(!memcmp(before,glcd_framebuffer(),sizeof before));
         memset(text,'W',sizeof text);
     }
-    puts("LCD graphics: all fonts/bytes, clipping, wrap edges, partial pages and single frame commit passed");
+    puts("LCD graphics: fonts/clipping, partial pages, changed-byte spans across controllers, unchanged-frame suppression and single frame commit passed");
     return 0;
 }

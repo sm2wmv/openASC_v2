@@ -22,6 +22,9 @@ static view_model views = { UI_VIEW_LOGO, UI_VIEW_COUNT, UI_VIEW_COUNT, 1 };
 static unsigned char sleeping, configuring, shutting_down;
 static uint32_t lcd_retry;
 static char status_text[25];
+static uint8_t meter_due,meter_width[3],restart_held;
+static struct { uint16_t fwd,ref,vswr; uint8_t fwd_bar,ref_bar; } meter_drawn;
+enum { METER_TEXT=1, METER_BARS=2 };
 
 static unsigned char bounded_length(const char *text, unsigned char limit)
 {
@@ -46,8 +49,11 @@ static void update_context(void)
     else if (status.knob_function == KNOB_FUNCTION_SET_HEADING) focus = UI_VIEW_ROTATOR;
     if (sleeping) c |= UI_VIEW_SLEEPING;
     if (configuring) c |= UI_VIEW_CONFIGURING;
-    if (shutting_down || (status.function_status & (1u << FUNC_STATUS_SHUTDOWN_IN_PROGRESS)))
+    if (shutting_down || (status.function_status & (1u << FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) {
+        uint8_t held=restart_requested() && sequencer_inputs_held();
         c |= UI_VIEW_SHUTTING_DOWN;
+        if(held!=restart_held) { restart_held=held; view_model_invalidate(&views); }
+    }
     view_model_update(&views, c, focus);
 }
 
@@ -99,24 +105,32 @@ static void bar(unsigned char percent, unsigned char width, unsigned char page)
         glcd_set_byte(3u + x, page, x < fill && x % 5u ? 0xff : 0);
 }
 void display_handler_show_bargraph_fwd(unsigned char percent) { bar(percent, 122, 2); }
-void display_handler_show_bargraph_ref(unsigned char percent) { bar(percent, 77, 6); }
+/* Leave the right-hand field wide enough for the largest VSWR value. */
+void display_handler_show_bargraph_ref(unsigned char percent) { bar(percent, 74, 6); }
 void display_handler_show_powermeter_bargraph(unsigned int fwd, unsigned int ref)
 {
     display_handler_show_bargraph_fwd(powermeter_bar_percent(fwd, 0));
     display_handler_show_bargraph_ref(powermeter_bar_percent(ref, 1));
 }
 
-void display_handler_show_powermeter_text(unsigned int fwd, unsigned int ref, unsigned int vswr)
+static void meter_number(uint8_t index,uint16_t value)
 {
     char text[12];
-    snprintf_P(text, sizeof(text), PSTR("%5uW"), fwd);
-    display_handler_text_right_adjust(125, 3, text, strlen(text), FONT_NINE_DOT);
-    snprintf_P(text, sizeof(text), PSTR("%3uW"), ref);
-    display_handler_text_right_adjust(80, 34, text, strlen(text), FONT_NINE_DOT);
-    if (vswr) {
-        snprintf_P(text, sizeof(text), PSTR("%u.%02u:1"), vswr / 100u, vswr % 100u);
-        display_handler_text_right_adjust(125, 45, text, strlen(text), FONT_NINE_DOT);
-    }
+    uint8_t width,clear_width,font=index ? FONT_SEVEN_DOT : FONT_NINE_DOT;
+    uint8_t x=index==1 ? 80 : 125,y=index==0 ? 3 : (index==1 ? 34 : 47);
+    if(index==0) snprintf_P(text,sizeof text,PSTR("%5uW"),value);
+    else if(index==1) snprintf_P(text,sizeof text,PSTR("%3uW"),value);
+    else if(value) snprintf_P(text,sizeof text,PSTR("%u.%02u:1"),value/100u,value%100u);
+    else text[0]=0;
+    width=glcd_text_width(text,font,strlen(text));
+    clear_width=width>meter_width[index] ? width : meter_width[index];
+    glcd_clear_area(clear_width<x ? x-clear_width : 0,x,y,y+fonts[font].glyph_height);
+    display_handler_text_right_adjust(x,y,text,strlen(text),font);
+    meter_width[index]=width;
+}
+void display_handler_show_powermeter_text(unsigned int fwd, unsigned int ref, unsigned int vswr)
+{
+    meter_number(0,fwd); meter_number(1,ref); meter_number(2,vswr);
 }
 void display_handler_show_powermeter(void)
 {
@@ -125,8 +139,32 @@ void display_handler_show_powermeter(void)
     glcd_text(3, 3, FONT_NINE_DOT, "FWD:", 4);
     glcd_text(3, 34, FONT_NINE_DOT, "REF:", 4);
     display_handler_text_right_adjust(125, 34, "VSWR", 4, FONT_NINE_DOT);
-    display_handler_show_powermeter_bargraph(powermeter_get_fwd_power(), powermeter_get_ref_power());
-    display_handler_show_powermeter_text(powermeter_get_fwd_power(), powermeter_get_ref_power(), powermeter_get_vswr());
+    meter_drawn.fwd=powermeter_get_fwd_power(); meter_drawn.ref=powermeter_get_ref_power(); meter_drawn.vswr=powermeter_get_vswr();
+    meter_drawn.fwd_bar=powermeter_bar_percent(meter_drawn.fwd,0);
+    meter_drawn.ref_bar=powermeter_bar_percent(meter_drawn.ref,1);
+    memset(meter_width,0,sizeof meter_width);
+    display_handler_show_bargraph_fwd(meter_drawn.fwd_bar); display_handler_show_bargraph_ref(meter_drawn.ref_bar);
+    display_handler_show_powermeter_text(meter_drawn.fwd,meter_drawn.ref,meter_drawn.vswr);
+}
+
+static void update_meter(void)
+{
+    uint16_t fwd=powermeter_get_fwd_power(),ref=powermeter_get_ref_power();
+    glcd_begin_partial_frame();
+    if(meter_due&METER_BARS) {
+        uint8_t fwd_bar=powermeter_bar_percent(fwd,0),ref_bar=powermeter_bar_percent(ref,1);
+        if(fwd_bar!=meter_drawn.fwd_bar) display_handler_show_bargraph_fwd(fwd_bar);
+        if(ref_bar!=meter_drawn.ref_bar) display_handler_show_bargraph_ref(ref_bar);
+        meter_drawn.fwd_bar=fwd_bar; meter_drawn.ref_bar=ref_bar;
+    }
+    if(meter_due&METER_TEXT) {
+        uint16_t vswr=powermeter_get_vswr();
+        if(fwd!=meter_drawn.fwd) meter_number(0,fwd);
+        if(ref!=meter_drawn.ref) meter_number(1,ref);
+        if(vswr!=meter_drawn.vswr) meter_number(2,vswr);
+        meter_drawn.fwd=fwd; meter_drawn.ref=ref; meter_drawn.vswr=vswr;
+    }
+    glcd_end_frame();
 }
 
 void display_handler_setup_view(void)
@@ -248,17 +286,22 @@ void display_handler_show_set_heading(unsigned int heading)
 
 void display_handler_tick(void)
 {
-    unsigned char view;
+    unsigned char view,was_ready;
     uint32_t now = event_queue_time();
     update_context();
     if (!glcd_is_ready()) {
-        if ((uint32_t)(now - lcd_retry) < 1000u) return;
-        lcd_retry = now;
-        glcd_recover();
-        view_model_invalidate(&views);
-        if (!glcd_is_ready()) return;
+        if ((uint32_t)(now-lcd_retry)>=1000u) {
+            lcd_retry=now; glcd_recover();
+            if(glcd_is_ready()) view_model_invalidate(&views); /* Reset erased the LCD RAM. */
+        }
     }
-    if (!view_model_begin(&views, &view)) return;
+    was_ready=glcd_is_ready();
+    if (!view_model_begin(&views, &view)) {
+        if(views.desired==UI_VIEW_POWERMETER && meter_due) update_meter();
+        meter_due=0;
+        if(was_ready && !glcd_is_ready()) lcd_retry=now;
+        return;
+    }
     glcd_begin_frame();
     glcd_clear();
     switch (view) {
@@ -274,8 +317,10 @@ void display_handler_tick(void)
     default: break;
     }
     glcd_end_frame();
-    view_model_finish(&views, glcd_is_ready());
-    if (!glcd_is_ready()) lcd_retry = now;
+    /* A failed physical LCD must not freeze the framebuffer/remote display. */
+    view_model_finish(&views, 1);
+    meter_due=0;
+    if (was_ready && !glcd_is_ready()) lcd_retry = now;
 }
 
 void display_handler_new_view(unsigned int view)
@@ -299,6 +344,7 @@ void display_handler_set_status_field_text_P(unsigned char length, const char *d
 {
     if (!data) return;
     if (length > 24) length = 24;
+    if(!status_text[length] && !memcmp_P(status_text,data,length)) return;
     strncpy_P(status_text, data, length); status_text[length] = 0;
     display_handler_repaint();
 }
@@ -306,12 +352,17 @@ void display_handler_set_status_field_text(unsigned char length, char *data)
 {
     if (!data) return;
     if (length > 24) length = 24;
+    if(!status_text[length] && !memcmp(status_text,data,length)) return;
     memcpy(status_text, data, length); status_text[length] = 0;
     display_handler_repaint();
 }
 void display_handler_powermeter_bargraph_tick(void)
 {
     update_context();
-    if (views.desired == UI_VIEW_POWERMETER) display_handler_repaint();
+    if (views.desired == UI_VIEW_POWERMETER) meter_due|=METER_BARS;
 }
-void display_handler_powermeter_text_tick(void) { display_handler_powermeter_bargraph_tick(); }
+void display_handler_powermeter_text_tick(void)
+{
+    update_context();
+    if(views.desired==UI_VIEW_POWERMETER) meter_due|=METER_TEXT;
+}

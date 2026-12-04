@@ -9,6 +9,7 @@ typedef char prog_char;
 #define pgm_read_byte(p) (*(const unsigned char *)(p))
 #define pgm_read_word(p) (*(const uint16_t *)(p))
 #define memcpy_P memcpy
+#define memcmp_P memcmp
 #define strcpy_P strcpy
 #define strncpy_P strncpy
 #define strlen_P strlen

@@ -105,6 +105,8 @@ void glcd_mirror_poll(void);
 const uint8_t *glcd_framebuffer(void);
 unsigned char glcd_text_width(const char *text, unsigned char font, unsigned char length);
 void glcd_begin_frame(void);
+/* Partial frames flush only changed byte ranges, using 16 bytes of bookkeeping. */
+void glcd_begin_partial_frame(void);
 void glcd_end_frame(void);
 
 #endif
