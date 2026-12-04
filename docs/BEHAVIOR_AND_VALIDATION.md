@@ -97,6 +97,9 @@ the Connected indicator tooltip; power-meter connection status is not displayed.
 The main window has no status bar. Existing connection INI keys still work.
 The portable Windows package includes Qt 6, its platform plugin and the
 MinGW runtime; CMake also stages the existing LED/map images.
+Terminal replies use the palette's normal light text, with brighter red errors,
+green command echoes and cyan connection messages for contrast on the dark
+background. The rendered terminal and the Controller UI/network tests were checked.
 
 The main window keeps its 566x600 layout and the original button proportions:
 70-pixel utility buttons and equal 90-pixel TX and RX antenna buttons. The lower

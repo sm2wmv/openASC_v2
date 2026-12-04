@@ -1,12 +1,20 @@
 #include "terminaldialog.h"
 #include "ui_terminaldialog.h"
+#include <QColor>
+
+namespace {
+// Message accents need enough contrast against the Controller's dark palette.
+const QColor errorColor(255, 112, 112);
+const QColor commandColor(139, 220, 122);
+const QColor connectionColor(114, 213, 232);
+}
 
 int setAddress = 0;
 
 void terminalDialog::lineEditCommandReturnPressed(){
 	if (ui->lineEditCommand->text().length() > 0) {
 		if (setAddress != 0) {
-			ui->textEdit->setTextColor(Qt::darkGreen);
+			ui->textEdit->setTextColor(commandColor);
 			appendText(ui->lineEditCommand->text() + "\n");
 
 			if (TCPComm->isConnected()) {
@@ -15,13 +23,13 @@ void terminalDialog::lineEditCommandReturnPressed(){
 					ui->lineEditCommand->clear();
 				}
 				else {
-					ui->textEdit->setTextColor(Qt::darkRed);
+					ui->textEdit->setTextColor(errorColor);
 					appendText(">> ERROR: Too long argument\n");
 				}
 			}
 		}
 		else {
-			ui->textEdit->setTextColor(Qt::darkRed);
+			ui->textEdit->setTextColor(errorColor);
 			appendText(">> ERROR: No address is set\n");
 		}
 	}
@@ -29,7 +37,7 @@ void terminalDialog::lineEditCommandReturnPressed(){
 
 void terminalDialog::addNewMessage(QByteArray message) {
 	const QString strTextEdit = QString::fromLatin1(message.mid(3));
-	ui->textEdit->setTextColor(Qt::black);
+	ui->textEdit->setTextColor(ui->textEdit->palette().color(QPalette::Text));
 	appendText(strTextEdit);
 }
 
@@ -49,7 +57,7 @@ void terminalDialog::pushButtonSetAddressClicked() {
 	if (TCPComm->isConnected()) {
 		TCPComm->addTXMessage(REMOTE_COMMAND_TERMINAL_CONNECT,ui->spinBoxAddress->value());
 
-		ui->textEdit->setTextColor(Qt::darkCyan);
+		ui->textEdit->setTextColor(connectionColor);
 		appendText(">> Connecting to address: " + ui->spinBoxAddress->text() + "\n");
 		setAddress = ui->spinBoxAddress->value();
 
@@ -57,7 +65,7 @@ void terminalDialog::pushButtonSetAddressClicked() {
 		TCPComm->addTXMessage(REMOTE_COMMAND_TERMINAL_DATA,0);
 	}
 	else {
-		ui->textEdit->setTextColor(Qt::darkRed);
+		ui->textEdit->setTextColor(errorColor);
 		appendText(">> ERROR: Serial device is not open\n");
 		setAddress = 0;
 	}
