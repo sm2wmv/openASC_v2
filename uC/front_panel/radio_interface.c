@@ -25,6 +25,7 @@ void radio_interface_init(void)
 {
     static const uint16_t divisors[] PROGMEM={767,383,191,95,63,47,31,23,15};
     cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr);
+    radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
     usart_set_cat_mode(radio_settings.cat_enabled==1,radio_settings.radio_model);
     if(radio_settings.cat_enabled==1 && radio_settings.baudrate<=RADIO_SERIAL_BAUDRATE_57600) {
         uint16_t divider=pgm_read_word(divisors+radio_settings.baudrate);
@@ -34,15 +35,21 @@ void radio_interface_init(void)
 void radio_process_tasks(void)
 {
     uint8_t count=64,byte,result;
+    uint8_t use_cat=radio_settings.interface_type==RADIO_INTERFACE_CAT_POLL || radio_settings.interface_type==RADIO_INTERFACE_CAT_MON;
     uint16_t freq;
     if(!radio_settings.cat_enabled) return;
     while(count-- && (result=usart_receive(&byte))!=0) {
-        if(result==2) { radio_communicaton_timeout(); break; }
-        if((radio_settings.interface_type==RADIO_INTERFACE_CAT_POLL || radio_settings.interface_type==RADIO_INTERFACE_CAT_MON) &&
-           cat_stream_byte(&decoder,byte,event_queue_time(),&freq)) {
+        if(result==2) { if(use_cat) radio_communicaton_timeout(); break; }
+        if(result==USART_RX_INVALIDATE) { if(use_cat) radio_communicaton_timeout(); continue; }
+        if(use_cat && result>USART_RX_BINARY) cat_stream_binary_start(&decoder,result-USART_RX_BINARY);
+        if(use_cat && cat_stream_byte(&decoder,byte,event_queue_time(),&freq)) {
             radio_status.current_freq=freq;
             radio_status.current_band=radio_freq_to_band(freq);
         }
+    }
+    if(use_cat && radio_settings.radio_model>=RADIO_MODEL_FT1000MP && radio_settings.radio_model<=RADIO_MODEL_MAX &&
+       !cat_stream_tx_frequency(&decoder,&freq)) {
+        radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
     }
 }
 unsigned int radio_get_current_freq(void) { return radio_status.current_freq; }
@@ -65,20 +72,35 @@ unsigned char radio_freq_to_band(unsigned int freq)
 }
 unsigned char radio_poll_status(void)
 {
-    uint8_t request[6]={0xfe,0xfe,0,0xe0,3,0xfd};
+    uint8_t request[7]={0xfe,0xfe,0,RADIO_CIV_CONTROLLER,0x1c,3,0xfd};
     if(radio_get_ptt_status()) return 1;
     if(radio_settings.interface_type==RADIO_INTERFACE_BCD)
         return !internal_comm_add_tx_message(INT_COMM_GET_BAND_BCD_STATUS,0,0);
     if(radio_settings.interface_type!=RADIO_INTERFACE_CAT_POLL || !radio_settings.cat_enabled) return 1;
-    if(radio_settings.radio_model==RADIO_MODEL_ICOM) {
+    if(radio_settings.radio_model==RADIO_MODEL_ICOM || radio_settings.radio_model==RADIO_MODEL_ICOM_TX) {
         request[2]=radio_settings.civ_addr;
-        return !usart3_poll(request,sizeof request);
+        if(radio_settings.radio_model==RADIO_MODEL_ICOM) {
+            request[4]=3; request[5]=0xfd;
+            return !usart3_poll(request,6);
+        }
+        return !usart3_poll(request,7);
     }
     if(radio_settings.radio_model==RADIO_MODEL_KENWOOD) return !usart3_poll((const uint8_t*)"IF;",3);
+    if(radio_settings.radio_model==RADIO_MODEL_FT1000MP || radio_settings.radio_model==RADIO_MODEL_FT1000MKV) {
+        static const uint8_t binary_poll[]={0,0,0,0,0xfa,0,0,0,3,0x10};
+        return !usart3_poll(binary_poll,sizeof binary_poll);
+    }
+    if(radio_settings.radio_model==RADIO_MODEL_FTDX101 || radio_settings.radio_model==RADIO_MODEL_FT2000)
+        return !usart3_poll((const uint8_t*)"FT;IF;OI;",9);
+    if(radio_settings.radio_model==RADIO_MODEL_ELECRAFT_K3) return !usart3_poll((const uint8_t*)"IF;FA;FB;",9);
+    if(radio_settings.radio_model==RADIO_MODEL_TS590) return !usart3_poll((const uint8_t*)"IF;FA;FB;FT;",12);
     return 1;
 }
 void radio_communicaton_timeout(void)
-{ cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr); }
+{
+    cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr);
+    radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
+}
 void radio_interface_load_eeprom(void) { eeprom_get_radio_settings_structure(&radio_settings); }
 unsigned char radio_get_cat_enabled(void) { return radio_settings.cat_enabled; }
 void radio_ptt_active(void) {

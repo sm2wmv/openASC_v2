@@ -18,6 +18,9 @@ reading stored front-panel settings into its GUI for saving to INI files. See
 See [rewrite status](docs/REWRITE_STATUS.md), [wire contract](docs/WMV_PROTOCOL.md),
 [behavior and validation](docs/BEHAVIOR_AND_VALIDATION.md), and
 [requested future features](docs/FUTURE_WORK.md).
+See [radio CAT and TX-frequency support](docs/RADIO_CAT.md) for FT-1000MP/MKV,
+FT-2000, FTDX101D/MP, Elecraft K3, Kenwood TS-590S/SG and Icom CI-V TX profiles,
+logger-isolated polling, and the status of the older radio choices.
 
 ## Targets
 
