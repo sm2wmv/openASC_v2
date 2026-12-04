@@ -25,7 +25,8 @@ static void antenna_button(uint8_t index,uint8_t receive)
         return;
     }
     if(radio_get_ptt_status() || !usable(index)) return;
-    if(!receive && (status.function_status&(1u<<FUNC_STATUS_SELECT_ANT_ROTATE))) {
+    if(!receive && status.knob_function==KNOB_FUNCTION_SET_HEADING &&
+       (status.function_status&(1u<<FUNC_STATUS_SELECT_ANT_ROTATE))) {
         if(!antenna_ctrl_get_rotator_addr(index)) return;
         status.antenna_to_rotate=index+1u; antenna_ctrl_set_antenna_to_rotate(index);
         status.function_status&=~(1u<<FUNC_STATUS_SELECT_ANT_ROTATE);

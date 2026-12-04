@@ -49,6 +49,10 @@ int main(void)
     }
     assert(view_resolve(UI_VIEW_SUBMENU_ACTIVE | UI_VIEW_ROTATOR_ACTIVE, UI_VIEW_SUBMENU) == UI_VIEW_SUBMENU);
     assert(view_resolve(UI_VIEW_SUBMENU_ACTIVE | UI_VIEW_ROTATOR_ACTIVE, UI_VIEW_ROTATOR) == UI_VIEW_ROTATOR);
+    /* Retained editor modes cannot own the screen after RX takes knob focus. */
+    assert(view_resolve(UI_VIEW_HAS_BAND | UI_VIEW_SUBMENU_ACTIVE | UI_VIEW_ROTATOR_ACTIVE, UI_VIEW_ANTENNAS) == UI_VIEW_ANTENNAS);
+    assert(view_resolve(UI_VIEW_HAS_BAND | UI_VIEW_SUBMENU_ACTIVE | UI_VIEW_ROTATOR_ACTIVE | UI_VIEW_METER_ACTIVE, UI_VIEW_ANTENNAS) == UI_VIEW_POWERMETER);
+    assert(view_resolve(UI_VIEW_HAS_BAND | UI_VIEW_SUBMENU_ACTIVE, UI_VIEW_ROTATOR) == UI_VIEW_ANTENNAS);
     view_model_invalidate(&m);
     assert(view_model_begin(&m, &view));
     view_model_finish(&m, 0); /* LCD timeout leaves a retry pending. */

@@ -192,6 +192,13 @@ int main(void)
     event_tx_button2_pressed(); event_rxant_button_pressed(); band_ctrl_change_band(2);
     output_routes_poll(); assert(sent_count==n && status.selected_band==1 && status.selected_ant==1);
     transmitting=0;
+    /* A suspended rotator chooser must not consume normal TX buttons after
+     * the operator gives the knob to RX antenna selection. */
+    status.function_status|=(1u<<FUNC_STATUS_ROTATE)|(1u<<FUNC_STATUS_SELECT_ANT_ROTATE);
+    status.knob_function=KNOB_FUNCTION_RX_ANT;
+    event_tx_button2_pressed(); drain(); assert(status.selected_ant==3);
+    status.function_status&=~((1u<<FUNC_STATUS_ROTATE)|(1u<<FUNC_STATUS_SELECT_ANT_ROTATE));
+    event_tx_button2_pressed(); drain(); assert(status.selected_ant==1);
     event_set_rx_antenna(12); drain(); assert(status.selected_rx_antenna==12);
     event_set_rx_antenna(1); assert(status.selected_rx_antenna==12); /* A hole is not an antenna. */
     status.knob_function=KNOB_FUNCTION_RX_ANT;

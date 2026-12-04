@@ -16,6 +16,7 @@
 #include "errors.h"
 #include "powermeter.h"
 #include "display_handler.h"
+#include "menu.h"
 #include "ethernet.h"
 #include "../internal_comm.h"
 #include "../wmv_bus/bus_ping.h"
@@ -101,7 +102,7 @@ void event_bus_parse_message(BUS_MESSAGE message)
             uint8_t changed=antenna_ctrl_get_direction(i)!=heading || antenna_ctrl_get_rotator_flags(i)!=data[6];
             antenna_ctrl_set_rotator_flags(i,data[6]);
             antenna_ctrl_set_direction(heading,i);
-            if (changed) display_handler_repaint();
+            if (changed && display_handler_get_view()==DISPLAY_HANDLER_VIEW_ANTENNAS) display_handler_repaint();
             if (ethernet_is_active()) {
                 uint8_t reply[4]={i,heading>>8,heading&255u,data[6]};
                 ethernet_send_data(0,REMOTE_COMMAND_ROTATOR_SET_HEADING,4,reply);
@@ -141,7 +142,11 @@ void event_bus_parse_message(BUS_MESSAGE message)
         status.amp_antenna_known=message.length>=6;
         status.amp_antenna_comb=status.amp_antenna_known ? data[5] : 0;
         main_update_ptt_status();
-        if(i) { main_update_status_field(); display_handler_repaint(); }
+        if(i) {
+            main_update_status_field();
+            if(display_handler_get_view()==DISPLAY_HANDLER_VIEW_MENU && menu_curr_pos()==MENU_POS_AMP_STATUS)
+                display_handler_repaint();
+        }
         break;
     case BUS_CMD_AMPLIFIER_ERROR:
         if (message.length && main_get_amp_addr()==message.from_addr && main_get_amp_sub_addr()==data[0])

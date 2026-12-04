@@ -34,7 +34,8 @@ static struct_runtime_settings saved_runtime;
 static unsigned int headings[4];
 static unsigned char rotator_flags[4];
 static unsigned redraws,band_changes;
-static uint8_t menu_position;
+static uint8_t menu_position,tx_leds;
+static unsigned int visible_view=DISPLAY_HANDLER_VIEW_ANTENNAS;
 unsigned char antenna_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
 unsigned char band_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
 void event_handler_process_ps2(unsigned char code) { (void)code; }
@@ -54,7 +55,8 @@ unsigned char ih_poll_ext_devices(void) { return 255; }
 int8_t event_queue_add(EVENT_MESSAGE event) { (void)event; return 1; }
 unsigned int eeprom_get_band_lock_conf(unsigned char band) { assert(band>=1 && band<=9); return lock_mask; }
 void shutdown_request(void) {}
-void led_set_tx_ant(unsigned char index,enum enum_led_state state) { assert(index>=1 && index<=4); (void)state; }
+void led_set_tx_ant(unsigned char index,enum enum_led_state state)
+{ assert(index>=1 && index<=4); if(state==LED_STATE_ON) tx_leds|=1u<<(index-1u); else tx_leds&=~(1u<<(index-1u)); }
 unsigned char sub_menu_get_combination_count(unsigned char index) { (void)index; return 0; }
 unsigned char antenna_ctrl_get_rx_antenna_count(void) { return 0; }
 void eeprom_save_runtime_settings(struct_runtime_settings *data) { saved_runtime=*data; }
@@ -106,6 +108,7 @@ unsigned char display_handler_screensaver_mode(void) { return 0; }
 void display_handler_disable_screensaver(void) {}
 void display_handler_set_backlight(unsigned char level) { (void)level; }
 void display_handler_repaint(void) { ++redraws; }
+unsigned int display_handler_get_view(void) { return visible_view; }
 void display_handler_new_view(unsigned int view) { assert(view==DISPLAY_HANDLER_VIEW_MENU); }
 void menu_reset(void) { menu_position=0; }
 void menu_set_pos(unsigned char pos) { menu_position=pos; }
@@ -124,6 +127,11 @@ int main(void)
     main_set_new_band(6); assert(band_changes==1 && status.selected_band==6 && status.current_band_portion==BAND_LOW);
     ptt_outputs=1; main_set_new_band(7); assert(band_changes==1 && status.selected_band==6); ptt_outputs=0;
     status.selected_band=5; status.current_band_portion=BAND_LOW; status.selected_ant=1;
+    status.function_status=(1u<<FUNC_STATUS_ROTATE)|(1u<<FUNC_STATUS_SELECT_ANT_ROTATE);
+    status.knob_function=KNOB_FUNCTION_SET_HEADING; status.antenna_to_rotate=0; tx_leds=15;
+    set_knob_function(KNOB_FUNCTION_RX_ANT); assert(tx_leds==1);
+    set_knob_function(KNOB_FUNCTION_AUTO); assert(status.knob_function==KNOB_FUNCTION_SET_HEADING);
+    status.function_status=0; set_knob_function(KNOB_FUNCTION_AUTO);
     check(INHIBIT_OK_TO_SEND); assert(ptt_led==LED_STATE_PTT_OK && !(PORTB&(1u<<ALARM_OUTPUT_BIT)));
     status.selected_band=255; check(INHIBIT_NOT_OK_TO_SEND); status.selected_band=5;
     status.current_band_portion=0; check(INHIBIT_NOT_OK_TO_SEND); status.current_band_portion=BAND_LOW;
@@ -140,6 +148,19 @@ int main(void)
     message.length=4; event_bus_parse_message(message); assert(status.amp_antenna_comb==2);
     message.length=6; message.data[5]=1; event_bus_parse_message(message);
     check(INHIBIT_OK_TO_SEND); settings->amp_ctrl_enabled=0;
+    {
+        unsigned before=redraws;
+        visible_view=DISPLAY_HANDLER_VIEW_MENU; menu_position=MENU_POS_BACKLIGHT_LEVEL;
+        ++message.data[4]; event_bus_parse_message(message); assert(redraws==before);
+        menu_position=MENU_POS_AMP_STATUS; ++message.data[4]; event_bus_parse_message(message); assert(redraws==before+1);
+        visible_view=DISPLAY_HANDLER_VIEW_POWERMETER; ++message.data[4]; event_bus_parse_message(message); assert(redraws==before+1);
+        message.cmd=BUS_CMD_ROTATOR_STATUS_UPDATE; message.length=7; message.from_addr=4;
+        memset(message.data,0,sizeof message.data); message.data[3]=90;
+        event_bus_parse_message(message); assert(headings[0]==90 && redraws==before+1);
+        visible_view=DISPLAY_HANDLER_VIEW_MENU; ++message.data[3]; event_bus_parse_message(message); assert(redraws==before+1);
+        visible_view=DISPLAY_HANDLER_VIEW_ANTENNAS; ++message.data[3]; event_bus_parse_message(message); assert(redraws==before+2);
+        memset(message.data,0,sizeof message.data);
+    }
     message.cmd=BUS_CMD_ROTATOR_ERROR; message.length=3; message.from_addr=4; message.data[1]=1;
     event_bus_parse_message(message); message.from_addr=5; event_bus_parse_message(message);
     message.data[1]=0; event_bus_parse_message(message); assert(error_handler_get_state(ERROR_TYPE_ROTATOR_ERROR));

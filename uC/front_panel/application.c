@@ -154,12 +154,18 @@ void set_knob_function(unsigned char function) {
         if ((status.function_status & (1u<<FUNC_STATUS_SUBMENU)) &&
             status.sub_menu_antenna_index < 4 && sub_menu_get_combination_count(status.sub_menu_antenna_index))
             function = KNOB_FUNCTION_SET_SUBMENU;
-        else if ((status.function_status & (1u<<FUNC_STATUS_ROTATE)) && status.antenna_to_rotate >= 1 && status.antenna_to_rotate <= 4)
+        else if ((status.function_status & (1u<<FUNC_STATUS_ROTATE)) &&
+                 ((status.function_status & (1u<<FUNC_STATUS_SELECT_ANT_ROTATE)) ||
+                  (status.antenna_to_rotate >= 1 && status.antenna_to_rotate <= 4)))
             function = KNOB_FUNCTION_SET_HEADING;
         else if ((status.function_status & (1u<<FUNC_STATUS_RXANT)) && antenna_ctrl_get_rx_antenna_count())
             function = KNOB_FUNCTION_RX_ANT;
         else function = runtime_settings.band_change_mode == BAND_CHANGE_MODE_MANUAL ? KNOB_FUNCTION_SELECT_BAND : KNOB_FUNCTION_NONE;
     }
+    /* A suspended rotator chooser must release the TX indicators as well as
+     * the buttons. AUTO may resume it later, with its blink handled by runtime. */
+    if(status.knob_function==KNOB_FUNCTION_SET_HEADING && function!=KNOB_FUNCTION_SET_HEADING &&
+       (status.function_status&(1u<<FUNC_STATUS_SELECT_ANT_ROTATE))) set_tx_ant_leds();
     status.knob_prev_function = status.knob_function;
     status.knob_function = function;
 }

@@ -9,10 +9,10 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Internal and PC serial links | Rewritten; ordered ACK/NACK FIFO, bounded queues, interrupt TX, malformed-frame isolation and preamble timeout tests pass |
 | Scheduler and foreground runtime | Rewritten; zero/one-period paths avoid division; bounded elapsed-time catch-up, accurate average millisecond clocks, stable deadlines and wrap tests pass |
 | PTT sequencing | Dedicated four-output state machine; delayed polls preserve configured gaps; explicit inhibits stop active sequences; 256 profiles and wrap tests pass |
-| Display ownership, GLCD, LCD driver | Changed-range meter updates, separate text/bar rates, live remote rendering during LCD failure, full recovery redraw, and pixel-equivalence tests pass |
+| Display ownership, GLCD, LCD driver | Editors follow knob focus; hidden status updates avoid redraws; TX/RX zero-selection, changed-range meter writes, separate rates, LCD recovery and pixel-equivalence tests pass |
 | Power meter | Configurable 1–16-sample filled bars, full-height raw peak bars, separate text/marker holds, per-sample capture, integer scaling, raw protection, source/band/PTT resets and pixel-equivalence tests pass |
 | EEPROM/TWI, RTC configuration | Bounded transfers/page writes; corrupt table addresses block writes; cached band-lock masks retain live peer checks and fault guards; no RTC polling |
-| Submenus | Shared union storage, bounded counts/strings, route checks; tests pass |
+| Submenus | Shared union storage, bounded counts/strings, empty-record shortcut handling, division-free wrapping, unchanged knob notification suppression and route checks; tests pass |
 | W5100 Ethernet | Nonblocking socket engine; register/ring-buffer tests pass; oversized command isolation and terminal-session reset tested |
 | Motherboard application, relays, power latch, PS/2 | Rewritten; controller, decoder and interrupt-adapter tests include damaged frames, overflow, release recovery and deferred scan-enable |
 | Qt Controller v2 | Network and receive dispatcher rewritten; asynchronous DNS, cancellation, errors, preserved inactivity timer; Qt 6.5 release build and socket/UI tests pass |
@@ -23,7 +23,7 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Setup/configurator dispatcher and radio/CAT | Rewritten; validated legacy writes, allocation-free UART bridge, Kenwood/Icom parsers and backpressure tested |
 | Main menu | Rewritten; bounded rendering/editors, error paging, no-band and transmit guards tested |
 | Application policy and bus events | Separated from board startup; actual sequencer/error/dispatcher integration tests include legacy amplifier packets and independent rotator faults |
-| Local/remote inputs, LEDs, station discovery | Shared validated actions; unchanged band requests preserve selections; only changed knob choices defer route commits; STOP accepted during restart; independent debounce, live peer interlocks and tests pass |
+| Local/remote inputs, LEDs, station discovery | Shared validated actions; chooser buttons/LEDs follow focus; unchanged band requests preserve selections; only changed knob choices defer routes; restart STOP, independent debounce and live peer interlocks tested |
 | Quadrature encoder | Interrupt capture with a 32-event, four-byte direction FIFO; original half-step direction/response retained; bounce, reversals, startup and overflow tested |
 | Rotator commands and AUX releases | Bounded stop retry queue retains physical destinations; AUX releases survive selection changes; failed starts remain visible and are not replayed; shutdown waits for pending stops |
 | Shutdown | Dedicated state machine waits for PTT release, relay cleanup and bus completion; offline deadline and configuration-mode tests pass |
@@ -36,19 +36,20 @@ WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
 | Image | Original flash | Current flash | Original static RAM | Current static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 75,166 | 5,814 | 5,431 |
+| Front panel | 73,416 | 75,282 | 5,814 | 5,431 |
 | Motherboard | 7,496 | 6,468 | 1,926 | 1,865 |
 | Driver unit v2 | Not measured | 9,610 | Not measured | 911 |
 
-Front-panel static RAM is reduced by 383 bytes; flash is 1,750 bytes above the
-original with peak holds, bar averaging, setup support and input fixes. Startup
+Front-panel static RAM is reduced by 383 bytes; flash is 1,866 bytes above the
+original with peak holds, bar averaging, setup support and input/display fixes. Startup
 recovery/restart added 92 bytes of static RAM, including two address bitmaps and
 the restart display text. Partial display updates and the associated state add
 another 29 bytes: 16 for changed ranges and 13 for displayed values/prompts. A
 three-byte band-lock cache avoids repeated EEPROM reads and the 44-byte temporary
 band record during permission checks. Peak tracking, hold settings and cached
 marker positions add another 28 bytes; averaging adds 75 bytes for two histories,
-running sums and indices. The linked image no longer contains
+running sums and indices. The focus/background-redraw fixes add no static RAM.
+The linked image no longer contains
 malloc/free; fixed UART rings replace the old
 radio/configurator allocation. RAM values exclude the stack, so the current RAM
 total is not a guarantee of stack headroom. All three AVR builds treat warnings

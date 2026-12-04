@@ -56,7 +56,8 @@ void front_runtime_advance(uint16_t elapsed)
     if(periods(&display_phase,elapsed,DISPLAY_HANDLER_TICK_INTERVAL)) runtime.display_due=1;
     if(periods(&blink_phase,elapsed,250)) main_flags|=1u<<FLAG_BLINK_BAND_LED;
     rotations=periods(&rotate_phase,elapsed,500);
-    if(rotations && (status.function_status&(1u<<FUNC_STATUS_SELECT_ANT_ROTATE))) {
+    if(rotations && status.knob_function==KNOB_FUNCTION_SET_HEADING &&
+       (status.function_status&(1u<<FUNC_STATUS_SELECT_ANT_ROTATE))) {
         uint8_t i;
         if(rotations&1u) main_flags^=1u<<FLAG_LAST_ANTENNA_BLINK;
         for(i=0;i<4;++i) if(antenna_ctrl_get_rotatable()&(1u<<i))
