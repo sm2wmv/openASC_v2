@@ -138,6 +138,23 @@ private slots:
             ConfigDocument read; QVERIFY2(ConfigDocument::decode(records,read,error),qPrintable(error));
             QCOMPARE(read.radioInterface.getRadioType(),quint8(model));
         }
+        QCOMPARE(window.comboBoxRadioType->itemText(RADIO_MODEL_FT1000),QString("FT-1000D (CAT unavailable)"));
+        QCOMPARE(window.comboBoxRadioType->itemText(RADIO_MODEL_FT1000MP),QString("FT-1000MP"));
+        QCOMPARE(window.comboBoxRadioType->itemText(RADIO_MODEL_FT1000MKV),QString("FT-1000MKV"));
+        QCOMPARE(window.comboBoxRadioType->itemText(RADIO_MODEL_FT2000),QString("FT-2000"));
+        for(int model=RADIO_MODEL_FT1000MP;model<=RADIO_MODEL_FT2000;++model) {
+            window.comboBoxRadioType->setCurrentIndex(model);
+            window.comboBoxRadioBaudRate->setCurrentIndex(RADIO_SERIAL_BAUDRATE_4800);
+            window.comboBoxRadioStopbits->setCurrentIndex(1);
+            const auto path=directory.filePath(QString("yaesu-gui-%1.ini").arg(model));
+            QVERIFY2(window.saveToFile(path,error),qPrintable(error));
+            MainWindowImpl reopened; QVERIFY2(reopened.loadFromFile(path,error),qPrintable(error));
+            QCOMPARE(reopened.comboBoxRadioType->currentIndex(),model);
+            QCOMPARE(reopened.radioInterface.getBaudrate(),quint8(RADIO_SERIAL_BAUDRATE_4800));
+            QCOMPARE(reopened.radioInterface.getStopbits(),quint8(2));
+            QCOMPARE(messages(reopened),messages(window));
+            exportFrames(QString("radio-yaesu-gui-%1").arg(model),messages(reopened));
+        }
         QCOMPARE(window.comboBoxRadioType->itemText(RADIO_MODEL_FTDX101),QString("FTDX101D / FTDX101MP"));
         QCOMPARE(window.comboBoxRadioType->itemText(RADIO_MODEL_ELECRAFT_K3),QString("Elecraft K3"));
         QCOMPARE(window.comboBoxRadioType->itemText(RADIO_MODEL_TS590),QString("Kenwood TS-590S / TS-590SG"));

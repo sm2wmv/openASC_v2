@@ -1,12 +1,15 @@
 # Radio CAT and transmit frequency
 
-The new profiles report **transmit** frequency. FTDX101/K3/TS-590 include their
-XIT/TX clarifier; Icom uses the radio's explicit TX-frequency report without
+The TX profiles report **transmit** frequency. MP/MKV, FT-2000 and
+FTDX101/K3/TS-590 include their XIT/TX clarifier; Icom uses the radio's explicit TX-frequency report without
 model-specific offset calculations. They do not select a VFO, change the
 radio's frequency, enable auto-info, or key the radio.
 
 | Configurator profile | Stored model ID | Private frequency reads |
 | --- | ---: | --- |
+| FT-1000MP | 3 | `00 00 00 00 FA`, then `00 00 00 03 10` |
+| FT-1000MKV | 4 | Same binary reads as MP |
+| FT-2000 | 5 | `FT;IF;OI;` (eight-digit frequency fields) |
 | FTDX101D / FTDX101MP | 6 | `FT;IF;OI;` |
 | Elecraft K3 | 7 | `IF;FA;FB;` |
 | Kenwood TS-590S / TS-590SG | 8 | `IF;FA;FB;FT;` |
@@ -26,18 +29,17 @@ does not understand the appended model IDs.
 | ---: | --- | --- |
 | 0 | Generic Kenwood | Reads `IF`; legacy operating-frequency parsing, not split/XIT aware. Use ID 8 for TS-590. |
 | 1 | Legacy Icom CI-V | Reads `03`, observes `00/03`, validates five-byte BCD and radio source address. Does not resolve split TX. |
-| 2 | FT-1000D | No poll request or active decoder. |
-| 3 | FT-1000MP | No poll request or active decoder. |
-| 4 | FT-1000MKV | No poll request or active decoder. Historical code had an untested frequency helper, but the receive path did not call it. |
-| 5 | FT-2000 | No poll request or active decoder. |
+| 2 | FT-1000D | Unsupported; intentionally excluded, including firmware variants. |
+| 3 | FT-1000MP | Binary flags and VFO records resolve split and TX clarifier. |
+| 4 | FT-1000MKV | Same binary TX path as MP. |
+| 5 | FT-2000 | ASCII FT/IF/OI select TX and apply TX clarifier. |
 
-The audit checked the current poll/parser paths and pre-rewrite source history
-(`42825b8^`). Configurator now marks IDs 2–5 **CAT unavailable**, preserving
-their order and existing saved settings. Manual/BCD use is unaffected. These
-entries are not newly implemented or claimed as hardware-tested support.
-FTDX101, K3 and TS-590 have explicit TX-aware paths and regression coverage.
-The audit also corrected the new profiles' unknown-CAT-state handling so it
-cannot clear a band supplied by manual/BCD operation, including on UART loss.
+The audit checked the poll/parser paths and pre-rewrite source history
+(`42825b8^`). The previously inactive MP/MKV/FT-2000 choices now have working
+software paths and Configurator labels. FT-1000D remains **CAT unavailable**.
+Stored IDs and saved settings retain their meanings. Manual/BCD operation
+remains independent of CAT decoding and UART observation loss. FlexRadio
+support remains deferred.
 
 ## Connection and modes
 
@@ -53,11 +55,58 @@ three devices, enable CAT, and choose the matching radio profile.
   and offset information in the traffic it observes. In particular, an RX-only
   frequency response cannot establish the other VFO's split TX frequency.
 
-FTDX101 uses `FT` for MAIN/SUB TX selection and `IF`/`OI` for the two VFOs and
-their TX clarifiers. `FA`/`FB` subsequently update the corresponding base
+FT-2000 and FTDX101 use `FT` for MAIN/SUB TX selection and `IF`/`OI` for the
+two VFOs and their TX clarifiers. `FA`/`FB` subsequently update the corresponding base
 frequency. K3 uses IF split/XIT state and FA/FB; TS-590 uses IF/FT selection
 and FA/FB, including RX on B with split TX on A. Offsets are applied in Hz
 before conversion to the existing unsigned 16-bit kHz value.
+
+### FT-1000MP / FT-1000MKV setup
+
+Select the existing MP or MKV profile, **4800 baud, 8 data bits, no parity,
+2 stop bits**, and CAT-poll or CAT-mon. Both logger directions must pass
+through openASC from the start of a CAT session: the binary radio stream has
+no addresses, headers or terminators, so a radio-only monitoring tap cannot
+establish message boundaries. Start the bridge before starting the logger.
+
+Private polling requests the five-byte flags reply, then the 32-byte A/B VFO
+reply. Split selects B for TX; simplex selects A. Frequency and signed TX
+clarifier use 0.625-Hz units, combined before conversion to kHz. RX clarifier
+alone has no effect on TX. The decoder also observes a logger's complete
+1,863-byte status dump, retaining only its first 55 bytes. Monitor mode needs
+flags plus both VFO records, or that complete status dump; an operating-record
+read alone cannot establish split TX. Memory/QMB, memory checking/tuning and
+FM repeater shift report unknown because the required TX data is not yet
+implemented.
+
+The bridge buffers complete five-byte commands and waits for each expected
+reply before issuing another command. The first private request starts only
+at a quiet boundary with no pending logger request or partial command. Logger
+commands arriving during a private batch wait behind its 37 response bytes;
+only their own replies are forwarded. Normal pacing adds roughly a tenth of
+a second for a private batch. A logger's larger pacing setting can increase
+this delay; openASC never changes pacing, VFO selection, split, clarifier or
+PTT settings. Up to 15 complete commands can wait in the queue, including
+any remaining private request.
+
+Reply lengths are tracked for flags (five or six bytes), operating/memory
+records (16), both VFOs (32), memory-channel number (one), meters (five), and
+the full dump (1,863). These logger reads pass through unchanged, even with
+long inter-byte pacing. Unknown command extensions are forwarded after
+pending replies finish, but disable private polling and TX decoding for the
+rest of that session because their response lengths are unknown.
+
+An incomplete reply with a two-second inter-byte timeout, UART framing or
+receive-overrun error, or command-queue overflow stops the binary bridge and
+invalidates TX frequency. Later radio bytes stay suppressed and queued logger
+commands are not transmitted. There is no safe automatic resynchronization
+of an unframed stream. Stop the logger, let the radio finish transmitting,
+reinitialize CAT (restart openASC), then restart the logger. Diagnostic bits
+are timeout/unexpected reply `8`, UART loss `1`, and command-queue overflow
+`4`; they do not create a new front-panel alarm. A foreground observation-ring
+overflow only resets decoding; command ownership and logger forwarding remain
+intact. Isolation assumes the radio returns the documented byte counts, in
+order, without an extra device injecting bytes into the radio-side connection.
 
 ### Icom CI-V setup
 
@@ -125,12 +174,18 @@ CAT in that case. These diagnostics are not new front-panel alarms.
 
 ## Supported scope and validation
 
-The ASCII TX profiles cover VFO operation, simplex, split and XIT/TX clarifier.
-TS-590 memory-channel operation needs separate memory-TX readback, and FTDX101
-FM repeater shift needs the configured shift magnitude. Those states report
+The TX profiles cover VFO operation, simplex, split and XIT/TX clarifier.
+TS-590 and FT-2000 memory-channel operation need separate memory-TX readback;
+MP/MKV memory restrictions are listed above. FT-2000 and FTDX101 FM repeater
+shift need the configured shift magnitude. Those states report
 unknown frequency rather than reusing the receive VFO. Frequencies above
 65,535 kHz cannot be represented by the existing firmware ABI. This change
 does not add bands, transverter support or a new RF safety interlock.
+
+MP/MKV tests also exercise complete logger dumps, every documented short
+reply size, long pacing, partial commands, queue overflow, observation loss,
+and timeout/UART errors at every private reply byte position. FT-2000 tests
+verify its eight-digit fields, split/clarifier selection and logger isolation.
 
 Host tests cover both TX VFOs, split changes, positive/negative offsets, RIT-only
 operation, kHz boundaries, malformed/overflowing frames, loss of cached state,
@@ -154,8 +209,12 @@ Confirm that PC captures contain only logger-requested replies (or auto-info
 the logger enabled), and that the selected TX frequency/band follows the radio.
 No distribution package or hardware programming is part of this change.
 
-## Manufacturer references
+## Protocol references
 
+- [Yaesu FT-1000MP operating manual, CAT chapter](https://www.rigpix.com/yaesu/ft1000mp_manual.pdf): five-byte commands, response lengths and binary records (printed pages 74-83).
+- [Yaesu Mark-V FT-1000MP Field operating manual](https://www.yaesu.com/Files/4CB893D7-1018-01AF-FA97E9E9AD48B50C/MARK-V%20FT-1000MP%20Field_OpMan.pdf): CAT command and record tables.
+- [Hamlib MP/MKV implementation](https://github.com/Hamlib/Hamlib/blob/master/rigs/yaesu/ft1000mp.c) and [protocol constants](https://github.com/Hamlib/Hamlib/blob/master/rigs/yaesu/ft1000mp.h): corroborate 0.625-Hz frequency/clarifier units, two's-complement offsets, TX-clarifier bit 0, RX-clarifier bit 1 and five-byte flags reads across MP/MKV. Some Yaesu manual frequency examples and bit diagrams conflict; this implementation follows the working shared backend and the original MP frequency example.
+- [Yaesu FT-2000 CAT reference](https://www.yaesu.com/Files/4CB893D7-1018-01AF-FA97E9E9AD48B50C/FT-2000_CAT_MANUAL_ENG_EH025H124.pdf): FT, IF, OI, FA/FB and AI; frequency fields have eight digits.
 - [Yaesu FTDX101D/MP CAT reference, 2308-L](https://www.yaesu.com/Files/4CB893D7-1018-01AF-FA97E9E9AD48B50C/FTDX101MP_D_CAT_OM_ENG_2308-L.pdf): FT, IF, OI, FA/FB and AI.
 - [Elecraft K3/K3S programmer's reference, G5](https://ftp.elecraft.com/K3S/Manuals%20Downloads/K3S%26K3%26KX3%26KX2%20Pgmrs%20Ref%2C%20G5.pdf): IF, FA/FB, FT and AI.
 - [Kenwood TS-590S/SG command reference, revision 3](https://www.kenwood.com/i/products/info/amateur/pdf/ts590_g_pc_command_en_rev3.pdf): IF, FA/FB, FR/FT and AI.

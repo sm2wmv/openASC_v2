@@ -1,6 +1,7 @@
 #include <avr/io.h>
 #include "front_panel/usart.h"
 #include "front_panel/radio_interface.h"
+#include "front_panel/cat_stream.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -14,6 +15,20 @@ static void radio(uint8_t b) { UCSR3A=0; UDR3=b; USART3_RX_vect(); }
 static void quiet(void) { unsigned i; for(i=0;i<100;++i) usart_1ms_tick(); }
 static char pc_wire[4096], radio_wire[4096];
 static unsigned pc_size,radio_size;
+static cat_stream binary_decoder;
+static uint32_t binary_now;
+static uint16_t binary_frequency;
+static void consume_binary(void)
+{
+    uint8_t b,r;
+    while((r=usart_receive(&b))) {
+        if(r==2 || r==USART_RX_INVALIDATE) cat_stream_init(&binary_decoder,binary_decoder.model,0);
+        else {
+            if(r>USART_RX_BINARY) cat_stream_binary_start(&binary_decoder,r-USART_RX_BINARY);
+            cat_stream_byte(&binary_decoder,b,binary_now++,&binary_frequency);
+        }
+    }
+}
 static void drain(void)
 {
     while(UCSR1B&(1u<<UDRIE1)) { USART1_UDRE_vect(); assert(pc_size+1<sizeof pc_wire); pc_wire[pc_size++]=(char)UDR1; }
@@ -29,13 +44,13 @@ static void from_radio(const char *s)
     while(*s) { radio((uint8_t)*s++); drain(); while(usart_receive(&byte)) {} }
 }
 static void start(uint8_t model)
-{ usart_set_cat_mode(1,model); usart1_init(95,1); usart3_init(95,1); clear_wires(); }
+{ usart_set_cat_mode(1,model); usart1_init(95,1); usart3_init(95,1); clear_wires(); cat_stream_init(&binary_decoder,model,0); }
 static void private_poll_tests(void)
 {
     const uint8_t *request=(const uint8_t*)"FT;IF;OI;";
     const char *info="IF001014200000+000000200000;";
     unsigned i,model;
-    for(model=RADIO_MODEL_FTDX101;model<=RADIO_MODEL_TS590;++model) {
+    for(model=RADIO_MODEL_FT2000;model<=RADIO_MODEL_TS590;++model) {
         start((uint8_t)model);
         from_pc("FA;FB;IF;FT;");
         from_radio("FA00014175000;FB00007100000;IFsample;FT1;");
@@ -92,6 +107,12 @@ static void private_poll_tests(void)
     from_pc("IF;"); /* Even an ambiguous error must not leak our failed poll to this logger. */
     from_radio("?;"); assert(!pc_size && (usart_take_faults()&8));
     assert(!usart3_poll((const uint8_t*)"FA00014175000;",14)); /* Never inject SET commands. */
+    start(RADIO_MODEL_FT2000); quiet(); assert(!usart3_poll(request,9)); drain(); from_radio("AI0;");
+    clear_wires(); quiet(); assert(usart3_poll(request,9)); drain(); from_pc("IF;OI;FT;");
+    from_radio("FT1;IF00114200000+000000200000;OI00107100000+000000200000;");
+    assert(!pc_size);
+    from_radio("IF00114200000+000000200000;OI00107100000+000000200000;FT1;");
+    assert(!strcmp(pc_wire,"IF00114200000+000000200000;OI00107100000+000000200000;FT1;"));
 }
 static void pc_bytes(const uint8_t *p,unsigned n)
 { while(n--) { pc(*p++); drain(); } }
@@ -160,6 +181,103 @@ static void civ_poll_tests(void)
     radio_bytes((uint8_t[]){0xfe,0xfe,0xe1,0x94,3,0,0,7,0,0,0xfd},11); assert(!pc_size);
     radio_bytes((uint8_t[]){0xfe,0xfe,0xe0,0x94,3,0,0,7,0,0,0xfd},11); assert(pc_size==11);
 }
+static void binary_bytes(const uint8_t *p,unsigned n)
+{ while(n--) { radio(*p++); drain(); consume_binary(); } }
+static void binary_poll_tests(void)
+{
+    const uint8_t poll[]={0,0,0,0,0xfa,0,0,0,3,0x10};
+    uint8_t flags[]={1,0x20,0,3,0x93,0}, records[32]={0}, reply[37], command[5]={0}, b;
+    unsigned model,i,k;
+    memcpy(records+1,(uint8_t[]){1,0x5b,0xe6,0x80},4); /* 14.250 MHz */
+    memcpy(records+17,(uint8_t[]){0,0xad,0x58,0},4); /* 7.100 MHz */
+    records[21]=0xf3; records[22]=0x80; records[25]=1;
+    memcpy(reply,flags,5); memcpy(reply+5,records,32);
+    for(model=RADIO_MODEL_FT1000MP;model<=RADIO_MODEL_FT1000MKV;++model) {
+        start((uint8_t)model); quiet();
+        assert(!usart3_poll(poll,5) && !usart3_poll((const uint8_t*)"FT;IF;OI;",9));
+        assert(usart3_poll(poll,10)); drain(); assert(radio_size==5 && !memcmp(radio_wire,poll,5));
+        pc_bytes(poll,10); assert(radio_size==5); /* Logger's identical reads wait behind our complete replies. */
+        binary_bytes(flags,5); assert(!pc_size && radio_size==10 && !memcmp(radio_wire,poll,10));
+        binary_bytes(records,31); assert(!pc_size && radio_size==10);
+        binary_bytes(records+31,1); assert(!pc_size && radio_size==15);
+        assert(cat_stream_tx_frequency(&binary_decoder,&binary_frequency) && binary_frequency==7098);
+        binary_bytes(flags,5); binary_bytes(records,32);
+        assert(pc_size==37 && !memcmp(pc_wire,reply,37));
+        assert(radio_size==20 && !memcmp(radio_wire+10,poll,10) && !usart_take_faults());
+        pc_bytes((uint8_t[]){0,0,0,1,0x0f},5); consume_binary(); /* Logger PTT must not clear known TX frequency. */
+        assert(cat_stream_tx_frequency(&binary_decoder,&binary_frequency) && binary_frequency==7098);
+        pc_bytes((uint8_t[]){0,0,0,0,0x0f},5); consume_binary();
+        assert(cat_stream_tx_frequency(&binary_decoder,&binary_frequency) && binary_frequency==7098);
+        pc_bytes((uint8_t[]){0,0,0,0,1},5); consume_binary(); /* Split change invalidates until readback. */
+        assert(!cat_stream_tx_frequency(&binary_decoder,&binary_frequency));
+        clear_wires(); quiet(); assert(usart3_poll(poll,10)); drain();
+        for(i=0;i<37;++i) {
+            for(k=0;k<1280;++k) usart_1ms_tick(); /* Long configured pacing, without changing the radio setting. */
+            binary_bytes(reply+i,1);
+        }
+        assert(!pc_size && !usart_take_faults());
+        /* A partial logger command, however quiet, is never spliced by a poll. */
+        clear_wires(); pc_bytes(poll,4); quiet(); assert(!usart3_poll(poll,10) && !radio_size);
+        pc_bytes(poll+4,1); assert(radio_size==5); quiet(); assert(!usart3_poll(poll,10));
+        binary_bytes(flags,5); assert(pc_size==5 && !memcmp(pc_wire,flags,5));
+        /* Monitor mode: full logger dump streams unchanged; no 1863-byte allocation. */
+        start((uint8_t)model); command[3]=0; command[4]=0x10; pc_bytes(command,5);
+        for(i=0;i<1863;++i) {
+            uint8_t value=i<6 ? flags[i] : i>=23 && i<55 ? records[i-23] : (uint8_t)i;
+            binary_bytes(&value,1); quiet(); quiet(); if(i<1862) assert(!usart3_poll(poll,10));
+            assert((uint8_t)pc_wire[i]==value);
+        }
+        assert(pc_size==1863 && radio_size==5 && !usart_take_faults());
+        assert(cat_stream_tx_frequency(&binary_decoder,&binary_frequency) && binary_frequency==7098);
+        /* Every documented short response has a tracked length. */
+        for(i=1;i<=4;++i) {
+            command[3]=(uint8_t)i; pc_bytes(command,5);
+            for(k=0;k<(i==1 ? 1u : i==3 ? 32u : 16u);++k) { b=(uint8_t)k; binary_bytes(&b,1); }
+        }
+        command[3]=1; command[4]=0xfa; pc_bytes(command,5); binary_bytes(flags,6);
+        command[3]=0; command[4]=0xf7; pc_bytes(command,5); binary_bytes(flags,5);
+        assert(!usart_take_faults());
+    }
+    /* A lost private byte must not allow queued logger replies to fill its slot. */
+    for(i=0;i<37;++i) {
+        start(RADIO_MODEL_FT1000MP); quiet(); assert(usart3_poll(poll,10)); drain();
+        pc_bytes(poll,10); binary_bytes(reply,i);
+        UCSR3A=1u<<DOR3; UDR3=reply[i]; USART3_RX_vect(); consume_binary();
+        binary_bytes(reply+i+1,36-i); pc_bytes(poll,10);
+        assert(!pc_size && radio_size==(i<5 ? 5u : 10u) && (usart_take_faults()&1));
+        assert(!cat_stream_tx_frequency(&binary_decoder,&binary_frequency));
+    }
+    for(i=0;i<37;++i) {
+        start(RADIO_MODEL_FT1000MKV); quiet(); assert(usart3_poll(poll,10)); drain();
+        binary_bytes(reply,i); pc_bytes(poll,10);
+        for(k=0;k<2000;++k) usart_1ms_tick();
+        consume_binary(); assert(usart_take_faults()==8);
+        binary_bytes(reply+i,37-i); assert(!pc_size && !usart3_poll(poll,10));
+        assert(!cat_stream_tx_frequency(&binary_decoder,&binary_frequency));
+    }
+    start(RADIO_MODEL_FT1000MP); quiet(); assert(usart3_poll(poll,10)); drain();
+    for(i=0;i<16;++i) pc_bytes(poll,5); /* Command queue overflow never emits a partial command. */
+    binary_bytes(reply,37); assert(!pc_size && radio_size==5 && (usart_take_faults()&4));
+    start(RADIO_MODEL_FT1000MP); pc_bytes(poll,3);
+    UCSR1A=1u<<FE1; UDR1=0; USART1_RX_vect(); pc_bytes(poll,10);
+    assert(!radio_size && (usart_take_faults()&1));
+    /* Unknown extensions remain transparent after pending private reads finish,
+     * but permanently disable injection/decoding until reinitialisation. */
+    start(RADIO_MODEL_FT1000MP); quiet(); assert(usart3_poll(poll,10)); drain();
+    memcpy(command,(uint8_t[]){0xfd,0xfc,';',0,0xee},5); pc_bytes(command,5);
+    binary_bytes(reply,37); assert(!pc_size && radio_size==15 && !memcmp(radio_wire+10,command,5));
+    binary_bytes(reply,37); assert(pc_size==37 && !memcmp(pc_wire,reply,37));
+    quiet(); assert(!usart3_poll(poll,10) && !cat_stream_tx_frequency(&binary_decoder,&binary_frequency));
+    /* Losing foreground observations does not affect the logger's transport. */
+    start(RADIO_MODEL_FT1000MP); pc_bytes(poll+5,5);
+    for(i=0;i<5;++i) { /* Five VFO replies overflow the 127-byte observation ring. */
+        for(k=0;k<32;++k) { radio(records[k]); drain(); }
+        if(i<4) pc_bytes(poll+5,5);
+    }
+    assert(pc_size==160 && usart_receive(&b)==2 && usart_take_faults()==1);
+    pc_bytes(poll,10); binary_bytes(reply,37);
+    assert(cat_stream_tx_frequency(&binary_decoder,&binary_frequency) && binary_frequency==7098);
+}
 int main(void)
 {
     uint8_t b, frame[64]; unsigned i;
@@ -184,13 +302,14 @@ int main(void)
     assert(UBRR1H==2 && UBRR1L==255 && (UCSR1C&(1u<<USBS1)) && UBRR3L==255);
     private_poll_tests();
     civ_poll_tests();
+    binary_poll_tests();
     usart_set_cat_mode(1,RADIO_MODEL_ICOM);
     for(i=0;i<256;++i) { radio((uint8_t)i); USART1_UDRE_vect(); assert(UDR1==i); assert(usart_receive(&b)==1 && b==i); }
     radio(0xff); UCSR3A=(1u<<FE3); UDR3=0x11; USART3_RX_vect(); assert(usart_receive(&b)==2);
     usart_set_cat_mode(1,RADIO_MODEL_FT1000); quiet(); pc(0xfe); pc(0xfe); pc(0x94); quiet();
     assert(!usart3_poll(frame,6)); pc(0xfd);
     while(UCSR3B&(1u<<UDRIE3)) USART3_UDRE_vect();
-    quiet(); UCSR3A=(1u<<TXC3); assert(usart3_poll(frame,6));
+    quiet(); UCSR3A=(1u<<TXC3); assert(!usart3_poll(frame,6)); /* FT-1000D remains unsupported. */
     usart_set_cat_mode(1,1);
     for(i=0;i<64;++i) pc((uint8_t)i);
     assert(usart_take_faults()==4); /* Full ring is never overwritten. */

@@ -40,12 +40,14 @@ void radio_process_tasks(void)
     if(!radio_settings.cat_enabled) return;
     while(count-- && (result=usart_receive(&byte))!=0) {
         if(result==2) { if(use_cat) radio_communicaton_timeout(); break; }
+        if(result==USART_RX_INVALIDATE) { if(use_cat) radio_communicaton_timeout(); continue; }
+        if(use_cat && result>USART_RX_BINARY) cat_stream_binary_start(&decoder,result-USART_RX_BINARY);
         if(use_cat && cat_stream_byte(&decoder,byte,event_queue_time(),&freq)) {
             radio_status.current_freq=freq;
             radio_status.current_band=radio_freq_to_band(freq);
         }
     }
-    if(use_cat && radio_settings.radio_model>=RADIO_MODEL_FTDX101 && radio_settings.radio_model<=RADIO_MODEL_MAX &&
+    if(use_cat && radio_settings.radio_model>=RADIO_MODEL_FT1000MP && radio_settings.radio_model<=RADIO_MODEL_MAX &&
        !cat_stream_tx_frequency(&decoder,&freq)) {
         radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
     }
@@ -84,7 +86,12 @@ unsigned char radio_poll_status(void)
         return !usart3_poll(request,7);
     }
     if(radio_settings.radio_model==RADIO_MODEL_KENWOOD) return !usart3_poll((const uint8_t*)"IF;",3);
-    if(radio_settings.radio_model==RADIO_MODEL_FTDX101) return !usart3_poll((const uint8_t*)"FT;IF;OI;",9);
+    if(radio_settings.radio_model==RADIO_MODEL_FT1000MP || radio_settings.radio_model==RADIO_MODEL_FT1000MKV) {
+        static const uint8_t binary_poll[]={0,0,0,0,0xfa,0,0,0,3,0x10};
+        return !usart3_poll(binary_poll,sizeof binary_poll);
+    }
+    if(radio_settings.radio_model==RADIO_MODEL_FTDX101 || radio_settings.radio_model==RADIO_MODEL_FT2000)
+        return !usart3_poll((const uint8_t*)"FT;IF;OI;",9);
     if(radio_settings.radio_model==RADIO_MODEL_ELECRAFT_K3) return !usart3_poll((const uint8_t*)"IF;FA;FB;",9);
     if(radio_settings.radio_model==RADIO_MODEL_TS590) return !usart3_poll((const uint8_t*)"IF;FA;FB;FT;",12);
     return 1;

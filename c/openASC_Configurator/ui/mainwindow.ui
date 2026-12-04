@@ -83,7 +83,7 @@
            <item row="1" column="0">
             <widget class="QComboBox" name="comboBoxRadioType">
              <property name="toolTip">
-              <string>Icom CI-V TX uses command 1C 03 (including IC-7300 / IC-7610). Set the radio's CI-V address below; reserve controller E1 for openASC, with the logger on E0. The legacy Icom option reads operating frequency and does not resolve split TX. Older Yaesu entries currently have no frequency decoder.</string>
+              <string>Icom CI-V TX uses command 1C 03 (including IC-7300 / IC-7610). Set the radio's CI-V address below; reserve controller E1 for openASC, with the logger on E0. The legacy Icom option reads operating frequency and does not resolve split TX. FT-1000MP/MKV use 4800 baud and 2 stop bits; both logger directions must pass through openASC. MP/MKV and FT-2000 support VFO TX frequency, including split and TX clarifier. FT-1000D CAT remains unavailable.</string>
              </property>
              <item>
               <property name="text">
@@ -102,17 +102,17 @@
              </item>
              <item>
               <property name="text">
-               <string>FT-1000MP (CAT unavailable)</string>
+               <string>FT-1000MP</string>
               </property>
              </item>
              <item>
               <property name="text">
-               <string>FT-1000MKV (CAT unavailable)</string>
+               <string>FT-1000MKV</string>
               </property>
              </item>
              <item>
               <property name="text">
-               <string>FT-2000 (CAT unavailable)</string>
+               <string>FT-2000</string>
               </property>
              </item>
              <item>
