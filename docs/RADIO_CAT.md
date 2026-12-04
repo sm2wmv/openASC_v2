@@ -19,7 +19,7 @@ Existing model IDs 0–5 retain their meanings. Select the explicit TS-590
 profile for TX-aware decoding; the existing generic Kenwood profile retains
 its legacy IF-frequency behavior. The original Icom ID 1 retains its `00/03`
 operating-frequency decoding, now with private polling replies. The WMV bus
-protocol, setup frame format, EEPROM
+protocol, setup frame format, legacy EEPROM
 record sizes, band IDs and amplifier/FinnPA code are unchanged. Older firmware
 does not understand the appended model IDs.
 
@@ -50,7 +50,10 @@ three devices, enable CAT, and choose the matching radio profile.
 
 - **CAT-poll** observes logger replies and also reads frequency information
   during quiet intervals. The existing poll interval and AUTO band-change
-  setting govern polling. No new polls start while openASC's PTT flags are set.
+  setting govern polling. The Configurator's **Don't poll radio during TX** is
+  checked by default. Unchecking it permits read-only polls while openASC's PTT
+  flags are set. Band/antenna changes still wait for PTT release. Already queued
+  serial bytes and logger traffic continue to drain under either setting.
 - **CAT-mon** sends no commands. It needs the necessary frequency, TX selection
   and offset information in the traffic it observes. In particular, an RX-only
   frequency response cannot establish the other VFO's split TX frequency.
@@ -60,6 +63,39 @@ two VFOs and their TX clarifiers. `FA`/`FB` subsequently update the correspondin
 frequency. K3 uses IF split/XIT state and FA/FB; TS-590 uses IF/FT selection
 and FA/FB, including RX on B with split TX on A. Offsets are applied in Hz
 before conversion to the existing unsigned 16-bit kHz value.
+
+### Missing-radio timeout
+
+In AUTO with CAT-poll enabled, ten unanswered response windows clear the observed
+frequency and request band `None` through normal band synchronization. This
+releases routes using the existing inhibit, PTT guards, ACKs and relay settling.
+The threshold is `RADIO_POLL_MISSED_LIMIT` (10). A window is the greater of the
+configured poll interval and `RADIO_POLL_RESPONSE_MS` (2,000 ms), so the default
+timeout is 20 seconds from a complete valid response, or from the first polling
+opportunity before any response. With the slowest 2,550 ms interval it is 25.5
+seconds. Poll scheduling itself keeps the configured interval; this adds no
+serial requests or WMV heartbeat traffic.
+
+An unchanged valid frequency counts as a response. TX profiles require a refresh
+of every field needed for the selected TX VFO, including selector and offset;
+selector-only replies cannot indefinitely keep an old frequency alive. Noise,
+partial frames and unrelated replies do not restart the allowance. PTT restarts
+the full allowance after release, under either TX polling policy. Manual band
+selection, BCD, CAT-mon, disabled CAT and the ASCII auto-info monitoring fallback
+are excluded: a passive radio can legitimately be silent at an unchanged frequency.
+
+Windows count unanswered polling opportunities even if UART ownership prevents
+another physical request. Timeout never clears that ownership to force a retry;
+late private replies must remain private. Fresh valid TX information can restore
+normal AUTO selection. A stalled ASCII exchange may need a late response or
+bridge reinitialization before private polling can continue; MP/MKV framing faults
+already require reinitialization, and CI-V can retry at its normal safe boundary.
+Existing corruption/unsupported-state handling can invalidate a band earlier.
+
+The TX polling option is stored in INI key
+`RadioInterface/radioNoPollDuringTX` and in a separate six-byte EEPROM extension.
+Missing old-file/EEPROM values default to checked. Setup readback v3 exports it;
+the Configurator also reads v1/v2 and supplies their previous checked behavior.
 
 ### FT-1000MP / FT-1000MKV setup
 

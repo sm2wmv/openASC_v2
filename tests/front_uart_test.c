@@ -100,9 +100,9 @@ static void private_poll_tests(void)
     start(RADIO_MODEL_ELECRAFT_K3); quiet();
     assert(!usart3_poll((const uint8_t*)"IF;FA;FB;",9)); drain(); from_radio("AI2;");
     assert(!pc_size); clear_wires(); quiet();
-    assert(usart3_poll((const uint8_t*)"IF;FA;FB;",9)==2); drain(); assert(!radio_size);
+    assert(usart_cat_monitoring() && usart3_poll((const uint8_t*)"IF;FA;FB;",9)==2); drain(); assert(!radio_size);
     from_radio("FA00014175000;"); assert(!strcmp(pc_wire,"FA00014175000;")); /* Logger-selected auto-info preserved. */
-    from_pc("AI0;"); clear_wires(); quiet();
+    from_pc("AI0;"); assert(!usart_cat_monitoring()); clear_wires(); quiet();
     assert(usart3_poll((const uint8_t*)"IF;FA;FB;",9)==1); drain(); assert(!strcmp(radio_wire,"IF;FA;FB;"));
     from_pc("IF;"); /* Even an ambiguous error must not leak our failed poll to this logger. */
     from_radio("?;"); assert(!pc_size && (usart_take_faults()&8));

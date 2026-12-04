@@ -192,6 +192,10 @@ uint8_t configuration_apply(uint8_t command,uint8_t length,const uint8_t *data)
     case 0x16: return band(length,data);
     case 0x14: {
         struct_radio_settings *r=radio_settings_get_ptr();
+        if(data[0]==3) {
+            if(length!=2 || data[1]>1) return 0;
+            eeprom_save_radio_poll_policy(data[1]); return eeprom_is_healthy();
+        }
         if(data[0]==1 && length==1) { r->struct_size=sizeof *r; eeprom_save_radio_settings_structure(r); return eeprom_is_healthy(); }
         /* Legacy Qt sends ten bytes although only nine are initialized.
          * Zero stop bits historically selects the hardware's one-stop-bit mode. */

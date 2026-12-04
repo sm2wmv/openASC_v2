@@ -20,7 +20,8 @@ See [rewrite status](docs/REWRITE_STATUS.md), [wire contract](docs/WMV_PROTOCOL.
 [requested future features](docs/FUTURE_WORK.md).
 See [radio CAT and TX-frequency support](docs/RADIO_CAT.md) for FT-1000MP/MKV,
 FT-2000, FTDX101D/MP, Elecraft K3, Kenwood TS-590S/SG and Icom CI-V TX profiles,
-logger-isolated polling, and the status of the older radio choices.
+logger-isolated polling, the configurable TX polling pause, missing-radio timeout,
+and the status of the older radio choices.
 
 ## Targets
 
