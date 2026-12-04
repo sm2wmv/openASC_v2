@@ -153,6 +153,8 @@ Local and remote controls share validated actions, including delayed RX/submenu
 selection and heading limits. Deferred submenu commits apply every antenna's
 selected position, so changing focus during the knob delay cannot lose a pending
 selection. Unchanged routes do not generate redundant relay commands.
+Selecting RX `None` also releases RX-antenna knob focus, while retaining an
+unrelated heading or submenu editor.
 Local AUX rotation buttons retain the physical address and sub-address selected
 at press time. Release therefore stops that same rotator even if the band,
 selection or AUX assignment changes while held. Pending local releases are
@@ -171,6 +173,12 @@ handling remains responsible for delivery after queue acceptance.
 
 Automatic CAT follows band-portion changes even
 when the band itself is unchanged, and waits while transmitting.
+Every accepted portion change refreshes PTT permission, including transitions
+to or from an undefined portion when the output routes are empty or identical.
+Band-permission checks read only the requested band's two-byte lock mask and
+cache that configuration. Writes to that band or table reload/recreation
+invalidate the cache. Peer occupancy is checked afresh on every request, and
+storage faults still block permission; cached configuration cannot bypass them.
 Motherboard power-button timers saturate at their startup, debounce and release
 limits; large elapsed-time samples cannot wrap their AVR arithmetic. Narrower
 counters reduce static RAM without changing the power-button behavior.
@@ -194,6 +202,9 @@ A failed critical delivery cannot be bypassed by a restart timeout. The power
 button can still change a stalled restart into the existing bounded shutdown.
 Configurator reset waits for its physical ACK and does not save the stale runtime
 copy over freshly programmed settings. It accepts no further writes while waiting.
+Restart and shutdown cancel pending RX/submenu knob previews when the input
+service goes offline. Those uncommitted choices cannot leave restart waiting
+forever; commands already accepted by the route worker still drain normally.
 
 Startup recovery retains the existing discovery interval, then sends one reliable
 owner-specific `0x21` clear to the motherboard and each discovered output driver.

@@ -4,13 +4,15 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <stddef.h>
 static unsigned char memory[65536], unavailable, startup;
-static unsigned reads,writes;
+static unsigned reads,writes,last_read_start,last_read_length;
 uint8_t eeprom_read_byte(const uint8_t *address) { assert((uintptr_t)address==1); return startup; }
 void eeprom_update_byte(uint8_t *address,uint8_t value) { assert((uintptr_t)address==1); startup=value; }
 unsigned char eeprom_m24_read_block(unsigned int start,unsigned int length,unsigned char *data)
 {
     ++reads; assert((uint32_t)start+length<=sizeof memory);
+    last_read_start=start; last_read_length=length;
     if(unavailable) return 1;
     memcpy(data,memory+start,length); return 0;
 }
@@ -31,6 +33,26 @@ int main(void)
     memcpy(&table,memory,sizeof table);
     eeprom_save_runtime_settings(&runtime); memset(&runtime,0,sizeof runtime);
     eeprom_get_runtime_settings(&runtime); assert(runtime.lcd_backlight_value==65);
+    {
+        struct_band band={0};
+        band.band_lock_conf=0x155; eeprom_save_band_data(3,&band);
+        before=reads; assert(eeprom_get_band_lock_conf(3)==0x155 && reads==before+1);
+        assert(last_read_start==table.band[2]+offsetof(struct_band,band_lock_conf));
+        assert(last_read_length==sizeof band.band_lock_conf);
+        for(i=0;i<100;++i) assert(eeprom_get_band_lock_conf(3)==0x155);
+        assert(reads==before+1); /* Rejected/repeated band requests do not keep reading EEPROM. */
+        assert(!eeprom_get_band_lock_conf(0) && !eeprom_get_band_lock_conf(10) && reads==before+1);
+        band.band_lock_conf=0x80; eeprom_save_band_data(3,&band);
+        assert(eeprom_get_band_lock_conf(3)==0x80 && reads==before+2);
+        band.band_lock_conf=0x40; eeprom_save_band_data(4,&band);
+        assert(eeprom_get_band_lock_conf(4)==0x40 && reads==before+3);
+        assert(eeprom_get_band_lock_conf(3)==0x80 && reads==before+4);
+        eeprom_read_table(); before=reads;
+        assert(eeprom_get_band_lock_conf(3)==0x80 && reads==before+1);
+        unavailable=1; assert(!eeprom_get_band_lock_conf(4) && !eeprom_is_healthy());
+        before=reads; assert(!eeprom_get_band_lock_conf(3) && reads==before);
+        unavailable=0; eeprom_read_table(); assert(eeprom_is_healthy());
+    }
     for(i=0;i<9;++i) for(j=0;j<6;++j) {
         unsigned int *fields[6];
         broken=table;

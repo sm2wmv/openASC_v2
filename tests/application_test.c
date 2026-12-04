@@ -52,7 +52,7 @@ void powermeter_update_values(unsigned int f,unsigned int r,unsigned int v,unsig
 unsigned char internal_comm_add_tx_message(unsigned char c,unsigned char n,char *d) { (void)c;(void)n;(void)d; return 1; }
 unsigned char ih_poll_ext_devices(void) { return 255; }
 int8_t event_queue_add(EVENT_MESSAGE event) { (void)event; return 1; }
-void eeprom_get_band_data(unsigned char band,struct_band *data) { assert(band>=1 && band<=9); memset(data,0,sizeof *data); data->band_lock_conf=lock_mask; }
+unsigned int eeprom_get_band_lock_conf(unsigned char band) { assert(band>=1 && band<=9); return lock_mask; }
 void shutdown_request(void) {}
 void led_set_tx_ant(unsigned char index,enum enum_led_state state) { assert(index>=1 && index<=4); (void)state; }
 unsigned char sub_menu_get_combination_count(unsigned char index) { (void)index; return 0; }
@@ -175,6 +175,8 @@ int main(void)
     message.length=5; message.data[2]=255;
     event_bus_parse_message(message); assert(!main_band_change_ok(5)); /* Nor may an invalid band value. */
     ping_data[1]=255; bus_ping_new_stamp(208,DEVICE_ID_MAINBOX,4,ping_data); assert(main_band_change_ok(5));
+    healthy=0; assert(!main_band_change_ok(5)); healthy=1;
+    ping_data[1]=5; bus_ping_new_stamp(208,DEVICE_ID_MAINBOX,4,ping_data); assert(!main_band_change_ok(5));
     bus_ping_init(); lock_mask=0; error_handler_clear_all();
     status.function_status&=~(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS); check(INHIBIT_OK_TO_SEND);
     for(i=1;i<=DEF_NR_DEVICES;++i) bus_ping_new_stamp(i,DEVICE_ID_DRIVER_POS,4,ping_data);

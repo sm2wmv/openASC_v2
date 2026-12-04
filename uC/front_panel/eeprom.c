@@ -9,6 +9,8 @@
 #include "../config_readback.h"
 static struct_eeprom_table eeprom_table;
 static unsigned char storage_fault;
+static unsigned char cached_lock_band;
+static unsigned int cached_lock_conf;
 unsigned char eeprom_is_healthy(void) { return !storage_fault; }
 unsigned char eeprom_read_startup_byte(void) { return eeprom_read_byte((const unsigned char *)EEPROM_STARTUP_BYTE_ADDR); }
 void eeprom_write_startup_byte(unsigned char value) { eeprom_update_byte((unsigned char *)EEPROM_STARTUP_BYTE_ADDR, value); }
@@ -38,6 +40,7 @@ static unsigned int submenu_address(unsigned char band, unsigned char antenna)
 void eeprom_read_table(void)
 {
     unsigned char i;
+    cached_lock_band=0;
     storage_fault = 0;
     read_record(0, &eeprom_table, sizeof eeprom_table);
     if (eeprom_table.struct_size != sizeof eeprom_table) storage_fault = 1;
@@ -59,6 +62,7 @@ void eeprom_read_table(void)
 void eeprom_create_table(void)
 {
     unsigned char i;
+    cached_lock_band=0;
     storage_fault=0; /* Explicit setup/recovery command permits rebuilding the table. */
     memset(&eeprom_table, 0, sizeof eeprom_table);
     eeprom_table.struct_size = sizeof eeprom_table;
@@ -87,10 +91,26 @@ void eeprom_get_band_data(unsigned char band, struct_band *data)
     if (!valid_band(band)) { memset(data, 0, sizeof *data); return; }
     read_record(eeprom_table.band[band-1], data, sizeof *data);
 }
+unsigned int eeprom_get_band_lock_conf(unsigned char band)
+{
+    if(!valid_band(band) || storage_fault) return 0;
+    if(cached_lock_band!=band) {
+        /* Band permission checks need only this field. Peer occupancy is still
+         * checked on every request; only immutable configuration is cached. */
+        read_record(eeprom_table.band[band-1]+offsetof(struct_band,band_lock_conf),
+                    &cached_lock_conf,sizeof cached_lock_conf);
+        cached_lock_band=storage_fault ? 0 : band;
+    }
+    return storage_fault ? 0 : cached_lock_conf;
+}
 void eeprom_save_ant_structure(unsigned char band, struct_antenna *data)
 { if (valid_band(band)) write_record(eeprom_table.antenna[band-1], data, sizeof *data); }
 void eeprom_save_band_data(unsigned char band, struct_band *data)
-{ if (valid_band(band)) write_record(eeprom_table.band[band-1], data, sizeof *data); }
+{
+    if(!valid_band(band)) return;
+    if(cached_lock_band==band) cached_lock_band=0;
+    write_record(eeprom_table.band[band-1],data,sizeof *data);
+}
 
 #define RECORD_ACCESS(getter, setter, type, field) \
     void getter(type *data) { read_record(eeprom_table.field, data, sizeof *data); } \

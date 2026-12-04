@@ -97,13 +97,13 @@ unsigned char ext_key_get_assignment(unsigned char index) {
 }
 
 unsigned char main_band_change_ok(unsigned char band) {
-    struct_band candidate;
+    unsigned int lock_conf;
     if (band > BAND_MAX) return 0;
     if (!band) return 1;
     /* A permission check must not replace the live antenna/submenu settings. */
-    eeprom_get_band_data(band, &candidate);
+    lock_conf=eeprom_get_band_lock_conf(band);
     if (!eeprom_is_healthy() || bus_ping_capacity_exceeded()) return 0;
-    return !bus_ping_band_conflict(bus_get_address(),candidate.band_lock_conf);
+    return !bus_ping_band_conflict(bus_get_address(),lock_conf);
 }
 
 unsigned char main_get_aux_button(unsigned char buttonIndex) {

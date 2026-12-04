@@ -86,7 +86,10 @@ void event_set_rx_antenna(unsigned char selection)
     if(radio_get_ptt_status() || (selection && !antenna_ctrl_rx_exists(selection))) return;
     status.selected_rx_antenna=selection;
     if(selection) { status.last_rx_antenna=selection; status.function_status|=1u<<FUNC_STATUS_RXANT; }
-    else status.function_status&=~(1u<<FUNC_STATUS_RXANT);
+    else {
+        status.function_status&=~(1u<<FUNC_STATUS_RXANT);
+        if(status.knob_function==KNOB_FUNCTION_RX_ANT) set_knob_function(KNOB_FUNCTION_AUTO);
+    }
     led_set_rxant(selection ? LED_STATE_ON : LED_STATE_OFF);
     antenna_ctrl_change_rx_ant(selection); display_handler_repaint();
 }
