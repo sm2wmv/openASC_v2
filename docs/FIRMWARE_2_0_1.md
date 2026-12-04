@@ -120,6 +120,14 @@ The front-panel image can be tested with the old motherboard firmware. Update
 the motherboard as well to test the PS/2 recovery changes. Program via ISP,
 retaining the existing hardware fuse settings and station EEPROM settings.
 
+The driver boards do not need reprogramming to test the updated front-panel and
+motherboard box. Normal band, antenna, submenu and TX/RX commands remain supported
+by the original driver. A mixed-version regression exercises its original bus and
+command handlers. For a clean starting state, power-cycle old drivers while idle;
+repeat after a panel-only restart when using TX/RX combinations. Complete restart
+cleanup and fixes inside the driver require updating that board separately. See
+[mixed firmware testing](DRIVER_UNIT_V2.md#testing-the-box-with-existing-driver-firmware).
+
 1. Turn the encoder slowly and quickly in both directions. Check direction and
    steps per detent in menus, RX selection, submenus and rotator-heading editing.
    Reverse near an editor limit and repeat while the LCD, Ethernet and bus are busy.

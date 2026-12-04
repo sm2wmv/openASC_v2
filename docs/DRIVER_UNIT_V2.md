@@ -5,6 +5,27 @@ inputs, external address switches and the original active-high/active-low jumper
 The original WMV framing, command numbers and output numbering are unchanged.
 The front-panel and driver USART adapters share the tested WMV transport.
 
+## Testing the box with existing driver firmware
+
+The front panel and motherboard can be updated and tested while driver boards
+keep their existing firmware. This is a compatibility requirement for the driver
+rewrite: normal operation must not require a driver update, a version handshake,
+or new command support. Drivers can be updated separately.
+
+The mixed-version regression runs the current route worker and WMV sender against
+the original WMV receiver and driver command/PTT handlers from `f37df21`. It checks
+all normal output groups and twenty GPIO outputs, local/external output changes,
+TX/RX selections, PTT-edge switching, startup clears and original acknowledgements.
+It also verifies the retained-TX/RX limitation below. The host test does not emulate
+AVR instruction timing or fix the original AVR integer-width and PTT-edge bugs.
+
+Menus, display, settings, CAT, Ethernet, sequencing and local motherboard behavior
+can therefore be tested without reprogramming a driver. The existing driver's
+bugs remain, and full startup/restart recovery requires the rewritten driver.
+For a clean initial test with old drivers, power-cycle the affected drivers while
+idle. If TX/RX combinations are used, do this again after a panel-only restart:
+the old driver can retain combinations and mode flags even after its outputs clear.
+
 ## Corrected behavior
 
 - A complete command is validated before any output or table changes. Outputs
