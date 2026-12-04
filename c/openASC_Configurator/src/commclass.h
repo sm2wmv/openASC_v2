@@ -67,7 +67,7 @@
 #define CTRL_SET_DEVICE_SETTINGS_OTHER        0x03
 #define CTRL_SET_DEVICE_SETTINGS_EXT_INPUTS   0x04
 #define CTRL_SET_DEVICE_SETTINGS_ETHERNET     0x05
-#define CTRL_SET_POWERMETER_HOLDS             0x06
+#define CTRL_SET_POWERMETER_DISPLAY           0x06
 #define CTRL_SET_DEVICE_SETTINGS_SAVE         0x07
 
 /* Defines for the sequencer settings */

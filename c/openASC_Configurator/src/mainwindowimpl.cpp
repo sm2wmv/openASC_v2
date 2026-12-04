@@ -211,6 +211,7 @@ void MainWindowImpl::loadInitialGUIValues() {
 	spinBoxPowerMeterUpdateRateBargraph->setValue(settingsClass.getPowerMeterUpdateRateBargraph());
 	spinBoxPowerMeterTextHold->setValue(settingsClass.getPowerMeterTextHold());
 	spinBoxPowerMeterMarkerHold->setValue(settingsClass.getPowerMeterMarkerHold());
+	spinBoxPowerMeterBarSamples->setValue(settingsClass.getPowerMeterBarSamples());
 
 	if (settingsClass.getPTTInterlockInput() == 0)
 			radioButtonPTTInterlockNone->setChecked(true);
@@ -1755,6 +1756,7 @@ void MainWindowImpl::setupConnections() {
 	connect(spinBoxPowerMeterUpdateRateBargraph, SIGNAL(valueChanged(int)), this, SLOT(spinBoxPowerMeterUpdateRateBargraphValueChanged(int)));
     connect(spinBoxPowerMeterTextHold,qOverload<int>(&QSpinBox::valueChanged),this,[this](int ms) { settingsClass.setPowerMeterTextHold(ms); });
     connect(spinBoxPowerMeterMarkerHold,qOverload<int>(&QSpinBox::valueChanged),this,[this](int ms) { settingsClass.setPowerMeterMarkerHold(ms); });
+    connect(spinBoxPowerMeterBarSamples,qOverload<int>(&QSpinBox::valueChanged),this,[this](int samples) { settingsClass.setPowerMeterBarSamples(samples); });
 
 	connect(radioButtonPTTInterlockNone, SIGNAL(clicked(bool)), this, SLOT(radioButtonPTTInterlockNoneClicked(bool)));
 	connect(radioButtonPTTInterlockInput1, SIGNAL(clicked(bool)), this, SLOT(radioButtonPTTInterlockInput1Clicked(bool)));

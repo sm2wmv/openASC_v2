@@ -13,6 +13,25 @@ static uint8_t active;
 static uint16_t full_scale;
 static uint8_t text_hold,marker_hold;
 static struct peak { uint16_t value; uint32_t deadline; } peaks[4];
+/* Fixed storage, two running sums: no history scan or division on reception. */
+static uint16_t bar_history[CONFIG_METER_BAR_SAMPLES_MAX][2];
+static uint32_t bar_sum[2];
+static uint8_t bar_samples,bar_count,bar_head;
+static void reset_average(void)
+{
+    bar_count=bar_head=0; bar_sum[0]=bar_sum[1]=0;
+    /* Unused history is ignored until overwritten; no need to clear 64 bytes. */
+}
+static void average_sample(uint16_t fwd,uint16_t ref)
+{
+    if(bar_samples<=1) return;
+    if(bar_count==bar_samples) {
+        bar_sum[0]-=bar_history[bar_head][0]; bar_sum[1]-=bar_history[bar_head][1];
+    } else ++bar_count;
+    bar_history[bar_head][0]=fwd; bar_history[bar_head][1]=ref;
+    bar_sum[0]+=fwd; bar_sum[1]+=ref;
+    if(++bar_head==bar_samples) bar_head=0;
+}
 static void capture(struct peak *peak,uint16_t value,uint8_t hold,uint32_t now)
 {
     if(!hold || value>=peak->value || (int32_t)(now-peak->deadline)>=0) {
@@ -32,6 +51,7 @@ void powermeter_init(unsigned int text_rate, unsigned int bar_rate)
     values.text_update_rate = text_rate; values.bargraph_update_rate = bar_rate;
     active = 0;
     powermeter_set_peak_hold(CONFIG_METER_HOLD_DEFAULT,CONFIG_METER_HOLD_DEFAULT);
+    powermeter_set_bar_samples(CONFIG_METER_BAR_SAMPLES_DEFAULT);
 }
 void powermeter_set_peak_hold(unsigned char text,unsigned char marker)
 {
@@ -43,6 +63,12 @@ void powermeter_reset_values(void)
     values.curr_fwd_pwr_value = values.curr_ref_pwr_value = values.curr_vswr_value = 0;
     full_scale = 0;
     memset(peaks,0,sizeof peaks);
+    reset_average();
+}
+void powermeter_set_bar_samples(unsigned char samples)
+{
+    bar_samples=samples>=1 && samples<=CONFIG_METER_BAR_SAMPLES_MAX ? samples : CONFIG_METER_BAR_SAMPLES_DEFAULT;
+    reset_average();
 }
 void powermeter_set_active(unsigned char state)
 {
@@ -55,9 +81,10 @@ void powermeter_update_values(unsigned int fwd, unsigned int ref, unsigned int v
 {
     uint16_t scale=type < sizeof ranges / sizeof ranges[0] ? pgm_read_word(&ranges[type]) : 0;
     uint32_t now=event_queue_time();
-    if(scale!=full_scale) memset(peaks,0,sizeof peaks);
+    if(scale!=full_scale) { memset(peaks,0,sizeof peaks); reset_average(); }
     values.curr_fwd_pwr_value = fwd; values.curr_ref_pwr_value = ref; values.curr_vswr_value = vswr;
     full_scale=scale;
+    average_sample(fwd,ref);
     /* Capture every received sample, including peaks between LCD updates. */
     capture(&peaks[0],fwd,text_hold,now); capture(&peaks[1],ref,text_hold,now);
     capture(&peaks[2],fwd,marker_hold,now); capture(&peaks[3],ref,marker_hold,now);
@@ -66,12 +93,22 @@ unsigned int powermeter_get_text_power(unsigned char reflected)
 { return held(reflected ? 1 : 0,text_hold); }
 unsigned char powermeter_get_peak_percent(unsigned char reflected)
 { return marker_hold ? powermeter_bar_percent(held(reflected ? 3 : 2,marker_hold),reflected) : 0; }
-unsigned char powermeter_bar_percent(unsigned int power, unsigned char reflected)
+static uint8_t percent(uint32_t power,uint32_t scale,uint8_t reflected)
 {
     uint32_t scaled;
-    if (!full_scale) return 0;
-    scaled = (uint32_t)power * (reflected ? 100u * REF_SCALE_PARAM : 100u) / full_scale;
+    if (!scale) return 0;
+    /* At most 16 * 65535 * 300: safely within 32 bits, including reflected. */
+    scaled = power * (reflected ? 100u * REF_SCALE_PARAM : 100u) / scale;
     return scaled > 100 ? 100 : (unsigned char)scaled;
+}
+unsigned char powermeter_bar_percent(unsigned int power, unsigned char reflected)
+{ return percent(power,full_scale,reflected); }
+unsigned char powermeter_get_bar_percent(unsigned char reflected)
+{
+    /* Average actual received samples, not redraws, and keep fractional watts
+     * until scaling. Startup uses only the samples received so far. */
+    if(bar_count) return percent(bar_sum[reflected ? 1 : 0],(uint32_t)full_scale*bar_count,reflected);
+    return powermeter_bar_percent(reflected ? values.curr_ref_pwr_value : values.curr_fwd_pwr_value,reflected);
 }
 unsigned char powermeter_is_active(void) { return active; }
 unsigned int powermeter_get_text_update_rate(void) { return values.text_update_rate; }

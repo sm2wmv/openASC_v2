@@ -1061,6 +1061,25 @@
            </item>
            <item>
             <layout class="QGridLayout" name="gridLayout_14">
+             <item row="4" column="0">
+              <widget class="QLabel" name="labelPowerMeterBarSamples">
+               <property name="text"><string>Bar averaging:</string></property>
+               <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+              </widget>
+             </item>
+             <item row="4" column="1">
+              <widget class="QSpinBox" name="spinBoxPowerMeterBarSamples">
+               <property name="minimum"><number>1</number></property>
+               <property name="maximum"><number>16</number></property>
+               <property name="value"><number>1</number></property>
+               <property name="toolTip"><string>Average the last 1–16 incoming power samples for the forward and reflected filled bars. 1 shows live power; larger values move more smoothly. Peak text, the peak bar and protection checks still use the original samples. Independent of the refresh interval.</string></property>
+              </widget>
+             </item>
+             <item row="4" column="2">
+              <widget class="QLabel" name="labelPowerMeterBarSamplesUnit">
+               <property name="text"><string>samples</string></property>
+              </widget>
+             </item>
              <item row="2" column="0">
               <widget class="QLabel" name="labelPowerMeterTextHold">
                <property name="text"><string>Text peak hold:</string></property>
@@ -1093,7 +1112,7 @@
                <property name="singleStep"><number>100</number></property>
                <property name="value"><number>1000</number></property>
                <property name="specialValueText"><string>Off</string></property>
-               <property name="toolTip"><string>Hold a full-height bar at the peak while the filled graph follows live power. Steps of 100 ms; 0 hides the peak bar. Independent of the text hold time.</string></property>
+               <property name="toolTip"><string>Hold a full-height bar at the unsmoothed peak while the filled graph follows power with the selected averaging. Steps of 100 ms; 0 hides the peak bar. Independent of the text hold time.</string></property>
               </widget>
              </item>
              <item row="3" column="2">
@@ -4568,6 +4587,7 @@ a function to it</string>
   <tabstop>spinBoxPowerMeterUpdateRateBargraph</tabstop>
   <tabstop>spinBoxPowerMeterTextHold</tabstop>
   <tabstop>spinBoxPowerMeterMarkerHold</tabstop>
+  <tabstop>spinBoxPowerMeterBarSamples</tabstop>
   <tabstop>comboBoxDevicePort</tabstop>
   <tabstop>pushButtonRefreshPorts</tabstop>
   <tabstop>spinBoxNetworkAddress</tabstop>

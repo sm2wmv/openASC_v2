@@ -145,9 +145,10 @@ int main(void)
         bus_set_is_master(settings->network_device_is_master,settings->network_device_count);
         powermeter_init(settings->powermeter_update_rate_text,settings->powermeter_update_rate_bargraph);
         {
-            unsigned char text_hold,marker_hold;
-            eeprom_get_meter_holds(&text_hold,&marker_hold);
+            unsigned char text_hold,marker_hold,bar_samples;
+            eeprom_get_meter_settings(&text_hold,&marker_hold,&bar_samples);
             powermeter_set_peak_hold(text_hold,marker_hold);
+            powermeter_set_bar_samples(bar_samples);
         }
         display_handler_new_view(DISPLAY_HANDLER_VIEW_OPENASC_LOGO);
         led_set_all(LED_STATE_ON); delay_ms(250); led_set_all(LED_STATE_OFF);

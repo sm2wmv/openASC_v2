@@ -69,6 +69,9 @@ void powermeter_init(unsigned int text_update_rate, unsigned int bargraph_update
 void powermeter_set_peak_hold(unsigned char text,unsigned char marker);
 unsigned int powermeter_get_text_power(unsigned char reflected);
 unsigned char powermeter_get_peak_percent(unsigned char reflected);
+/* Filled bars only: average 1..16 received samples. Peaks/protection stay raw. */
+void powermeter_set_bar_samples(unsigned char samples);
+unsigned char powermeter_get_bar_percent(unsigned char reflected);
 /* A different band/source must wait for its own measurement. Keep update rates. */
 void powermeter_reset_values(void);
 void powermeter_set_active(unsigned char state);

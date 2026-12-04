@@ -32,17 +32,17 @@ static void meter_record(unsigned char *data)
 {
     read_record(METER_SETTINGS_ADDRESS,data,CONFIG_METER_RECORD_SIZE);
     if(!config_meter_valid(data))
-        config_meter_encode(data,CONFIG_METER_HOLD_DEFAULT,CONFIG_METER_HOLD_DEFAULT);
+        config_meter_encode(data,CONFIG_METER_HOLD_DEFAULT,CONFIG_METER_HOLD_DEFAULT,CONFIG_METER_BAR_SAMPLES_DEFAULT);
 }
-void eeprom_get_meter_holds(unsigned char *text,unsigned char *marker)
+void eeprom_get_meter_settings(unsigned char *text,unsigned char *marker,unsigned char *samples)
 {
     unsigned char data[CONFIG_METER_RECORD_SIZE];
-    meter_record(data); *text=data[3]; *marker=data[4];
+    meter_record(data); *text=data[3]; *marker=data[4]; *samples=config_meter_samples(data);
 }
-void eeprom_save_meter_holds(unsigned char text,unsigned char marker)
+void eeprom_save_meter_settings(unsigned char text,unsigned char marker,unsigned char samples)
 {
     unsigned char data[CONFIG_METER_RECORD_SIZE];
-    config_meter_encode(data,text,marker);
+    config_meter_encode(data,text,marker,samples);
     write_record(METER_SETTINGS_ADDRESS,data,sizeof data);
 }
 static unsigned int submenu_address(unsigned char band, unsigned char antenna)

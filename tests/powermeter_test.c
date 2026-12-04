@@ -6,6 +6,73 @@ static uint32_t now;
 uint32_t event_queue_time(void) { return now; }
 static unsigned repaints;
 void display_handler_new_view_powermeter(void) { ++repaints; }
+static void bar_averages(void)
+{
+    uint16_t fwd[80],ref[80];
+    unsigned window,i,j;
+    for(i=0;i<80;++i) {
+        /* Includes a full maximum window, its decay, zero and mixed power. */
+        fwd[i]=i<16 ? 65535 : i<32 ? 0 : (uint16_t)(i*1103u);
+        ref[i]=i<16 ? 65535 : i<32 ? 0 : (uint16_t)(i*537u);
+    }
+    for(window=1;window<=16;++window) {
+        powermeter_init(100,50); powermeter_set_bar_samples((unsigned char)window);
+        for(i=0;i<80;++i) {
+            unsigned count=i+1<window ? i+1 : window;
+            uint64_t fwd_total=0,ref_total=0,expected_fwd,expected_ref;
+            now+=i%5+1;
+            powermeter_update_values(fwd[i],ref[i],123,PICKUP_TYPE_15000W);
+            /* Independent batch sum of the actual last N samples, no ring. */
+            for(j=i+1-count;j<=i;++j) { fwd_total+=fwd[j]; ref_total+=ref[j]; }
+            expected_fwd=fwd_total*100/(15000u*count);
+            expected_ref=ref_total*300/(15000u*count);
+            assert(powermeter_get_bar_percent(0)==(expected_fwd>100 ? 100 : expected_fwd));
+            assert(powermeter_get_bar_percent(1)==(expected_ref>100 ? 100 : expected_ref));
+            assert(powermeter_get_fwd_power()==fwd[i] && powermeter_get_ref_power()==ref[i]);
+        }
+    }
+    now=100; powermeter_init(100,50); powermeter_set_bar_samples(4);
+    for(i=0;i<3;++i) powermeter_update_values(0,0,100,PICKUP_TYPE_1000W);
+    powermeter_update_values(400,100,300,PICKUP_TYPE_1000W);
+    assert(powermeter_get_bar_percent(0)==10 && powermeter_get_bar_percent(1)==7);
+    /* A short spike still reaches protection and both independent peak holds. */
+    assert(powermeter_get_fwd_power()==400 && powermeter_get_ref_power()==100 && powermeter_get_vswr()==300);
+    assert(powermeter_get_text_power(0)==400 && powermeter_get_text_power(1)==100);
+    assert(powermeter_get_peak_percent(0)==40 && powermeter_get_peak_percent(1)==30);
+    powermeter_update_values(0,0,100,PICKUP_TYPE_1000W);
+    for(i=0;i<100;++i) { /* More redraws/time do not invent samples. */
+        ++now; assert(powermeter_get_bar_percent(0)==10 && powermeter_get_bar_percent(1)==7);
+        assert(powermeter_get_text_power(0)==400 && powermeter_get_peak_percent(0)==40);
+    }
+    powermeter_set_bar_samples(2);
+    powermeter_update_values(400,40,100,PICKUP_TYPE_1000W);
+    assert(powermeter_get_bar_percent(0)==40); /* No zero-padding on startup. */
+    powermeter_update_values(200,20,100,PICKUP_TYPE_1000W);
+    assert(powermeter_get_bar_percent(0)==30 && powermeter_get_bar_percent(1)==9);
+    powermeter_update_values(0,0,100,PICKUP_TYPE_150W);
+    assert(!powermeter_get_bar_percent(0) && !powermeter_get_peak_percent(0));
+    powermeter_update_values(0,1,100,PICKUP_TYPE_150W);
+    assert(powermeter_get_bar_percent(1)==1); /* Fractional watts survive until pixel scaling. */
+    powermeter_reset_values(); assert(!powermeter_get_bar_percent(1));
+    powermeter_update_values(100,10,100,PICKUP_TYPE_1000W);
+    powermeter_update_values(300,30,100,PICKUP_TYPE_1000W);
+    assert(powermeter_get_bar_percent(0)==20); /* Source reset preserves selected window. */
+    powermeter_set_active(1); assert(!powermeter_get_bar_percent(0));
+    powermeter_update_values(600,60,100,PICKUP_TYPE_1000W);
+    powermeter_set_active(1); assert(powermeter_get_bar_percent(0)==60);
+    powermeter_update_values(200,20,100,PICKUP_TYPE_1000W);
+    assert(powermeter_get_bar_percent(0)==40);
+    for(i=0;i<3;++i) {
+        powermeter_set_bar_samples(i==0 ? 0 : i==1 ? 17 : 255);
+        powermeter_update_values(600,60,100,PICKUP_TYPE_1000W);
+        powermeter_update_values(200,20,100,PICKUP_TYPE_1000W);
+        assert(powermeter_get_bar_percent(0)==20 && powermeter_get_bar_percent(1)==6);
+    }
+    powermeter_init(100,50);
+    powermeter_update_values(600,60,100,PICKUP_TYPE_1000W);
+    powermeter_update_values(200,20,100,PICKUP_TYPE_1000W);
+    assert(powermeter_get_bar_percent(0)==20); /* Default remains one live sample. */
+}
 static void peak_holds(void)
 {
     unsigned i;
@@ -66,6 +133,7 @@ int main(void)
     powermeter_update_values(0,0,0,255); assert(!powermeter_bar_percent(1000,0));
     powermeter_set_active(0); assert(!powermeter_is_active() && repaints==2);
     peak_holds();
-    puts("Power meter: live/protection values, independent peak holds, equal peaks, expiry without new samples, zero/max hold, clock wrap, source/PTT resets and all pickup ranges passed");
+    bar_averages();
+    puts("Power meter: 1–16-sample rolling averages, startup/overflow/wrap, raw peaks/protection, independent holds, expiry without new samples, zero/max hold, clock wrap, source/PTT resets and all pickup ranges passed");
     return 0;
 }

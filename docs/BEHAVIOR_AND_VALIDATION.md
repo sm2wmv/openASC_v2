@@ -19,14 +19,20 @@ instead of 1,024; these are byte counts, not measured hardware timings. Shrinkin
 values and blank VSWR clear their old pixels. Secondary meter fields use a smaller
 font and separate bounds so maximum readings cannot overlap labels or the bar.
 
-Power-meter bars follow live readings and show a separate full-height 4-by-8 peak bar.
+Power-meter bars follow a configurable rolling mean of 1–16 received samples
+(default 1, live readings) and show a separate full-height 4-by-8 peak bar.
 Forward and reflected watt text use independent peaks from the live protection
 values; VSWR remains live. Configurator controls set separate text/marker holds in
 100 ms steps (default 1,000 ms, zero disables hold), in addition to the two refresh
 rates. Peaks are captured on every accepted measurement, including between LCD
 frames. Equal/higher received values renew the timer; drawing cannot renew it.
 Expiry returns to the latest sample even without another packet. New transmission,
-band/source and pickup-range changes clear peaks. Tests cover clock wrap, separate
+band/source and pickup-range changes clear peaks and averaging history. Averaging
+uses 75 bytes of fixed storage and running sums, without scanning history or
+dividing on sample reception. Scaling divides once per bar at redraw time and
+retains fractional watts until that step. Startup uses only received samples;
+menu ownership does not stop sample collection. Peaks/protection remain raw.
+Tests cover all window sizes, maximum inputs, ring wrap, reset, clock wrap, separate
 deadlines, disabled/maximum holds, menu retention and full/partial pixel equivalence.
 
 LCD busy waits have a fixed limit. A failed LCD no longer prevents software-frame
@@ -137,7 +143,10 @@ and scale; update rates and existing latched alarms are retained.
 ## Runtime, input and shutdown
 
 Elapsed application time is processed with bounded arithmetic rather than a loop
-for every missed millisecond. Both boards average 1 ms using timer0 at /64 and
+for every missed millisecond. The front-panel scheduler avoids software division
+on the usual zero/one-period paths; delayed polls still use bounded arithmetic
+catch-up. Tests compare all radio intervals and batched delays against elapsed
+time, including a change to a shorter interval. Both boards average 1 ms using timer0 at /64 and
 alternating 230/231 counter ticks. WMV timer2 cadence is unchanged. Buttons require
 four stable 10 ms samples independently; PTT inputs are polled separately.
 The encoder uses INT6/INT7 on both phase changes. Each interrupt takes a single
@@ -163,6 +172,9 @@ Local and remote controls share validated actions, including delayed RX/submenu
 selection and heading limits. Deferred submenu commits apply every antenna's
 selected position, so changing focus during the knob delay cannot lose a pending
 selection. Unchanged routes do not generate redundant relay commands.
+Only a changed RX/submenu selection resets its deferred-commit timer. Menu scrolling,
+heading edits, band previews, TX-blocked turns and turns with no available next
+choice cannot postpone an already pending change or create a spurious PTT inhibit.
 Selecting RX `None` also releases RX-antenna knob focus, while retaining an
 unrelated heading or submenu editor.
 Local AUX rotation buttons retain the physical address and sub-address selected
@@ -183,6 +195,8 @@ handling remains responsible for delivery after queue acceptance.
 
 Automatic CAT follows band-portion changes even
 when the band itself is unchanged, and waits while transmitting.
+Selecting the already active band cancels any band preview without reloading
+antenna configuration, resetting the current portion or sending another PING.
 Every accepted portion change refreshes PTT permission, including transitions
 to or from an undefined portion when the output routes are empty or identical.
 Band-permission checks read only the requested band's two-byte lock mask and
@@ -208,6 +222,8 @@ PTT, completes the configured release tails, waits for all enabled held PTT sour
 to release, and drains routes, critical acknowledgements, rotator stops and UART
 transmission. Remote PTT releases remain accepted while stopping; new presses do
 not. The display says `Restart` and shows `Release PTT` while a source is held.
+Validated direct remote rotator STOP commands and STOP button/keypad assignments
+also remain accepted during the wait; new movement and other actions are blocked.
 A failed critical delivery cannot be bypassed by a restart timeout. The power
 button can still change a stalled restart into the existing bounded shutdown.
 Configurator reset waits for its physical ACK and does not save the stale runtime

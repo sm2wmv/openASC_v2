@@ -10,6 +10,7 @@
 #include "sequencer.h"
 #include "eeprom.h"
 #include "route_codec.h"
+#include "../config_readback.h"
 static uint8_t rotator_repeat_band, rotator_repeat_address, rotator_repeats;
 void configuration_reset(void) { rotator_repeats=0; }
 static uint16_t word(const uint8_t *data) { return ((uint16_t)data[0]<<8)|data[1]; }
@@ -165,8 +166,11 @@ static uint8_t settings(uint8_t n,const uint8_t *d)
         if(n!=1) return 0;
         s->struct_size=sizeof *s; eeprom_save_settings_structure(s); return eeprom_is_healthy();
     case 6:
-        if(n!=3) return 0;
-        eeprom_save_meter_holds(d[1],d[2]); return eeprom_is_healthy();
+        if(n!=3 && n!=4) return 0;
+        if(n==4 && (!d[3] || d[3]>CONFIG_METER_BAR_SAMPLES_MAX)) return 0;
+        /* The earlier peak-hold command has no averaging byte. */
+        eeprom_save_meter_settings(d[1],d[2],n==4 ? d[3] : CONFIG_METER_BAR_SAMPLES_DEFAULT);
+        return eeprom_is_healthy();
     default: return 0;
     }
 }

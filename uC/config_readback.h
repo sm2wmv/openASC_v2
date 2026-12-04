@@ -11,6 +11,8 @@
 #define CONFIG_READ_VERSION 2
 #define CONFIG_METER_HOLD_STEP_MS 100u
 #define CONFIG_METER_HOLD_DEFAULT 10u
+#define CONFIG_METER_BAR_SAMPLES_DEFAULT 1u
+#define CONFIG_METER_BAR_SAMPLES_MAX 16u
 #define CONFIG_METER_RECORD_SIZE 8u
 #define CONFIG_READ_CHUNK 32
 #define CONFIG_READ_REPLY_MAX (5+CONFIG_READ_CHUNK+2)
@@ -53,17 +55,23 @@ static inline uint16_t config_read_crc(const uint8_t *data,uint8_t count)
     return crc;
 }
 /* Separate extension in the unused eight bytes after the legacy settings.
- * LE size, version, text hold / marker hold (100 ms units), reserved, BE CRC. */
-static inline void config_meter_encode(uint8_t *data,uint8_t text,uint8_t marker)
+ * LE size, version, text hold / marker hold (100 ms units), bar samples, BE CRC.
+ * Meter record v1 reserved byte 5 as zero (no averaging); v2 uses 1..16.
+ * This record has its own version; the original eight record layouts stay fixed. */
+static inline void config_meter_encode(uint8_t *data,uint8_t text,uint8_t marker,uint8_t samples)
 {
     uint16_t crc;
-    data[0]=CONFIG_METER_RECORD_SIZE; data[1]=0; data[2]=1;
-    data[3]=text; data[4]=marker; data[5]=0;
+    data[0]=CONFIG_METER_RECORD_SIZE; data[1]=0; data[2]=2;
+    data[3]=text; data[4]=marker; data[5]=samples;
     crc=config_read_crc(data,6); data[6]=crc>>8; data[7]=crc&255;
 }
 static inline uint8_t config_meter_valid(const uint8_t *data)
 {
-    return data[0]==CONFIG_METER_RECORD_SIZE && !data[1] && data[2]==1 && !data[5] &&
+    return data[0]==CONFIG_METER_RECORD_SIZE && !data[1] &&
+        ((data[2]==1 && !data[5]) || (data[2]==2 && data[5]>=1 && data[5]<=CONFIG_METER_BAR_SAMPLES_MAX)) &&
         config_read_crc(data,6)==(((uint16_t)data[6]<<8)|data[7]);
 }
+/* Call after validating the record. Old firmware's bar used one live sample. */
+static inline uint8_t config_meter_samples(const uint8_t *data)
+{ return data[2]==1 ? CONFIG_METER_BAR_SAMPLES_DEFAULT : data[5]; }
 #endif

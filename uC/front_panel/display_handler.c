@@ -143,8 +143,8 @@ void display_handler_show_powermeter(void)
     glcd_text(3, 34, FONT_NINE_DOT, "REF:", 4);
     display_handler_text_right_adjust(125, 34, "VSWR", 4, FONT_NINE_DOT);
     meter_drawn.fwd=powermeter_get_text_power(0); meter_drawn.ref=powermeter_get_text_power(1); meter_drawn.vswr=powermeter_get_vswr();
-    meter_drawn.fwd_bar=powermeter_bar_percent(powermeter_get_fwd_power(),0);
-    meter_drawn.ref_bar=powermeter_bar_percent(powermeter_get_ref_power(),1);
+    meter_drawn.fwd_bar=powermeter_get_bar_percent(0);
+    meter_drawn.ref_bar=powermeter_get_bar_percent(1);
     meter_drawn.fwd_peak=powermeter_get_peak_percent(0); meter_drawn.ref_peak=powermeter_get_peak_percent(1);
     memset(meter_width,0,sizeof meter_width);
     bar(meter_drawn.fwd_bar,meter_drawn.fwd_peak,122,2); bar(meter_drawn.ref_bar,meter_drawn.ref_peak,74,6);
@@ -153,10 +153,9 @@ void display_handler_show_powermeter(void)
 
 static void update_meter(void)
 {
-    uint16_t fwd=powermeter_get_fwd_power(),ref=powermeter_get_ref_power();
     glcd_begin_partial_frame();
     if(meter_due&METER_BARS) {
-        uint8_t fwd_bar=powermeter_bar_percent(fwd,0),ref_bar=powermeter_bar_percent(ref,1);
+        uint8_t fwd_bar=powermeter_get_bar_percent(0),ref_bar=powermeter_get_bar_percent(1);
         uint8_t fwd_peak=powermeter_get_peak_percent(0),ref_peak=powermeter_get_peak_percent(1);
         if(fwd_bar!=meter_drawn.fwd_bar || fwd_peak!=meter_drawn.fwd_peak) bar(fwd_bar,fwd_peak,122,2);
         if(ref_bar!=meter_drawn.ref_bar || ref_peak!=meter_drawn.ref_peak) bar(ref_bar,ref_peak,74,6);
@@ -165,7 +164,7 @@ static void update_meter(void)
     }
     if(meter_due&METER_TEXT) {
         uint16_t vswr=powermeter_get_vswr();
-        fwd=powermeter_get_text_power(0); ref=powermeter_get_text_power(1);
+        uint16_t fwd=powermeter_get_text_power(0),ref=powermeter_get_text_power(1);
         if(fwd!=meter_drawn.fwd) meter_number(0,fwd);
         if(ref!=meter_drawn.ref) meter_number(1,ref);
         if(vswr!=meter_drawn.vswr) meter_number(2,vswr);

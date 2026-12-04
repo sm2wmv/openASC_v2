@@ -31,6 +31,12 @@ bool ConfigDocument::load(QSettings &s,QString &error) {
     // silently wrap large/negative values. Array sizes never control C arrays.
     const QRegularExpression byteKeys("(radio(Type|Mode|Baudrate|Stopbits|CIVAddress|PollInterval|SenseInput)|.*(PreDelay|PostDelay)|.*Address.*|.*Addr.*|.*SubAddr.*|.*Count|.*Index|.*Func|buttonFunctionArray|nrOfDevices|PTTInterlockInput|StatusFieldIndex)$");
     for(const auto &key:s.allKeys()) {
+        if(key=="Settings/PowerMeterBarSamples") {
+            bool ok; const qlonglong n=s.value(key).toString().toLongLong(&ok);
+            if(!ok || n<1 || n>CONFIG_METER_BAR_SAMPLES_MAX) {
+                error="Bar averaging must be a whole number from 1 to 16 samples: "+key; return false;
+            }
+        }
         if(key=="Settings/PowerMeterTextHoldMs" || key=="Settings/PowerMeterMarkerHoldMs") {
             bool ok; const qlonglong n=s.value(key).toLongLong(&ok);
             if(!ok || n<0 || n>25500 || n%100) {
@@ -102,6 +108,8 @@ bool ConfigDocument::validate(QString &error) {
     if(settingsClass.getEthernetPort()>65535 || settingsClass.getPTTInterlockInput()>7 || settingsClass.getStatusFieldIndex()<0 || settingsClass.getStatusFieldIndex()>7) return fail("Invalid device settings.");
     for(int i=0;i<9;++i) if(!std::isfinite(settingsClass.getPowerMeterVSWRAlarm(i)) || settingsClass.getPowerMeterVSWRAlarm(i)<0 || settingsClass.getPowerMeterVSWRAlarm(i)>655.35 || settingsClass.getPowerMeterRefPower(i)>65535) return fail("Invalid power meter alarm limit.");
     if(settingsClass.getPowerMeterUpdateRateText()>65535 || settingsClass.getPowerMeterUpdateRateBargraph()>65535) return fail("Invalid power meter update interval.");
+    if(settingsClass.getPowerMeterBarSamples()<1 || settingsClass.getPowerMeterBarSamples()>CONFIG_METER_BAR_SAMPLES_MAX)
+        return fail("Bar averaging must be 1–16 samples (1 shows live power).");
     for(unsigned int hold:{settingsClass.getPowerMeterTextHold(),settingsClass.getPowerMeterMarkerHold()})
         if(hold>25500 || hold%100) return fail("Peak hold must be 0–25500 ms in steps of 100 ms (0 disables hold).");
     if(radioInterface.getRadioType()>5 || radioInterface.getRadioMode()>3 || radioInterface.getBaudrate()>8 || radioInterface.getStopbits()>2 || radioInterface.getSenseInput()>2) return fail("Invalid radio interface settings.");
@@ -112,10 +120,11 @@ void ConfigDocument::send(CommClass &port) {
     port.addTXMessage(CTRL_CREATE_EEPROM_TABLE,0,nullptr);
     // Send the new setting before any station records, so older firmware can
     // reject it without a partly updated station configuration.
-    const unsigned char holds[]={CTRL_SET_POWERMETER_HOLDS,
+    const unsigned char meter[]={CTRL_SET_POWERMETER_DISPLAY,
         static_cast<unsigned char>(settingsClass.getPowerMeterTextHold()/CONFIG_METER_HOLD_STEP_MS),
-        static_cast<unsigned char>(settingsClass.getPowerMeterMarkerHold()/CONFIG_METER_HOLD_STEP_MS)};
-    port.addTXMessage(CTRL_SET_DEVICE_SETTINGS,sizeof holds,holds);
+        static_cast<unsigned char>(settingsClass.getPowerMeterMarkerHold()/CONFIG_METER_HOLD_STEP_MS),
+        static_cast<unsigned char>(settingsClass.getPowerMeterBarSamples())};
+    port.addTXMessage(CTRL_SET_DEVICE_SETTINGS,sizeof meter,meter);
     for(auto &band:bandData) band.sendSettings(port);
     rxAntennas.sendSettings(port); extInput.sendSettings(port);
     settingsClass.sendSettings(port); radioInterface.sendSettings(port);
@@ -162,6 +171,7 @@ bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,
         if(!config_meter_valid(reinterpret_cast<const uint8_t*>(meter.constData()))) valid=false;
         s.setPowerMeterTextHold(byte(meter,3)*CONFIG_METER_HOLD_STEP_MS);
         s.setPowerMeterMarkerHold(byte(meter,4)*CONFIG_METER_HOLD_STEP_MS);
+        s.setPowerMeterBarSamples(config_meter_samples(reinterpret_cast<const uint8_t*>(meter.constData())));
     } else {
         // V1 firmware has no peak hold. Do not invent enabled settings on readout.
         s.setPowerMeterTextHold(0); s.setPowerMeterMarkerHold(0);
