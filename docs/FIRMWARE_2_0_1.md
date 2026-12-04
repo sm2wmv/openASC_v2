@@ -17,7 +17,8 @@ Compiler checks have been run, but no new distribution package has been created.
   transitions. Up to
   32 completed steps are buffered; further steps are dropped until space is free.
   The direction buffer uses four bytes. Including the subsequent routing and
-  startup recovery and display fixes, static RAM is 149 bytes above the previous 2.0.0 build.
+  startup recovery, display and band-permission fixes, static RAM is 152 bytes
+  above the previous 2.0.0 build.
 - Releasing PTT exits the transient power-meter view even if its source was
   changed during transmission. Band/source changes clear old meter samples and
   scale, so readings from the previous source are not used on the new selection.
@@ -31,6 +32,16 @@ Compiler checks have been run, but no new distribution package has been created.
   limited to one attempt per second and restores a full physical frame. Cleared
   errors and released restart/PTT prompts now refresh; repeated identical
   amplifier status packets no longer force unnecessary redraws.
+- Controlled restart cancels pending RX/submenu knob previews when input service
+  stops, preventing an indefinite wait for an uncommitted selection. Accepted
+  relay commands and PTT release tails still complete before reset.
+- CAT band-portion changes refresh PTT permission even for identical or empty
+  output routes. Selecting RX `None` releases RX knob focus without disturbing
+  an unrelated editor.
+- Repeated band-permission checks reuse the requested band's two-byte lock mask
+  instead of rereading its whole 44-byte EEPROM record. Peer occupancy remains
+  live on every check; configuration writes invalidate the cache, and storage
+  faults still block permission. The cache uses three bytes of static RAM.
 - Damaged or incomplete PS/2 frames and FIFO overflow invalidate the pending
   release prefix. A subsequent key press cannot be mistaken for that release.
   Periodic scan-enable waits for an idle receive/delivery path.
@@ -76,6 +87,10 @@ Host GCC analysis completed without diagnostics for 35 production modules; the
 hardware-specific SPI adapter was checked by the AVR build rather than that host
 analysis, whose register mock does not include SPI.
 Software tests do not establish physical timing or mechanical behaviour.
+Follow-up regressions cover restart with pending knob selections, CAT transitions
+without output commands, RX knob focus, cache invalidation, storage faults and
+changing peer occupancy. The five changed production modules also pass host GCC
+analysis without diagnostics.
 
 ## Band, antenna and sequencing follow-up
 
@@ -155,7 +170,7 @@ cleanup and fixes inside the driver require updating that board separately. See
 
 | Image | MCU | Flash bytes | Static RAM bytes |
 | --- | --- | ---: | ---: |
-| Front panel | ATmega2560 | 72,738 | 5,325 |
+| Front panel | ATmega2560 | 72,862 | 5,328 |
 | Motherboard | ATmega128 | 6,468 | 1,865 |
 | Driver unit v2 | ATmega128 | 9,610 | 911 |
 

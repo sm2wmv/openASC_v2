@@ -89,6 +89,7 @@ void eeprom_get_ant_sub_menu_stack_structure(unsigned char band_index, unsigned 
 
 void eeprom_get_antenna_data(struct_antenna *data, unsigned char band);
 void eeprom_get_band_data(unsigned char band, struct_band *data);
+unsigned int eeprom_get_band_lock_conf(unsigned char band);
 
 void eeprom_get_ptt_data(struct_ptt *data);
 

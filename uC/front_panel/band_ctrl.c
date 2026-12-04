@@ -26,6 +26,9 @@ void band_ctrl_change_band_portion(unsigned char portion)
     if(!status.selected_band || portion==BAND_UNDEFINED) band_ctrl_deactivate_all();
     else if(portion==BAND_HIGH) output_route_set(ROUTE_BAND,current_band.band_high_output_str,current_band.band_high_output_str_length);
     else output_route_set(ROUTE_BAND,current_band.band_low_output_str,current_band.band_low_output_str_length);
+    /* A valid/undefined CAT portion can change even when both routes are empty
+     * or identical. Do not rely on a queued relay command to refresh inhibit. */
+    main_update_ptt_status();
 }
 void band_ctrl_load_band(unsigned char band)
 {

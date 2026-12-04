@@ -17,6 +17,7 @@
 #include "../internal_comm_commands.h"
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_commands.h"
+extern unsigned int main_flags;
 enum { INACTIVE, RELEASE_PTT, DRAIN_ROUTES, ANNOUNCE, POWER_OFF, DONE };
 static uint8_t phase,restarting;
 static uint32_t minimum, deadline;
@@ -34,6 +35,10 @@ static void request(uint8_t restart)
     }
     restarting=restart;
     status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;
+    /* Offline input service will not commit knob previews. Cancel only those
+     * pending UI choices; the route worker still drains every accepted command. */
+    main_flags&=~((1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE)|
+                  (1u<<FLAG_CHANGE_SUBMENU)|(1u<<FLAG_PROCESS_SUBMENU_CHANGE));
     /* Local held rotation buttons cease to be polled once the UI goes offline. */
     event_aux1_button_released(); event_aux2_button_released();
     main_set_device_online(0);

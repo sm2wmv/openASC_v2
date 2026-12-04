@@ -11,7 +11,7 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | PTT sequencing | Dedicated four-output state machine; delayed polls preserve configured gaps; explicit inhibits stop active sequences; 256 profiles and wrap tests pass |
 | Display ownership, GLCD, LCD driver | Changed-range meter updates, separate text/bar rates, live remote rendering during LCD failure, full recovery redraw, and pixel-equivalence tests pass |
 | Power meter | Integer scaling; live pickup types, saturation, source/band sample reset and PTT view release tested |
-| EEPROM/TWI, RTC configuration | Bounded transfers/page writes; corrupt table addresses block writes; explicit recovery and storage tests pass; no RTC polling |
+| EEPROM/TWI, RTC configuration | Bounded transfers/page writes; corrupt table addresses block writes; cached band-lock masks retain live peer checks and fault guards; no RTC polling |
 | Submenus | Shared union storage, bounded counts/strings, route checks; tests pass |
 | W5100 Ethernet | Nonblocking socket engine; register/ring-buffer tests pass; oversized command isolation and terminal-session reset tested |
 | Motherboard application, relays, power latch, PS/2 | Rewritten; controller, decoder and interrupt-adapter tests include damaged frames, overflow, release recovery and deferred scan-enable |
@@ -27,7 +27,7 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Quadrature encoder | Interrupt capture with a 32-event, four-byte direction FIFO; original half-step direction/response retained; bounce, reversals, startup and overflow tested |
 | Rotator commands and AUX releases | Bounded stop retry queue retains physical destinations; AUX releases survive selection changes; failed starts remain visible and are not replayed; shutdown waits for pending stops |
 | Shutdown | Dedicated state machine waits for PTT release, relay cleanup and bus completion; offline deadline and configuration-mode tests pass |
-| Startup recovery and controlled restart | Owner-specific clears once per discovered/used receiver; held-PTT, ACK failures, settling, other-radio ownership and UART-drain tests pass; no per-PTT bus traffic |
+| Startup recovery and controlled restart | Owner-specific clears once per discovered/used receiver; pending knob previews cancelled; held-PTT, ACK failures, settling, other-radio ownership and UART-drain tests pass; no per-PTT bus traffic |
 | Physical bus, LCD, relay, PS/2, Ethernet validation | Not performed; hardware required |
 
 ## Measured build sizes
@@ -36,15 +36,17 @@ WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
 | Image | Original flash | Current flash | Original static RAM | Current static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 72,738 | 5,814 | 5,325 |
+| Front panel | 73,416 | 72,862 | 5,814 | 5,328 |
 | Motherboard | 7,496 | 6,468 | 1,926 | 1,865 |
 | Driver unit v2 | Not measured | 9,610 | Not measured | 911 |
 
-Front-panel static RAM is reduced by 489 bytes and flash by 678 bytes. Startup
+Front-panel static RAM is reduced by 486 bytes and flash by 554 bytes. Startup
 recovery/restart added 92 bytes of static RAM, including two address bitmaps and
 the restart display text. Partial display updates and the associated state add
-another 29 bytes: 16 for changed ranges and 13 for displayed values/prompts. The
-linked image no longer contains malloc/free; fixed UART rings replace the old
+another 29 bytes: 16 for changed ranges and 13 for displayed values/prompts. A
+three-byte band-lock cache avoids repeated EEPROM reads and the 44-byte temporary
+band record during permission checks. The linked image no longer contains
+malloc/free; fixed UART rings replace the old
 radio/configurator allocation. RAM values exclude the stack, so the current RAM
 total is not a guarantee of stack headroom. All three AVR builds treat warnings
 as errors. The Qt build retains some Qt 5 API deprecation warnings under Qt 6.

@@ -11,6 +11,7 @@
 #include <string.h>
 struct_status status;
 struct_runtime_settings runtime_settings;
+unsigned int main_flags;
 static ptt_engine engine;
 static struct_ptt config;
 static uint32_t now;
@@ -65,7 +66,10 @@ int main(int argc,char **argv)
     ptt_engine_input(&engine,PTT_ACTIVE_FOOTSWITCH,1); ptt_engine_poll(&engine,&config,1,now);
     if(argc>1 && !strncmp(argv[1],"restart",7)) {
         setup=!strcmp(argv[1],"restart-setup");
+        main_flags=(1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE)|
+            (1u<<FLAG_CHANGE_SUBMENU)|(1u<<FLAG_PROCESS_SUBMENU_CHANGE)|(1u<<FLAG_POLL_EXT_DEVICES);
         restart_request(); restart_request(); assert(locks==1 && restart_requested() && aux_releases==2);
+        assert(main_flags==(1u<<FLAG_POLL_EXT_DEVICES)); /* Offline previews cannot leave restart waiting forever. */
         advance(2549); assert(!resets && !saves);
         advance(20000); assert(!resets && !saves); /* Held PTT still blocks reset after the full tail. */
         ptt_engine_input(&engine,PTT_ACTIVE_FOOTSWITCH,0); advance(0);
@@ -82,7 +86,7 @@ int main(int argc,char **argv)
             idle=1; advance(0); assert(resets==1);
             restart_request(); advance(0); assert(resets==1 && locks==1);
         }
-        puts("Controlled restart: PTT release, full tails, held-source suppression, drained links, setup preservation and no failure timeout bypass passed");
+        puts("Controlled restart: pending UI previews cancelled, PTT release/full tails, drained links, setup preservation and no failure timeout bypass passed");
         return 0;
     }
     shutdown_request(); shutdown_request(); assert(locks==1 && aux_releases==2);

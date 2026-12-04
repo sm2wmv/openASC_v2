@@ -17,7 +17,7 @@ static struct_band fixture_band;
 static struct_rx_antennas fixture_rx;
 static struct_sub_menu_array fixture_sub;
 static BUS_MESSAGE sent[400];
-static unsigned sent_count,errors,critical_updates;
+static unsigned sent_count,errors,critical_updates,ptt_updates;
 static uint8_t transmitting,bus_space=1,internal_full,connected=1;
 static uint8_t bus_pending,internal_pending;
 static uint32_t now;
@@ -26,7 +26,7 @@ unsigned char bus_check_critical_cmd_state(void) { return bus_pending; }
 unsigned char internal_comm_check_critical_cmd_state(void) { return internal_pending; }
 static uint8_t rx_leds[4],radio_band=1,radio_portion=BAND_LOW,radio_interface=RADIO_INTERFACE_MANUAL;
 void main_update_critical_list(void) { ++critical_updates; status.curr_critical_cmd_state=output_routes_busy(); }
-void main_update_ptt_status(void) {}
+void main_update_ptt_status(void) { ++ptt_updates; }
 void main_update_status_field(void) {}
 void main_set_inhibit_state(enum enum_inhibit_state state) { runtime_settings.inhibit_state=state; }
 enum enum_inhibit_state main_get_inhibit_state(void) { return runtime_settings.inhibit_state; }
@@ -170,6 +170,23 @@ int main(void)
     transmitting=1; radio_portion=BAND_LOW; band_ctrl_sync_radio(); assert(status.current_band_portion==BAND_HIGH);
     transmitting=0; band_ctrl_sync_radio(); drain(); assert(status.current_band_portion==BAND_LOW);
     radio_interface=RADIO_INTERFACE_BCD; radio_portion=BAND_HIGH; band_ctrl_sync_radio(); assert(status.current_band_portion==BAND_LOW);
+    {
+        struct_band *live=band_ctrl_get_band_ptr();
+        uint8_t low_length=live->band_low_output_str_length,high_length=live->band_high_output_str_length;
+        unsigned before;
+        live->band_low_output_str_length=live->band_high_output_str_length=0;
+        band_ctrl_change_band_portion(BAND_LOW); drain();
+        radio_interface=RADIO_INTERFACE_CAT_MON; radio_portion=BAND_UNDEFINED;
+        n=sent_count; before=ptt_updates; band_ctrl_sync_radio();
+        assert(status.current_band_portion==BAND_UNDEFINED && sent_count==n && ptt_updates==before+1);
+        radio_portion=BAND_LOW; before=ptt_updates; band_ctrl_sync_radio();
+        assert(status.current_band_portion==BAND_LOW && sent_count==n && ptt_updates==before+1);
+        /* Even a valid low/high transition must refresh policy without cycling identical routes. */
+        radio_portion=BAND_HIGH; before=ptt_updates; band_ctrl_sync_radio();
+        assert(status.current_band_portion==BAND_HIGH && sent_count==n && ptt_updates==before+1);
+        live->band_low_output_str_length=low_length; live->band_high_output_str_length=high_length;
+        radio_portion=BAND_LOW; band_ctrl_sync_radio(); drain();
+    }
     /* No TX selection while outputs still active, even if a fault changed the inhibit reason. */
     transmitting=1; runtime_settings.inhibit_state=INHIBIT_NOT_OK_TO_SEND; n=sent_count;
     event_tx_button2_pressed(); event_rxant_button_pressed(); band_ctrl_change_band(2);
@@ -177,7 +194,11 @@ int main(void)
     transmitting=0;
     event_set_rx_antenna(12); drain(); assert(status.selected_rx_antenna==12);
     event_set_rx_antenna(1); assert(status.selected_rx_antenna==12); /* A hole is not an antenna. */
+    status.knob_function=KNOB_FUNCTION_RX_ANT;
     event_set_rx_antenna(0); drain(); assert(!(status.function_status&(1u<<FUNC_STATUS_RXANT)));
+    assert(status.knob_function==KNOB_FUNCTION_AUTO); /* RX NONE also releases direct/keypad knob focus. */
+    status.knob_function=KNOB_FUNCTION_SET_HEADING; event_set_rx_antenna(12); event_set_rx_antenna(0); drain();
+    assert(status.knob_function==KNOB_FUNCTION_SET_HEADING); /* Preserve an unrelated editor. */
     event_txrx_mode_pressed(); drain(); assert(status.txrx_mode && status.selected_ant==0x11);
     event_rx_button1_pressed(); drain(); assert(status.selected_ant==1); /* Zero RX mask never indexes route 15. */
     event_tx_button1_pressed(); drain(); assert(status.selected_ant==0); /* Zero TX mask clears old output. */
