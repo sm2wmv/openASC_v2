@@ -90,6 +90,11 @@ int main(int argc,char **argv)
     assert(live.radio.civ_addr==0x94 && live.radio.stopbits==0 && live.radio.cat_enabled==1);
     ACCEPT(0x14,2,0,1,1,8,2,0,50,0); ACCEPT(0x14,1);
     reject(0x14,9,(uint8_t[]){2,0,1,1,8,3,0,50,0});
+    for(i=RADIO_MODEL_FTDX101;i<=RADIO_MODEL_MAX;++i) {
+        ACCEPT(0x14,2,(uint8_t)i,1,1,8,2,0,50,0);
+        assert(live.radio.radio_model==i);
+    }
+    reject(0x14,9,(uint8_t[]){2,RADIO_MODEL_MAX+1,1,1,8,2,0,50,0});
     ACCEPT(0x13,1,0,11,13,'T','w','e','l','f','t','h',' ','r','x',' ','a','n');
     assert(live.rx.name_length[11]==13 && live.rx.output_length[0]==0);
     ACCEPT(0x13,2,11,4,1,12,255,0); ACCEPT(0x13,3,3,3,32,255,25);

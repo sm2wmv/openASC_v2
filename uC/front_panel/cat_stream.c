@@ -1,13 +1,91 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <string.h>
 #include "cat_stream.h"
+#include "radio_interface.h"
 void cat_stream_init(cat_stream *s,uint8_t model,uint8_t address)
 { memset(s,0,sizeof *s); s->model=model; s->address=address; }
-static uint8_t frequency(const cat_stream *s,uint16_t *result)
+/* State bits: A/B frequency, A/B TX offset, TX VFO selection. */
+#define TX_VFO_VALID 16u
+static uint8_t decimal(const uint8_t *p,uint8_t n,uint32_t *value)
+{
+    uint32_t v=0;
+    while(n--) {
+        uint8_t digit=*p++;
+        if(digit<'0' || digit>'9' || v>(UINT32_MAX-(digit-'0'))/10u) return 0;
+        v=v*10u+digit-'0';
+    }
+    *value=v; return 1;
+}
+static uint8_t offset(const uint8_t *p,int16_t *value)
+{
+    uint32_t v;
+    if((p[0]!='+' && p[0]!='-') || !decimal(p+1,4,&v)) return 0;
+    *value=p[0]=='-' ? -(int16_t)v : (int16_t)v;
+    return 1;
+}
+uint8_t cat_stream_tx_frequency(const cat_stream *s,uint16_t *result)
+{
+    uint8_t v=s->tx_vfo, required=TX_VFO_VALID|(5u<<v);
+    uint32_t hz;
+    int16_t shift=s->tx_offset[v];
+    if(!result || s->model<RADIO_MODEL_FTDX101 || s->model>RADIO_MODEL_MAX) return 0;
+    if((s->valid&required)!=required) return 0;
+    hz=s->vfo_hz[v];
+    if(shift<0) {
+        if(hz<(uint16_t)-shift) return 0;
+        hz-=(uint16_t)-shift;
+    } else {
+        if(hz>UINT32_MAX-(uint16_t)shift) return 0;
+        hz+=(uint16_t)shift;
+    }
+    if(hz/1000u>UINT16_MAX) return 0;
+    *result=(uint16_t)(hz/1000u); return 1;
+}
+static uint8_t ascii_tx(cat_stream *s,uint16_t *result)
+{
+    const uint8_t *p=s->prefix;
+    uint8_t v, yaesu=s->model==RADIO_MODEL_FTDX101;
+    uint32_t hz;
+    int16_t shift;
+    if(s->count==3 && p[0]=='F' && p[1]=='T') {
+        if(p[2]>'1' || p[2]<'0') { s->valid&=~TX_VFO_VALID; return 0; }
+        s->tx_vfo=p[2]-'0'; s->valid|=TX_VFO_VALID;
+    } else if(s->count==(yaesu ? 11 : 13) && p[0]=='F' && (p[1]=='A' || p[1]=='B')) {
+        if(!decimal(p+2,s->count-2,&hz)) return 0;
+        v=p[1]=='B'; s->vfo_hz[v]=hz; s->valid|=1u<<v;
+    } else if(yaesu && s->count==27 && ((p[0]=='I' && p[1]=='F') || (p[0]=='O' && p[1]=='I'))) {
+        if(!decimal(p+5,9,&hz) || !offset(p+14,&shift) || p[19]<'0' || p[19]>'1' ||
+           p[20]<'0' || p[20]>'1' || p[26]<'0' || p[26]>'2') return 0;
+        v=p[0]=='O';
+        /* FM repeater shift needs the configured shift magnitude, which IF/OI
+         * do not contain. Do not label its receive frequency as TX frequency. */
+        if(p[26]!='0') { s->valid&=~(5u<<v); return 0; }
+        s->vfo_hz[v]=hz; s->tx_offset[v]=p[20]=='1' ? shift : 0;
+        s->valid|=5u<<v;
+    } else if(!yaesu && s->count==37 && p[0]=='I' && p[1]=='F') {
+        if(!decimal(p+2,11,&hz) || !offset(p+18,&shift) || p[23]<'0' || p[23]>'1' ||
+           p[24]<'0' || p[24]>'1' || p[28]<'0' || p[28]>'1' ||
+           p[30]<'0' || p[30]>'2' || p[32]<'0' || p[32]>'1') return 0;
+        if(p[30]=='2') { s->valid=0; return 0; } /* TS-590 memory channel needs MR. */
+        s->tx_offset[0]=s->tx_offset[1]=p[24]=='1' ? shift : 0;
+        s->valid|=12u|TX_VFO_VALID;
+        if(s->model==RADIO_MODEL_ELECRAFT_K3) {
+            s->tx_vfo=p[32]-'0'; /* K3 always receives on A. */
+            if(p[28]=='0' || p[32]=='0') { s->vfo_hz[0]=hz; s->valid|=1; }
+        } else {
+            v=p[30]-'0';
+            s->tx_vfo=p[28]=='1' ? v : v^(p[32]-'0');
+            /* FA/FB supply unambiguous base frequencies for the TS-590. */
+        }
+    } else return 0;
+    return cat_stream_tx_frequency(s,result);
+}
+static uint8_t frequency(cat_stream *s,uint16_t *result)
 {
     uint32_t khz=0;
     uint8_t i;
     if(s->invalid || !result) return 0;
+    if(s->model>=RADIO_MODEL_FTDX101 && s->model<=RADIO_MODEL_MAX) return ascii_tx(s,result);
     if(s->model==0) {
         if(s->count<13 || s->prefix[0]!='I' || s->prefix[1]!='F') return 0;
         for(i=2;i<13;++i) {
@@ -41,7 +119,7 @@ uint8_t cat_stream_byte(cat_stream *s,uint8_t byte,uint32_t now,uint16_t *result
         }
         if(!s->count && byte!=0xfe) return 0;
     }
-    if(byte==(s->model==0 ? ';' : 0xfd)) {
+    if(byte==(s->model==0 || s->model>=RADIO_MODEL_FTDX101 ? ';' : 0xfd)) {
         complete=frequency(s,result); s->count=0; s->invalid=0; return complete;
     }
     if(s->count<sizeof s->prefix) s->prefix[s->count]=byte;

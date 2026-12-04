@@ -118,6 +118,25 @@ static void exportFrames(const QString &name,const QList<QByteArray> &frames) {
 class ConfiguratorTest : public QObject {
     Q_OBJECT
 private slots:
+    void catProfilesRoundTrip() {
+        QTemporaryDir directory; MainWindowImpl window; QString error;
+        for(int model=6;model<=8;++model) {
+            ConfigDocument d; d.radioInterface.setRadioType(model); d.radioInterface.setRadioMode(1);
+            QVERIFY2(d.validate(error),qPrintable(error));
+            window.applyDocument(d); QCOMPARE(window.comboBoxRadioType->currentIndex(),model);
+            QVERIFY(!window.comboBoxRadioType->currentText().isEmpty());
+            QSettings ini(directory.filePath(QString::number(model)+".ini"),QSettings::IniFormat);
+            d.save(ini); ini.sync(); ConfigDocument loaded;
+            QVERIFY2(loaded.load(ini,error),qPrintable(error));
+            QCOMPARE(loaded.radioInterface.getRadioType(),quint8(model));
+            QCOMPARE(messages(loaded),messages(d));
+            exportFrames(QString("radio-%1").arg(model),messages(d));
+            auto records=fixture(); records[CONFIG_RECORD_RADIO<<8][2]=char(model);
+            ConfigDocument read; QVERIFY2(ConfigDocument::decode(records,read,error),qPrintable(error));
+            QCOMPARE(read.radioInterface.getRadioType(),quint8(model));
+        }
+        ConfigDocument bad; bad.radioInterface.setRadioType(9); QVERIFY(!bad.validate(error));
+    }
     void routesAndDefaults() {
         QCOMPARE(config_read_crc(reinterpret_cast<const uint8_t*>("123456789"),9),uint16_t(0x29b1));
         QByteArray bytes;

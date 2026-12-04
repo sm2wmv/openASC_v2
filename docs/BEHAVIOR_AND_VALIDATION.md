@@ -241,11 +241,15 @@ The legacy table's used record addresses are validated before use. A corrupt
 table or storage failure blocks further record writes until explicit recovery,
 preventing configuration writes from overwriting unrelated records.
 
-USART interrupts only move bytes through fixed rings. Foreground parsers handle
-setup and Kenwood/Icom CAT data, with overflow/timeout recovery. CAT polling
-requires a complete command slot and a quiet, idle radio bridge. There is no
-dynamic allocation. Full UART observation queues reset parsing rather than
-joining unrelated frame fragments.
+USART interrupts move bytes through fixed rings and classify bounded ASCII CAT
+headers to separate private poll replies from logger replies. Foreground parsers
+handle setup, legacy Kenwood/Icom data, and FTDX101/K3/TS-590 transmit frequency,
+with overflow/timeout recovery. CAT polling requires a complete command slot
+and a quiet bridge without outstanding conflicting logger reads. There is no
+dynamic allocation. Full UART observation queues reset parsing and cached TX
+state rather than joining unrelated frame fragments. See
+[radio CAT behavior and limitations](RADIO_CAT.md), including auto-info and
+late-response ownership.
 
 The route worker sends at most one command per call and waits for transport
 space. Changed groups release old destinations before activating new ones;

@@ -2,6 +2,7 @@
 #include "configdocument.h"
 #include "generic.h"
 #include "../../../uC/config_readback.h"
+#include "../../../uC/front_panel/radio_interface.h"
 #include <QRegularExpression>
 #include <QHostAddress>
 #include <cmath>
@@ -96,7 +97,7 @@ bool ConfigDocument::validate(QString &error) {
     if(settingsClass.getEthernetPort()>65535 || settingsClass.getPTTInterlockInput()>7 || settingsClass.getStatusFieldIndex()<0 || settingsClass.getStatusFieldIndex()>7) return fail("Invalid device settings.");
     for(int i=0;i<9;++i) if(!std::isfinite(settingsClass.getPowerMeterVSWRAlarm(i)) || settingsClass.getPowerMeterVSWRAlarm(i)<0 || settingsClass.getPowerMeterVSWRAlarm(i)>655.35 || settingsClass.getPowerMeterRefPower(i)>65535) return fail("Invalid power meter alarm limit.");
     if(settingsClass.getPowerMeterUpdateRateText()>65535 || settingsClass.getPowerMeterUpdateRateBargraph()>65535) return fail("Invalid power meter update interval.");
-    if(radioInterface.getRadioType()>5 || radioInterface.getRadioMode()>3 || radioInterface.getBaudrate()>8 || radioInterface.getStopbits()>2 || radioInterface.getSenseInput()>2) return fail("Invalid radio interface settings.");
+    if(radioInterface.getRadioType()>RADIO_MODEL_MAX || radioInterface.getRadioMode()>3 || radioInterface.getBaudrate()>8 || radioInterface.getStopbits()>2 || radioInterface.getSenseInput()>2) return fail("Invalid radio interface settings.");
     error.clear(); return true;
 }
 void ConfigDocument::send(CommClass &port) {
