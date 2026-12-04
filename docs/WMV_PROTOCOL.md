@@ -1,5 +1,12 @@
 # WMV compatibility contract
 
+Updating the front-panel/motherboard box must not require updating its driver
+boards. Normal output control continues to use commands understood by the original
+driver. Driver-specific bug fixes and complete retained-TX/RX cleanup are optional
+upgrade benefits, not prerequisites for testing the box. The mixed-version host
+regression compiles the original receiver and driver handlers from `f37df21` and
+exercises them with the current panel's route worker and WMV sender.
+
 The executable implementation in original commit `f37df21` is the compatibility
 reference. Some original comments disagree with its actual encoder and parser.
 

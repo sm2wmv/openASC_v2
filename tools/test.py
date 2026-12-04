@@ -75,7 +75,7 @@ if __name__ == "__main__":
     run_suite(args.compiler, "avr-adapter", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_usart.c", "tests/avr_adapter_test.c"], [*mock, "-DDEVICE_TYPE_MAIN_FRONT_UNIT"])
     run_suite(args.compiler, "avr-driver-adapter", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_usart.c", "tests/avr_adapter_test.c"], [*mock, "-DDEVICE_TYPE_DRIVER_UNIT_V2"])
     reference = ROOT / "build/reference"
-    for path in ["wmv_bus/bus.c", "wmv_bus/bus.h", "wmv_bus/bus_commands.h", "wmv_bus/bus_ping.h", "wmv_bus/bus_usart.h", "wmv_bus/global.h", "queue.c", "queue.h", "global.h"]:
+    for path in ["wmv_bus/bus.c", "wmv_bus/bus.h", "wmv_bus/bus_commands.h", "wmv_bus/bus_ping.h", "wmv_bus/bus_usart.h", "wmv_bus/global.h", "queue.c", "queue.h", "global.h", "driver_unit_v2/main.h"]:
         target = reference / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(subprocess.check_output(["git", "show", f"{LEGACY_COMMIT}:uC/{path}"], cwd=ROOT))
@@ -87,3 +87,18 @@ if __name__ == "__main__":
     subprocess.run([args.compiler, "-std=gnu99", "-fgnu89-inline", "-w", "-O2", *mock,
                     "-I", str(reference), "-I", str(ROOT / "uC"), "-c", str(ROOT / "tests/legacy_test.c"), "-o", str(obj)], env=env, check=True)
     run_suite(args.compiler, "legacy", ["uC/wmv_bus/protocol.c", "build/reference/queue.c"], ["-Wno-error", str(obj)])
+    # Omit only unrelated startup/sensor/interrupt loops. The original command,
+    # GPIO and TX/RX function bodies are compiled without any substitutions.
+    driver_source = subprocess.check_output(["git", "show", f"{LEGACY_COMMIT}:uC/driver_unit_v2/main.c"], cwd=ROOT)
+    spans = [(b"void activate_output(", b"/*! \\brief Checks the ping queue"),
+             (b"unsigned char get_ptt_interlock_input(", b"/*! \\brief Retrieve the temperature"),
+             (b"void bus_parse_message(", b"/*! \\brief Read the external DIP-switch.")]
+    (reference / "driver_unit_v2/handlers.inc").write_bytes(b"\n\n".join(
+        driver_source[driver_source.index(start):driver_source.index(end)] for start, end in spans))
+    driver_obj = ROOT / "build/tests/legacy-driver.o"
+    subprocess.run([args.compiler, "-std=gnu99", "-fgnu89-inline", "-w", "-O2", *mock,
+                    "-I", str(reference), "-I", str(ROOT / "uC"), "-c", str(ROOT / "tests/legacy_driver_adapter.c"),
+                    "-o", str(driver_obj)], env=env, check=True)
+    run_suite(args.compiler, "legacy-driver", ["uC/front_panel/output_routes.c", "uC/front_panel/route_codec.c",
+              "uC/motherboard/controller.c", "uC/wmv_bus/protocol.c", "build/reference/queue.c", "tests/legacy_driver_test.c"],
+              [*mock, str(driver_obj)])
