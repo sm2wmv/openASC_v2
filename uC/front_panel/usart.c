@@ -211,6 +211,7 @@ uint8_t usart1_tx_idle(void)
     OPENASC_ATOMIC { idle=tx1_tail==tx1_head && (!tx1_started || (UCSR1A&(1u<<TXC1))); }
     return idle;
 }
+uint8_t usart_cat_monitoring(void) { return ascii_cat() && ai_state==2; }
 uint8_t usart3_poll(const uint8_t *data,uint8_t length)
 {
     uint8_t ok=0,i,keys=0,key;

@@ -41,6 +41,7 @@ void RadioInterfaceClass::writeSettings(QSettings& settings) {
 		settings.setValue("radioPollInterval",radioPollInterval);
 		settings.setValue("radioCATEnabled",radioCATEnabled);
 		settings.setValue("radioSenseInput", radioSenseInput);
+		settings.setValue("radioNoPollDuringTX",radioNoPollDuringTX);
 	settings.endGroup();
 }
 
@@ -55,6 +56,8 @@ void RadioInterfaceClass::loadSettings(QSettings& settings) {
 		radioPollInterval = settings.value("radioPollInterval",radioPollInterval).toInt();
 		radioCATEnabled = settings.value("radioCATEnabled",radioCATEnabled).toBool();
 		radioSenseInput = settings.value("radioSenseInput",radioSenseInput).toInt();
+        const auto txPolicy=settings.value("radioNoPollDuringTX",true).toString().trimmed().toLower();
+        radioNoPollDuringTX = txPolicy!="false" && txPolicy!="0";
 	settings.endGroup();	
 }
 

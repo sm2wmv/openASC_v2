@@ -77,7 +77,7 @@ void front_runtime_advance(uint16_t elapsed)
         main_flags|=1u<<FLAG_PROCESS_RX_ANT_CHANGE;
     if(runtime.counter_last_pulse_event>PULSE_SENSOR_SUBMENU_CHANGE_LIMIT && (main_flags&(1u<<FLAG_CHANGE_SUBMENU)))
         main_flags|=1u<<FLAG_PROCESS_SUBMENU_CHANGE;
-    if(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && !radio_get_ptt_status()) {
+    if(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && radio_poll_allowed()) {
         uint16_t interval=(uint16_t)radio_interface_get_poll_interval()*10u;
         if(!interval) interval=1000;
         if(periods(&runtime.counter_poll_radio,elapsed,interval)) main_flags|=1u<<FLAG_POLL_RADIO;

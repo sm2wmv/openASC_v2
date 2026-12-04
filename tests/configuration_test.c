@@ -18,6 +18,8 @@ static struct {
 static unsigned saves, healthy=1, routes, creates;
 static struct_antenna saved_ant;
 static unsigned char text_hold,marker_hold,bar_samples;
+static unsigned char no_poll_tx;
+void eeprom_save_radio_poll_policy(unsigned char value) { no_poll_tx=value; ++saves; }
 void eeprom_save_meter_settings(unsigned char text,unsigned char marker,unsigned char samples)
 { text_hold=text; marker_hold=marker; bar_samples=samples; ++saves; }
 struct_antenna *antenna_ctrl_get_antenna_ptr(void) { return &live.ant; }
@@ -87,6 +89,10 @@ int main(int argc,char **argv)
         return 0;
     }
     configuration_reset();
+    ACCEPT(0x14,3,1); assert(no_poll_tx==1);
+    ACCEPT(0x14,3,0); assert(no_poll_tx==0);
+    reject(0x14,1,(uint8_t[]){3}); reject(0x14,2,(uint8_t[]){3,2}); reject(0x14,3,(uint8_t[]){3,0,1});
+    healthy=0; assert(!configuration_apply(0x14,2,(uint8_t[]){3,1})); healthy=1;
     ACCEPT(0x15,6,5,10); assert(text_hold==5 && marker_hold==10 && bar_samples==1);
     reject(0x15,2,(uint8_t[]){6,5}); reject(0x15,4,(uint8_t[]){6,5,10,0});
     ACCEPT(0x15,6,0,255); assert(!text_hold && marker_hold==255 && bar_samples==1);

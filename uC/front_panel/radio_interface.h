@@ -47,6 +47,10 @@
 /* Reserve this controller address on the radio-side CI-V bus. The radio's
  * own address remains configurable; loggers normally use controller E0. */
 #define RADIO_CIV_CONTROLLER     0xe1
+/* Ten unanswered response windows. Never shorten a window below the UART's
+ * two-second reply allowance, even with a fast configured poll interval. */
+#define RADIO_POLL_MISSED_LIMIT 10u
+#define RADIO_POLL_RESPONSE_MS 2000u
 
 //! MANUAL mode which means no way to interface the radio
 #define RADIO_INTERFACE_MANUAL		0
@@ -156,6 +160,9 @@ void radio_ptt(unsigned char status);
 unsigned char radio_get_band_portion(void);
 
 unsigned char radio_poll_status(void);
+unsigned char radio_poll_allowed(void);
+void radio_interface_set_no_poll_tx(unsigned char enabled);
+unsigned char radio_interface_get_no_poll_tx(void);
 
 void radio_ptt_active(void);
 void radio_ptt_deactive(void);

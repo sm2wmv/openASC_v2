@@ -59,6 +59,7 @@ if __name__ == "__main__":
     for mode in ["timeout", "setup", "restart", "restart-setup", "restart-failure"]:
         subprocess.run([str(ROOT / "build/tests" / ("shutdown.exe" if os.name == "nt" else "shutdown")), mode], check=True, timeout=30)
     run_suite(args.compiler, "front-uart", ["uC/front_panel/usart.c", "uC/front_panel/cat_stream.c", "tests/front_uart_test.c"], mock)
+    run_suite(args.compiler, "cat-liveness", ["uC/front_panel/usart.c", "uC/front_panel/radio_interface.c", "uC/front_panel/cat_stream.c", "uC/front_panel/powermeter.c", "tests/cat_liveness_test.c"], mock)
     run_suite(args.compiler, "setup-integration", ["uC/front_panel/computer_interface.c", "uC/front_panel/setup_stream.c", "tests/computer_interface_test.c"], mock)
     run_suite(args.compiler, "configuration", ["uC/front_panel/configuration.c", "uC/front_panel/route_codec.c", "tests/configuration_test.c"], mock)
     configurator_frames = sorted((ROOT / "build/tests/configurator-frames").glob("*.bin"))

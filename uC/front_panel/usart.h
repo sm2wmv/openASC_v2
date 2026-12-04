@@ -29,6 +29,9 @@ uint8_t usart1_tx_idle(void);
  * commands wait in a bounded queue during a reply. Loss/timeout stops this
  * unframed bridge until reinitialisation; private tails never become public. */
 uint8_t usart3_poll(const uint8_t *data,uint8_t length);
+/* Auto-info may be silent while frequency is unchanged; do not time out this
+ * passive fallback as if it were an unanswered active poll. */
+uint8_t usart_cat_monitoring(void);
 /* Latched diagnostics: RX loss=1, PC TX overflow=2, radio TX overflow=4,
  * CAT poll timeout/error or ownership counter overflow=8, CI-V E1 conflict=16. */
 uint8_t usart_take_faults(void);

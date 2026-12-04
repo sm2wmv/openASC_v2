@@ -10,12 +10,14 @@ struct_runtime_settings runtime_settings;
 unsigned int main_flags;
 uint8_t OCR0A=229;
 static uint8_t setup,sleeping,transmitting,interval=10;
+static uint8_t allow_tx_poll;
 static unsigned enables,serial_ticks,ping_ticks,led_updates;
 unsigned char computer_interface_is_active(void) { return setup; }
 unsigned char display_handler_screensaver_mode(void) { return sleeping; }
 void display_handler_enable_screensaver(void) { sleeping=1; ++enables; }
 void display_handler_set_backlight(unsigned char level) { assert(level==DISPLAY_SCREENSAVER_DEF_CONTRAST); }
 unsigned char radio_get_ptt_status(void) { return transmitting; }
+unsigned char radio_poll_allowed(void) { return !transmitting || allow_tx_poll; }
 unsigned char radio_interface_get_poll_interval(void) { return interval; }
 unsigned char antenna_ctrl_get_rotatable(void) { return 5; }
 void led_set_tx_ant(unsigned char index,enum enum_led_state value) { assert(index==1 || index==3); assert(value<=LED_STATE_OFF); ++led_updates; }
@@ -48,6 +50,8 @@ int main(void)
     assert(enables==1);
     front_runtime_advance(UINT16_MAX); assert(enables==1);
     main_flags=0; transmitting=1; front_runtime_advance(1000); assert(!(main_flags&(1u<<FLAG_POLL_RADIO)));
+    allow_tx_poll=1; front_runtime_advance(1000); assert(main_flags&(1u<<FLAG_POLL_RADIO));
+    allow_tx_poll=0; main_flags=0; front_runtime_advance(1000); assert(!(main_flags&(1u<<FLAG_POLL_RADIO)));
     transmitting=0; interval=0; runtime.counter_poll_radio=0; main_flags=0;
     front_runtime_advance(999); assert(!(main_flags&(1u<<FLAG_POLL_RADIO)));
     front_runtime_advance(1); assert(main_flags&(1u<<FLAG_POLL_RADIO));

@@ -12,6 +12,8 @@ static unsigned char storage_fault;
 static unsigned char cached_lock_band;
 static unsigned int cached_lock_conf;
 #define METER_SETTINGS_ADDRESS 9720u
+/* Last six bytes of the legacy 128-byte radio settings slot. */
+#define RADIO_POLICY_ADDRESS 8314u
 unsigned char eeprom_is_healthy(void) { return !storage_fault; }
 unsigned char eeprom_read_startup_byte(void) { return eeprom_read_byte((const unsigned char *)EEPROM_STARTUP_BYTE_ADDR); }
 void eeprom_write_startup_byte(unsigned char value) { eeprom_update_byte((unsigned char *)EEPROM_STARTUP_BYTE_ADDR, value); }
@@ -28,6 +30,22 @@ static void write_record(unsigned int address, const void *data, unsigned int si
     if (!data || eeprom_m24_update_block(address, size, data)) storage_fault = 1;
 }
 static unsigned char valid_band(unsigned char band) { return band >= 1 && band <= BAND_MAX; }
+static void radio_policy_record(unsigned char *data)
+{
+    read_record(RADIO_POLICY_ADDRESS,data,CONFIG_RADIO_POLICY_RECORD_SIZE);
+    if(!config_radio_policy_valid(data)) config_radio_policy_encode(data,CONFIG_RADIO_NO_POLL_TX_DEFAULT);
+}
+unsigned char eeprom_get_radio_poll_policy(void)
+{
+    unsigned char data[CONFIG_RADIO_POLICY_RECORD_SIZE];
+    radio_policy_record(data); return data[3];
+}
+void eeprom_save_radio_poll_policy(unsigned char no_poll_tx)
+{
+    unsigned char data[CONFIG_RADIO_POLICY_RECORD_SIZE];
+    config_radio_policy_encode(data,no_poll_tx);
+    write_record(RADIO_POLICY_ADDRESS,data,sizeof data);
+}
 static void meter_record(unsigned char *data)
 {
     read_record(METER_SETTINGS_ADDRESS,data,CONFIG_METER_RECORD_SIZE);
@@ -158,6 +176,8 @@ typedef char meter_extension_fits[METER_SETTINGS_ADDRESS==9600u+sizeof(struct_se
     METER_SETTINGS_ADDRESS+CONFIG_METER_RECORD_SIZE==9728u ? 1 : -1];
 typedef char readback_rx_size[sizeof(struct_rx_antennas)==346 ? 1 : -1];
 typedef char readback_radio_size[sizeof(struct_radio_settings)==11 ? 1 : -1];
+typedef char radio_policy_fits[RADIO_POLICY_ADDRESS>=8192u+sizeof(struct_radio_settings) &&
+    RADIO_POLICY_ADDRESS+CONFIG_RADIO_POLICY_RECORD_SIZE==8320u ? 1 : -1];
 typedef char readback_ptt_size[sizeof(struct_ptt)==27 ? 1 : -1];
 typedef char readback_antenna_size[sizeof(struct_antenna)==258 ? 1 : -1];
 typedef char readback_band_size[sizeof(struct_band)==44 ? 1 : -1];
@@ -239,6 +259,13 @@ unsigned char eeprom_read_config_chunk(unsigned char kind,unsigned char index,
        offset>=size || count>size-offset) return 0;
     if(kind<=CONFIG_RECORD_PTT && index) return 0;
     switch(kind) {
+    case CONFIG_RECORD_RADIO_POLICY: {
+        unsigned char record[CONFIG_RADIO_POLICY_RECORD_SIZE];
+        if(index) return 0;
+        radio_policy_record(record);
+        if(storage_fault) return 0;
+        memcpy(data,record+offset,count); return 1;
+    }
     case CONFIG_RECORD_METER: {
         unsigned char record[CONFIG_METER_RECORD_SIZE];
         if(index) return 0;

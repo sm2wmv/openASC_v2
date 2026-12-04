@@ -24,13 +24,14 @@ Port discovery uses `QSerialPortInfo`, including `/dev/ttyUSB*` paths on Linux.
 Windows execution and both Windows/Linux port-selection fixtures are tested;
 execution on a Linux desktop has not yet been tested.
 
-Readback supports both the original rewrite's version 1 format and the new
-version 2 format with meter display settings. Sending settings with this Configurator
-requires front-panel firmware with peak-hold and bar-averaging support. An unsupported display command
+Readback supports versions 1, 2 (meter display settings) and 3 (radio TX polling
+policy). Sending settings with this Configurator requires front-panel firmware
+with the TX polling option, peak holds and bar averaging. An unsupported extension command
 stops the upload before station records are sent. The motherboard does not handle
 configuration readback and does not need updating for it. The WMV bus protocol
 and legacy configuration write commands are unchanged. Older Configurators can
-still write legacy settings, but need updating to read the latest meter extension.
+still write legacy settings, preserving extensions they do not write, but need
+updating to read the latest extensions.
 
 The box never stored desktop-only rotator names or stack-editor labels. Readback
 reconstructs rotators from their address, subaddress, starting heading and travel;
@@ -106,14 +107,28 @@ The settings use setup command `0x15` with payload
 `06 text100ms marker100ms samples`; no WMV traffic is added. Firmware also accepts
 the previous three-byte payload `06 text100ms marker100ms`, setting averaging to 1.
 
-## Readback protocol, versions 1 and 2
+## Radio polling during TX
+
+**Don't poll radio during TX** is on the first tab and defaults to checked.
+Unchecking it permits openASC's read-only CAT polls during PTT; it never enables
+relay/band changes during TX or suppresses logger traffic. INI files use
+`RadioInterface/radioNoPollDuringTX`; older INIs and v1/v2 readbacks default to
+checked. The firmware's missing-radio allowance restarts after TX under either
+policy. See [CAT timeout and monitoring behavior](RADIO_CAT.md#missing-radio-timeout).
+
+The Configurator sends the new command `0x14` payload `03 <0-or-1>` immediately
+after creating the EEPROM table, ahead of meter and station records. Unsupported
+firmware NACKs with a clear upgrade message before station records are written.
+The existing nine-byte radio-settings command remains unchanged.
+
+## Readback protocol, versions 1, 2 and 3
 
 This is the dedicated serial setup protocol, **not WMV bus traffic**. Framing is
 unchanged: `FE FE command length8 payload FD`. Binary payloads may contain FE/FD.
 
 | Command | Request payload | Successful reply payload |
 | --- | --- | --- |
-| `0x20` READ_INFO | Empty | Version=2, chunk=32, bands=9, RX=12, TX=4, record kinds=9; nine big-endian 16-bit sizes; CRC16. Version 1 has eight kinds. |
+| `0x20` READ_INFO | Empty | Version=3, chunk=32, bands=9, RX=12, TX=4, record kinds=10; ten big-endian 16-bit sizes; CRC16. Versions 1/2 have eight/nine kinds. |
 | `0x21` READ_RECORD | Kind8, index8, offset16 big-endian, count8 | Echo of five request bytes, requested record bytes, CRC16 |
 
 Both replies use the request command. Errors use the existing `0xFB` NACK. CRC is
@@ -132,6 +147,7 @@ byte first. The largest reply payload is 39 bytes and its frame is 44 bytes.
 | 7 | Vertical array submenu | 123 | Band * 4 + antenna, 0–35 |
 | 8 | Stack submenu | 129 | Band * 4 + antenna, 0–35 |
 | 9 | Meter display settings (readback version 2) | 8 | 0 |
+| 10 | Radio TX polling policy (readback version 3) | 6 | 0 |
 
 The record bytes use the existing packed AVR layout: little-endian 16-bit words.
 Each starts with its stored 16-bit structure size. Firmware assertions check
@@ -146,11 +162,18 @@ between legacy device settings and runtime settings. Existing records keep their
 sizes and addresses. Its bytes are: size LE16=8, record version=2, text hold in
 100 ms units, marker hold in 100 ms units, averaging samples (1–16), CRC16 BE over
 the first six bytes. The earlier record version 1 has reserved=0 in byte 5 and
-means one sample. Both record versions are accepted; the readback envelope
-remains version 2 and no existing record is reinterpreted. An absent/invalid
+means one sample. Both meter record versions are accepted in readback envelopes
+2 and 3; no existing record is reinterpreted. An absent/invalid
 extension uses one-second holds and one sample; readback exports those
 effective defaults. An I2C failure still latches the normal storage fault and
 fails readback. The firmware does not write defaults merely by booting or reading.
+
+The six-byte radio policy record uses addresses 8314–8319, at the end of the
+original radio-settings slot and before PTT settings. Its bytes are size LE16=6,
+record version=1, no-poll-during-TX (0 or 1), and CRC16 BE over the first four
+bytes. An absent or damaged record defaults to 1 without writing EEPROM; readback
+exports that effective value. An I2C failure still fails readback and inhibits
+operation. AVR assertions ensure the record cannot overlap legacy structures.
 
 ## Build and validation
 
@@ -198,7 +221,9 @@ Meter tests cover independent holds, all 16 averaging windows, startup and ring
 wrap, maximum-value arithmetic, unsmoothed peak/protection values, source/PTT
 resets, full/partial pixel equivalence, INI defaults/ranges/steps, version 1
 readback, both extension record versions, version 2 read → GUI → INI → send, and an early unsupported-command
-rejection. Offscreen screenshot checks on Windows can use
+rejection. Radio-policy tests cover both checkbox values, INI round trips and
+old-file defaults, all three readback versions, corrupt/unknown policy records,
+and early NACK before station writes. Offscreen screenshot checks on Windows can use
 `QT_QPA_FONTDIR=C:/Windows/Fonts` so controls render with installed fonts.
 
 The first panel test should verify readback/save/reload, two consecutive uploads,

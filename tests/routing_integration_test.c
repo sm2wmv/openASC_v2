@@ -170,6 +170,17 @@ int main(void)
     transmitting=1; radio_portion=BAND_LOW; band_ctrl_sync_radio(); assert(status.current_band_portion==BAND_HIGH);
     transmitting=0; band_ctrl_sync_radio(); drain(); assert(status.current_band_portion==BAND_LOW);
     radio_interface=RADIO_INTERFACE_BCD; radio_portion=BAND_HIGH; band_ctrl_sync_radio(); assert(status.current_band_portion==BAND_LOW);
+    /* A lost CAT band uses the normal route release. Even if observation has
+     * changed during TX, no clear can reach either link until TX releases. */
+    radio_interface=RADIO_INTERFACE_CAT_POLL; radio_band=BAND_UNDEFINED; transmitting=1; n=sent_count;
+    band_ctrl_sync_radio(); output_routes_poll();
+    assert(status.selected_band==1 && status.selected_ant==1 && sent_count==n);
+    transmitting=0; band_ctrl_sync_radio(); drain();
+    assert(!status.selected_band && !status.selected_ant && !status.selected_rx_antenna);
+    assert(!output_route_uses(ROUTE_BAND,3) && !antenna_ctrl_check_address_in_use(4));
+    assert(status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE));
+    radio_band=1; radio_portion=BAND_LOW; band_ctrl_sync_radio(); drain();
+    assert(status.selected_band==1 && status.selected_ant==1 && output_route_uses(ROUTE_BAND,3));
     {
         struct_band *live=band_ctrl_get_band_ptr();
         uint8_t low_length=live->band_low_output_str_length,high_length=live->band_high_output_str_length;

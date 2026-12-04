@@ -4,13 +4,25 @@ These source changes improve routing, sequencing, encoder, rotator, power-meter
 and peer handling in the front panel, PS/2 recovery in the motherboard, and output
 control in driver unit v2. The original bus packet formats, internal serial
 commands and existing EEPROM records are unchanged. Peak holds and bar averaging use a separate
-eight-byte extension and version 2 setup readback; use the updated Configurator
-for those settings and readback. The Controller remains compatible.
+eight-byte extension. The radio TX polling option uses a six-byte extension and
+version 3 setup readback; use the updated Configurator for these settings and
+readback. It also reads older v1/v2 firmware. The Controller remains compatible.
 The front-panel version is 2.0.1;
 the motherboard and driver images are identified by source commit and SHA-256.
 Compiler checks have been run, but no new distribution package has been created.
 
 ## Changes
+
+- The completed CAT branch is integrated: FT-1000MP/MKV, FT-2000, FTDX101D/MP,
+  K3, TS-590S/SG and Icom CI-V TX profiles resolve TX frequency, including split
+  and supported TX offsets. Logger reply isolation and existing profile IDs are
+  retained; FT-1000D and Flex remain deferred. See [CAT details](RADIO_CAT.md).
+- **Don't poll radio during TX** defaults on in the Configurator and persists
+  through box readback and INI files. Turning it off permits read-only polls,
+  while all band/antenna changes retain their PTT guards. Ten unanswered response
+  windows (normally 20 seconds) clear the AUTO band; PTT restarts the allowance
+  after release. Passive monitoring is excluded. No new heartbeat or forced
+  retries are sent, and stale selector-only replies do not keep a frequency live.
 
 - The quadrature encoder captures both phase edges in short interrupts instead
   of relying on foreground polling. Completed half-steps are consumed by the
@@ -19,8 +31,8 @@ Compiler checks have been run, but no new distribution package has been created.
   transitions. Up to
   32 completed steps are buffered; further steps are dropped until space is free.
   The direction buffer uses four bytes. Including the subsequent routing and
-  startup recovery, display, band-permission, peak-hold and averaging changes, static RAM
-  is 255 bytes above the previous 2.0.0 build.
+  startup recovery, display, band-permission, peak-hold, averaging and CAT changes,
+  static RAM is 637 bytes above the previous 2.0.0 build.
 - Releasing PTT exits the transient power-meter view even if its source was
   changed during transmission. Band/source changes clear old meter samples and
   scale, so readings from the previous source are not used on the new selection.
@@ -220,7 +232,7 @@ cleanup and fixes inside the driver require updating that board separately. See
 
 | Image | MCU | Flash bytes | Static RAM bytes |
 | --- | --- | ---: | ---: |
-| Front panel | ATmega2560 | 75,282 | 5,431 |
+| Front panel | ATmega2560 | 83,696 | 5,813 |
 | Motherboard | ATmega128 | 6,468 | 1,865 |
 | Driver unit v2 | ATmega128 | 9,610 | 911 |
 

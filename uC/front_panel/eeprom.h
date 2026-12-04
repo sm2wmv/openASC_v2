@@ -82,6 +82,8 @@ void eeprom_read_table(void);
 /* Peak hold is a separate, checksummed extension; legacy records stay intact. */
 void eeprom_get_meter_settings(unsigned char *text,unsigned char *marker,unsigned char *samples);
 void eeprom_save_meter_settings(unsigned char text,unsigned char marker,unsigned char samples);
+unsigned char eeprom_get_radio_poll_policy(void);
+void eeprom_save_radio_poll_policy(unsigned char no_poll_tx);
 void eeprom_create_table(void);
 
 void eeprom_save_runtime_settings(struct_runtime_settings *content);

@@ -10,6 +10,7 @@
 
 struct_status status;
 struct_runtime_settings runtime_settings;
+unsigned int main_flags;
 uint8_t PORTJ, PORTG, PORTE;
 static uint8_t meter_address;
 static unsigned redraws, views, ptt_updates,critical_updates;
@@ -18,6 +19,8 @@ static unsigned incoming_size,last_poll_size;
 static uint8_t receive_loss,receive_tag;
 static char last_poll[20];
 static unsigned polls;
+static uint32_t now;
+static uint8_t poll_result=1,monitoring,saved_policy=1;
 void main_update_ptt_status(void) { ++ptt_updates; }
 void main_update_critical_list(void) { ++critical_updates; }
 unsigned char main_get_powermeter_address(unsigned char band) { return band<9 ? meter_address : 0; }
@@ -38,16 +41,82 @@ uint8_t usart_receive(uint8_t *byte) {
     *byte=(uint8_t)*incoming++; return 1;
 }
 uint8_t usart3_poll(const uint8_t *bytes,uint8_t n) {
-    assert(n<sizeof last_poll); memcpy(last_poll,bytes,n); last_poll[n]=0; last_poll_size=n; ++polls; return 1;
+    assert(n<sizeof last_poll); memcpy(last_poll,bytes,n); last_poll[n]=0; last_poll_size=n; ++polls; return poll_result;
 }
+uint8_t usart_cat_monitoring(void) { return monitoring; }
 unsigned char internal_comm_add_tx_message(unsigned char c,unsigned char n,char *data)
 { (void)c; (void)n; (void)data; return 1; }
 void eeprom_get_radio_settings_structure(struct_radio_settings *p) { memset(p,0,sizeof *p); }
-uint32_t event_queue_time(void) { return 0; }
+unsigned char eeprom_get_radio_poll_policy(void) { return saved_policy; }
+uint32_t event_queue_time(void) { return now; }
 unsigned int band_ctrl_get_low_portion_low(unsigned char band) { return band==1 ? 1800 : 0; }
 unsigned int band_ctrl_get_low_portion_high(unsigned char band) { return band==1 ? 1900 : 0; }
 unsigned int band_ctrl_get_high_portion_low(unsigned char band) { return band==1 ? 1900 : 0; }
 unsigned int band_ctrl_get_high_portion_high(unsigned char band) { return band==1 ? 2000 : 0; }
+
+static void watchdog_tests(void)
+{
+    struct_radio_settings *settings=radio_settings_get_ptr();
+    unsigned i,mode;
+    const uint32_t timeout=RADIO_POLL_RESPONSE_MS*RADIO_POLL_MISSED_LIMIT;
+    settings->radio_model=RADIO_MODEL_KENWOOD; settings->cat_enabled=1;
+    settings->interface_type=RADIO_INTERFACE_CAT_POLL; settings->poll_interval=100;
+    runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
+    radio_interface_init(); assert(!radio_poll_status());
+    incoming="IF00001850000;"; radio_process_tasks(); assert(radio_get_current_band()==1);
+    for(i=1;i<10;++i) {
+        now+=RADIO_POLL_RESPONSE_MS; radio_process_tasks(); radio_poll_status();
+        assert(radio_get_current_band()==1 && !main_flags);
+    }
+    now+=RADIO_POLL_RESPONSE_MS-1; radio_process_tasks(); assert(radio_get_current_band()==1);
+    ++now; radio_process_tasks(); assert(!radio_get_current_band() && !radio_get_current_freq());
+    assert(main_flags&(1u<<FLAG_POLL_RADIO)); main_flags=0;
+    /* A valid reply restores frequency and unchanged valid replies keep it live. */
+    radio_poll_status(); incoming="IF00001850000;"; radio_process_tasks();
+    now+=timeout-1; incoming="IF00001850000;"; radio_process_tasks();
+    now+=timeout-1; radio_process_tasks(); assert(radio_get_current_band()==1);
+    /* Unrelated, malformed or partial traffic is not a frequency response. */
+    incoming="ID123;IFbad;IF0000185"; radio_process_tasks(); ++now; radio_process_tasks();
+    assert(!radio_get_current_band() && main_flags); main_flags=0;
+    /* No physical retry is permitted if UART ownership is stuck; still expire. */
+    radio_interface_init(); poll_result=0; assert(radio_poll_status());
+    incoming="IF00001850000;"; radio_process_tasks();
+    for(i=0;i<10;++i) { now+=RADIO_POLL_RESPONSE_MS; radio_poll_status(); radio_process_tasks(); }
+    assert(!radio_get_current_band() && main_flags); main_flags=0; poll_result=1;
+    /* Both TX policies pause the watchdog; the disabled policy permits polls. */
+    for(mode=0;mode<=1;++mode) {
+        radio_interface_set_no_poll_tx(mode); assert(radio_interface_get_no_poll_tx()==mode);
+        radio_interface_init(); radio_poll_status(); incoming="IF00001850000;"; radio_process_tasks();
+        now+=timeout-1; radio_process_tasks();
+        radio_tx_active(); polls=0;
+        assert(!!radio_poll_allowed()==!mode); assert(!!radio_poll_status()==!!mode); assert(polls==!mode);
+        now+=timeout*5; radio_process_tasks(); assert(radio_get_current_band()==1 && !main_flags);
+        radio_tx_deactive(); now+=timeout-1; radio_process_tasks(); assert(radio_get_current_band()==1);
+        ++now; radio_process_tasks(); assert(!radio_get_current_band() && main_flags); main_flags=0;
+    }
+    /* Clock rollover and the slowest configured interval get a full allowance. */
+    settings->poll_interval=255; now=UINT32_MAX-1000; radio_interface_init(); radio_poll_status();
+    incoming="IF00001850000;"; radio_process_tasks();
+    now+=25500-1; radio_process_tasks(); assert(radio_get_current_band()==1);
+    ++now; radio_process_tasks(); assert(!radio_get_current_band()); main_flags=0;
+    for(mode=0;mode<5;++mode) {
+        settings->cat_enabled=1; settings->interface_type=RADIO_INTERFACE_CAT_POLL;
+        runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO; monitoring=0;
+        radio_interface_init(); radio_poll_status(); incoming="IF00001850000;"; radio_process_tasks();
+        if(mode==0) settings->interface_type=RADIO_INTERFACE_CAT_MON;
+        if(mode==1) settings->interface_type=RADIO_INTERFACE_BCD;
+        if(mode==2) runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
+        if(mode==3) settings->cat_enabled=0;
+        if(mode==4) monitoring=1;
+        now+=100000; radio_process_tasks(); assert(radio_get_current_band()==1 && !main_flags);
+    }
+    monitoring=0; runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
+    /* Allowing CAT polls in TX does not permit BCD requests during TX. */
+    radio_interface_set_no_poll_tx(0); settings->interface_type=RADIO_INTERFACE_BCD;
+    radio_tx_active(); assert(!radio_poll_allowed() && radio_poll_status()); radio_tx_deactive();
+    saved_policy=1; radio_interface_load_eeprom(); assert(radio_interface_get_no_poll_tx()==1);
+    saved_policy=0; radio_interface_load_eeprom(); assert(radio_interface_get_no_poll_tx()==0);
+}
 
 int main(void)
 {
@@ -143,6 +212,7 @@ int main(void)
             receive_loss=1; radio_process_tasks(); assert(radio_get_current_band()==1);
         }
     }
-    puts("Radio interface: PTT/meter source changes, power view release, GPIO and frequency bounds passed");
+    watchdog_tests();
+    puts("Radio interface: TX polling policy, ten missed windows, valid reply recovery, TX pause, passive modes, wrap and PTT/meter passed");
     return 0;
 }

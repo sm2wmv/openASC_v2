@@ -6,6 +6,13 @@ void cat_stream_init(cat_stream *s,uint8_t model,uint8_t address)
 { memset(s,0,sizeof *s); s->model=model; s->address=address; }
 /* State bits: A/B frequency, A/B TX offset, TX VFO selection. */
 #define TX_VFO_VALID 16u
+uint8_t cat_stream_take_response(cat_stream *s)
+{
+    uint8_t required=TX_VFO_VALID|(5u<<s->tx_vfo);
+    if(s->model==RADIO_MODEL_KENWOOD || s->model==RADIO_MODEL_ICOM) return 1;
+    if((s->refreshed&required)!=required) return 0;
+    s->refreshed=0; return 1;
+}
 static uint8_t decimal(const uint8_t *p,uint8_t n,uint32_t *value)
 {
     uint32_t v=0;
@@ -49,11 +56,13 @@ static uint8_t ascii_tx(cat_stream *s,uint16_t *result)
     uint32_t hz;
     int16_t shift;
     if(s->count==3 && p[0]=='F' && p[1]=='T') {
-        if(p[2]>'1' || p[2]<'0') { s->valid&=~TX_VFO_VALID; return 0; }
+        if(p[2]>'1' || p[2]<'0') { s->valid&=~TX_VFO_VALID; s->refreshed=0; return 0; }
         s->tx_vfo=p[2]-'0'; s->valid|=TX_VFO_VALID;
+        s->refreshed|=TX_VFO_VALID;
     } else if(s->count==(yaesu ? digits+2u : 13u) && p[0]=='F' && (p[1]=='A' || p[1]=='B')) {
         if(!decimal(p+2,s->count-2,&hz)) return 0;
         v=p[1]=='B'; s->vfo_hz[v]=hz; s->valid|=1u<<v;
+        s->refreshed|=1u<<v;
     } else if(yaesu && s->count==digits+18u && ((p[0]=='I' && p[1]=='F') || (p[0]=='O' && p[1]=='I'))) {
         if(!decimal(p+5,digits,&hz) || !offset(p+5+digits,&shift) || p[digits+10]<'0' || p[digits+10]>'1' ||
            p[digits+11]<'0' || p[digits+11]>'1' || p[digits+17]<'0' || p[digits+17]>'2') return 0;
@@ -61,20 +70,22 @@ static uint8_t ascii_tx(cat_stream *s,uint16_t *result)
         /* FM repeater shift needs the configured shift magnitude, which IF/OI
          * do not contain. Do not label its receive frequency as TX frequency. */
         if(p[digits+17]!='0' || (s->model==RADIO_MODEL_FT2000 && p[digits+13]!='0')) {
-            s->valid&=~(5u<<v); return 0;
+            s->valid&=~(5u<<v); s->refreshed=0; return 0;
         }
         s->vfo_hz[v]=hz; s->tx_offset[v]=p[digits+11]=='1' ? shift : 0;
         s->valid|=5u<<v;
+        s->refreshed|=5u<<v;
     } else if(!yaesu && s->count==37 && p[0]=='I' && p[1]=='F') {
         if(!decimal(p+2,11,&hz) || !offset(p+18,&shift) || p[23]<'0' || p[23]>'1' ||
            p[24]<'0' || p[24]>'1' || p[28]<'0' || p[28]>'1' ||
            p[30]<'0' || p[30]>'2' || p[32]<'0' || p[32]>'1') return 0;
-        if(p[30]=='2') { s->valid=0; return 0; } /* TS-590 memory channel needs MR. */
+        if(p[30]=='2') { s->valid=s->refreshed=0; return 0; } /* TS-590 memory channel needs MR. */
         s->tx_offset[0]=s->tx_offset[1]=p[24]=='1' ? shift : 0;
         s->valid|=12u|TX_VFO_VALID;
+        s->refreshed|=12u|TX_VFO_VALID;
         if(s->model==RADIO_MODEL_ELECRAFT_K3) {
             s->tx_vfo=p[32]-'0'; /* K3 always receives on A. */
-            if(p[28]=='0' || p[32]=='0') { s->vfo_hz[0]=hz; s->valid|=1; }
+            if(p[28]=='0' || p[32]=='0') { s->vfo_hz[0]=hz; s->valid|=1; s->refreshed|=1; }
         } else {
             v=p[30]-'0';
             s->tx_vfo=p[28]=='1' ? v : v^(p[32]-'0');
@@ -89,7 +100,7 @@ static uint8_t frequency(cat_stream *s,uint16_t *result)
     uint8_t i,first;
     if(s->invalid || !result) {
         if(s->invalid && s->model==RADIO_MODEL_ICOM_TX && s->prefix[3]==s->address &&
-           s->prefix[4]==0x1c && s->prefix[5]==3) s->valid=0;
+           s->prefix[4]==0x1c && s->prefix[5]==3) s->valid=s->refreshed=0;
         return 0;
     }
     if(s->model>=RADIO_MODEL_FT2000 && s->model<=RADIO_MODEL_TS590) return ascii_tx(s,result);
@@ -104,9 +115,9 @@ static uint8_t frequency(cat_stream *s,uint16_t *result)
            s->prefix[3]!=s->address) return 0;
         if(s->model==RADIO_MODEL_ICOM_TX) {
             /* A rejected private TX read must not leave an old frequency live. */
-            if(s->count==5 && s->prefix[2]==RADIO_CIV_CONTROLLER && s->prefix[4]==0xfa) s->valid=0;
+            if(s->count==5 && s->prefix[2]==RADIO_CIV_CONTROLLER && s->prefix[4]==0xfa) s->valid=s->refreshed=0;
             if(s->count<6 || s->prefix[4]!=0x1c || s->prefix[5]!=3) return 0;
-            s->valid=0;
+            s->valid=s->refreshed=0;
             if(s->count!=11) return 0;
             first=6;
         } else {
@@ -124,6 +135,7 @@ static uint8_t frequency(cat_stream *s,uint16_t *result)
     if(khz>UINT16_MAX) return 0;
     if(s->model==RADIO_MODEL_ICOM_TX) {
         s->vfo_hz[0]=khz*1000u; s->tx_offset[0]=0; s->tx_vfo=0; s->valid=TX_VFO_VALID|5u;
+        s->refreshed=s->valid;
     }
     *result=(uint16_t)khz; return 1;
 }
@@ -135,10 +147,11 @@ static void binary_flags(cat_stream *s,const uint8_t *p)
 {
     uint8_t v=p[0]&1u;
     /* Memory check, QMB, memory tune and memory mode need other records. */
-    if(p[1]&(0x02|0x08|0x10|0x40)) { s->valid=0; return; }
+    if(p[1]&(0x02|0x08|0x10|0x40)) { s->valid=s->refreshed=0; return; }
     /* A changed selector needs fresh VFO data. An ordinary refresh retains
      * the last complete value, avoiding a momentary unknown band per poll. */
-    if(!(s->valid&TX_VFO_VALID) || v!=s->tx_vfo) s->valid=TX_VFO_VALID;
+    if(!(s->valid&TX_VFO_VALID) || v!=s->tx_vfo) s->valid=s->refreshed=TX_VFO_VALID;
+    s->refreshed|=TX_VFO_VALID;
     s->tx_vfo=v;
 }
 static void binary_vfo(cat_stream *s,const uint8_t *p,uint8_t v)
@@ -146,6 +159,7 @@ static void binary_vfo(cat_stream *s,const uint8_t *p,uint8_t v)
     uint32_t ticks=((uint32_t)p[1]<<24)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<8)|p[4];
     int32_t shift=((uint16_t)p[5]<<8)|p[6];
     s->valid&=~(5u<<v);
+    s->refreshed&=~(5u<<v);
     /* Frequency and signed clarifier are in 0.625-Hz units on MP and MKV.
      * Some Yaesu manual examples/bit diagrams are incorrect; see RADIO_CAT. */
     if(p[9]&12u) return; /* Repeater shift magnitude is not in this record. */
@@ -162,13 +176,14 @@ static void binary_vfo(cat_stream *s,const uint8_t *p,uint8_t v)
     /* Add before rounding, retaining sub-Hz units at a kHz boundary. */
     s->vfo_hz[v]=(ticks/8u)*5u+(ticks%8u)*5u/8u;
     s->tx_offset[v]=0; s->valid|=5u<<v;
+    s->refreshed|=5u<<v;
 }
 static uint8_t binary_byte(cat_stream *s,uint8_t byte,uint32_t now,uint16_t *result)
 {
     uint8_t kind=s->binary_kind;
     if(!s->binary_left) return 0;
     if(s->count && (uint32_t)(now-s->last_byte)>2000u) {
-        s->binary_left=0; s->valid=0; return 0;
+        s->binary_left=0; s->valid=s->refreshed=0; return 0;
     }
     s->last_byte=now;
     if(s->count<sizeof s->prefix) s->prefix[s->count]=byte;

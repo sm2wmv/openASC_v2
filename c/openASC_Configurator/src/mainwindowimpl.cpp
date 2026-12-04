@@ -160,6 +160,7 @@ void MainWindowImpl::loadInitialGUIValues() {
 	comboBoxRadioStopbits->setCurrentIndex(radioInterface.getStopbits()==2 ? 1 : 0);
 	spinBoxCIVAddress->setValue(radioInterface.getCIVAddress());
 	sliderPollInterval->setValue(radioInterface.getPollInterval());
+    checkBoxRadioNoPollDuringTX->setChecked(radioInterface.getNoPollDuringTX());
     sliderPollIntervalChanged(radioInterface.getPollInterval());
 	groupBoxCAT->setChecked(radioInterface.getCATEnabled());
 	comboBoxRadioSenseInput->setCurrentIndex(radioInterface.getSenseInput());
@@ -1591,6 +1592,7 @@ void MainWindowImpl::setupConnections() {
 	connect(comboBoxRadioStopbits, SIGNAL(currentIndexChanged(int)), this, SLOT(comboBoxRadioStopbitsCurrentIndexChanged(int)));
 	connect(spinBoxCIVAddress, SIGNAL(valueChanged(int)), this, SLOT(spinBoxCIVAddressValueChanged(int)));
 	connect(sliderPollInterval, SIGNAL(valueChanged(int)), this, SLOT(sliderPollIntervalChanged(int)));
+    connect(checkBoxRadioNoPollDuringTX,&QCheckBox::toggled,this,[this](bool checked) { radioInterface.setNoPollDuringTX(checked); });
 	connect(groupBoxCAT, SIGNAL(clicked(bool)), this, SLOT(groupBoxCATClicked(bool)));
 	connect(comboBoxRadioSenseInput, SIGNAL(currentIndexChanged(int)), this, SLOT(comboBoxRadioSenseInputCurrentIndexChanged(int)));
 	/* RADIO INTERFACE END */

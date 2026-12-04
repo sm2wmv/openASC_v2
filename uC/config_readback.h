@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Setup readback v2. This is separate from the unchanged WMV bus protocol.
+ * Setup readback v3. This is separate from the unchanged WMV bus protocol.
  * Record bytes use the legacy AVR EEPROM layout (packed, LE 16-bit words).
  * Changes to this layout require a new version, not reinterpretation of v1.
  */
@@ -8,7 +8,9 @@
 #include <stdint.h>
 #define CONFIG_READ_INFO 0x20
 #define CONFIG_READ_RECORD 0x21
-#define CONFIG_READ_VERSION 2
+#define CONFIG_READ_VERSION 3
+#define CONFIG_RADIO_POLICY_RECORD_SIZE 6u
+#define CONFIG_RADIO_NO_POLL_TX_DEFAULT 1u
 #define CONFIG_METER_HOLD_STEP_MS 100u
 #define CONFIG_METER_HOLD_DEFAULT 10u
 #define CONFIG_METER_BAR_SAMPLES_DEFAULT 1u
@@ -20,11 +22,13 @@
 enum {
     CONFIG_RECORD_SETTINGS=1, CONFIG_RECORD_RX, CONFIG_RECORD_RADIO,
     CONFIG_RECORD_PTT, CONFIG_RECORD_ANTENNA, CONFIG_RECORD_BAND,
-    CONFIG_RECORD_ARRAY, CONFIG_RECORD_STACK, CONFIG_RECORD_METER, CONFIG_RECORD_COUNT=9
+    CONFIG_RECORD_ARRAY, CONFIG_RECORD_STACK, CONFIG_RECORD_METER,
+    CONFIG_RECORD_RADIO_POLICY, CONFIG_RECORD_COUNT=10
 };
 /* Info: version, max chunk, bands, RX slots, TX slots, record kinds, then
  * BE16 record lengths and a BE16 CRC. V1 has eight kinds; v2 adds the meter
- * record without changing any existing record. Read request: kind, index,
+ * record; v3 adds the radio polling policy. Existing records stay unchanged.
+ * Read request: kind, index,
  * offset BE16, count. Reply echoes the request, followed by bytes and CRC.
  * CRC-16/CCITT-FALSE covers all reply payload bytes except the CRC itself.
  * Global record index=0, band index=0..8, submenu index=band*4+antenna.
@@ -41,6 +45,7 @@ static inline uint16_t config_read_size(uint8_t kind)
     case CONFIG_RECORD_ARRAY: return 123;
     case CONFIG_RECORD_STACK: return 129;
     case CONFIG_RECORD_METER: return CONFIG_METER_RECORD_SIZE;
+    case CONFIG_RECORD_RADIO_POLICY: return CONFIG_RADIO_POLICY_RECORD_SIZE;
     default: return 0;
     }
 }
@@ -74,4 +79,17 @@ static inline uint8_t config_meter_valid(const uint8_t *data)
 /* Call after validating the record. Old firmware's bar used one live sample. */
 static inline uint8_t config_meter_samples(const uint8_t *data)
 { return data[2]==1 ? CONFIG_METER_BAR_SAMPLES_DEFAULT : data[5]; }
+/* Radio extension: LE size, version, don't poll during TX (0/1), BE CRC.
+ * Invalid/absent EEPROM records default to suppressing polls during TX. */
+static inline void config_radio_policy_encode(uint8_t *data,uint8_t no_poll_tx)
+{
+    uint16_t crc;
+    data[0]=CONFIG_RADIO_POLICY_RECORD_SIZE; data[1]=0; data[2]=1; data[3]=no_poll_tx;
+    crc=config_read_crc(data,4); data[4]=crc>>8; data[5]=crc&255;
+}
+static inline uint8_t config_radio_policy_valid(const uint8_t *data)
+{
+    return data[0]==CONFIG_RADIO_POLICY_RECORD_SIZE && !data[1] && data[2]==1 && data[3]<=1 &&
+        config_read_crc(data,4)==(((uint16_t)data[4]<<8)|data[5]);
+}
 #endif

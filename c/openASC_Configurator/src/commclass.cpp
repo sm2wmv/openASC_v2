@@ -76,6 +76,9 @@ void CommClass::receive() {
         if(!waiting || queue.isEmpty()) continue; // Ignore unsolicited/duplicate ACKs.
         const quint8 request=quint8(queue.head()[2]);
         if(command==COMPUTER_COMM_NACK) {
+            if(request==CTRL_SET_RADIO_SETTINGS && queue.head().size()==7 && quint8(queue.head()[4])==CTRL_SET_RADIO_POLL_POLICY) {
+                fail(tr("The box rejected the radio TX polling option. Update the front-panel firmware to a version with this option, then reconnect and retry. Station records have not been sent.")); return;
+            }
             if(request==CTRL_SET_DEVICE_SETTINGS && queue.head().size()>=8 && quint8(queue.head()[4])==CTRL_SET_POWERMETER_DISPLAY) {
                 fail(tr("The box rejected the power-meter display settings. Update the front-panel firmware to a version with bar averaging and peak-hold support, then reconnect and retry. Station records have not been sent.")); return;
             }

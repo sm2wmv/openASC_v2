@@ -32,6 +32,10 @@ bool ConfigDocument::load(QSettings &s,QString &error) {
     // silently wrap large/negative values. Array sizes never control C arrays.
     const QRegularExpression byteKeys("(radio(Type|Mode|Baudrate|Stopbits|CIVAddress|PollInterval|SenseInput)|.*(PreDelay|PostDelay)|.*Address.*|.*Addr.*|.*SubAddr.*|.*Count|.*Index|.*Func|buttonFunctionArray|nrOfDevices|PTTInterlockInput|StatusFieldIndex)$");
     for(const auto &key:s.allKeys()) {
+        if(key=="RadioInterface/radioNoPollDuringTX" &&
+            !QStringList{"true","false","0","1"}.contains(s.value(key).toString().trimmed().toLower())) {
+            error="Don't poll radio during TX must be true or false: "+key; return false;
+        }
         if(key=="Settings/PowerMeterBarSamples") {
             bool ok; const qlonglong n=s.value(key).toString().toLongLong(&ok);
             if(!ok || n<1 || n>CONFIG_METER_BAR_SAMPLES_MAX) {
@@ -119,8 +123,11 @@ bool ConfigDocument::validate(QString &error) {
 void ConfigDocument::send(CommClass &port) {
     QString error; if(!validate(error)) { port.abort(error); return; }
     port.addTXMessage(CTRL_CREATE_EEPROM_TABLE,0,nullptr);
-    // Send the new setting before any station records, so older firmware can
-    // reject it without a partly updated station configuration.
+    // Send extensions before station records, so older firmware can reject
+    // an unsupported option without a partly updated station configuration.
+    const unsigned char policy[]={CTRL_SET_RADIO_POLL_POLICY,
+        static_cast<unsigned char>(radioInterface.getNoPollDuringTX())};
+    port.addTXMessage(CTRL_SET_RADIO_SETTINGS,sizeof policy,policy);
     const unsigned char meter[]={CTRL_SET_POWERMETER_DISPLAY,
         static_cast<unsigned char>(settingsClass.getPowerMeterTextHold()/CONFIG_METER_HOLD_STEP_MS),
         static_cast<unsigned char>(settingsClass.getPowerMeterMarkerHold()/CONFIG_METER_HOLD_STEP_MS),
@@ -191,6 +198,11 @@ bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,
     r.setRadioType(byte(radio,2)); r.setRadioMode(byte(radio,3)); r.setBaudrate(byte(radio,4));
     r.setStopbits(byte(radio,5)==0 ? 1 : byte(radio,5)); r.setCIVAddress(byte(radio,6)); r.setSenseInput(byte(radio,8));
     r.setPollInterval(byte(radio,9)); r.setCATEnable(byte(radio,10)!=0);
+    if(records.contains(CONFIG_RECORD_RADIO_POLICY<<8)) {
+        const auto policy=record(CONFIG_RECORD_RADIO_POLICY);
+        if(!config_radio_policy_valid(reinterpret_cast<const uint8_t*>(policy.constData()))) valid=false;
+        r.setNoPollDuringTX(byte(policy,3)!=0);
+    } // Older firmware always suppressed polls during TX; the default is true.
     const auto ptt=record(CONFIG_RECORD_PTT); const int flags=byte(ptt,26);
     d.inhibitActiveHigh=flags&64;
     SequencerClass *seq[]={&d.sequencerComputer,&d.sequencerFootswitch,&d.sequencerRadioSense};

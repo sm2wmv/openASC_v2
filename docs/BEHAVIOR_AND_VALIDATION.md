@@ -303,6 +303,19 @@ unavailable. Binary replies are serialized; a timeout or transport loss stops
 the MP/MKV bridge until reinitialization, keeping late private replies off the
 logger port.
 
+The Configurator's TX polling pause defaults on and round-trips through INI and
+the separate radio policy EEPROM record (setup readback v3). Turning it off
+allows read-only CAT polls during PTT; band synchronization and route changes
+retain their PTT guards. In AUTO/CAT-poll, ten unanswered response windows
+(minimum two seconds each) clear the frequency and request band None through
+normal synchronization. TX restarts the allowance after release; passive CAT-mon
+and ASCII auto-info monitoring, manual, BCD and disabled CAT are excluded.
+Every field needed for the selected TX VFO must refresh to credit a response;
+unrelated/selector-only replies cannot keep stale frequency data alive. Watchdog
+expiry never resets UART reply ownership or injects extra retries. Tests exercise
+the production UART and decoder together, late private replies, quiet auto-info,
+PTT pause/poll policies, wrap, invalid frames, route release and recovery.
+
 The route worker sends at most one command per call and waits for transport
 space. Changed groups release old destinations before activating new ones;
 rapid changes retain ownership of already queued outputs so those can be cleared.
