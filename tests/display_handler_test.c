@@ -10,18 +10,21 @@
 struct_status status;
 struct_runtime_settings runtime_settings;
 uint8_t OCR1CH, OCR1CL;
-static uint8_t meter, ready=1, fail_frame, submenu;
+static uint8_t meter, ready=1, fail_frame, fail_recovery, submenu,restarting,held;
 static uint16_t rx_slots=1;
-static unsigned menus, writes, frames, clocks, recoveries;
+static uint16_t fwd=65535,ref=65535,vswr=65535,scale=100;
+static unsigned menus, writes, frames, clocks, recoveries,lcd_x,lcd_page;
+static uint8_t physical[1024];
 static char antenna[ANTENNA_TEXT_SIZE]; /* Deliberately not NUL terminated. */
-unsigned char powermeter_bar_percent(unsigned int power, unsigned char reflected) { (void)power; (void)reflected; return 100; }
+unsigned char powermeter_bar_percent(unsigned int power, unsigned char reflected)
+{ uint32_t percent=(uint32_t)power*100u/scale; (void)reflected; return percent>100 ? 100 : percent; }
 unsigned char powermeter_is_active(void) { return meter; }
-unsigned int powermeter_get_fwd_power(void) { return 65535; }
-unsigned int powermeter_get_ref_power(void) { return 65535; }
-unsigned int powermeter_get_vswr(void) { return 65535; }
+unsigned int powermeter_get_fwd_power(void) { return fwd; }
+unsigned int powermeter_get_ref_power(void) { return ref; }
+unsigned int powermeter_get_vswr(void) { return vswr; }
 unsigned char radio_get_ptt_status(void) { return meter; }
-unsigned char restart_requested(void) { return 0; }
-unsigned char sequencer_inputs_held(void) { return 0; }
+unsigned char restart_requested(void) { return restarting; }
+unsigned char sequencer_inputs_held(void) { return held; }
 unsigned char sub_menu_get_type(unsigned char index) { assert(index<4); return submenu; }
 unsigned char sub_menu_get_current_pos(unsigned char index) { assert(index<4); return 0; }
 unsigned char *sub_menu_get_text(unsigned char index,unsigned char pos) { assert(index<4 && pos==0); return (unsigned char *)"WWWWWWWWWW"; }
@@ -40,15 +43,70 @@ unsigned char ds1307_get_hours(void) { return 255; }
 unsigned char ds1307_get_minutes(void) { return 255; }
 unsigned char ds1307_get_seconds(void) { return 255; }
 unsigned char glcd_is_ready(void) { return ready; }
-void glcd_recover(void) { ready=1; ++recoveries; }
-void glcd_set_address(unsigned char x,unsigned char page) { assert(x<128 && page<8); }
-void glcd_data_write(unsigned char value) { (void)value; ++writes; if (fail_frame) ready=0; }
+void glcd_recover(void) { ready=!fail_recovery; memset(physical,0,sizeof physical); ++recoveries; }
+void glcd_set_address(unsigned char x,unsigned char page) { assert(x<128 && page<8); lcd_x=x; lcd_page=page; }
+void glcd_data_write(unsigned char value)
+{
+    if(!ready) return;
+    ++writes;
+    if(fail_frame) { ready=0; return; }
+    assert(lcd_x<128 && lcd_page<8); physical[lcd_page*128+lcd_x++]=value;
+}
 void glcd_ethernet_send_disp(void) { ++frames; }
 
 static void check(unsigned expected)
 {
     display_handler_tick();
     assert(display_handler_get_view()==expected);
+    if(ready) assert(!memcmp(physical,glcd_framebuffer(),sizeof physical));
+}
+static void capture(const char *path)
+{
+    FILE *file=fopen(path,"wb");
+    unsigned x,y,b;
+    assert(file); fputs("P4\n128 64\n",file);
+    for(y=0;y<64;++y) for(x=0;x<128;x+=8) {
+        unsigned char byte=0;
+        for(b=0;b<8;++b) byte|=((glcd_framebuffer()[y/8*128+x+b]>>(y%8))&1u)<<(7-b);
+        fputc(byte,file);
+    }
+    fclose(file);
+}
+static void meter_updates(void)
+{
+    uint8_t previous[1024];
+    unsigned before,n,bar_writes,text_writes;
+    fwd=25; ref=5; vswr=120; scale=100;
+    display_handler_repaint(); check(UI_VIEW_POWERMETER);
+    memcpy(previous,glcd_framebuffer(),sizeof previous);
+    before=writes; fwd=50;
+    display_handler_powermeter_bargraph_tick(); check(UI_VIEW_POWERMETER);
+    bar_writes=writes-before; assert(bar_writes && bar_writes<=61);
+    assert(!memcmp(previous,glcd_framebuffer(),256)); /* Text rate is independent. */
+    memcpy(previous,glcd_framebuffer(),sizeof previous);
+    before=writes; display_handler_powermeter_text_tick(); check(UI_VIEW_POWERMETER);
+    text_writes=writes-before; assert(text_writes && text_writes<128);
+    assert(!memcmp(previous+256,glcd_framebuffer()+256,128));
+    before=writes; n=frames;
+    display_handler_powermeter_text_tick(); display_handler_powermeter_bargraph_tick(); check(UI_VIEW_POWERMETER);
+    assert(writes==before && frames==n); /* Identical readings do no LCD/network work. */
+    capture("build/tests/powermeter-partial.pbm");
+    /* Compare incremental pixels with an independent full-render path for
+     * increasing/decreasing lengths, zero/maximum readings and live scales. */
+    for(n=0;n<40;++n) {
+        fwd=n%4==0 ? 65535 : (uint16_t)(n*17u);
+        ref=n%3==0 ? 0 : (uint16_t)(n*5u);
+        vswr=n%5==0 ? 0 : (n%2 ? 65535 : 120);
+        scale=n%3 ? 100 : 1000;
+        display_handler_powermeter_text_tick(); display_handler_powermeter_bargraph_tick(); check(UI_VIEW_POWERMETER);
+        memcpy(previous,glcd_framebuffer(),sizeof previous);
+        before=writes; display_handler_repaint(); check(UI_VIEW_POWERMETER);
+        assert(writes-before==1024 && !memcmp(previous,glcd_framebuffer(),sizeof previous));
+    }
+    fwd=ref=vswr=65535;
+    display_handler_powermeter_text_tick(); display_handler_powermeter_bargraph_tick(); check(UI_VIEW_POWERMETER);
+    capture("build/tests/powermeter-maximum.pbm");
+    printf("Display writes: representative bar update %u bytes, text update %u bytes, unchanged readings 0 bytes (full frame 1024)\n",bar_writes,text_writes);
 }
 static unsigned char rx_label_visible(void)
 {
@@ -83,37 +141,41 @@ int main(void)
     display_handler_enable_screensaver(); check(UI_VIEW_MENU); assert(!display_handler_screensaver_mode());
     meter=0; display_handler_prev_view(); check(UI_VIEW_MENU); assert(menus==3);
     meter=1; status.function_status=0; display_handler_prev_view(); check(UI_VIEW_POWERMETER);
+    meter_updates();
     status.function_status=(1u<<FUNC_STATUS_ROTATE); status.antenna_to_rotate=1;
     status.new_beamheading=65535; check(UI_VIEW_ROTATOR);
     meter=0; display_handler_prev_view(); check(UI_VIEW_ROTATOR);
     submenu=SUBMENU_STACK; status.function_status|=(1u<<FUNC_STATUS_SUBMENU);
     status.knob_function=KNOB_FUNCTION_SET_SUBMENU; check(UI_VIEW_SUBMENU);
     status.function_status=0; display_handler_enable_screensaver(); check(UI_VIEW_SCREENSAVER); assert(clocks==0);
-    {
-        FILE *capture=fopen("build/tests/screensaver.pbm","wb");
-        unsigned x,y,b;
-        assert(capture);
-        fputs("P4\n128 64\n",capture);
-        for(y=0;y<64;++y) for(x=0;x<128;x+=8) {
-            unsigned char byte=0;
-            for(b=0;b<8;++b) byte|=((glcd_framebuffer()[y/8*128+x+b]>>(y%8))&1u)<<(7-b);
-            fputc(byte,capture);
-        }
-        fclose(capture);
-    }
+    capture("build/tests/screensaver.pbm");
     n=frames;
     event_queue_advance(1000); check(UI_VIEW_SCREENSAVER); assert(clocks==0 && frames==n);
     display_handler_disable_screensaver(); check(UI_VIEW_ANTENNAS);
     n=frames; event_queue_advance(1000); check(UI_VIEW_ANTENNAS); assert(frames==n);
+    display_handler_set_status_field_text(4,"Test"); check(UI_VIEW_ANTENNAS); assert(frames==n+1);
+    display_handler_set_status_field_text_P(4,"Test"); check(UI_VIEW_ANTENNAS); assert(frames==n+1);
+    display_handler_set_status_field_text(4,"Test"); check(UI_VIEW_ANTENNAS); assert(frames==n+1);
     fail_frame=1; display_handler_repaint(); check(UI_VIEW_ANTENNAS);
-    fail_frame=0; n=frames;
+    fail_frame=0;
     for (n=0;n<100;++n) display_handler_tick();
     assert(!recoveries);
-    event_queue_advance(1000); check(UI_VIEW_ANTENNAS); assert(recoveries==1);
+    fail_recovery=1; status.function_status=1u<<FUNC_STATUS_MENU_ACTIVE;
+    {
+        unsigned before=writes;
+        n=frames; check(UI_VIEW_MENU); assert(frames==n+1 && writes==before);
+        /* Software/remote display remains live while recovery keeps failing. */
+        event_queue_advance(1000); check(UI_VIEW_MENU); assert(recoveries==1 && !ready);
+        n=frames; display_handler_repaint(); check(UI_VIEW_MENU); assert(frames==n+1 && writes==before);
+        fail_recovery=0; event_queue_advance(1000); check(UI_VIEW_MENU);
+        assert(recoveries==2 && ready && writes==before+1024);
+    }
     display_handler_set_backlight(255); assert(OCR1CL==255);
+    restarting=held=1;
     display_handler_new_view(DISPLAY_HANDLER_VIEW_SHUTDOWN); check(UI_VIEW_SHUTDOWN);
+    n=frames; held=0; check(UI_VIEW_SHUTDOWN); assert(frames==n+1);
+    check(UI_VIEW_SHUTDOWN); assert(frames==n+1);
     status.function_status=(1u<<FUNC_STATUS_MENU_ACTIVE); check(UI_VIEW_SHUTDOWN);
-    assert(writes==frames*1024); /* One physical commit per rendered frame. */
-    puts("Display integration: actual renderer preserves open menus across PTT, wake, invalid strings and LCD failure");
+    puts("Display integration: menu ownership, incremental meter pixel equivalence, separate rates, stale-text removal, remote rendering during LCD failure and full recovery passed");
     return 0;
 }

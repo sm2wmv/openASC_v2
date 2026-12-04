@@ -8,6 +8,11 @@
 #include "display_handler.h"
 #include "menu.h"
 static uint16_t errors;
+static void repaint_errors(void)
+{
+    if((status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE)) && menu_curr_pos()==MENU_POS_SHOW_ERRORS)
+        display_handler_repaint();
+}
 unsigned char error_handler_is_ptt_locked(void)
 { return (errors & (uint16_t)~(1u << ERROR_TYPE_ROTATOR_ERROR)) != 0; }
 unsigned char error_handler_get_state(unsigned char type)
@@ -16,6 +21,7 @@ unsigned int error_handler_get_errors(void) { return errors; }
 void error_handler_clear(unsigned char type)
 {
     if (type >= NR_OF_ERRORS) return;
+    if(error_handler_get_state(type)) repaint_errors();
     errors &= (uint16_t)~((uint16_t)1u << type);
     if (!errors) led_set_error(LED_STATE_OFF);
     main_update_ptt_status();
@@ -26,6 +32,7 @@ unsigned char error_handler_clear_all(void)
     unsigned char count = 0;
     while (copy) { count += copy & 1u; copy >>= 1; }
     errors = 0;
+    if(count) repaint_errors();
     led_set_error(LED_STATE_OFF);
     main_update_ptt_status();
     return count;

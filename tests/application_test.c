@@ -11,6 +11,7 @@
 #include "front_panel/event_handler.h"
 #include "front_panel/ethernet.h"
 #include "front_panel/powermeter.h"
+#include "front_panel/menu.h"
 #include "internal_comm.h"
 #include "event_queue.h"
 #include "wmv_bus/bus_ping.h"
@@ -32,6 +33,8 @@ static struct_setting saved_settings;
 static struct_runtime_settings saved_runtime;
 static unsigned int headings[4];
 static unsigned char rotator_flags[4];
+static unsigned redraws;
+static uint8_t menu_position;
 unsigned char antenna_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
 unsigned char band_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
 void event_handler_process_ps2(unsigned char code) { (void)code; }
@@ -102,10 +105,11 @@ void led_set_menu(enum enum_led_state state) { (void)state; }
 unsigned char display_handler_screensaver_mode(void) { return 0; }
 void display_handler_disable_screensaver(void) {}
 void display_handler_set_backlight(unsigned char level) { (void)level; }
-void display_handler_repaint(void) {}
+void display_handler_repaint(void) { ++redraws; }
 void display_handler_new_view(unsigned int view) { assert(view==DISPLAY_HANDLER_VIEW_MENU); }
-void menu_reset(void) {}
-void menu_set_pos(unsigned char pos) { (void)pos; }
+void menu_reset(void) { menu_position=0; }
+void menu_set_pos(unsigned char pos) { menu_position=pos; }
+unsigned char menu_curr_pos(void) { return menu_position; }
 static void check(uint8_t expected) { main_update_ptt_status(); assert(main_get_inhibit_state()==expected); }
 int main(void)
 {
@@ -124,6 +128,7 @@ int main(void)
     message.data[1]=(1u<<AMP_STATUS_MAINS)|(1u<<AMP_STATUS_OPR_STBY);
     message.data[2]=AMP_OP_STATUS_READY; message.data[3]=5;
     event_bus_parse_message(message); assert(!status.amp_antenna_known); check(INHIBIT_OK_TO_SEND);
+    { unsigned before=redraws; event_bus_parse_message(message); assert(redraws==before); }
     message.length=6; message.data[5]=2;
     event_bus_parse_message(message); assert(status.amp_antenna_known); check(INHIBIT_NOT_OK_TO_SEND);
     message.length=4; event_bus_parse_message(message); assert(status.amp_antenna_comb==2);
@@ -132,7 +137,12 @@ int main(void)
     message.cmd=BUS_CMD_ROTATOR_ERROR; message.length=3; message.from_addr=4; message.data[1]=1;
     event_bus_parse_message(message); message.from_addr=5; event_bus_parse_message(message);
     message.data[1]=0; event_bus_parse_message(message); assert(error_handler_get_state(ERROR_TYPE_ROTATOR_ERROR));
-    message.from_addr=4; event_bus_parse_message(message); assert(!error_handler_get_state(ERROR_TYPE_ROTATOR_ERROR));
+    {
+        unsigned before=redraws;
+        message.from_addr=4; event_bus_parse_message(message); assert(!error_handler_get_state(ERROR_TYPE_ROTATOR_ERROR));
+        assert(redraws==before+1); /* Background clear refreshes the open Errors menu. */
+        event_bus_parse_message(message); assert(redraws==before+1);
+    }
     message.data[1]=1; event_bus_parse_message(message); event_reset_rotators();
     assert(!error_handler_get_state(ERROR_TYPE_ROTATOR_ERROR));
     now=UINT32_MAX-100u; route_busy=1; main_update_critical_list(); check(INHIBIT_NOT_OK_TO_SEND);

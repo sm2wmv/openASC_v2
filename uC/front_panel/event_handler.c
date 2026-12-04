@@ -134,10 +134,14 @@ void event_bus_parse_message(BUS_MESSAGE message)
         break;
     case BUS_CMD_AMPLIFIER_GET_STATUS:
         if (message.length<5 || main_get_amp_addr()!=message.from_addr || main_get_amp_sub_addr()!=data[0]) return;
+        i=status.amp_flags!=data[1] || status.amp_op_status!=data[2] || status.amp_band!=data[3] ||
+            status.amp_segment!=data[4] || status.amp_antenna_known!=(message.length>=6) ||
+            status.amp_antenna_comb!=(message.length>=6 ? data[5] : 0);
         status.amp_flags=data[1]; status.amp_op_status=data[2]; status.amp_band=data[3]; status.amp_segment=data[4];
         status.amp_antenna_known=message.length>=6;
         status.amp_antenna_comb=status.amp_antenna_known ? data[5] : 0;
-        main_update_ptt_status(); main_update_status_field(); display_handler_repaint();
+        main_update_ptt_status();
+        if(i) { main_update_status_field(); display_handler_repaint(); }
         break;
     case BUS_CMD_AMPLIFIER_ERROR:
         if (message.length && main_get_amp_addr()==message.from_addr && main_get_amp_sub_addr()==data[0])

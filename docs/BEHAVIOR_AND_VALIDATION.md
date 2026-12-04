@@ -10,9 +10,22 @@ The screensaver displays the existing openASC / SM2WMV bitmap. RTC polling and
 periodic clock repaints are removed; the legacy setup command for setting the RTC
 remains accepted for configurator compatibility.
 
-Drawing is clipped and a full frame is committed once. LCD busy waits have a
-fixed limit; failure retains the repaint request and retries recovery once per
-second. The host test renders the actual legacy bitmap to `build/tests/screensaver.pbm`.
+Drawing is clipped. View changes commit a full frame; power-meter updates commit
+only changed byte ranges within each LCD page. Sixteen bytes track those ranges,
+with no second framebuffer. Text and bar rates are independent, identical readings
+cause no writes or mirrored frame, and one completed update publishes at most one
+remote frame. A representative regression writes 29 bar bytes or 46 text bytes
+instead of 1,024; these are byte counts, not measured hardware timings. Shrinking
+values and blank VSWR clear their old pixels. Secondary meter fields use a smaller
+font and separate bounds so maximum readings cannot overlap labels or the bar.
+
+LCD busy waits have a fixed limit. A failed LCD no longer prevents software-frame
+updates, so the remote display remains usable. Recovery retries once per second
+and redraws the entire physical display after a successful reset. Background error
+clears refresh the Errors menu, and the controlled-restart prompt updates when the
+held PTT source releases. Unchanged status text and amplifier snapshots do not
+force a redraw. The host tests compare incremental and full-render pixels, simulate
+failure/recovery, and capture the logo and meter screens in `build/tests/*.pbm`.
 RX labels use the selected slot's validity, so a configured antenna in slot 12
 is shown even when earlier slots are empty.
 
