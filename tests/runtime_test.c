@@ -51,6 +51,26 @@ int main(void)
     transmitting=0; interval=0; runtime.counter_poll_radio=0; main_flags=0;
     front_runtime_advance(999); assert(!(main_flags&(1u<<FLAG_POLL_RADIO)));
     front_runtime_advance(1); assert(main_flags&(1u<<FLAG_POLL_RADIO));
+    {
+        const uint16_t elapsed[]={1,1,7,10,49,1000,65535,65535,1};
+        unsigned j;
+        /* Period boundaries, batched catch-up and changing to a shorter radio
+         * interval must agree with elapsed time, not the number of polls. */
+        for(i=1;i<=255;++i) {
+            uint32_t radio_phase=2549; interval=(uint8_t)i; runtime.counter_poll_radio=(uint16_t)radio_phase;
+            for(j=0;j<sizeof elapsed/sizeof elapsed[0];++j) {
+                uint32_t before=event_queue_time(),total=radio_phase+elapsed[j];
+                unsigned period=i*10u;
+                main_flags=0; runtime.display_due=0;
+                front_runtime_advance(elapsed[j]);
+                assert(runtime.counter_poll_radio==total%period);
+                assert(!!(main_flags&(1u<<FLAG_POLL_RADIO))==(total>=period));
+                assert(!!runtime.display_due==(event_queue_time()/10u!=before/10u));
+                assert(ping_ticks==event_queue_time()/100u);
+                radio_phase=total%period;
+            }
+        }
+    }
     setup=1; main_flags=0; front_runtime_advance(UINT16_MAX); assert(main_flags==(1u<<FLAG_POLL_EXT_DEVICES));
     puts("Runtime: exact application clock average, bounded catch-up, saturation, menu/sleep ownership, CAT interval and setup passed");
     return 0;

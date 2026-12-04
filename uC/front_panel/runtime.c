@@ -26,8 +26,13 @@ static uint16_t saturated_add(uint16_t value,uint16_t delta)
 static uint16_t periods(uint16_t *phase,uint16_t elapsed,uint16_t interval)
 {
     uint32_t total=(uint32_t)*phase+elapsed;
+    /* Most foreground polls cross zero or one boundary. Avoid AVR's software
+     * divide on those paths, retaining bounded catch-up after a long delay. */
+    if(total<interval) { *phase=(uint16_t)total; return 0; }
+    total-=interval;
+    if(total<interval) { *phase=(uint16_t)total; return 1; }
     *phase=total%interval;
-    return total/interval;
+    return 1u+total/interval;
 }
 void front_runtime_advance(uint16_t elapsed)
 {

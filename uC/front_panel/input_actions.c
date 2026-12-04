@@ -44,7 +44,7 @@ void event_handler_amplifier_send_tx_ant(void)
 { amp_command(BUS_CMD_AMPLIFIER_TUNE,99,99,status.selected_ant&15u); }
 void event_process_task(unsigned char task)
 {
-    if(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)) return;
+    if((status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)) && task!=EXT_CTRL_ROTATE_STOP) return;
     clear_screensaver_timer();
     if(task>=EXT_CTRL_SEL_RX_ANT1 && task<=EXT_CTRL_SEL_RX_ANT12) { event_set_rx_antenna(task); return; }
     if(task>=EXT_CTRL_SET_ARRAY_DIR1 && task<=EXT_CTRL_SET_ARRAY_DIR8) {
@@ -103,13 +103,16 @@ void event_process_task(unsigned char task)
 }
 static void knob(uint8_t up)
 {
-    clear_screensaver_timer(); runtime.counter_last_pulse_event=0;
+    clear_screensaver_timer();
     if(status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE)) { menu_action(up ? MENU_SCROLL_UP : MENU_SCROLL_DOWN); return; }
     switch(status.knob_function) {
     case KNOB_FUNCTION_RX_ANT:
         if(!radio_get_ptt_status() && (status.function_status&(1u<<FUNC_STATUS_RXANT))) {
-            status.selected_rx_antenna=antenna_ctrl_next_rx(status.selected_rx_antenna,up);
+            uint8_t next=antenna_ctrl_next_rx(status.selected_rx_antenna,up);
+            if(next==status.selected_rx_antenna) break;
+            status.selected_rx_antenna=next;
             status.last_rx_antenna=status.selected_rx_antenna;
+            runtime.counter_last_pulse_event=0;
             main_flags&=~(1u<<FLAG_PROCESS_RX_ANT_CHANGE);
             main_flags|=1u<<FLAG_CHANGE_RX_ANT;
             main_update_critical_list(); display_handler_repaint();
@@ -133,7 +136,12 @@ static void knob(uint8_t up)
         break;
     case KNOB_FUNCTION_SET_SUBMENU:
         if(!radio_get_ptt_status() && (status.function_status&(1u<<FUNC_STATUS_SUBMENU))) {
+            uint8_t previous=sub_menu_get_current_pos(status.sub_menu_antenna_index);
             if(up) sub_menu_pos_up(status.sub_menu_antenna_index); else sub_menu_pos_down(status.sub_menu_antenna_index);
+            if(previous==sub_menu_get_current_pos(status.sub_menu_antenna_index)) break;
+            /* Only a changed deferred choice restarts its delay. Scrolling a
+             * menu or editing a heading must not keep PTT inhibited forever. */
+            runtime.counter_last_pulse_event=0;
             main_flags&=~(1u<<FLAG_PROCESS_SUBMENU_CHANGE);
             main_flags|=1u<<FLAG_CHANGE_SUBMENU;
             main_update_critical_list(); display_handler_repaint();
