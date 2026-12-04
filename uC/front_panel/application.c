@@ -76,6 +76,9 @@ unsigned char main_get_status_field_index(void) {
 void main_set_new_band(unsigned char band) {
   if (band > BAND_MAX || radio_get_ptt_status() || (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return;
   status.new_band = band;
+  /* Selecting the active band only cancels a preview. Reloading it would
+   * discard antenna/editor choices and reset the high/low portion. */
+  if (band == status.selected_band) return;
   
   status.current_band_portion = BAND_LOW;
 	band_ctrl_change_band(band);

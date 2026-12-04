@@ -33,7 +33,7 @@ static struct_setting saved_settings;
 static struct_runtime_settings saved_runtime;
 static unsigned int headings[4];
 static unsigned char rotator_flags[4];
-static unsigned redraws;
+static unsigned redraws,band_changes;
 static uint8_t menu_position;
 unsigned char antenna_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
 unsigned char band_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
@@ -67,7 +67,7 @@ uint8_t bus_tx_available(void) { return 0; }
 void main_update_mainbox_list(unsigned char address) { (void)address; }
 bus_result bus_add_tx_message(uint8_t f,uint8_t t,uint8_t flags,uint8_t c,uint8_t n,const uint8_t *d)
 { (void)f;(void)t;(void)flags;(void)c;(void)n;(void)d; return WMV_OK; }
-void band_ctrl_change_band(unsigned char band) { assert(band<=9); status.selected_band=band; }
+void band_ctrl_change_band(unsigned char band) { assert(band<=9); ++band_changes; status.selected_band=band; }
 void eeprom_read_table(void) {}
 void radio_interface_load_eeprom(void) {}
 void antenna_ctrl_rx_ant_read_eeprom(void) {}
@@ -117,6 +117,12 @@ int main(void)
     BUS_MESSAGE message={0};
     uint8_t i,ping_data[4]={1,5,0,0};
     bus_ping_init();
+    status.selected_band=5; status.new_band=3; status.current_band_portion=BAND_HIGH;
+    status.selected_ant=0x22;
+    main_set_new_band(5);
+    assert(!band_changes && status.new_band==5 && status.current_band_portion==BAND_HIGH && status.selected_ant==0x22);
+    main_set_new_band(6); assert(band_changes==1 && status.selected_band==6 && status.current_band_portion==BAND_LOW);
+    ptt_outputs=1; main_set_new_band(7); assert(band_changes==1 && status.selected_band==6); ptt_outputs=0;
     status.selected_band=5; status.current_band_portion=BAND_LOW; status.selected_ant=1;
     check(INHIBIT_OK_TO_SEND); assert(ptt_led==LED_STATE_PTT_OK && !(PORTB&(1u<<ALARM_OUTPUT_BIT)));
     status.selected_band=255; check(INHIBIT_NOT_OK_TO_SEND); status.selected_band=5;

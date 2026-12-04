@@ -48,10 +48,15 @@ void remote_control_reset_connection(void) { ascii_comm_dev_addr=0; }
 
 /*! \brief Parses an ethernet remote command */
 void remote_control_parse_command(unsigned char command, unsigned char length, char *data) {
-  if ((length && !data) || (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return;
+  uint8_t task=0;
+  if (length && !data) return;
   switch (command) {
-  case REMOTE_COMMAND_BUTTON_EVENT: if (length != 1) return; break;
-  case REMOTE_COMMAND_KEYPAD_BUTTON_EVENT: if (length != 1 || (unsigned char)data[0] >= 21) return; break;
+  case REMOTE_COMMAND_BUTTON_EVENT:
+    if (length != 1) return;
+    task=(uint8_t)data[0]; break;
+  case REMOTE_COMMAND_KEYPAD_BUTTON_EVENT:
+    if (length != 1 || (unsigned char)data[0] >= 21) return;
+    task=ext_key_get_assignment((uint8_t)data[0]); break;
   case REMOTE_COMMAND_SET_NEW_BAND: if (length != 1 || (unsigned char)data[0] > BAND_MAX) return; break;
   case REMOTE_COMMAND_FORCE_RESET: if (length || radio_get_ptt_status()) return; break;
   case REMOTE_COMMAND_TERMINAL_CONNECT: if (length != 1) return; break;
@@ -65,13 +70,15 @@ void remote_control_parse_command(unsigned char command, unsigned char length, c
     break;
   default: return;
   }
+  /* A controlled restart can wait indefinitely for PTT or a link. Continue
+   * accepting validated stops during that wait, while rejecting new actions. */
+  if ((status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)) &&
+      command!=REMOTE_COMMAND_ROTATOR_STOP && task!=EXT_CTRL_ROTATE_STOP) return;
   clear_screensaver_timer(); /* Direct rotator/band/terminal actions are user activity too. */
   switch(command) {
     case REMOTE_COMMAND_BUTTON_EVENT: 
-      event_process_task(data[0]);
-      break;
     case REMOTE_COMMAND_KEYPAD_BUTTON_EVENT:
-      event_process_task(ext_key_get_assignment(data[0]));
+      event_process_task(task);
       break;
     case REMOTE_COMMAND_SET_NEW_BAND:
       if (length > 0)

@@ -2,6 +2,7 @@
 #include "front_panel/main.h"
 #include "front_panel/sub_menu.h"
 #include "remote_commands.h"
+#include "ext_events.h"
 #include "wmv_bus/bus.h"
 #include "wmv_bus/bus_commands.h"
 #include <assert.h>
@@ -13,7 +14,7 @@ static uint8_t transmitting,destination,rotator,last_task;
 static uint16_t heading;
 void clear_screensaver_timer(void) { ++wakes; }
 void event_process_task(unsigned char task) { last_task=task; ++tasks; }
-unsigned char ext_key_get_assignment(unsigned char key) { assert(key<21); return key+10; }
+unsigned char ext_key_get_assignment(unsigned char key) { assert(key<21); return key==0 ? EXT_CTRL_ROTATE_STOP : key+10; }
 unsigned char radio_get_ptt_status(void) { return transmitting; }
 void main_set_new_band(unsigned char band) { assert(band<=9); status.selected_band=band; }
 void forceHardReset(void) { ++resets; }
@@ -65,6 +66,21 @@ int main(void)
     before=wakes; remote_control_parse_command(REMOTE_COMMAND_FORCE_RESET,0,0);
     remote_control_parse_command(REMOTE_COMMAND_TERMINAL_DATA,1,&data);
     assert(resets==1 && sent==2 && wakes==before);
+    data=2; before=movements;
+    remote_control_parse_command(REMOTE_COMMAND_ROTATOR_STOP,1,&data);
+    assert(movements==before+1 && rotator==2);
+    remote_control_parse_command(REMOTE_COMMAND_ROTATOR_TURN_CW,1,&data);
+    remote_control_parse_command(REMOTE_COMMAND_ROTATOR_TURN_CCW,1,&data);
+    data=4; remote_control_parse_command(REMOTE_COMMAND_ROTATOR_STOP,1,&data);
+    remote_control_parse_command(REMOTE_COMMAND_ROTATOR_STOP,1,0);
+    remote_control_parse_command(REMOTE_COMMAND_ROTATOR_STOP,0,0);
+    assert(movements==before+1);
+    before=tasks; data=EXT_CTRL_ROTATE_STOP;
+    remote_control_parse_command(REMOTE_COMMAND_BUTTON_EVENT,1,&data); assert(tasks==before+1 && last_task==EXT_CTRL_ROTATE_STOP);
+    data=0; remote_control_parse_command(REMOTE_COMMAND_KEYPAD_BUTTON_EVENT,1,&data); assert(tasks==before+2 && last_task==EXT_CTRL_ROTATE_STOP);
+    data=EXT_CTRL_ROTATE_CW; remote_control_parse_command(REMOTE_COMMAND_BUTTON_EVENT,1,&data);
+    data=1; remote_control_parse_command(REMOTE_COMMAND_KEYPAD_BUTTON_EVENT,1,&data);
+    assert(tasks==before+2);
     puts("Remote dispatcher: session destination reset, direct-command wake, unsigned headings, malformed inputs and PTT/shutdown guards passed");
     return 0;
 }

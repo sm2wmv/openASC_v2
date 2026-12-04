@@ -13,7 +13,7 @@ struct_runtime_settings runtime_settings;
 front_runtime_state runtime;
 unsigned int main_flags;
 static uint16_t buttons;
-static uint8_t transmitting,rotatable=4,last_rotator,aux=EXT_CTRL_ROTATE_CW;
+static uint8_t transmitting,rotatable=4,last_rotator,aux=EXT_CTRL_ROTATE_CW,sub_position;
 static unsigned keys,tx1,tx2,rx4,txrx,stops,critical,menu_actions,rotations;
 static uint8_t last_data[4];
 static uint8_t rotator_base=30,stop_address,stop_sub,accept_rotation=1,accept_stop=1;
@@ -65,8 +65,9 @@ unsigned char radio_interface_get_interface(void) { return 0; }
 void band_ctrl_change_band_portion(unsigned char portion) { assert(portion==1 || portion==2); }
 void sub_menu_set_array_dir(unsigned char pos) { assert(pos<8); }
 void sub_menu_set_stack_comb(unsigned char pos) { assert(pos<6); }
-void sub_menu_pos_up(unsigned char index) { assert(index<4); }
-void sub_menu_pos_down(unsigned char index) { assert(index<4); }
+void sub_menu_pos_up(unsigned char index) { assert(index<4); if(index==2) sub_position=(sub_position+1u)%4; }
+void sub_menu_pos_down(unsigned char index) { assert(index<4); if(index==2) sub_position=sub_position ? sub_position-1u : 3; }
+unsigned char sub_menu_get_current_pos(unsigned char index) { assert(index<4); return sub_position; }
 unsigned char sub_menu_get_count(void) { return 1; }
 unsigned char sub_menu_get_combination_count(unsigned char index) { return index==2 ? 4 : 0; }
 unsigned int led_get_status(void) { return 0; }
@@ -104,7 +105,27 @@ int main(void)
     main_flags=1u<<FLAG_PROCESS_RX_ANT_CHANGE; runtime.counter_last_pulse_event=1000;
     event_pulse_sensor_up(); assert(status.selected_rx_antenna==12 && !runtime.counter_last_pulse_event && critical);
     assert(!(main_flags&(1u<<FLAG_PROCESS_RX_ANT_CHANGE)) && (main_flags&(1u<<FLAG_CHANGE_RX_ANT)));
-    transmitting=1; event_pulse_sensor_down(); assert(status.selected_rx_antenna==12); transmitting=0;
+    {
+        unsigned previous=critical;
+        runtime.counter_last_pulse_event=200;
+        event_pulse_sensor_up(); /* Already at the only result in this direction. */
+        assert(critical==previous && runtime.counter_last_pulse_event==200);
+        status.function_status|=1u<<FUNC_STATUS_MENU_ACTIVE;
+        event_pulse_sensor_up(); assert(runtime.counter_last_pulse_event==200);
+        status.function_status&=~(1u<<FUNC_STATUS_MENU_ACTIVE);
+        transmitting=1; event_pulse_sensor_down();
+        assert(status.selected_rx_antenna==12 && runtime.counter_last_pulse_event==200); transmitting=0;
+        status.function_status=1u<<FUNC_STATUS_SUBMENU; status.knob_function=KNOB_FUNCTION_SET_SUBMENU;
+        status.sub_menu_antenna_index=2; event_pulse_sensor_up();
+        assert(sub_position==1 && !runtime.counter_last_pulse_event && critical==previous+1);
+        runtime.counter_last_pulse_event=200; status.sub_menu_antenna_index=0;
+        event_pulse_sensor_up(); assert(runtime.counter_last_pulse_event==200 && critical==previous+1);
+        status.knob_function=KNOB_FUNCTION_SELECT_BAND; status.new_band=5;
+        event_pulse_sensor_down(); assert(status.new_band==6 && runtime.counter_last_pulse_event==200);
+        status.knob_function=KNOB_FUNCTION_SET_HEADING; status.antenna_to_rotate=3; status.new_beamheading=500;
+        event_pulse_sensor_up(); assert(status.new_beamheading==505 && runtime.counter_last_pulse_event==200);
+        status.function_status=0;
+    }
     /* A bouncing first button cannot prevent the second being accepted. */
     sample(1,1); sample(2,1); sample(3,1); sample(2,1); sample(3,1);
     assert(tx1==0 && tx2==1);
@@ -127,6 +148,7 @@ int main(void)
     accept_rotation=1; event_pulse_button_pressed(); assert(!status.antenna_to_rotate && !(status.function_status&(1u<<FUNC_STATUS_ROTATE)));
     status.function_status=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;
     event_process_task(EXT_CTRL_TOGGLE_RX_ANT4); assert(rx4==1);
+    i=stops; event_process_task(EXT_CTRL_ROTATE_STOP); assert(stops==i+1);
     puts("Inputs: all keypad bytes, shared remote/local actions, heading limits, menu ownership, deferred RX selection, debounce and AUX release passed");
     return 0;
 }
