@@ -65,6 +65,19 @@ static void tx_profiles(void)
     uint16_t f=1234;
     unsigned model;
     char text[80];
+    cat_stream_init(&s,RADIO_MODEL_FT2000,0);
+    assert(!reply(&s,"FT1;IF00114200100+200001200000;",&f));
+    assert(reply(&s,"OI00107100100-200001200000;",&f)==1 && f==7098);
+    assert(reply(&s,"FA28100000;",&f)==1 && f==7098);
+    assert(reply(&s,"FT0;",&f)==1 && f==28102);
+    assert(reply(&s,"IF00114200100-200010200000;",&f)==1 && f==14200); /* RIT only. */
+    assert(!reply(&s,"IF00114200100+000000210000;",&f)); /* Memory mode unknown. */
+    assert(!cat_stream_tx_frequency(&s,&f));
+    assert(reply(&s,"FT1;",&f)==1 && f==7098);
+    assert(!reply(&s,"OI00107100100+000000200002;",&f)); /* Repeater shift unknown. */
+    assert(!cat_stream_tx_frequency(&s,&f));
+    assert(!reply(&s,"OI001007100100-200001200000;",&f)); /* FTDX101's extra digit must not match. */
+    assert(reply(&s,"OI00107100100+100001200000;",&f)==1 && f==7101);
     cat_stream_init(&s,RADIO_MODEL_FTDX101,0);
     assert(!reply(&s,"IF001014199900+200001200000;",&f)); /* Selection unknown. */
     assert(reply(&s,"FT0;",&f)==1 && f==14201); /* +2 kHz TX CLAR. */
@@ -109,6 +122,64 @@ static void tx_profiles(void)
     text[28]='1'; text[30]='0'; assert(reply(&s,text,&f)==1 && f==7000); /* IF function describes TX while keyed. */
     text[30]='2'; assert(!reply(&s,text,&f)); /* Memory mode is not VFO A. */
 }
+static void binary_profiles(void)
+{
+    cat_stream s;
+    uint16_t f;
+    uint8_t flags[]={0,0x20,0,3,0x93,0}, records[32]={0}, full[1863]={0};
+    unsigned model,i;
+    /* MP manual's 14.250 MHz example: big-endian 0x015BE680 / 1.6. */
+    memcpy(records+1,(uint8_t[]){1,0x5b,0xe6,0x80},4);
+    memcpy(records+17,(uint8_t[]){0,0xad,0x58,0},4); /* 7.100 MHz. */
+    records[5]=0x0c; records[6]=0x80; records[9]=1; /* TX CLAR +2000. */
+    records[21]=0xf3; records[22]=0x80; records[25]=1; /* -2000. */
+    for(model=RADIO_MODEL_FT1000MP;model<=RADIO_MODEL_FT1000MKV;++model) {
+        flags[0]=0; flags[1]=0x20;
+        cat_stream_init(&s,(uint8_t)model,0);
+        assert(!feed(&s,records,32,&f)); /* No command metadata: cannot find binary boundaries. */
+        cat_stream_binary_start(&s,YAESU_FLAGS5); assert(!feed(&s,flags,5,&f));
+        cat_stream_binary_start(&s,YAESU_VFOS); assert(feed(&s,records,32,&f)==1 && f==14252);
+        cat_stream_binary_start(&s,YAESU_FLAGS5); assert(feed(&s,flags,5,&f)==1 && f==14252);
+        cat_stream_binary_start(&s,YAESU_VFOS);
+        for(i=0;i<31;++i) {
+            assert(!feed(&s,records+i,1,&f));
+            assert(cat_stream_tx_frequency(&s,&f) && f==14252); /* Stable polling cannot flicker to unknown. */
+        }
+        assert(feed(&s,records+31,1,&f)==1 && f==14252);
+        flags[0]=1; cat_stream_binary_start(&s,YAESU_FLAGS6);
+        assert(!feed(&s,flags,6,&f));
+        assert(!cat_stream_tx_frequency(&s,&f)); /* Never choose cached B when split changes. */
+        cat_stream_binary_start(&s,YAESU_VFOS); assert(feed(&s,records,32,&f)==1 && f==7098);
+        records[25]=2; cat_stream_binary_start(&s,YAESU_VFOS);
+        assert(feed(&s,records,32,&f)==1 && f==7100); /* RX CLAR does not shift TX. */
+        records[25]=4; cat_stream_binary_start(&s,YAESU_VFOS);
+        assert(!feed(&s,records,32,&f) && !cat_stream_tx_frequency(&s,&f));
+        records[25]=1;
+        flags[1]=0x40; cat_stream_binary_start(&s,YAESU_FLAGS5); feed(&s,flags,5,&f);
+        cat_stream_binary_start(&s,YAESU_VFOS); assert(!feed(&s,records,32,&f)); /* Memory is not VFO A. */
+        flags[1]=0x20; memcpy(full,flags,6); memcpy(full+23,records,32);
+        memset(full+55,0xfd,sizeof full-55); /* Terminator-like bytes have no framing significance. */
+        cat_stream_binary_start(&s,YAESU_ALL); assert(!feed(&s,full,1862,&f));
+        assert(feed(&s,full+1862,1,&f)==1 && f==7098);
+        for(i=1;i<32;++i) {
+            cat_stream_binary_start(&s,YAESU_VFOS); feed(&s,records,i,&f); now+=2001;
+            assert(!feed(&s,records+i,32-i,&f) && !cat_stream_tx_frequency(&s,&f));
+        }
+    }
+    /* Add fractional clarifier units before kHz truncation. */
+    flags[0]=0; cat_stream_binary_start(&s,YAESU_FLAGS5); feed(&s,flags,5,&f);
+    memcpy(records+1,(uint8_t[]){0,0x2e,0x63,0},4); /* 1.900 MHz */
+    records[5]=records[6]=0xff; records[9]=1;
+    cat_stream_binary_start(&s,YAESU_VFOS); assert(feed(&s,records,32,&f)==1 && f==1899);
+    memset(records+1,0,4); /* A negative clarifier must not underflow into HF. */
+    cat_stream_binary_start(&s,YAESU_VFOS); assert(!feed(&s,records,32,&f));
+    memset(records+1,0xff,4); records[5]=0; records[6]=1;
+    cat_stream_binary_start(&s,YAESU_VFOS); assert(!feed(&s,records,32,&f)); /* Overflow. */
+    memcpy(records+1,(uint8_t[]){6,0x40,0,0},4); records[5]=records[6]=0xff; /* 65.536 MHz in ticks. */
+    cat_stream_binary_start(&s,YAESU_VFOS); assert(feed(&s,records,32,&f)==1 && f==65535);
+    records[9]=0;
+    cat_stream_binary_start(&s,YAESU_VFOS); assert(!feed(&s,records,32,&f));
+}
 int main(void)
 {
     cat_stream s;
@@ -147,6 +218,7 @@ int main(void)
     cat_stream_init(&s,1,0x94);
     assert(feed(&s,frame,11,&f)==1 && f==14175);
     tx_profiles();
+    binary_profiles();
     icom_tx();
     for(i=5;i<10;++i) for(k=10;k<16;++k) {
         memcpy(copy,frame,11); copy[i]=(uint8_t)k;

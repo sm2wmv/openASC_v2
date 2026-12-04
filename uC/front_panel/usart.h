@@ -9,7 +9,11 @@ void usart3_init(unsigned int baudrate,unsigned char stopbits);
  * logger's stream. RX observation shares a fixed buffer with setup mode. */
 void usart_set_cat_mode(uint8_t enabled,uint8_t model);
 void usart_1ms_tick(void);
-/* 0 empty, 1 byte, 2 receive loss (buffer flushed, reset the parser). */
+/* Internal observation results, not wire protocol values. */
+#define USART_RX_INVALIDATE 3u
+#define USART_RX_BINARY 3u /* plus YAESU_* reply kind on its first byte */
+/* 0 empty, 1 byte, 2 receive loss (buffer flushed, reset the parser),
+ * 3 state invalidated (no byte), 3+kind first byte of a tracked binary reply. */
 uint8_t usart_receive(uint8_t *byte);
 uint8_t usart1_write(const uint8_t *data,uint8_t length);
 uint8_t usart1_tx_free(void);
@@ -21,6 +25,9 @@ uint8_t usart1_tx_idle(void);
 /* CI-V reads use controller E1. Reserve E1 on the bridged bus; replies and
  * echoes to/from E1 stay private after the first poll, including late replies.
  * If the logger uses E1 or the radio rejects a read, pause until reinitialised. */
+/* MP/MKV accepts only flags + VFO read commands. Complete five-byte logger
+ * commands wait in a bounded queue during a reply. Loss/timeout stops this
+ * unframed bridge until reinitialisation; private tails never become public. */
 uint8_t usart3_poll(const uint8_t *data,uint8_t length);
 /* Latched diagnostics: RX loss=1, PC TX overflow=2, radio TX overflow=4,
  * CAT poll timeout/error or ownership counter overflow=8, CI-V E1 conflict=16. */
