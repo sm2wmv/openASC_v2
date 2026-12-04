@@ -10,7 +10,7 @@ struct_runtime_settings runtime_settings;
 unsigned int main_flags;
 uint8_t OCR0A=229;
 static uint8_t setup,sleeping,transmitting,interval=10;
-static unsigned enables,serial_ticks,ping_ticks;
+static unsigned enables,serial_ticks,ping_ticks,led_updates;
 unsigned char computer_interface_is_active(void) { return setup; }
 unsigned char display_handler_screensaver_mode(void) { return sleeping; }
 void display_handler_enable_screensaver(void) { sleeping=1; ++enables; }
@@ -18,7 +18,7 @@ void display_handler_set_backlight(unsigned char level) { assert(level==DISPLAY_
 unsigned char radio_get_ptt_status(void) { return transmitting; }
 unsigned char radio_interface_get_poll_interval(void) { return interval; }
 unsigned char antenna_ctrl_get_rotatable(void) { return 5; }
-void led_set_tx_ant(unsigned char index,enum enum_led_state value) { assert(index==1 || index==3); assert(value<=LED_STATE_OFF); }
+void led_set_tx_ant(unsigned char index,enum enum_led_state value) { assert(index==1 || index==3); assert(value<=LED_STATE_OFF); ++led_updates; }
 void bus_ping_advance(uint16_t ticks) { ping_ticks+=ticks; }
 void internal_comm_1ms_timer(void) { ++serial_ticks; }
 void usart_1ms_tick(void) {}
@@ -71,6 +71,10 @@ int main(void)
             }
         }
     }
+    status.function_status=(1u<<FUNC_STATUS_ROTATE)|(1u<<FUNC_STATUS_SELECT_ANT_ROTATE);
+    status.knob_function=KNOB_FUNCTION_RX_ANT; front_runtime_advance(500); assert(!led_updates);
+    status.knob_function=KNOB_FUNCTION_SET_HEADING; front_runtime_advance(500); assert(led_updates==2);
+    status.knob_function=KNOB_FUNCTION_SET_SUBMENU; front_runtime_advance(500); assert(led_updates==2);
     setup=1; main_flags=0; front_runtime_advance(UINT16_MAX); assert(main_flags==(1u<<FLAG_POLL_EXT_DEVICES));
     puts("Runtime: exact application clock average, bounded catch-up, saturation, menu/sleep ownership, CAT interval and setup passed");
     return 0;

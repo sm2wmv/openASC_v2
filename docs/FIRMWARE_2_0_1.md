@@ -47,6 +47,17 @@ Compiler checks have been run, but no new distribution package has been created.
   limited to one attempt per second and restores a full physical frame. Cleared
   errors and released restart/PTT prompts now refresh; repeated identical
   amplifier status packets no longer force unnecessary redraws.
+- Display ownership now follows knob focus when rotator/submenu modes are retained.
+  RX selection no longer leaves a heading/submenu screen stuck in front, and the
+  multi-rotator chooser shows antennas. A suspended chooser releases TX buttons
+  and blinking LEDs, and can resume through AUTO focus. In TX/RX mode, no selected
+  RX antenna is displayed as no highlight, rather than the TX selection.
+- Background rotator headings and antenna status text no longer redraw unrelated
+  screens. Amplifier updates repaint only their visible menu page or antenna status
+  field. This preserves meter refresh intervals and avoids unnecessary full-frame
+  LCD writes while other screens are open.
+- Array/stack shortcuts skip empty submenu records. Single-entry knob turns do
+  not send redundant position notifications, and submenu wrapping avoids division.
 - Controlled restart cancels pending RX/submenu knob previews when input service
   stops, preventing an indefinite wait for an uncommitted selection. Accepted
   relay commands and PTT release tails still complete before reset.
@@ -117,6 +128,12 @@ The subsequent input/scheduler and bar-averaging changes pass the full host suit
 front-panel AVR build, Configurator build/tests and actual Configurator-frame
 dispatch tests. Host GCC analysis also passes for eight changed production modules.
 The Configurator layout was checked using its rendered window.
+The display-focus follow-up reproduced six failures before its fixes and now
+passes the full host suite, front-panel AVR build and host analysis of all seven
+changed production modules. Tests cover retained editor focus, TX/RX zero-selection
+pixels, menu/PTT return, hidden status updates, suspended chooser buttons/LEDs,
+empty submenu shortcuts and every array count from one through eight. This
+follow-up adds 116 bytes of flash and no static RAM.
 
 ## Band, antenna and sequencing follow-up
 
@@ -193,10 +210,17 @@ cleanup and fixes inside the driver require updating that board separately. See
    it. Confirm the original rotator stops. Repeat under bus load and while
    requesting shutdown. Check that a rejected heading command keeps its editor
    open for retry.
+6. On a band with multiple rotators, press Rotate, then RX Ant. Verify the TX
+   buttons select antennas and the LEDs show those selections. Leave RX selection
+   and verify the pending rotator chooser can resume; also switch between a
+   heading editor, submenu, RX selection and an open menu during PTT.
+7. In TX/RX mode, deselect all RX antennas and check that none is highlighted while
+   receiving. The configured TX selection should still appear during radio PTT
+   when the antenna view is visible.
 
 | Image | MCU | Flash bytes | Static RAM bytes |
 | --- | --- | ---: | ---: |
-| Front panel | ATmega2560 | 75,166 | 5,431 |
+| Front panel | ATmega2560 | 75,282 | 5,431 |
 | Motherboard | ATmega128 | 6,468 | 1,865 |
 | Driver unit v2 | ATmega128 | 9,610 | 911 |
 

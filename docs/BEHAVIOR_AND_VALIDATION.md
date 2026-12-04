@@ -6,6 +6,12 @@ One foreground view controller selects the screen. Shutdown and configuration
 have highest priority, then an open menu, screensaver, focused editor and normal
 operating views. Power-meter updates cannot replace an open menu. Closing the menu
 resolves the appropriate current operating view instead of replaying view history.
+Retained rotator/submenu modes only own the screen while they own knob focus.
+Switching to RX selection shows the antenna view; PTT can still show the meter,
+and closing the menu returns to the current focused control. A rotator chooser
+shows antennas even if a submenu was previously active. Empty submenu records
+cannot claim an editor view. In TX/RX mode a zero RX mask highlights no receiving
+antenna, rather than incorrectly highlighting the TX selection.
 The screensaver displays the existing openASC / SM2WMV bitmap. RTC polling and
 periodic clock repaints are removed; the legacy setup command for setting the RTC
 remains accepted for configurator compatibility.
@@ -42,6 +48,11 @@ clears refresh the Errors menu, and the controlled-restart prompt updates when t
 held PTT source releases. Unchanged status text and amplifier snapshots do not
 force a redraw. The host tests compare incremental and full-render pixels, simulate
 failure/recovery, and capture the logo and meter screens in `build/tests/*.pbm`.
+Changes to the antenna-screen status text and rotator headings no longer repaint
+unrelated screens. Changed amplifier status repaints its own open menu page, while
+its status text is cached for the antenna view. Background updates cannot force
+full meter frames around the configured refresh intervals. View transitions still
+render the latest stored values.
 RX labels use the selected slot's validity, so a configured antenna in slot 12
 is shown even when earlier slots are empty.
 
@@ -177,6 +188,15 @@ heading edits, band previews, TX-blocked turns and turns with no available next
 choice cannot postpone an already pending change or create a spurious PTT inhibit.
 Selecting RX `None` also releases RX-antenna knob focus, while retaining an
 unrelated heading or submenu editor.
+Suspending the rotator chooser also releases its TX-button interception and
+blinking indicators. The TX LEDs return to the actual selection, and AUTO focus
+can resume the chooser after RX selection finishes. Runtime only blinks the
+chooser while the knob owns it.
+Array/stack shortcuts skip matching submenu records with no usable entries.
+They still target the first usable menu and reject an unsupported position there,
+instead of redirecting that position to a different antenna. Knob wrapping uses
+comparisons instead of division; a one-entry menu sends no redundant position
+notification when turning the knob.
 Local AUX rotation buttons retain the physical address and sub-address selected
 at press time. Release therefore stops that same rotator even if the band,
 selection or AUX assignment changes while held. Pending local releases are

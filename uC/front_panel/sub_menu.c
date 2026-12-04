@@ -69,14 +69,19 @@ unsigned char sub_menu_get_count(void)
 void sub_menu_pos_up(unsigned char i)
 {
     unsigned char count = sub_menu_get_combination_count(i);
-    if (count && !radio_get_ptt_status())
-        sub_menu_set_current_pos(i, (selected[i] + 1u) % count);
+    if (count && !radio_get_ptt_status()) {
+        unsigned char next=selected[i]+1u;
+        if(next>=count) next=0;
+        if(next!=selected[i]) sub_menu_set_current_pos(i,next);
+    }
 }
 void sub_menu_pos_down(unsigned char i)
 {
     unsigned char count = sub_menu_get_combination_count(i);
-    if (count && !radio_get_ptt_status())
-        sub_menu_set_current_pos(i, selected[i] ? selected[i] - 1u : count - 1u);
+    if (count && !radio_get_ptt_status()) {
+        unsigned char next=selected[i] && selected[i]<count ? selected[i]-1u : count-1u;
+        if(next!=selected[i]) sub_menu_set_current_pos(i,next);
+    }
 }
 void sub_menu_send_data_to_bus(unsigned char i,unsigned char pos)
 {
@@ -102,7 +107,9 @@ static void set_first(unsigned char type, unsigned char pos)
     unsigned char i;
     if (radio_get_ptt_status()) return;
     for (i = 0; i < 4; ++i) if (sub_menu_get_type(i) == type) {
-        if (pos >= sub_menu_get_combination_count(i)) return;
+        unsigned char count=sub_menu_get_combination_count(i);
+        if(!count) continue;
+        if(pos>=count) return;
         status.sub_menu_antenna_index = i;
         sub_menu_set_current_pos(i, pos); sub_menu_send_data_to_bus(i, pos);
         display_handler_repaint(); return;

@@ -23,6 +23,7 @@ unsigned char radio_get_ptt_status(void) { return meter; }
 unsigned char restart_requested(void) { return restarting; }
 unsigned char sequencer_inputs_held(void) { return held; }
 unsigned char sub_menu_get_type(unsigned char index) { assert(index<4); return submenu; }
+unsigned char sub_menu_get_combination_count(unsigned char index) { assert(index<4); return submenu ? 1 : 0; }
 unsigned char sub_menu_get_current_pos(unsigned char index) { assert(index<4); return 0; }
 unsigned char *sub_menu_get_text(unsigned char index,unsigned char pos) { assert(index<4 && pos==0); return (unsigned char *)"WWWWWWWWWW"; }
 char *antenna_ctrl_get_antenna_text(unsigned char index) { assert(index<4); return antenna; }
@@ -178,6 +179,48 @@ static unsigned char rx_label_visible(void)
     for(x=0;x<128;++x) if(glcd_framebuffer()[7*128+x]&0xfcu) return 1;
     return 0;
 }
+static void antenna_selection(void)
+{
+    uint8_t none[1024],rx[1024],tx[1024];
+    meter=0; status.function_status=0; status.txrx_mode=1; status.selected_ant=0;
+    display_handler_repaint(); check(UI_VIEW_ANTENNAS); memcpy(none,glcd_framebuffer(),sizeof none);
+    status.selected_ant=1; display_handler_repaint(); check(UI_VIEW_ANTENNAS);
+    assert(!memcmp(none,glcd_framebuffer(),sizeof none)); /* RX mask zero means no inverted antenna. */
+    status.selected_ant=0x21; display_handler_repaint(); check(UI_VIEW_ANTENNAS);
+    memcpy(rx,glcd_framebuffer(),sizeof rx); assert(memcmp(none,rx,sizeof rx));
+    status.txrx_mode=0; status.selected_ant=2; display_handler_repaint(); check(UI_VIEW_ANTENNAS);
+    assert(!memcmp(rx,glcd_framebuffer(),sizeof rx));
+    status.selected_ant=1; display_handler_repaint(); check(UI_VIEW_ANTENNAS); memcpy(tx,glcd_framebuffer(),sizeof tx);
+    /* Render antennas during radio PTT (automatic meter can be disabled). */
+    status.txrx_mode=1; status.selected_ant=0x21; meter=1;
+    glcd_begin_frame(); glcd_clear(); display_handler_update_antennas(1,status.selected_ant); glcd_end_frame();
+    assert(!memcmp(tx,glcd_framebuffer(),sizeof tx));
+    meter=0; status.txrx_mode=0; display_handler_repaint();
+}
+static void focus_and_background(void)
+{
+    unsigned n;
+    meter=0; submenu=SUBMENU_STACK; status.antenna_to_rotate=1; status.selected_rx_antenna=1;
+    status.function_status=(1u<<FUNC_STATUS_SUBMENU)|(1u<<FUNC_STATUS_ROTATE)|(1u<<FUNC_STATUS_RXANT);
+    status.knob_function=KNOB_FUNCTION_SET_SUBMENU; check(UI_VIEW_SUBMENU);
+    status.knob_function=KNOB_FUNCTION_SET_HEADING; check(UI_VIEW_ROTATOR);
+    status.knob_function=KNOB_FUNCTION_RX_ANT; check(UI_VIEW_ANTENNAS); assert(rx_label_visible());
+    status.function_status|=1u<<FUNC_STATUS_MENU_ACTIVE; check(UI_VIEW_MENU);
+    meter=1; check(UI_VIEW_MENU);
+    n=frames;
+    display_handler_set_status_field_text(7,"Changed"); check(UI_VIEW_MENU); assert(frames==n);
+    display_handler_set_status_field_text_P(4,"Next"); check(UI_VIEW_MENU); assert(frames==n);
+    status.function_status&=~(1u<<FUNC_STATUS_MENU_ACTIVE); check(UI_VIEW_POWERMETER);
+    n=frames; display_handler_set_status_field_text(5,"Later"); check(UI_VIEW_POWERMETER); assert(frames==n);
+    meter=0; check(UI_VIEW_ANTENNAS);
+    n=frames; display_handler_set_status_field_text(4,"Seen"); check(UI_VIEW_ANTENNAS); assert(frames==n+1);
+    status.knob_function=KNOB_FUNCTION_SET_SUBMENU; check(UI_VIEW_SUBMENU);
+    submenu=SUBMENU_NONE; check(UI_VIEW_ANTENNAS); /* Empty editor cannot claim the view. */
+    submenu=SUBMENU_STACK; status.knob_function=KNOB_FUNCTION_SET_HEADING;
+    status.function_status|=1u<<FUNC_STATUS_SELECT_ANT_ROTATE; status.antenna_to_rotate=0;
+    check(UI_VIEW_ANTENNAS); /* Rotator chooser must show antennas, not a retained submenu. */
+    status.function_status=0; status.knob_function=KNOB_FUNCTION_NONE;
+}
 int main(void)
 {
     unsigned n;
@@ -209,7 +252,9 @@ int main(void)
     meter_updates();
     meter_peaks();
     meter_averages();
+    antenna_selection(); focus_and_background();
     status.function_status=(1u<<FUNC_STATUS_ROTATE); status.antenna_to_rotate=1;
+    status.knob_function=KNOB_FUNCTION_SET_HEADING;
     status.new_beamheading=65535; check(UI_VIEW_ROTATOR);
     meter=0; display_handler_prev_view(); check(UI_VIEW_ROTATOR);
     submenu=SUBMENU_STACK; status.function_status|=(1u<<FUNC_STATUS_SUBMENU);

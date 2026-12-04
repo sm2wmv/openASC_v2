@@ -15,10 +15,11 @@ uint8_t view_resolve(uint8_t c, uint8_t focus)
     /* A meter request must NEVER take ownership away from an open menu. */
     if (c & UI_VIEW_MENU_ACTIVE) return UI_VIEW_MENU;
     if (c & UI_VIEW_SLEEPING) return UI_VIEW_SCREENSAVER;
+    /* Modes can be retained while another control owns the knob. Only the
+     * focused editor owns the screen; RX focus otherwise uses the antenna view. */
     if ((c & UI_VIEW_SUBMENU_ACTIVE) && focus == UI_VIEW_SUBMENU) return UI_VIEW_SUBMENU;
-    if (c & UI_VIEW_ROTATOR_ACTIVE) return UI_VIEW_ROTATOR;
+    if ((c & UI_VIEW_ROTATOR_ACTIVE) && focus == UI_VIEW_ROTATOR) return UI_VIEW_ROTATOR;
     if (c & UI_VIEW_METER_ACTIVE) return UI_VIEW_POWERMETER;
-    if (c & UI_VIEW_SUBMENU_ACTIVE) return UI_VIEW_SUBMENU;
     return (c & UI_VIEW_HAS_BAND) ? UI_VIEW_ANTENNAS : UI_VIEW_LOGO;
 }
 

@@ -4,6 +4,7 @@
 #include "front_panel/eeprom.h"
 #include "internal_comm.h"
 #include "wmv_bus/bus.h"
+#include "remote_commands.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +13,7 @@ struct_runtime_settings runtime_settings;
 static unsigned char types[4], tx, receiver, command, len, data[15], removed;
 static enum enum_inhibit_state inhibit;
 static unsigned char transmitting;
+static unsigned notifications;
 static uint32_t now;
 uint32_t event_queue_time(void) { return now; }
 uint8_t main_get_ptt_interlock_input(void) { return 1; }
@@ -23,8 +25,9 @@ void eeprom_get_ant_sub_menu_array_structure(unsigned char band,unsigned char i,
 void eeprom_get_ant_sub_menu_stack_structure(unsigned char band,unsigned char i,struct_sub_menu_stack *p)
 { assert(band>=1 && band<=9 && i<4); memset(p,0,sizeof *p); p->comb_count=6; }
 enum enum_inhibit_state main_get_inhibit_state(void) { return inhibit; }
-unsigned char ethernet_is_active(void) { return 0; }
-void ethernet_send_data(unsigned char s,unsigned char c,unsigned char l,unsigned char *p) { (void)s;(void)c;(void)l;(void)p; }
+unsigned char ethernet_is_active(void) { return 1; }
+void ethernet_send_data(unsigned char s,unsigned char c,unsigned char l,unsigned char *p)
+{ assert(!s && c==REMOTE_COMMAND_ROTATOR_SET_HEADING && l==4 && p[0]<4 && !p[1] && p[2]<8 && !p[3]); ++notifications; }
 void display_handler_repaint(void) { }
 void main_update_critical_list(void) {}
 void error_handler_set(unsigned char e,unsigned char on,unsigned int value) { (void)e;(void)on;(void)value; }
@@ -80,6 +83,26 @@ int main(void)
     assert(sub_menu_get_current_pos(0)==1 && sub_menu_get_current_pos(1)==2);
     n=tx; sub_menu_activate_all(); drain(); assert(tx==n); /* No redundant relay changes. */
     sub_menu_load(0); assert(sub_menu_get_count()==0);
+    types[2]=SUBMENU_VERT_ARRAY; sub_menu_load(1);
+    sub_menu_get_array_ptr(0)->direction_count=0;
+    sub_menu_set_array_dir(3);
+    assert(status.sub_menu_antenna_index==2 && sub_menu_get_current_pos(2)==3);
+    types[0]=SUBMENU_STACK; types[2]=SUBMENU_STACK; sub_menu_load(1);
+    sub_menu_get_stack_ptr(0)->comb_count=0;
+    sub_menu_set_stack_comb(2);
+    assert(status.sub_menu_antenna_index==1 && sub_menu_get_current_pos(1)==2);
+    /* Skip empty menus, but do not redirect an unsupported choice to a different live antenna. */
+    sub_menu_get_stack_ptr(1)->comb_count=3; sub_menu_set_stack_comb(5);
+    assert(status.sub_menu_antenna_index==1 && sub_menu_get_current_pos(1)==2 && !sub_menu_get_current_pos(2));
+    types[0]=SUBMENU_VERT_ARRAY; sub_menu_load(1);
+    a=sub_menu_get_array_ptr(0);
+    for(i=1;i<=8;++i) {
+        unsigned j,before;
+        a->direction_count=(uint8_t)i; sub_menu_set_current_pos(0,0); before=notifications;
+        for(j=0;j<i;++j) { sub_menu_pos_down(0); assert(sub_menu_get_current_pos(0)==i-1u-j); }
+        for(j=0;j<i;++j) { sub_menu_pos_up(0); assert(sub_menu_get_current_pos(0)==(j+1u)%i); }
+        assert(notifications-before==(i==1 ? 0 : 2*i));
+    }
     puts("Submenus: shared storage, zero/invalid counts, wrap, malformed routes, local/remote commands and TX inhibit passed");
     return 0;
 }

@@ -44,7 +44,7 @@ static void update_context(void)
         status.antenna_to_rotate >= 1 && status.antenna_to_rotate <= 4) c |= UI_VIEW_ROTATOR_ACTIVE;
     if ((status.function_status & (1u << FUNC_STATUS_SUBMENU)) &&
         status.sub_menu_antenna_index < 4 &&
-        sub_menu_get_type(status.sub_menu_antenna_index) != SUBMENU_NONE) c |= UI_VIEW_SUBMENU_ACTIVE;
+        sub_menu_get_combination_count(status.sub_menu_antenna_index)) c |= UI_VIEW_SUBMENU_ACTIVE;
     if (status.knob_function == KNOB_FUNCTION_SET_SUBMENU) focus = UI_VIEW_SUBMENU;
     else if (status.knob_function == KNOB_FUNCTION_SET_HEADING) focus = UI_VIEW_ROTATOR;
     if (sleeping) c |= UI_VIEW_SLEEPING;
@@ -257,7 +257,8 @@ void display_handler_update_antennas(unsigned char band, unsigned char antenna)
     display_handler_antennas(band);
     display_handler_rotator_directions(band);
     glcd_line(0, 127, 55);
-    if (!(radio_get_ptt_status() & (1u << RADIO_FLAG_RADIO_PTT)) && (antenna & 0xf0)) antenna >>= 4;
+    /* In TX/RX mode, a zero RX mask really means no receiving antenna. */
+    if (status.txrx_mode && !(radio_get_ptt_status() & (1u << RADIO_FLAG_RADIO_PTT))) antenna >>= 4;
     for (i = 0; i < 4; ++i) if (antenna & (1u << i)) invert_antenna(i);
     if (status.function_status & (1u << FUNC_STATUS_RXANT)) display_handler_show_rx_ant(status.selected_rx_antenna);
     display_handler_status_field_text(strlen(status_text), status_text);
@@ -352,7 +353,7 @@ void display_handler_set_status_field_text_P(unsigned char length, const char *d
     if (length > 24) length = 24;
     if(!status_text[length] && !memcmp_P(status_text,data,length)) return;
     strncpy_P(status_text, data, length); status_text[length] = 0;
-    display_handler_repaint();
+    if(display_handler_get_view()==UI_VIEW_ANTENNAS) display_handler_repaint();
 }
 void display_handler_set_status_field_text(unsigned char length, char *data)
 {
@@ -360,7 +361,7 @@ void display_handler_set_status_field_text(unsigned char length, char *data)
     if (length > 24) length = 24;
     if(!status_text[length] && !memcmp(status_text,data,length)) return;
     memcpy(status_text, data, length); status_text[length] = 0;
-    display_handler_repaint();
+    if(display_handler_get_view()==UI_VIEW_ANTENNAS) display_handler_repaint();
 }
 void display_handler_powermeter_bargraph_tick(void)
 {
