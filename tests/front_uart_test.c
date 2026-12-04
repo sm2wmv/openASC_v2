@@ -35,7 +35,7 @@ static void private_poll_tests(void)
     const uint8_t *request=(const uint8_t*)"FT;IF;OI;";
     const char *info="IF001014200000+000000200000;";
     unsigned i,model;
-    for(model=RADIO_MODEL_FTDX101;model<=RADIO_MODEL_MAX;++model) {
+    for(model=RADIO_MODEL_FTDX101;model<=RADIO_MODEL_TS590;++model) {
         start((uint8_t)model);
         from_pc("FA;FB;IF;FT;");
         from_radio("FA00014175000;FB00007100000;IFsample;FT1;");
@@ -93,6 +93,73 @@ static void private_poll_tests(void)
     from_radio("?;"); assert(!pc_size && (usart_take_faults()&8));
     assert(!usart3_poll((const uint8_t*)"FA00014175000;",14)); /* Never inject SET commands. */
 }
+static void pc_bytes(const uint8_t *p,unsigned n)
+{ while(n--) { pc(*p++); drain(); } }
+static void radio_bytes(const uint8_t *p,unsigned n)
+{
+    uint8_t observed;
+    while(n--) {
+        radio(*p++); drain(); assert(usart_receive(&observed)==1 && observed==p[-1]);
+        assert(!usart_receive(&observed));
+    }
+}
+static void civ_poll_tests(void)
+{
+    const uint8_t poll[]={0xfe,0xfe,0x94,0xe1,0x1c,3,0xfd};
+    uint8_t logger[]={0xfe,0xfe,0x94,0xe0,0x1c,3,0xfd};
+    uint8_t answer[]={0xfe,0xfe,0xe1,0x94,0x1c,3,0x99,0x59,0x17,0x14,0,0xfd};
+    uint8_t other[sizeof answer], byte;
+    const uint8_t ng[]={0xfe,0xfe,0xe1,0x94,0xfa,0xfd};
+    unsigned i,k;
+    start(RADIO_MODEL_ICOM_TX);
+    pc_bytes(logger,3); quiet(); assert(!usart3_poll(poll,sizeof poll));
+    pc_bytes(logger+3,sizeof logger-3); quiet(); assert(usart3_poll(poll,sizeof poll)); drain();
+    assert(radio_size==sizeof logger+sizeof poll && !memcmp(radio_wire,logger,sizeof logger) && !memcmp(radio_wire+sizeof logger,poll,sizeof poll));
+    clear_wires();
+    radio_bytes(poll,sizeof poll); assert(!pc_size); /* Private echo. */
+    pc_bytes(logger,sizeof logger); /* Same read, different controller, may arrive mid-poll. */
+    memcpy(other,answer,sizeof other); other[2]=0xe0;
+    radio_bytes(other,sizeof other); assert(pc_size==sizeof other && !memcmp(pc_wire,other,sizeof other));
+    clear_wires(); radio_bytes(answer,sizeof answer); assert(!pc_size);
+    radio_bytes(answer,sizeof answer); assert(!pc_size); /* Late duplicate stays private. */
+    radio_bytes(logger,sizeof logger); assert(pc_size==sizeof logger && !memcmp(pc_wire,logger,sizeof logger)); /* Logger echo preserved. */
+    clear_wires(); other[2]=0;
+    radio_bytes(other,sizeof other); assert(pc_size==sizeof other && !memcmp(pc_wire,other,sizeof other)); /* Broadcast preserved. */
+    clear_wires(); quiet(); assert(usart3_poll(poll,sizeof poll)); drain();
+    for(i=0;i<2001;++i) usart_1ms_tick();
+    assert(usart_take_faults()==8 && usart3_poll(poll,sizeof poll)); drain(); /* Addressed late replies permit retry. */
+    radio_bytes(answer,sizeof answer); assert(!pc_size);
+    for(k=1;k<sizeof answer-1;++k) {
+        start(RADIO_MODEL_ICOM_TX); quiet(); assert(usart3_poll(poll,sizeof poll)); drain(); clear_wires();
+        radio_bytes(answer,k); quiet(); quiet(); radio_bytes(answer+k,sizeof answer-k); assert(!pc_size);
+        radio_bytes(answer,sizeof answer); assert(!pc_size); /* Resync after every possible partial header/body. */
+    }
+    for(k=0;k<sizeof answer;++k) {
+        start(RADIO_MODEL_ICOM_TX); quiet(); assert(usart3_poll(poll,sizeof poll)); drain(); clear_wires();
+        radio_bytes(answer,k);
+        UCSR3A=1u<<FE3; UDR3=answer[k]; USART3_RX_vect(); assert(usart_receive(&byte)==2);
+        radio_bytes(answer+k+1,sizeof answer-k-1); assert(!pc_size);
+        radio_bytes(answer,sizeof answer); assert(!pc_size);
+    }
+    start(RADIO_MODEL_ICOM_TX); quiet(); assert(usart3_poll(poll,sizeof poll)); drain(); clear_wires();
+    radio_bytes(answer,3); radio_bytes((uint8_t[]){0xfc},1);
+    radio_bytes(answer,sizeof answer); assert(!pc_size); /* CI-V collision and fresh preamble. */
+    quiet(); assert(usart3_poll(poll,sizeof poll)); drain();
+    radio_bytes(ng,sizeof ng); assert(!pc_size && (usart_take_faults()&8)); quiet(); assert(!usart3_poll(poll,sizeof poll));
+    other[2]=0xe0; radio_bytes(other,sizeof other); assert(pc_size==sizeof other); /* NAK does not block the logger. */
+    start(RADIO_MODEL_ICOM_TX); logger[3]=0xe1;
+    pc_bytes(logger,sizeof logger); quiet(); assert(!usart3_poll(poll,sizeof poll) && usart_take_faults()==16);
+    radio_bytes(answer,sizeof answer); assert(pc_size==sizeof answer); /* Existing E1 user: monitoring only, no hidden replies. */
+    start(RADIO_MODEL_ICOM_TX); quiet();
+    assert(!usart3_poll((uint8_t[]){0xfe,0xfe,0x94,0xe1,5,0xfd},6));
+    assert(!usart3_poll((uint8_t[]){0xfe,0xfe,0,0xe1,0x1c,3,0xfd},7)); /* No SET or broadcast read injection. */
+    assert(!usart3_poll(logger,sizeof logger-1));
+    for(i=1;i<=7;++i) assert(!usart3_poll((uint8_t[]){0xfe,0xfe,0x94,0xe1,0x1c,0,0xfd},i)); /* Never key the radio. */
+    start(RADIO_MODEL_ICOM); quiet();
+    assert(usart3_poll((uint8_t[]){0xfe,0xfe,0x94,0xe1,3,0xfd},6)); drain();
+    radio_bytes((uint8_t[]){0xfe,0xfe,0xe1,0x94,3,0,0,7,0,0,0xfd},11); assert(!pc_size);
+    radio_bytes((uint8_t[]){0xfe,0xfe,0xe0,0x94,3,0,0,7,0,0,0xfd},11); assert(pc_size==11);
+}
 int main(void)
 {
     uint8_t b, frame[64]; unsigned i;
@@ -116,10 +183,11 @@ int main(void)
     usart_set_cat_mode(1,0); usart1_init(767,2); usart3_init(767,2);
     assert(UBRR1H==2 && UBRR1L==255 && (UCSR1C&(1u<<USBS1)) && UBRR3L==255);
     private_poll_tests();
-    usart_set_cat_mode(1,1);
+    civ_poll_tests();
+    usart_set_cat_mode(1,RADIO_MODEL_ICOM);
     for(i=0;i<256;++i) { radio((uint8_t)i); USART1_UDRE_vect(); assert(UDR1==i); assert(usart_receive(&b)==1 && b==i); }
     radio(0xff); UCSR3A=(1u<<FE3); UDR3=0x11; USART3_RX_vect(); assert(usart_receive(&b)==2);
-    usart_set_cat_mode(1,1); quiet(); pc(0xfe); pc(0xfe); pc(0x94); quiet();
+    usart_set_cat_mode(1,RADIO_MODEL_FT1000); quiet(); pc(0xfe); pc(0xfe); pc(0x94); quiet();
     assert(!usart3_poll(frame,6)); pc(0xfd);
     while(UCSR3B&(1u<<UDRIE3)) USART3_UDRE_vect();
     quiet(); UCSR3A=(1u<<TXC3); assert(usart3_poll(frame,6));

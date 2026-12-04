@@ -16,11 +16,14 @@ static volatile uint8_t bridge, radio_model, pc_open, pc_idle, radio_idle, fault
  * including AI (read only), and never poll over an outstanding logger read.
  * No frame buffer or frequency decoding is used in the IRQ. */
 static volatile uint8_t own_reads, filtered_reads, pc_reads[6], ai_state;
-static volatile uint8_t pc_prefix[3], pc_count, radio_prefix[3], radio_count;
+static volatile uint8_t pc_prefix[4], pc_count, radio_prefix[6], radio_count;
 static volatile uint8_t radio_key, radio_hidden, ai_changed;
+static volatile uint8_t civ_used, civ_blocked, civ_target, civ_previous;
 static volatile uint16_t poll_age;
 static uint8_t ascii_cat(void)
-{ return radio_model==RADIO_MODEL_KENWOOD || (radio_model>=RADIO_MODEL_FTDX101 && radio_model<=RADIO_MODEL_MAX); }
+{ return radio_model==RADIO_MODEL_KENWOOD || (radio_model>=RADIO_MODEL_FTDX101 && radio_model<=RADIO_MODEL_TS590); }
+static uint8_t civ_cat(void)
+{ return radio_model==RADIO_MODEL_ICOM || radio_model==RADIO_MODEL_ICOM_TX; }
 static uint8_t read_key(uint8_t a,uint8_t b)
 {
     if(a=='I' && b=='F') return 1;
@@ -85,6 +88,7 @@ void usart_set_cat_mode(uint8_t enabled,uint8_t model)
         bridge=enabled; radio_model=model; pc_open=0; pc_idle=radio_idle=0;
         rx_head=rx_tail=rx_lost=faults=0;
         own_reads=filtered_reads=ai_state=pc_count=radio_count=radio_key=radio_hidden=ai_changed=0;
+        civ_used=civ_blocked=civ_target=civ_previous=0;
         poll_age=0;
         { uint8_t i; for(i=0;i<6;++i) pc_reads[i]=0; }
         tx1_head=tx1_tail=tx1_started=0; tx3_head=tx3_tail=tx3_started=0;
@@ -95,9 +99,13 @@ void usart_1ms_tick(void)
 {
     if(pc_idle<255) ++pc_idle;
     if(radio_idle<255) ++radio_idle;
-    /* A timeout is diagnostic, not permission to leak a late poll reply.
-     * Keep its ownership until it arrives or CAT is explicitly reinitialised. */
-    if(own_reads && poll_age<2000 && ++poll_age==2000) faults|=8;
+    /* A timeout is not permission to leak a late poll reply. ASCII must retain
+     * ownership; CI-V retains its reserved address filter across retries. */
+    if(own_reads && poll_age<2000 && ++poll_age==2000) {
+        faults|=8;
+        /* CI-V addresses isolate late replies even after a retry. */
+        if(civ_cat()) own_reads=0;
+    }
 }
 uint8_t usart_receive(uint8_t *byte)
 {
@@ -144,11 +152,23 @@ uint8_t usart3_poll(const uint8_t *data,uint8_t length)
             if(!key || key==32 || (keys&key) || data[i+2]!=';') return 0;
             keys|=key;
         }
+    } else if(civ_cat()) {
+        /* Only the two documented read-only frequency requests may be injected. */
+        if(data[0]!=0xfe || length<6 || data[1]!=0xfe || !data[2] || data[2]>=0xe0 ||
+           data[3]!=RADIO_CIV_CONTROLLER || data[length-1]!=0xfd) return 0;
+        if(radio_model==RADIO_MODEL_ICOM ? (length!=6 || data[4]!=3) :
+           (length!=7 || data[4]!=0x1c || data[5]!=3)) return 0;
     }
     OPENASC_ATOMIC {
         if(bridge && !pc_open && pc_idle>=100 && radio_idle>=100 && tx3_head==tx3_tail &&
            (!tx3_started || (UCSR3A&(1u<<TXC3))) && !own_reads && !logger_waiting() && !radio_count) {
-            if(keys && ai_state==2) ok=2; /* Logger enabled auto-info: monitor it. */
+            if(civ_cat()) {
+                if(!civ_blocked) {
+                    civ_used=1; civ_target=data[2]; own_reads=1; poll_age=0;
+                    for(i=0;i<length;++i) to_radio(data[i]);
+                    pc_idle=0; ok=1;
+                }
+            } else if(keys && ai_state==2) ok=2; /* Logger enabled auto-info: monitor it. */
             else if(keys && !ai_state) {
                 /* Check auto-info without changing a logger's radio settings. */
                 own_reads=32; filtered_reads|=32; poll_age=0; ai_changed=0;
@@ -194,9 +214,56 @@ ISR(USART1_RX_vect)
                 if(pc_count<3) pc_prefix[pc_count]=byte>='a' && byte<='z' ? byte-'a'+'A' : byte;
                 if(pc_count<255) ++pc_count;
             }
+        } else if(civ_cat()) {
+            /* Reserve E1 before injecting anything. Monitor mode remains fully
+             * transparent when a logger already uses that controller address. */
+            if(byte==0xfd || byte==0xfc) pc_count=0;
+            else if(byte==0xfe && pc_count && pc_prefix[(pc_count<4 ? pc_count : 4)-1]==0xfe) {
+                pc_prefix[0]=pc_prefix[1]=0xfe; pc_count=2;
+            } else {
+                if(pc_count<4) pc_prefix[pc_count]=byte;
+                if(pc_count<255) ++pc_count;
+                if(pc_count==4 && pc_prefix[0]==0xfe && pc_prefix[1]==0xfe && byte==RADIO_CIV_CONTROLLER) {
+                    civ_blocked=1; faults|=16;
+                }
+            }
         }
         to_radio(byte);
     } else observe(byte);
+}
+/* CI-V needs only its fixed header buffered in the IRQ. Long scope/data
+ * messages then stream through without allocating a radio-frame buffer. */
+static void civ_radio_byte(uint8_t byte)
+{
+    uint8_t previous=civ_previous,i;
+    /* Until openASC has polled, preserve even wake-up preambles and bus noise
+     * byte-for-byte. The header state is still needed for a quiet poll slot. */
+    if(!civ_used) to_pc(byte);
+    civ_previous=byte;
+    if(byte==0xfe && previous==0xfe) {
+        radio_prefix[0]=radio_prefix[1]=0xfe; radio_count=2; radio_hidden=0;
+        return;
+    }
+    if(byte==0xfd || byte==0xfc) {
+        if(civ_used && radio_count>=4 && !radio_hidden) to_pc(byte);
+        if(byte==0xfd && radio_count>=5 && radio_prefix[2]==RADIO_CIV_CONTROLLER &&
+           radio_prefix[3]==civ_target && radio_count<255) {
+            if(radio_count==5 && radio_prefix[4]==0xfa) {
+                own_reads=0; civ_blocked=1; faults|=8; /* Unsupported read: do not fall back to RX as TX. */
+            } else if((radio_model==RADIO_MODEL_ICOM && radio_count==10 && radio_prefix[4]==3) ||
+                      (radio_model==RADIO_MODEL_ICOM_TX && radio_count==11 && radio_prefix[4]==0x1c && radio_prefix[5]==3)) own_reads=0;
+        }
+        radio_count=radio_hidden=civ_previous=0;
+        return;
+    }
+    if(!radio_count && byte!=0xfe) return; /* No unframed private tails after corruption. */
+    if(radio_count==1 && byte!=0xfe) { radio_count=0; return; }
+    if(radio_count<sizeof radio_prefix) radio_prefix[radio_count]=byte;
+    if(radio_count<255) ++radio_count;
+    if(radio_count==4) {
+        radio_hidden=civ_used && (radio_prefix[2]==RADIO_CIV_CONTROLLER || radio_prefix[3]==RADIO_CIV_CONTROLLER);
+        if(civ_used && !radio_hidden) for(i=0;i<4;++i) to_pc(radio_prefix[i]);
+    } else if(civ_used && radio_count>4 && !radio_hidden) to_pc(byte);
 }
 ISR(USART3_RX_vect)
 {
@@ -205,7 +272,14 @@ ISR(USART3_RX_vect)
     if(error&((1u<<FE3)|(1u<<DOR3)|(1u<<UPE3))) {
         rx_lost=1; faults|=1;
         if(ascii_cat()) { radio_count=2; radio_hidden=1; radio_key=0; }
+        else if(civ_cat()) { radio_count=255; radio_hidden=1; civ_previous=0; }
         return;
+    }
+    if(civ_cat()) {
+        if(radio_idle>100 && radio_count && radio_count<4) {
+            radio_count=255; radio_hidden=1; civ_previous=0; faults|=8;
+        }
+        radio_idle=0; observe(byte); civ_radio_byte(byte); return;
     }
     /* A single buffered header byte must not join an unrelated later frame.
      * An already hidden damaged reply stays hidden through its terminator. */

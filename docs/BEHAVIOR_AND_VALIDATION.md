@@ -241,15 +241,18 @@ The legacy table's used record addresses are validated before use. A corrupt
 table or storage failure blocks further record writes until explicit recovery,
 preventing configuration writes from overwriting unrelated records.
 
-USART interrupts move bytes through fixed rings and classify bounded ASCII CAT
+USART interrupts move bytes through fixed rings and classify bounded ASCII/CI-V CAT
 headers to separate private poll replies from logger replies. Foreground parsers
-handle setup, legacy Kenwood/Icom data, and FTDX101/K3/TS-590 transmit frequency,
+handle setup, legacy Kenwood/Icom data, and FTDX101/K3/TS-590/Icom transmit frequency,
 with overflow/timeout recovery. CAT polling requires a complete command slot
 and a quiet bridge without outstanding conflicting logger reads. There is no
 dynamic allocation. Full UART observation queues reset parsing and cached TX
 state rather than joining unrelated frame fragments. See
 [radio CAT behavior and limitations](RADIO_CAT.md), including auto-info and
-late-response ownership.
+late-response ownership. Icom TX uses the common `1C 03` report and reserves
+controller address E1 to keep private polls/echoes off the PC port. The radio
+address is configurable in hexadecimal. Legacy Yaesu IDs 2–5 have no active
+frequency path and are marked CAT unavailable in Configurator.
 
 The route worker sends at most one command per call and waits for transport
 space. Changed groups release old destinations before activating new ones;

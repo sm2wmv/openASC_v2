@@ -35,17 +35,17 @@ void radio_interface_init(void)
 void radio_process_tasks(void)
 {
     uint8_t count=64,byte,result;
+    uint8_t use_cat=radio_settings.interface_type==RADIO_INTERFACE_CAT_POLL || radio_settings.interface_type==RADIO_INTERFACE_CAT_MON;
     uint16_t freq;
     if(!radio_settings.cat_enabled) return;
     while(count-- && (result=usart_receive(&byte))!=0) {
-        if(result==2) { radio_communicaton_timeout(); break; }
-        if((radio_settings.interface_type==RADIO_INTERFACE_CAT_POLL || radio_settings.interface_type==RADIO_INTERFACE_CAT_MON) &&
-           cat_stream_byte(&decoder,byte,event_queue_time(),&freq)) {
+        if(result==2) { if(use_cat) radio_communicaton_timeout(); break; }
+        if(use_cat && cat_stream_byte(&decoder,byte,event_queue_time(),&freq)) {
             radio_status.current_freq=freq;
             radio_status.current_band=radio_freq_to_band(freq);
         }
     }
-    if(radio_settings.radio_model>=RADIO_MODEL_FTDX101 && radio_settings.radio_model<=RADIO_MODEL_MAX &&
+    if(use_cat && radio_settings.radio_model>=RADIO_MODEL_FTDX101 && radio_settings.radio_model<=RADIO_MODEL_MAX &&
        !cat_stream_tx_frequency(&decoder,&freq)) {
         radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
     }
@@ -70,14 +70,18 @@ unsigned char radio_freq_to_band(unsigned int freq)
 }
 unsigned char radio_poll_status(void)
 {
-    uint8_t request[6]={0xfe,0xfe,0,0xe0,3,0xfd};
+    uint8_t request[7]={0xfe,0xfe,0,RADIO_CIV_CONTROLLER,0x1c,3,0xfd};
     if(radio_get_ptt_status()) return 1;
     if(radio_settings.interface_type==RADIO_INTERFACE_BCD)
         return !internal_comm_add_tx_message(INT_COMM_GET_BAND_BCD_STATUS,0,0);
     if(radio_settings.interface_type!=RADIO_INTERFACE_CAT_POLL || !radio_settings.cat_enabled) return 1;
-    if(radio_settings.radio_model==RADIO_MODEL_ICOM) {
+    if(radio_settings.radio_model==RADIO_MODEL_ICOM || radio_settings.radio_model==RADIO_MODEL_ICOM_TX) {
         request[2]=radio_settings.civ_addr;
-        return !usart3_poll(request,sizeof request);
+        if(radio_settings.radio_model==RADIO_MODEL_ICOM) {
+            request[4]=3; request[5]=0xfd;
+            return !usart3_poll(request,6);
+        }
+        return !usart3_poll(request,7);
     }
     if(radio_settings.radio_model==RADIO_MODEL_KENWOOD) return !usart3_poll((const uint8_t*)"IF;",3);
     if(radio_settings.radio_model==RADIO_MODEL_FTDX101) return !usart3_poll((const uint8_t*)"FT;IF;OI;",9);

@@ -8,6 +8,57 @@ static unsigned feed(cat_stream *s,const uint8_t *p,unsigned n,uint16_t *f)
 { unsigned hits=0; while(n--) hits+=cat_stream_byte(s,*p++,now++,f); return hits; }
 static unsigned reply(cat_stream *s,const char *p,uint16_t *f)
 { return feed(s,(const uint8_t*)p,(unsigned)strlen(p),f); }
+static void icom_tx(void)
+{
+    cat_stream s;
+    uint16_t f=1234;
+    uint8_t frame[]={0xfe,0xfe,0xe1,0x94,0x1c,3,0,0,0,0,0,0xfd}, copy[sizeof frame];
+    const uint64_t hz[]={0,1800999,1900000,14175999,50000000,65535999,65536000,9999999999ULL};
+    unsigned a,k,i;
+    const uint8_t addresses[]={0x94,0x98,0x88};
+    for(a=0;a<sizeof addresses;++a) for(k=0;k<sizeof hz/sizeof hz[0];++k) {
+        uint64_t value=hz[k];
+        frame[3]=addresses[a];
+        for(i=6;i<11;++i) { frame[i]=value%10; value/=10; frame[i]|=(value%10)<<4; value/=10; }
+        cat_stream_init(&s,RADIO_MODEL_ICOM_TX,addresses[a]);
+        assert(!cat_stream_tx_frequency(&s,&f));
+        assert(feed(&s,frame,sizeof frame,&f)==(hz[k]/1000<=UINT16_MAX));
+        assert(cat_stream_tx_frequency(&s,&f)==(hz[k]/1000<=UINT16_MAX));
+        if(hz[k]/1000<=UINT16_MAX) assert(f==hz[k]/1000);
+    }
+    memcpy(frame,(uint8_t[]){0xfe,0xfe,0xe0,0x94,0x1c,3,0x99,0x59,0x17,0x14,0,0xfd},sizeof frame);
+    cat_stream_init(&s,RADIO_MODEL_ICOM_TX,0x94);
+    assert(feed(&s,frame,sizeof frame,&f)==1 && f==14175); /* Logger reply. */
+    frame[2]=0; assert(feed(&s,frame,sizeof frame,&f)==1); /* TX antenna broadcast. */
+    assert(!feed(&s,(uint8_t[]){0xfe,0xfe,0,0x94,0,0,0,7,0,0,0xfd},11,&f));
+    assert(!feed(&s,(uint8_t[]){0xfe,0xfe,0xe0,0x94,3,0,0,7,0,0,0xfd},11,&f));
+    assert(cat_stream_tx_frequency(&s,&f) && f==14175); /* RX updates never overwrite split TX. */
+    feed(&s,(uint8_t[]){0xfe,0xfe,0xe0,0x94,0x27,0},6,&f);
+    for(i=0;i<200;++i) cat_stream_byte(&s,0,now++,&f);
+    assert(!cat_stream_byte(&s,0xfd,now++,&f));
+    assert(cat_stream_tx_frequency(&s,&f) && f==14175); /* Long scope data is not a malformed TX report. */
+    for(i=6;i<11;++i) for(k=10;k<16;++k) {
+        memcpy(copy,frame,sizeof copy); copy[i]=(uint8_t)k;
+        assert(!feed(&s,copy,sizeof copy,&f) && !cat_stream_tx_frequency(&s,&f));
+        copy[i]=(uint8_t)(k<<4); assert(!feed(&s,copy,sizeof copy,&f));
+    }
+    assert(feed(&s,frame,sizeof frame,&f)==1);
+    memcpy(copy,frame,sizeof copy); copy[3]=0x98; assert(!feed(&s,copy,sizeof copy,&f));
+    copy[3]=RADIO_CIV_CONTROLLER; copy[2]=0x94; assert(!feed(&s,copy,sizeof copy,&f)); /* Echo is not radio status. */
+    for(i=1;i<sizeof frame-1;++i) {
+        cat_stream_init(&s,RADIO_MODEL_ICOM_TX,0x94);
+        feed(&s,frame,i,&f); now+=101;
+        assert(!feed(&s,frame+i,sizeof frame-i,&f) && !cat_stream_tx_frequency(&s,&f));
+        feed(&s,frame,i,&f); cat_stream_byte(&s,0xfc,now++,&f);
+        assert(feed(&s,frame,sizeof frame,&f)==1 && f==14175);
+    }
+    feed(&s,(uint8_t[]){0xfe,0xfe,0xfe},3,&f);
+    assert(feed(&s,frame,sizeof frame,&f)==1);
+    assert(!feed(&s,(uint8_t[]){0xfe,0xfe,0xe1,0x94,0xfa,0xfd},6,&f));
+    assert(!cat_stream_tx_frequency(&s,&f));
+    cat_stream_init(&s,RADIO_MODEL_ICOM_TX,0x94);
+    assert(!reply(&s,"FT1;FA00014175000;",&f)); /* Model 9 must use binary, not the ASCII range. */
+}
 static void tx_profiles(void)
 {
     cat_stream s;
@@ -96,6 +147,7 @@ int main(void)
     cat_stream_init(&s,1,0x94);
     assert(feed(&s,frame,11,&f)==1 && f==14175);
     tx_profiles();
+    icom_tx();
     for(i=5;i<10;++i) for(k=10;k<16;++k) {
         memcpy(copy,frame,11); copy[i]=(uint8_t)k;
         assert(!feed(&s,copy,11,&f)); copy[i]=(uint8_t)(k<<4);
