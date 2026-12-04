@@ -54,6 +54,13 @@ struct_ptt *sequencer_get_ptt_ptr(void) { return &configuration; }
 unsigned char sequencer_get_ptt_active(void)
 { return engine.phase == PTT_TRANSMITTING ? engine.held & (uint8_t)~engine.suppressed : 0; }
 unsigned char sequencer_ptt_active(void) { return sequencer_get_ptt_active(); }
+unsigned char sequencer_inputs_held(void)
+{
+    uint8_t enabled=0;
+    if(configuration.ptt_input&(1u<<PTT_INPUT_FOOTSWITCH)) enabled|=(1u<<PTT_ACTIVE_FOOTSWITCH)|(1u<<PTT_ACTIVE_REMOTE);
+    if(configuration.ptt_input&(1u<<PTT_INPUT_COMPUTER_RTS)) enabled|=1u<<PTT_ACTIVE_COMPUTER_RTS;
+    return engine.held&enabled;
+}
 void sequencer_footsw_pressed(void) { input(PTT_ACTIVE_FOOTSWITCH,1); }
 void sequencer_footsw_released(void) { input(PTT_ACTIVE_FOOTSWITCH,0); }
 void sequencer_remote_ptt(unsigned char pressed) { input(PTT_ACTIVE_REMOTE,pressed!=0); }

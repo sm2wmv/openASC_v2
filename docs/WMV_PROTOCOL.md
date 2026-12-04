@@ -65,8 +65,16 @@ failed enqueue would let application and physical output states diverge.
 Exhausted critical retries, SYNC loss that discards relay work, and a physical TX
 abort that discards relay work also latch delivery uncertainty. Harvesting fault
 flags or clearing the menu errors cannot clear that latch. The internal UART has
-the same rule. Reinitializing the panel does not prove that retained external
-outputs have been cleared; warm-restart reconciliation remains outstanding.
+the same rule. Startup recovery explicitly queues an owner-specific `0x21` clear
+for each discovered/used receiver and waits for critical ACKs and settling before
+new routes. It requires the updated driver's owner-specific combination cleanup;
+clearing fault flags or merely receiving a PING is not evidence of cleared outputs.
+
+Recovery adds one clear/ACK exchange per receiver per panel boot, with the existing
+bounded retries. Existing PINGs provide discovery; duplicate PINGs add no cleanup
+traffic and normal PTT requires no new bus exchange. A late new driver waits until
+the panel is no longer transmitting. The motherboard receives the same `0x21`
+through the existing internal serial format. No new command numbers are required.
 
 The driver enables deferred critical ACKs. The foreground peeks at the head,
 checks PTT interlocks, and consumes that same message only when a reply slot is

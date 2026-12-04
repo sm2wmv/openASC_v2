@@ -73,7 +73,7 @@ int main(void)
     computer_interface_send_data(); assert(!resets);
     frame(4,0); computer_interface_parse_data(); assert(!out_count);
     idle=1; computer_interface_send_data(); assert(resets==1);
-    computer_interface_parse_data(); reply(4);
+    computer_interface_parse_data(); computer_interface_send_data(); assert(!out_count && resets==1);
     computer_interface_deactivate_setup(); frame(4,0); computer_interface_parse_data(); assert(!out_count);
     puts("Setup integration: deferred ACK/write, backpressure, FIFO commands, overflow reset, unsupported bootloader rejection and reset after physical ACK completion passed");
     return 0;

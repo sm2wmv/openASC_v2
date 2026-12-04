@@ -35,13 +35,13 @@ void front_runtime_advance(uint16_t elapsed)
     if(!elapsed) return;
     event_queue_advance(elapsed);
     runtime.counter_ms+=elapsed;
+    phase=runtime.counter_poll_ext_devices;
+    if(periods(&phase,elapsed,INTERVAL_POLL_EXT_DEVICES)) main_flags|=1u<<FLAG_POLL_EXT_DEVICES;
+    runtime.counter_poll_ext_devices=(uint8_t)phase;
     if(computer_interface_is_active()) return;
     phase=runtime.counter_poll_buttons;
     if(periods(&phase,elapsed,INTERVAL_POLL_BUTTONS)) main_flags|=1u<<FLAG_POLL_BUTTONS;
     runtime.counter_poll_buttons=(uint8_t)phase;
-    phase=runtime.counter_poll_ext_devices;
-    if(periods(&phase,elapsed,INTERVAL_POLL_EXT_DEVICES)) main_flags|=1u<<FLAG_POLL_EXT_DEVICES;
-    runtime.counter_poll_ext_devices=(uint8_t)phase;
     runtime.counter_last_pulse_event=saturated_add(runtime.counter_last_pulse_event,elapsed);
     runtime.counter_ping_interval=saturated_add(runtime.counter_ping_interval,elapsed);
     runtime.counter_powermeter_update_bargraph=saturated_add(runtime.counter_powermeter_update_bargraph,elapsed);

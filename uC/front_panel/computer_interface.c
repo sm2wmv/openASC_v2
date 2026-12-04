@@ -35,8 +35,8 @@ void computer_interface_deactivate_setup(void) { active=0; }
 unsigned char computer_interface_is_active(void) { return active; }
 void computer_interface_send_data(void)
 {
-    if(reset_pending && usart1_tx_idle()) {
-        reset_pending=0;
+    if(reset_pending==1 && usart1_tx_idle()) {
+        reset_pending=2; /* Controlled restart may wait for PTT release. */
         forceHardReset();
     }
 }

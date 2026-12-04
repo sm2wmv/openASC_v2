@@ -78,6 +78,7 @@ unsigned char radio_interface_get_baudrate(void) { return 0; }
 unsigned char radio_interface_get_stopbits(void) { return 1; }
 uint32_t event_queue_time(void) { return now; }
 uint8_t output_routes_busy(void) { return route_busy; }
+void output_routes_discovered(uint8_t address) { assert(address && address<255); }
 unsigned char internal_comm_check_critical_cmd_state(void) { return wire_busy; }
 uint8_t bus_check_critical_cmd_state(void) { return 0; }
 unsigned char eeprom_is_healthy(void) { return healthy; }
@@ -192,6 +193,16 @@ int main(void)
     config.footswitch.active=0; setup=0; radio_model=RADIO_MODEL_FT2000;
     application_load_settings(); assert(!setup); /* Retain every existing model identifier. */
     radio_model=RADIO_MODEL_FT2000+1u; application_load_settings(); assert(setup);
+    config.ptt_input=(1u<<PTT_INPUT_FOOTSWITCH)|(1u<<PTT_INPUT_COMPUTER_RTS);
+    sequencer_load_eeprom(); status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;
+    sequencer_footsw_pressed(); sequencer_computer_rts_activated(); sequencer_remote_ptt(1);
+    assert(sequencer_inputs_held()==13);
+    sequencer_footsw_released(); sequencer_computer_rts_deactivated(); assert(sequencer_inputs_held()==8);
+    message=(BUS_MESSAGE){2,1,0,0,BUS_CMD_SET_PTT_STATUS,2,{0,0}};
+    event_bus_parse_message(message); assert(!sequencer_inputs_held()); /* Remote release survives restart's input guard. */
+    message.data[1]=1; event_bus_parse_message(message); assert(!sequencer_inputs_held());
+    config.ptt_input=0; sequencer_load_eeprom();
+    sequencer_footsw_pressed(); sequencer_computer_rts_activated(); assert(!sequencer_inputs_held());
     puts("Application/PTT integration: antenna and band guards, legacy amplifier status, ACK settling, reflected-power lock, held-input suppression and peer conflicts passed");
     return 0;
 }

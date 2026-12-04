@@ -29,6 +29,7 @@ void display_handler_repaint(void) { }
 void main_update_critical_list(void) {}
 void error_handler_set(unsigned char e,unsigned char on,unsigned int value) { (void)e;(void)on;(void)value; }
 unsigned char radio_get_ptt_status(void) { return transmitting; }
+unsigned char sequencer_inputs_held(void) { return 0; }
 unsigned char bus_allowed_to_send(void) { return 1; }
 unsigned char bus_tx_available(void) { return 1; }
 unsigned char internal_comm_is_tx_queue_full(void) { return 0; }

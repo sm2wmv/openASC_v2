@@ -47,6 +47,7 @@ void display_handler_new_view_powermeter(void) {}
 void display_handler_new_view(unsigned int view) { (void)view; }
 void error_handler_set(unsigned char type,unsigned char active,unsigned int data) { (void)type;(void)active;(void)data; ++errors; }
 unsigned char radio_get_ptt_status(void) { return transmitting; }
+unsigned char sequencer_inputs_held(void) { return 0; }
 unsigned char radio_interface_get_interface(void) { return radio_interface; }
 unsigned char radio_get_band_portion(void) { return radio_portion; }
 unsigned char radio_get_current_band(void) { return radio_band; }

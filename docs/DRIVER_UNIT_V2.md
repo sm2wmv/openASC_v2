@@ -63,13 +63,20 @@ Old driver firmware retains the ownership and PTT-edge bugs described above even
 when connected to a new panel. Updating the driver is necessary to fix those bugs;
 communication compatibility alone does not correct old receiver behavior.
 
-Warm-restart reconciliation is still outstanding. Resetting the panel alone loses
-its route history while a separately powered motherboard/driver may retain outputs.
-Automatic cleanup must account for the old driver's owner-isolation bug in mode-off
-and the lack of an implemented status query; an indiscriminate mode reset can disturb
-another radio. Cold-start affected output boards for qualification and after uncertain
-relay delivery. Do not treat clearing an error or restarting only the panel as proof
-that retained external outputs have been cleared.
+The front panel now performs startup recovery using one acknowledged `0x21` clear
+per discovered/used output receiver, before applying new routes. This driver clears
+only that sender's outputs, saved TX/RX combinations and mode flags. It retains
+other radios' state, including while another radio transmits. The legacy command's
+packet format is unchanged, and the broken legacy global mode-off cleanup is not
+used for recovery. Old drivers need updating for complete TX/RX recovery.
+
+On 2026-12-04 the user confirmed that these PTT inputs are driven by the front
+panel's TX ACTIVE signal. Controlled restarts now wait for PTT release and full
+sequencer tails; unexpected resets during TX remain deliberately outside this
+change. A crashing panel can drop TX ACTIVE before its RF path has finished
+releasing. No off-delay, per-transmission bus handshake or missing-PING cleanup
+was added. Validate startup and controlled restart on hardware before relying on
+them; software ACKs do not measure relay contacts or RF.
 
 Build with `python tools/build.py driver_unit_v2` (or `all`). Output stays in the
 ignored build directory. No distribution package or flashing step is performed.

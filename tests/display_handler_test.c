@@ -20,6 +20,8 @@ unsigned int powermeter_get_fwd_power(void) { return 65535; }
 unsigned int powermeter_get_ref_power(void) { return 65535; }
 unsigned int powermeter_get_vswr(void) { return 65535; }
 unsigned char radio_get_ptt_status(void) { return meter; }
+unsigned char restart_requested(void) { return 0; }
+unsigned char sequencer_inputs_held(void) { return 0; }
 unsigned char sub_menu_get_type(unsigned char index) { assert(index<4); return submenu; }
 unsigned char sub_menu_get_current_pos(unsigned char index) { assert(index<4); return 0; }
 unsigned char *sub_menu_get_text(unsigned char index,unsigned char pos) { assert(index<4 && pos==0); return (unsigned char *)"WWWWWWWWWW"; }

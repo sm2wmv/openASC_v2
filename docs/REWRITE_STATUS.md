@@ -27,6 +27,7 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Quadrature encoder | Interrupt capture with a 32-event, four-byte direction FIFO; original half-step direction/response retained; bounce, reversals, startup and overflow tested |
 | Rotator commands and AUX releases | Bounded stop retry queue retains physical destinations; AUX releases survive selection changes; failed starts remain visible and are not replayed; shutdown waits for pending stops |
 | Shutdown | Dedicated state machine waits for PTT release, relay cleanup and bus completion; offline deadline and configuration-mode tests pass |
+| Startup recovery and controlled restart | Owner-specific clears once per discovered/used receiver; held-PTT, ACK failures, settling, other-radio ownership and UART-drain tests pass; no per-PTT bus traffic |
 | Physical bus, LCD, relay, PS/2, Ethernet validation | Not performed; hardware required |
 
 ## Measured build sizes
@@ -35,11 +36,13 @@ WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
 | Image | Original flash | Current flash | Original static RAM | Current static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 70,512 | 5,814 | 5,204 |
+| Front panel | 73,416 | 71,650 | 5,814 | 5,296 |
 | Motherboard | 7,496 | 6,468 | 1,926 | 1,865 |
 | Driver unit v2 | Not measured | 9,610 | Not measured | 911 |
 
-Front-panel static RAM is reduced by 610 bytes and flash by 2,904 bytes. The
+Front-panel static RAM is reduced by 518 bytes and flash by 1,766 bytes. Startup
+recovery/restart adds 92 bytes of static RAM over the preceding development image,
+including two address bitmaps and the restart display text. The
 linked image no longer contains malloc/free; fixed UART rings replace the old
 radio/configurator allocation. RAM values exclude the stack, so the current RAM
 total is not a guarantee of stack headroom. All three AVR builds treat warnings
@@ -60,9 +63,10 @@ motherboard TX/RX combination commands remain unsupported as in the original;
 the front panel now rejects those routes and inhibits PTT instead of treating
 ignored local commands as successful switching. External drivers provide that function.
 
-Hardware qualification and warm-restart output reconciliation remain pending.
-Resetting only the panel does not clear outputs retained by other boards; cold-start
-the affected output boards for qualification. See DRIVER_UNIT_V2.md for this limit.
+Startup output reconciliation and controlled restart are implemented and covered
+by host integration tests. Complete TX/RX cleanup requires the rewritten driver.
+Hardware qualification and unexpected resets during TX remain pending by agreement:
+driver PTT inputs depend on the resetting panel's TX ACTIVE signal. See DRIVER_UNIT_V2.md.
 Passing software tests
 and compiling images do not establish that all legacy bugs are fixed. Radio-sense
 callbacks and amplifier segment-selection-only actions remain legacy no-ops;

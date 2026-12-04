@@ -11,8 +11,9 @@ struct_status status;
 struct_runtime_settings runtime_settings;
 uint8_t PORTJ, PORTG, PORTE;
 static uint8_t meter_address;
-static unsigned redraws, views, ptt_updates;
+static unsigned redraws, views, ptt_updates,critical_updates;
 void main_update_ptt_status(void) { ++ptt_updates; }
+void main_update_critical_list(void) { ++critical_updates; }
 unsigned char main_get_powermeter_address(unsigned char band) { return band<9 ? meter_address : 0; }
 void display_handler_repaint(void) { ++redraws; }
 void display_handler_new_view_powermeter(void) { ++views; }
@@ -47,7 +48,7 @@ int main(void)
     radio_tx_active(); radio_amp_ptt_active();
     radio_ptt_deactive(); assert(!powermeter_is_active());
     radio_tx_deactive(); radio_amp_ptt_deactive(); assert(!radio_get_ptt_status());
-    assert(redraws && ptt_updates);
+    assert(redraws && ptt_updates && critical_updates==1);
     assert(radio_freq_to_band(1800)==1 && radio_freq_to_band(2000)==1 && !radio_freq_to_band(2001));
     puts("Radio interface: PTT/meter source changes, power view release, GPIO and frequency bounds passed");
     return 0;

@@ -12,4 +12,8 @@ void output_route_clear(uint8_t group);
 void output_routes_poll(void);
 uint8_t output_routes_busy(void);
 uint8_t output_route_uses(uint8_t group,uint8_t address);
+/* Boot-only reset of the route worker. Recover each output receiver once before
+ * normal routing; discovery uses existing PINGs, not additional polling. */
+void output_routes_startup(uint32_t discover_until);
+void output_routes_discovered(uint8_t address);
 #endif

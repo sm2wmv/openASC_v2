@@ -21,9 +21,12 @@ static ptt_engine ptt;
 static struct_ptt timing;
 static uint32_t now,last_mb_clear,last_driver_clear,first_mb_set,first_driver_set;
 static uint8_t service_mb=1,service_driver=1,watch;
+static unsigned startup_local_clears,startup_bus_clears;
+static uint32_t startup_driver_clear;
 uint32_t event_queue_time(void) { return now; }
 uint8_t main_get_ptt_interlock_input(void) { return 1; }
 unsigned char radio_get_ptt_status(void) { return ptt.outputs; }
+unsigned char sequencer_inputs_held(void) { return ptt.held; }
 void main_update_critical_list(void) { status.curr_critical_cmd_state=1; }
 void error_handler_set(unsigned char type,unsigned char active,unsigned int data)
 { (void)type;(void)active;(void)data; assert(0); }
@@ -34,12 +37,20 @@ unsigned char bus_check_critical_cmd_state(void) { return wmv_critical_pending(&
 unsigned char internal_comm_is_tx_queue_full(void) { return local.tx_count==local.tx_capacity; }
 unsigned char internal_comm_check_critical_cmd_state(void) { return sl_critical_pending(&local); }
 unsigned char internal_comm_add_tx_message(unsigned char c,unsigned char n,char *data)
-{ return sl_send(&local,c,n,data); }
+{
+    uint8_t accepted=sl_send(&local,c,n,data);
+    if(accepted && c==0x21) ++startup_local_clears;
+    return accepted;
+}
 bus_result bus_add_tx_message(uint8_t from,uint8_t to,uint8_t flags,uint8_t c,uint8_t n,const uint8_t *data)
 {
     wmv_message m={0}; m.from_addr=from; m.to_addr=to; m.flags=flags; m.cmd=c; m.length=n;
     if(n) memcpy(m.data,data,n);
-    return wmv_send(&network,&m);
+    {
+        wmv_result result=wmv_send(&network,&m);
+        if(result==WMV_OK && c==0x21) ++startup_bus_clears;
+        return result;
+    }
 }
 static uint8_t busy(void)
 { return output_routes_busy() || wmv_critical_pending(&network) || sl_critical_pending(&local); }
@@ -76,6 +87,7 @@ static void step(void)
                 uint32_t old=driver_status.driver_output_state;
                 if(!driver_message_ready(&wm) || !wmv_consume(&driver,&wm)) break;
                 bus_parse_message(&wm);
+                if(wm.cmd==0x21) startup_driver_clear=now;
                 if(old && !driver_status.driver_output_state) last_driver_clear=now;
                 if(watch && !old && driver_status.driver_output_state && !first_driver_set) first_driver_set=now;
             }
@@ -88,7 +100,60 @@ static void step(void)
 static void run(uint16_t duration) { while(duration--) step(); }
 static void drain(void)
 { unsigned limit=5000; while(busy() && --limit) step(); assert(limit); run(250); }
-int main(void)
+static void driver_command(uint8_t owner,uint8_t command,uint8_t length,const uint8_t *data)
+{
+    BUS_MESSAGE m={0}; m.from_addr=owner; m.cmd=command; m.length=length;
+    if(length) memcpy(m.data,data,length);
+    assert(driver_message_ready(&m)); bus_parse_message(&m);
+}
+static void startup(const char *mode)
+{
+    unsigned i,before;
+    now=UINT32_MAX-50u;
+    assert(mb_command(&motherboard,0x16,1,(uint8_t[]){3})==MB_APPLIED);
+    driver_command(1,0x25,2,(uint8_t[]){1,0}); driver_command(3,0x25,2,(uint8_t[]){3,1});
+    driver_command(1,0x12,1,(uint8_t[]){20}); driver_command(1,0x14,1,(uint8_t[]){19}); driver_command(1,0x10,0,0);
+    driver_command(3,0x12,1,(uint8_t[]){10}); driver_command(3,0x14,1,(uint8_t[]){11}); driver_command(3,0x10,0,0);
+    driver_poll_ptt(1u<<4); /* Another radio is transmitting throughout recovery. */
+    output_routes_startup(now+100u);
+    if(strcmp(mode,"startup-no-ping")) for(i=0;i<100;++i) output_routes_discovered(2);
+    output_routes_discovered(1); output_routes_discovered(255); /* Never clear self/broadcast-invalid addresses. */
+    assert(output_route_set(ROUTE_ANT,(uint8_t[]){12,255,0},3));
+    assert(output_route_set(ROUTE_BAND,(uint8_t[]){18,255,2},3));
+    ptt_engine_input(&ptt,PTT_ACTIVE_FOOTSWITCH,1); run(250);
+    assert(!startup_local_clears && !startup_bus_clears && motherboard.outputs==4 && !ptt.outputs);
+    assert(driver_status.driver_output_state==((UINT32_C(1)<<18)|(1u<<9)));
+    if(!strcmp(mode,"startup-wmv-failure")) service_driver=0;
+    if(!strcmp(mode,"startup-uart-failure")) service_mb=0;
+    watch=1; first_mb_set=0;
+    ptt_engine_input(&ptt,PTT_ACTIVE_FOOTSWITCH,0);
+    if(!service_driver || !service_mb) {
+        run(1500);
+        assert(busy() && !ptt.outputs && (network.critical_failed || local.critical_failed));
+        assert(!(motherboard.outputs&(1u<<11)) && !(driver_status.driver_output_state&(UINT32_C(1)<<17)));
+        network.faults=local.faults=0; run(500); assert(busy() && !ptt.outputs);
+    } else {
+        drain();
+        assert(startup_local_clears==1 && startup_bus_clears==1);
+        assert(motherboard.outputs==(1u<<11));
+        assert(driver_status.driver_output_state==((UINT32_C(1)<<17)|(1u<<9)));
+        assert(driver_status.txrx_mode_enabled[0]==0 && driver_status.txrx_mode_enabled[1]==3);
+        assert(driver_status.driver_output_owner_tx_comb[19]==0 && driver_status.driver_output_owner_rx_comb[18]==0);
+        assert(driver_status.driver_output_owner_tx_comb[9]==3 && driver_status.driver_output_owner_rx_comb[10]==3);
+        assert(first_mb_set-startup_driver_clear>=CRITICAL_CMD_CHANGE_TAIL_TIME);
+        assert(first_mb_set-last_mb_clear>=CRITICAL_CMD_CHANGE_TAIL_TIME);
+        before=network.stats.tx_frames;
+        for(i=0;i<100;++i) { output_routes_discovered(2); run(10); }
+        assert(startup_bus_clears==1 && network.stats.tx_frames==before); /* Repeated PINGs add no traffic. */
+        ptt_engine_input(&ptt,PTT_ACTIVE_FOOTSWITCH,1); step(); assert(ptt.outputs==15);
+        output_routes_discovered(4); run(100);
+        assert(ptt.outputs==15 && startup_bus_clears==1 && !busy()); /* Late peer does not interrupt TX. */
+        ptt_engine_input(&ptt,PTT_ACTIVE_FOOTSWITCH,0); step(); run(10);
+        assert(!ptt.outputs && busy() && startup_bus_clears==2);
+    }
+    puts("Startup recovery: retained motherboard/driver outputs, owner isolation during another radio's TX, held PTT, ACK failures, settling, clock wrap and bounded traffic passed");
+}
+int main(int argc,char **argv)
 {
     uint8_t wire[WMV_FRAME_MAX],n;
     wmv_message sync={9,0,0,0,WMV_SYNC,1,{25}};
@@ -98,6 +163,7 @@ int main(void)
     n=wmv_encode(&sync,wire); bus_feed(&network,wire,n); bus_feed(&driver,wire,n);
     mb_init(&motherboard); driver_control_init(); bus_ping_init();
     timing.ptt_input=1; timing.footswitch.active=7;
+    if(argc>1) { startup(argv[1]); return 0; }
     assert(output_route_set(ROUTE_ANT,(uint8_t[]){1,255,0},3)); drain(); assert(motherboard.outputs==1);
     watch=1; service_mb=0;
     assert(output_route_set(ROUTE_ANT,(uint8_t[]){9,255,2},3));
