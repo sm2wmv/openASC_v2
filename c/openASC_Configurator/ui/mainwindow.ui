@@ -1042,7 +1042,7 @@
            <item>
             <widget class="QLabel" name="labelPowerMeterAddress_2">
              <property name="text">
-              <string>Update rate:</string>
+              <string>Display timing (all bands):</string>
              </property>
              <property name="alignment">
               <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter</set>
@@ -1061,8 +1061,49 @@
            </item>
            <item>
             <layout class="QGridLayout" name="gridLayout_14">
+             <item row="2" column="0">
+              <widget class="QLabel" name="labelPowerMeterTextHold">
+               <property name="text"><string>Text peak hold:</string></property>
+               <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+              </widget>
+             </item>
+             <item row="2" column="1">
+              <widget class="QSpinBox" name="spinBoxPowerMeterTextHold">
+               <property name="maximum"><number>25500</number></property>
+               <property name="singleStep"><number>100</number></property>
+               <property name="value"><number>1000</number></property>
+               <property name="specialValueText"><string>Off</string></property>
+               <property name="toolTip"><string>Hold the maximum forward and reflected power for this long after the last equal or higher sample. Steps of 100 ms; 0 shows live power. Requires front-panel firmware with peak-hold support.</string></property>
+              </widget>
+             </item>
+             <item row="2" column="2">
+              <widget class="QLabel" name="labelPowerMeterTextHoldMs">
+               <property name="text"><string>(ms)</string></property>
+              </widget>
+             </item>
+             <item row="3" column="0">
+              <widget class="QLabel" name="labelPowerMeterMarkerHold">
+               <property name="text"><string>Bar peak hold:</string></property>
+               <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+              </widget>
+             </item>
+             <item row="3" column="1">
+              <widget class="QSpinBox" name="spinBoxPowerMeterMarkerHold">
+               <property name="maximum"><number>25500</number></property>
+               <property name="singleStep"><number>100</number></property>
+               <property name="value"><number>1000</number></property>
+               <property name="specialValueText"><string>Off</string></property>
+               <property name="toolTip"><string>Hold a full-height bar at the peak while the filled graph follows live power. Steps of 100 ms; 0 hides the peak bar. Independent of the text hold time.</string></property>
+              </widget>
+             </item>
+             <item row="3" column="2">
+              <widget class="QLabel" name="labelPowerMeterMarkerHoldMs">
+               <property name="text"><string>(ms)</string></property>
+              </widget>
+             </item>
              <item row="0" column="1">
               <widget class="QSpinBox" name="spinBoxPowerMeterUpdateRateText">
+               <property name="toolTip"><string>Text refresh interval; lower values refresh faster. 0 disables the automatic power-meter view.</string></property>
                <property name="minimum">
                 <number>0</number>
                </property>
@@ -1073,7 +1114,7 @@
                 <number>100</number>
                </property>
                <property name="value">
-                <number>500</number>
+                <number>100</number>
                </property>
               </widget>
              </item>
@@ -1086,6 +1127,7 @@
              </item>
              <item row="1" column="1">
               <widget class="QSpinBox" name="spinBoxPowerMeterUpdateRateBargraph">
+               <property name="toolTip"><string>Live graph and peak-bar refresh interval. 50 ms gives a fast graph when measurements arrive that often. 0 disables periodic bar updates.</string></property>
                <property name="minimum">
                 <number>0</number>
                </property>
@@ -1093,10 +1135,10 @@
                 <number>5000</number>
                </property>
                <property name="singleStep">
-                <number>100</number>
+                <number>10</number>
                </property>
                <property name="value">
-                <number>200</number>
+                <number>50</number>
                </property>
               </widget>
              </item>
@@ -4524,6 +4566,8 @@ a function to it</string>
   <tabstop>spinBoxPowerMeterRefPower</tabstop>
   <tabstop>spinBoxPowerMeterUpdateRateText</tabstop>
   <tabstop>spinBoxPowerMeterUpdateRateBargraph</tabstop>
+  <tabstop>spinBoxPowerMeterTextHold</tabstop>
+  <tabstop>spinBoxPowerMeterMarkerHold</tabstop>
   <tabstop>comboBoxDevicePort</tabstop>
   <tabstop>pushButtonRefreshPorts</tabstop>
   <tabstop>spinBoxNetworkAddress</tabstop>

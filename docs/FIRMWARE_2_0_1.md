@@ -3,8 +3,10 @@
 These source changes improve routing, sequencing, encoder, rotator, power-meter
 and peer handling in the front panel, PS/2 recovery in the motherboard, and output
 control in driver unit v2. The original bus packet formats, internal serial
-commands and EEPROM layout are unchanged. The existing Qt Configurator readback
-and Controller packages remain compatible. The front-panel version is 2.0.1;
+commands and existing EEPROM records are unchanged. Peak holds use a separate
+eight-byte extension and version 2 setup readback; use the updated Configurator
+for those settings and readback. The Controller remains compatible.
+The front-panel version is 2.0.1;
 the motherboard and driver images are identified by source commit and SHA-256.
 Compiler checks have been run, but no new distribution package has been created.
 
@@ -17,17 +19,24 @@ Compiler checks have been run, but no new distribution package has been created.
   transitions. Up to
   32 completed steps are buffered; further steps are dropped until space is free.
   The direction buffer uses four bytes. Including the subsequent routing and
-  startup recovery, display and band-permission fixes, static RAM is 152 bytes
-  above the previous 2.0.0 build.
+  startup recovery, display, band-permission and peak-hold changes, static RAM
+  is 180 bytes above the previous 2.0.0 build.
 - Releasing PTT exits the transient power-meter view even if its source was
   changed during transmission. Band/source changes clear old meter samples and
   scale, so readings from the previous source are not used on the new selection.
   Open menus retain display ownership.
 - Power-meter text and bars now honor their separate update rates and write only
-  changed LCD ranges. The regression's representative updates write 46 text bytes
+  changed LCD ranges. The regression's representative updates write 62 text bytes
   or 29 bar bytes rather than a full 1,024-byte frame; unchanged values write none.
   This adds 29 bytes of static RAM, with no second framebuffer. Large reflected
   power/VSWR values fit without overlap, and shrinking/blank values clear correctly.
+- Live power graphs now have a separate full-height peak bar. Forward/reflected
+  watt text hold their peaks independently of the bars and live protection values. Text
+  and peak-bar holds default to one second; the Configurator sets each in 100 ms
+  steps, including off, and preserves them through box readback and INI files.
+  New configurations use 50 ms bar and 100 ms text refresh intervals. Existing
+  INI refresh rates are retained. Peak capture, display caching and hold settings
+  add 28 bytes of static RAM; no additional WMV packets are sent.
 - A failed physical LCD no longer freezes the remote display. Recovery stays
   limited to one attempt per second and restores a full physical frame. Cleared
   errors and released restart/PTT prompts now refresh; repeated identical
@@ -170,7 +179,7 @@ cleanup and fixes inside the driver require updating that board separately. See
 
 | Image | MCU | Flash bytes | Static RAM bytes |
 | --- | --- | ---: | ---: |
-| Front panel | ATmega2560 | 72,862 | 5,328 |
+| Front panel | ATmega2560 | 74,400 | 5,356 |
 | Motherboard | ATmega128 | 6,468 | 1,865 |
 | Driver unit v2 | ATmega128 | 9,610 | 911 |
 

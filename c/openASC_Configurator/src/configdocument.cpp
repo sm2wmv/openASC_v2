@@ -31,6 +31,12 @@ bool ConfigDocument::load(QSettings &s,QString &error) {
     // silently wrap large/negative values. Array sizes never control C arrays.
     const QRegularExpression byteKeys("(radio(Type|Mode|Baudrate|Stopbits|CIVAddress|PollInterval|SenseInput)|.*(PreDelay|PostDelay)|.*Address.*|.*Addr.*|.*SubAddr.*|.*Count|.*Index|.*Func|buttonFunctionArray|nrOfDevices|PTTInterlockInput|StatusFieldIndex)$");
     for(const auto &key:s.allKeys()) {
+        if(key=="Settings/PowerMeterTextHoldMs" || key=="Settings/PowerMeterMarkerHoldMs") {
+            bool ok; const qlonglong n=s.value(key).toLongLong(&ok);
+            if(!ok || n<0 || n>25500 || n%100) {
+                error="Peak hold must be 0–25500 ms in steps of 100 ms: "+key; return false;
+            }
+        }
         if(key.endsWith("/size")) {
             bool ok; const int n=s.value(key).toInt(&ok);
             const int limit=key.endsWith("SubMenu/size") ? 4 : key.endsWith("AntennaOutputStr/size") ? 15 : key.endsWith("ButtonFunction/size") ? 21 : 256;
@@ -96,12 +102,20 @@ bool ConfigDocument::validate(QString &error) {
     if(settingsClass.getEthernetPort()>65535 || settingsClass.getPTTInterlockInput()>7 || settingsClass.getStatusFieldIndex()<0 || settingsClass.getStatusFieldIndex()>7) return fail("Invalid device settings.");
     for(int i=0;i<9;++i) if(!std::isfinite(settingsClass.getPowerMeterVSWRAlarm(i)) || settingsClass.getPowerMeterVSWRAlarm(i)<0 || settingsClass.getPowerMeterVSWRAlarm(i)>655.35 || settingsClass.getPowerMeterRefPower(i)>65535) return fail("Invalid power meter alarm limit.");
     if(settingsClass.getPowerMeterUpdateRateText()>65535 || settingsClass.getPowerMeterUpdateRateBargraph()>65535) return fail("Invalid power meter update interval.");
+    for(unsigned int hold:{settingsClass.getPowerMeterTextHold(),settingsClass.getPowerMeterMarkerHold()})
+        if(hold>25500 || hold%100) return fail("Peak hold must be 0–25500 ms in steps of 100 ms (0 disables hold).");
     if(radioInterface.getRadioType()>5 || radioInterface.getRadioMode()>3 || radioInterface.getBaudrate()>8 || radioInterface.getStopbits()>2 || radioInterface.getSenseInput()>2) return fail("Invalid radio interface settings.");
     error.clear(); return true;
 }
 void ConfigDocument::send(CommClass &port) {
     QString error; if(!validate(error)) { port.abort(error); return; }
     port.addTXMessage(CTRL_CREATE_EEPROM_TABLE,0,nullptr);
+    // Send the new setting before any station records, so older firmware can
+    // reject it without a partly updated station configuration.
+    const unsigned char holds[]={CTRL_SET_POWERMETER_HOLDS,
+        static_cast<unsigned char>(settingsClass.getPowerMeterTextHold()/CONFIG_METER_HOLD_STEP_MS),
+        static_cast<unsigned char>(settingsClass.getPowerMeterMarkerHold()/CONFIG_METER_HOLD_STEP_MS)};
+    port.addTXMessage(CTRL_SET_DEVICE_SETTINGS,sizeof holds,holds);
     for(auto &band:bandData) band.sendSettings(port);
     rxAntennas.sendSettings(port); extInput.sendSettings(port);
     settingsClass.sendSettings(port); radioInterface.sendSettings(port);
@@ -143,6 +157,15 @@ bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,
         s.setPowerMeterRefPower(i,word(settings,53+2*i));
     }
     s.setPowerMeterUpdateRateText(word(settings,71)); s.setPowerMeterUpdateRateBargraph(word(settings,73));
+    if(records.contains(CONFIG_RECORD_METER<<8)) {
+        const auto meter=record(CONFIG_RECORD_METER);
+        if(!config_meter_valid(reinterpret_cast<const uint8_t*>(meter.constData()))) valid=false;
+        s.setPowerMeterTextHold(byte(meter,3)*CONFIG_METER_HOLD_STEP_MS);
+        s.setPowerMeterMarkerHold(byte(meter,4)*CONFIG_METER_HOLD_STEP_MS);
+    } else {
+        // V1 firmware has no peak hold. Do not invent enabled settings on readout.
+        s.setPowerMeterTextHold(0); s.setPowerMeterMarkerHold(0);
+    }
     s.setPTTInterlockInput(byte(settings,76));
     for(int i=1;i<=3;++i) d.extInput.setAUXFunc(i,byte(settings,76+i));
     s.setAmpControlEnabled(byte(settings,80)!=0); s.setAmpAddr(byte(settings,81)); s.setAmpSubAddr(byte(settings,82));

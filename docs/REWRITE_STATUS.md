@@ -10,14 +10,14 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Scheduler and foreground runtime | Rewritten; bounded elapsed-time catch-up, accurate average millisecond clocks, stable deadlines and wrap tests pass |
 | PTT sequencing | Dedicated four-output state machine; delayed polls preserve configured gaps; explicit inhibits stop active sequences; 256 profiles and wrap tests pass |
 | Display ownership, GLCD, LCD driver | Changed-range meter updates, separate text/bar rates, live remote rendering during LCD failure, full recovery redraw, and pixel-equivalence tests pass |
-| Power meter | Integer scaling; live pickup types, saturation, source/band sample reset and PTT view release tested |
+| Power meter | Live graphs with full-height peak bars, separate configurable text/marker holds, per-sample capture, integer scaling, live protection values, source/band/PTT resets and pixel-equivalence tests pass |
 | EEPROM/TWI, RTC configuration | Bounded transfers/page writes; corrupt table addresses block writes; cached band-lock masks retain live peer checks and fault guards; no RTC polling |
 | Submenus | Shared union storage, bounded counts/strings, route checks; tests pass |
 | W5100 Ethernet | Nonblocking socket engine; register/ring-buffer tests pass; oversized command isolation and terminal-session reset tested |
 | Motherboard application, relays, power latch, PS/2 | Rewritten; controller, decoder and interrupt-adapter tests include damaged frames, overflow, release recovery and deferred scan-enable |
 | Qt Controller v2 | Network and receive dispatcher rewritten; asynchronous DNS, cancellation, errors, preserved inactivity timer; Qt 6.5 release build and socket/UI tests pass |
 | Qt Configurator | Qt 6 SerialPort transport; repeat uploads, port discovery/persistence, INI validation and box → GUI → INI readback; Qt tests and firmware packet interoperability pass |
-| Setup readback and EEPROM updates | Versioned CRC-checked chunks retain the AVR EEPROM ABI; unchanged page segments skip writes; storage/error tests pass |
+| Setup readback and EEPROM updates | Version 2 adds an eight-byte peak-hold record without changing legacy records; Configurator reads v1/v2; CRC, round-trip and storage/error tests pass |
 | Antenna/band output routing | Both links must acknowledge clears before a 200 ms release interval and new activation; TX/RX input mapping is acknowledged; lost relay delivery latches inhibit |
 | Driver unit v2 | Validated output commands, 32-bit masks, owner-specific TX/RX cleanup, simultaneous PTT edges and critical ACKs deferred until PTT permits application; ATmega128 USART1 adapter and host tests pass |
 | Setup/configurator dispatcher and radio/CAT | Rewritten; validated legacy writes, allocation-free UART bridge, Kenwood/Icom parsers and backpressure tested |
@@ -36,16 +36,18 @@ WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
 | Image | Original flash | Current flash | Original static RAM | Current static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 72,862 | 5,814 | 5,328 |
+| Front panel | 73,416 | 74,400 | 5,814 | 5,356 |
 | Motherboard | 7,496 | 6,468 | 1,926 | 1,865 |
 | Driver unit v2 | Not measured | 9,610 | Not measured | 911 |
 
-Front-panel static RAM is reduced by 486 bytes and flash by 554 bytes. Startup
+Front-panel static RAM is reduced by 458 bytes; flash is 984 bytes above the
+original with the new peak-hold feature and setup support. Startup
 recovery/restart added 92 bytes of static RAM, including two address bitmaps and
 the restart display text. Partial display updates and the associated state add
 another 29 bytes: 16 for changed ranges and 13 for displayed values/prompts. A
 three-byte band-lock cache avoids repeated EEPROM reads and the 44-byte temporary
-band record during permission checks. The linked image no longer contains
+band record during permission checks. Peak tracking, hold settings and cached
+marker positions add another 28 bytes. The linked image no longer contains
 malloc/free; fixed UART rings replace the old
 radio/configurator allocation. RAM values exclude the stack, so the current RAM
 total is not a guarantee of stack headroom. All three AVR builds treat warnings

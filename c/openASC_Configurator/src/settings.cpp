@@ -13,8 +13,8 @@ SettingsClass::SettingsClass() {
 	}
 
 
-	powerMeterUpdateRateText = 500;
-	powerMeterUpdateRateBargraph = 200;
+	powerMeterUpdateRateText = 100;
+	powerMeterUpdateRateBargraph = 50;
 
 	pttInterlockInput = 0;
 
@@ -81,6 +81,8 @@ void SettingsClass::writeSettings(QSettings& settings) {
 
 	settings.setValue("PowerMeterDisplayUpdateRateText",powerMeterUpdateRateText);
 	settings.setValue("PowerMeterDisplayUpdateRateBargraph",powerMeterUpdateRateBargraph);
+	settings.setValue("PowerMeterTextHoldMs",powerMeterTextHold);
+	settings.setValue("PowerMeterMarkerHoldMs",powerMeterMarkerHold);
 
 	settings.setValue("PTTInterlockInput",pttInterlockInput);
 
@@ -145,6 +147,8 @@ void SettingsClass::loadSettings(QSettings& settings) {
 
 	powerMeterUpdateRateText = settings.value("PowerMeterDisplayUpdateRateText",powerMeterUpdateRateText).toInt();
 	powerMeterUpdateRateBargraph = settings.value("PowerMeterDisplayUpdateRateBargraph",powerMeterUpdateRateBargraph).toInt();
+	powerMeterTextHold = settings.value("PowerMeterTextHoldMs",powerMeterTextHold).toUInt();
+	powerMeterMarkerHold = settings.value("PowerMeterMarkerHoldMs",powerMeterMarkerHold).toUInt();
 
 	pttInterlockInput = settings.value("PTTInterlockInput",pttInterlockInput).toInt();
 

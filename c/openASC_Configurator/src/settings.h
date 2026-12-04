@@ -29,6 +29,10 @@ class SettingsClass {
 		void setPowerMeterUpdateRateBargraph(unsigned int rate);
 		unsigned int getPowerMeterUpdateRateText(void);
 		unsigned int getPowerMeterUpdateRateBargraph(void);
+		unsigned int getPowerMeterTextHold() const { return powerMeterTextHold; }
+		unsigned int getPowerMeterMarkerHold() const { return powerMeterMarkerHold; }
+		void setPowerMeterTextHold(unsigned int ms) { powerMeterTextHold=ms; }
+		void setPowerMeterMarkerHold(unsigned int ms) { powerMeterMarkerHold=ms; }
 		int getPowerMeterTextView();
 		void setPowerMeterTextView(int value);
 		void setPTTInterlockInput(unsigned char);
@@ -66,6 +70,7 @@ class SettingsClass {
 		unsigned int powerMeterRefPowerValue[9];
 		unsigned int powerMeterUpdateRateText;
 		unsigned int powerMeterUpdateRateBargraph;
+		unsigned int powerMeterTextHold=1000, powerMeterMarkerHold=1000;
 		unsigned char pttInterlockInput; //0 = disabled, 1-7 -> ptt inputs
 		bool ampControlEnabled;
 		unsigned char ampAddr;

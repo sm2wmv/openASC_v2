@@ -24,6 +24,8 @@ static ConfigRecords fixture() {
         auto &b=records[(kind<<8)|index]; b=QByteArray(config_read_size(kind),0); putWord(b,0,b.size()); return b;
     };
     auto &s=add(CONFIG_RECORD_SETTINGS);
+    auto &meter=add(CONFIG_RECORD_METER);
+    config_meter_encode(reinterpret_cast<uint8_t*>(meter.data()),5,10);
     s[2]=7; s[3]=32; s[4]=1;
     for(int i=0;i<21;++i) s[5+i]=char(i);
     for(int i=0;i<9;++i) { s[26+i]=char(20+i); putWord(s,35+2*i,157+13*i); putWord(s,53+2*i,2000+31*i); }
@@ -68,7 +70,7 @@ public:
     ConfigRecords records=fixture();
     QList<QByteArray> writes;
     QByteArray incoming;
-    bool unsupported=false, corrupt=false, silent=false, reject=false, wrongOffset=false;
+    bool unsupported=false, corrupt=false, silent=false, reject=false, wrongOffset=false,legacy=false,oldMeter=false;
     FakeBox() { open(QIODevice::ReadWrite|QIODevice::Unbuffered); }
     bool isSequential() const override { return true; }
     qint64 bytesAvailable() const override { return incoming.size()+QIODevice::bytesAvailable(); }
@@ -82,10 +84,11 @@ protected:
         const QByteArray sent(p,n); writes.append(sent);
         if(silent) return n;
         QByteArray payload; int response=COMPUTER_COMM_ACK; const int cmd=quint8(sent[2]);
-        if(reject || (unsupported && cmd==CONFIG_READ_INFO)) response=COMPUTER_COMM_NACK;
+        if(reject || (unsupported && cmd==CONFIG_READ_INFO) ||
+            (oldMeter && cmd==CTRL_SET_DEVICE_SETTINGS && quint8(sent[4])==CTRL_SET_POWERMETER_HOLDS)) response=COMPUTER_COMM_NACK;
         else if(cmd==CONFIG_READ_INFO) {
-            response=cmd; payload=QByteArray::fromHex("0120090c0408");
-            for(int i=1;i<=8;++i) { payload+=char(config_read_size(i)>>8); payload+=char(config_read_size(i)); }
+            response=cmd; payload=QByteArray::fromHex(legacy ? "0120090c0408" : "0220090c0409");
+            for(int i=1;i<=(legacy ? 8 : CONFIG_RECORD_COUNT);++i) { payload+=char(config_read_size(i)>>8); payload+=char(config_read_size(i)); }
             payload=withCrc(payload);
         } else if(cmd==CONFIG_READ_RECORD) {
             response=cmd; payload=sent.mid(4,5);
@@ -143,10 +146,12 @@ private slots:
         QVERIFY(d.inhibitActiveHigh); QCOMPARE(d.sequencerComputer.getRadioPreDelay(),10);
         QCOMPARE(d.sequencerFootswitch.getRadioPreDelay(),110); QCOMPARE(d.sequencerRadioSense.getRadioPreDelay(),210);
         QCOMPARE(d.bandData[5].getBandLockConf(),32);
+        QCOMPARE(d.settingsClass.getPowerMeterTextHold(),500u); QCOMPARE(d.settingsClass.getPowerMeterMarkerHold(),1000u);
         exportFrames("all-fields",messages(d));
         MainWindowImpl window; window.comboBoxBand->setCurrentIndex(5); window.comboBoxBandLimitBand->setCurrentIndex(3);
         window.checkBoxPowerMeterAllBands->setChecked(true);
         d.preferredPort="COM5"; window.applyDocument(d);
+        QCOMPARE(window.spinBoxPowerMeterTextHold->value(),500); QCOMPARE(window.spinBoxPowerMeterMarkerHold->value(),1000);
         QCOMPARE(window.lineEditRXAntennaOutputs1->text(),QString("1@0"));
         QCOMPARE(window.lineEditRXAntennaOutputs2->text(),QString("1@0"));
         QCOMPARE(window.comboBoxRadioType->currentIndex(),5); QCOMPARE(window.comboBoxRadioMode->currentIndex(),2);
@@ -191,14 +196,41 @@ private slots:
         d.settingsClass.setDeviceIsMaster(false); d.settingsClass.setNumberOfDevices(0);
         d.settingsClass.setPowerMeterRefPower(0,65535); d.settingsClass.setPowerMeterVSWRAlarm(0,655.35f);
         d.settingsClass.setPowerMeterUpdateRateText(65535); d.settingsClass.setPowerMeterUpdateRateBargraph(65535);
+        d.settingsClass.setPowerMeterTextHold(0); d.settingsClass.setPowerMeterMarkerHold(25500);
         d.bandData[0].setDefaultAntenna(255);
         MainWindowImpl w; w.applyDocument(d);
         QCOMPARE(w.spinBoxCIVAddress->value(),0); QCOMPARE(w.sliderPollInterval->value(),0);
         QCOMPARE(w.spinBoxNetworkNrOfDevices->value(),0); QCOMPARE(w.spinBoxPowerMeterRefPower->value(),65535);
         QCOMPARE(w.doubleSpinBoxPowerMeterSWR->value(),655.35); QCOMPARE(w.spinBoxPowerMeterUpdateRateText->value(),65535);
         QCOMPARE(w.spinBoxPowerMeterUpdateRateBargraph->value(),65535);
+        QCOMPARE(w.spinBoxPowerMeterTextHold->value(),0); QCOMPARE(w.spinBoxPowerMeterMarkerHold->value(),25500);
         QVERIFY(!w.radioButtonAntennaDefault1->isChecked() && !w.radioButtonAntennaDefault4->isChecked());
         QVERIFY2(d.validate(error),qPrintable(error)); QCOMPARE(messages(w),messages(d));
+    }
+    void peakHoldSettings() {
+        MainWindowImpl w;
+        QCOMPARE(w.settingsClass.getPowerMeterTextHold(),1000u); QCOMPARE(w.settingsClass.getPowerMeterMarkerHold(),1000u);
+        QCOMPARE(w.spinBoxPowerMeterTextHold->singleStep(),100); QCOMPARE(w.spinBoxPowerMeterMarkerHold->singleStep(),100);
+        QCOMPARE(w.settingsClass.getPowerMeterUpdateRateBargraph(),50u);
+        w.spinBoxPowerMeterTextHold->setValue(500); w.spinBoxPowerMeterMarkerHold->setValue(700);
+        QCOMPARE(w.settingsClass.getPowerMeterTextHold(),500u); QCOMPARE(w.settingsClass.getPowerMeterMarkerHold(),700u);
+        QCOMPARE(messages(w)[1],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("060507")));
+        QTemporaryDir directory; QSettings ini(directory.filePath("meter.ini"),QSettings::IniFormat); w.save(ini);
+        ConfigDocument loaded; QString error; QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),messages(w));
+        ini.remove("Settings/PowerMeterTextHoldMs"); ini.remove("Settings/PowerMeterMarkerHoldMs");
+        QVERIFY(loaded.load(ini,error)); QCOMPARE(loaded.settingsClass.getPowerMeterTextHold(),1000u);
+        QCOMPARE(loaded.settingsClass.getPowerMeterMarkerHold(),1000u);
+        for(const auto &bad:{QString("-100"),QString("555"),QString("25600"),QString("invalid"),QString("4294967396")}) {
+            ini.setValue("Settings/PowerMeterTextHoldMs",bad); QVERIFY(!loaded.load(ini,error));
+        }
+        w.settingsClass.setPowerMeterTextHold(555); QVERIFY(!w.validate(error)); QVERIFY(messages(w).isEmpty());
+        FakeBox legacyBox; legacyBox.legacy=true; CommClass legacyPort(&legacyBox); SettingsReadback read(legacyPort);
+        QSignalSpy completed(&read,&SettingsReadback::completed); QVERIFY(read.start());
+        QTRY_COMPARE_WITH_TIMEOUT(completed.count(),1,10000);
+        auto legacy=read.document(); QCOMPARE(legacy.settingsClass.getPowerMeterTextHold(),0u); QCOMPARE(legacy.settingsClass.getPowerMeterMarkerHold(),0u);
+        FakeBox oldBox; oldBox.oldMeter=true; CommClass oldPort(&oldBox); QSignalSpy errors(&oldPort,&CommClass::failed);
+        ConfigDocument().send(oldPort); QTRY_COMPARE(errors.count(),1);
+        QCOMPARE(oldBox.writes.size(),2); QVERIFY(oldPort.errorString().contains("peak-hold"));
     }
     void readFailureKeepsDocument() {
         for(int mode=0;mode<4;++mode) {
@@ -211,6 +243,8 @@ private slots:
         auto records=fixture(); records[(CONFIG_RECORD_RX<<8)][2]=char(200);
         QVERIFY(!ConfigDocument::decode(records,d,error)); QCOMPARE(d.settingsClass.getNetworkAddress(),42);
         records=fixture(); records.remove(CONFIG_RECORD_SETTINGS<<8);
+        QVERIFY(!ConfigDocument::decode(records,d,error)); QCOMPARE(d.settingsClass.getNetworkAddress(),42);
+        records=fixture(); records[CONFIG_RECORD_METER<<8][3]^=1;
         QVERIFY(!ConfigDocument::decode(records,d,error)); QCOMPARE(d.settingsClass.getNetworkAddress(),42);
     }
     void timeoutAndMalformedReplies() {

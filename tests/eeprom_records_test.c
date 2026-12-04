@@ -34,6 +34,28 @@ int main(void)
     eeprom_save_runtime_settings(&runtime); memset(&runtime,0,sizeof runtime);
     eeprom_get_runtime_settings(&runtime); assert(runtime.lcd_backlight_value==65);
     {
+        unsigned char text,marker,record[8],part[8];
+        const unsigned int extension=9720;
+        eeprom_get_meter_holds(&text,&marker);
+        assert(text==10 && marker==10); /* Old/erased EEPROM defaults to one second. */
+        memory[extension-1]=0xa5; memory[extension+8]=0x5a;
+        eeprom_save_meter_holds(5,10); eeprom_get_meter_holds(&text,&marker);
+        assert(text==5 && marker==10 && memory[extension-1]==0xa5 && memory[extension+8]==0x5a);
+        assert(eeprom_read_config_chunk(CONFIG_RECORD_METER,0,0,8,record));
+        assert(config_meter_valid(record) && record[3]==5 && record[4]==10);
+        for(i=0;i<8;++i) {
+            assert(eeprom_read_config_chunk(CONFIG_RECORD_METER,0,i,1,part)); assert(part[0]==record[i]);
+            memory[extension+i]^=1; eeprom_get_meter_holds(&text,&marker);
+            assert(text==10 && marker==10); memory[extension+i]^=1;
+        }
+        assert(!eeprom_read_config_chunk(CONFIG_RECORD_METER,1,0,1,part));
+        assert(!eeprom_read_config_chunk(CONFIG_RECORD_METER,0,7,2,part));
+        eeprom_save_meter_holds(0,255); eeprom_get_meter_holds(&text,&marker);
+        assert(!text && marker==255);
+        unavailable=1; assert(!eeprom_read_config_chunk(CONFIG_RECORD_METER,0,0,8,record));
+        assert(!eeprom_is_healthy()); unavailable=0; eeprom_read_table();
+    }
+    {
         struct_band band={0};
         band.band_lock_conf=0x155; eeprom_save_band_data(3,&band);
         before=reads; assert(eeprom_get_band_lock_conf(3)==0x155 && reads==before+1);

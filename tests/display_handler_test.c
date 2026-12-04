@@ -2,6 +2,7 @@
 #include "front_panel/antenna_ctrl.h"
 #include "front_panel/sub_menu.h"
 #include "front_panel/view_model.h"
+#include "front_panel/powermeter.h"
 #include "event_queue.h"
 #include <assert.h>
 #include <stdio.h>
@@ -16,12 +17,8 @@ static uint16_t fwd=65535,ref=65535,vswr=65535,scale=100;
 static unsigned menus, writes, frames, clocks, recoveries,lcd_x,lcd_page;
 static uint8_t physical[1024];
 static char antenna[ANTENNA_TEXT_SIZE]; /* Deliberately not NUL terminated. */
-unsigned char powermeter_bar_percent(unsigned int power, unsigned char reflected)
-{ uint32_t percent=(uint32_t)power*100u/scale; (void)reflected; return percent>100 ? 100 : percent; }
-unsigned char powermeter_is_active(void) { return meter; }
-unsigned int powermeter_get_fwd_power(void) { return fwd; }
-unsigned int powermeter_get_ref_power(void) { return ref; }
-unsigned int powermeter_get_vswr(void) { return vswr; }
+static void sample(void)
+{ powermeter_update_values(fwd,ref,vswr,scale==1000 ? PICKUP_TYPE_1000W : PICKUP_TYPE_150W); }
 unsigned char radio_get_ptt_status(void) { return meter; }
 unsigned char restart_requested(void) { return restarting; }
 unsigned char sequencer_inputs_held(void) { return held; }
@@ -56,6 +53,7 @@ void glcd_ethernet_send_disp(void) { ++frames; }
 
 static void check(unsigned expected)
 {
+    powermeter_set_active(meter);
     display_handler_tick();
     assert(display_handler_get_view()==expected);
     if(ready) assert(!memcmp(physical,glcd_framebuffer(),sizeof physical));
@@ -76,10 +74,11 @@ static void meter_updates(void)
 {
     uint8_t previous[1024];
     unsigned before,n,bar_writes,text_writes;
-    fwd=25; ref=5; vswr=120; scale=100;
+    powermeter_set_peak_hold(0,0);
+    fwd=250; ref=50; vswr=120; scale=1000; sample();
     display_handler_repaint(); check(UI_VIEW_POWERMETER);
     memcpy(previous,glcd_framebuffer(),sizeof previous);
-    before=writes; fwd=50;
+    before=writes; fwd=500; sample();
     display_handler_powermeter_bargraph_tick(); check(UI_VIEW_POWERMETER);
     bar_writes=writes-before; assert(bar_writes && bar_writes<=61);
     assert(!memcmp(previous,glcd_framebuffer(),256)); /* Text rate is independent. */
@@ -98,15 +97,49 @@ static void meter_updates(void)
         ref=n%3==0 ? 0 : (uint16_t)(n*5u);
         vswr=n%5==0 ? 0 : (n%2 ? 65535 : 120);
         scale=n%3 ? 100 : 1000;
+        sample();
         display_handler_powermeter_text_tick(); display_handler_powermeter_bargraph_tick(); check(UI_VIEW_POWERMETER);
         memcpy(previous,glcd_framebuffer(),sizeof previous);
         before=writes; display_handler_repaint(); check(UI_VIEW_POWERMETER);
         assert(writes-before==1024 && !memcmp(previous,glcd_framebuffer(),sizeof previous));
     }
     fwd=ref=vswr=65535;
+    sample();
     display_handler_powermeter_text_tick(); display_handler_powermeter_bargraph_tick(); check(UI_VIEW_POWERMETER);
     capture("build/tests/powermeter-maximum.pbm");
     printf("Display writes: representative bar update %u bytes, text update %u bytes, unchanged readings 0 bytes (full frame 1024)\n",bar_writes,text_writes);
+}
+static void meter_peaks(void)
+{
+    uint8_t before[1024];
+    unsigned x,previous_writes;
+    powermeter_reset_values(); powermeter_set_peak_hold(5,10);
+    scale=1000; fwd=800; ref=100; vswr=150; sample();
+    fwd=200; ref=20; vswr=110; sample(); /* A peak between frames must still appear. */
+    display_handler_repaint(); check(UI_VIEW_POWERMETER);
+    assert(powermeter_get_text_power(0)==800 && powermeter_get_fwd_power()==200);
+    for(x=3+94;x<3+98;++x) assert(glcd_framebuffer()[256+x]==0xff); /* Full-height 4x8 peak bar. */
+    capture("build/tests/powermeter-peak-hold.pbm");
+    memcpy(before,glcd_framebuffer(),sizeof before);
+    event_queue_advance(500); display_handler_powermeter_text_tick(); check(UI_VIEW_POWERMETER);
+    assert(memcmp(before,glcd_framebuffer(),256));
+    assert(!memcmp(before+256,glcd_framebuffer()+256,128)); /* Marker still held. */
+    event_queue_advance(500); display_handler_powermeter_bargraph_tick(); check(UI_VIEW_POWERMETER);
+    for(x=3+94;x<3+98;++x) assert(!glcd_framebuffer()[256+x]); /* Old peak bar is erased. */
+    memcpy(before,glcd_framebuffer(),sizeof before);
+    display_handler_repaint(); check(UI_VIEW_POWERMETER);
+    assert(!memcmp(before,glcd_framebuffer(),sizeof before));
+    previous_writes=writes;
+    display_handler_powermeter_bargraph_tick(); display_handler_powermeter_text_tick(); check(UI_VIEW_POWERMETER);
+    assert(writes==previous_writes);
+    /* Zero/full scale and changing peak locations have identical full/partial pixels. */
+    for(x=0;x<40;++x) {
+        fwd=x%3 ? x*29u : 0; ref=x*7u; sample();
+        event_queue_advance(125);
+        display_handler_powermeter_bargraph_tick(); display_handler_powermeter_text_tick(); check(UI_VIEW_POWERMETER);
+        memcpy(before,glcd_framebuffer(),sizeof before);
+        display_handler_repaint(); check(UI_VIEW_POWERMETER); assert(!memcmp(before,glcd_framebuffer(),sizeof before));
+    }
 }
 static unsigned char rx_label_visible(void)
 {
@@ -119,6 +152,7 @@ int main(void)
     unsigned n;
     memset(antenna,'W',sizeof antenna);
     event_queue_init();
+    powermeter_init(100,50);
     check(UI_VIEW_LOGO);
     status.selected_band=1; status.selected_ant=15;
     check(UI_VIEW_ANTENNAS);
@@ -142,6 +176,7 @@ int main(void)
     meter=0; display_handler_prev_view(); check(UI_VIEW_MENU); assert(menus==3);
     meter=1; status.function_status=0; display_handler_prev_view(); check(UI_VIEW_POWERMETER);
     meter_updates();
+    meter_peaks();
     status.function_status=(1u<<FUNC_STATUS_ROTATE); status.antenna_to_rotate=1;
     status.new_beamheading=65535; check(UI_VIEW_ROTATOR);
     meter=0; display_handler_prev_view(); check(UI_VIEW_ROTATOR);

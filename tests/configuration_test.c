@@ -17,6 +17,9 @@ static struct {
 } live;
 static unsigned saves, healthy=1, routes, creates;
 static struct_antenna saved_ant;
+static unsigned char text_hold,marker_hold;
+void eeprom_save_meter_holds(unsigned char text,unsigned char marker)
+{ text_hold=text; marker_hold=marker; ++saves; }
 struct_antenna *antenna_ctrl_get_antenna_ptr(void) { return &live.ant; }
 struct_rx_antennas *antenna_ctrl_get_rx_antenna_ptr(void) { return &live.rx; }
 struct_band *band_ctrl_get_band_ptr(void) { return &live.band; }
@@ -84,6 +87,10 @@ int main(int argc,char **argv)
         return 0;
     }
     configuration_reset();
+    ACCEPT(0x15,6,5,10); assert(text_hold==5 && marker_hold==10);
+    reject(0x15,2,(uint8_t[]){6,5}); reject(0x15,4,(uint8_t[]){6,5,10,0});
+    ACCEPT(0x15,6,0,255); assert(!text_hold && marker_hold==255);
+    healthy=0; assert(!configuration_apply(0x15,3,(uint8_t[]){6,5,10})); healthy=1;
     ACCEPT(0x15,1,25,0,0); assert(live.settings.network_address==25); /* Slave count unused. */
     ACCEPT(0x15,1,1,26,1); reject(0x15,4,(uint8_t[]){1,2,2,1});
     ACCEPT(0x14,2,1,2,1,8,0,0x94,100,0,0x99); /* Old uninitialized tenth byte. */

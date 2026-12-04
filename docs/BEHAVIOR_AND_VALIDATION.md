@@ -14,10 +14,20 @@ Drawing is clipped. View changes commit a full frame; power-meter updates commit
 only changed byte ranges within each LCD page. Sixteen bytes track those ranges,
 with no second framebuffer. Text and bar rates are independent, identical readings
 cause no writes or mirrored frame, and one completed update publishes at most one
-remote frame. A representative regression writes 29 bar bytes or 46 text bytes
+remote frame. A representative regression writes 29 bar bytes or 62 text bytes
 instead of 1,024; these are byte counts, not measured hardware timings. Shrinking
 values and blank VSWR clear their old pixels. Secondary meter fields use a smaller
 font and separate bounds so maximum readings cannot overlap labels or the bar.
+
+Power-meter bars follow live readings and show a separate full-height 4-by-8 peak bar.
+Forward and reflected watt text use independent peaks from the live protection
+values; VSWR remains live. Configurator controls set separate text/marker holds in
+100 ms steps (default 1,000 ms, zero disables hold), in addition to the two refresh
+rates. Peaks are captured on every accepted measurement, including between LCD
+frames. Equal/higher received values renew the timer; drawing cannot renew it.
+Expiry returns to the latest sample even without another packet. New transmission,
+band/source and pickup-range changes clear peaks. Tests cover clock wrap, separate
+deadlines, disabled/maximum holds, menu retention and full/partial pixel equivalence.
 
 LCD busy waits have a fixed limit. A failed LCD no longer prevents software-frame
 updates, so the remote display remains usable. Recovery retries once per second

@@ -76,6 +76,9 @@ void CommClass::receive() {
         if(!waiting || queue.isEmpty()) continue; // Ignore unsolicited/duplicate ACKs.
         const quint8 request=quint8(queue.head()[2]);
         if(command==COMPUTER_COMM_NACK) {
+            if(request==CTRL_SET_DEVICE_SETTINGS && queue.head().size()==8 && quint8(queue.head()[4])==CTRL_SET_POWERMETER_HOLDS) {
+                fail(tr("The box rejected the peak-hold settings. Update the front-panel firmware to a version with peak-hold support, then reconnect and retry. Station records have not been sent.")); return;
+            }
             fail(request==CONFIG_READ_INFO ? tr("The box rejected settings readback. It needs the updated front-panel firmware and valid stored settings.") :
                 tr("The box rejected command 0x%1. Transfer stopped; reconnect before trying again.").arg(request,2,16,QChar('0')));
             return;
