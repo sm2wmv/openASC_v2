@@ -7,6 +7,15 @@
 enum { RX_DISCARD = 2 };
 static uint8_t slot(uint8_t head, uint8_t count, uint8_t capacity)
 { return (uint8_t)(((unsigned)head + count) % capacity); }
+static uint8_t relay_command(uint8_t command)
+{ return command>=0x10 && command<=0x33 && command!=0x1f && command!=0x20; }
+static uint8_t relay_pending(const serial_link *s)
+{
+    uint8_t i;
+    for(i=0;i<s->tx_count;++i)
+        if(relay_command(s->tx[slot(s->tx_head,i,s->tx_capacity)].cmd)) return 1;
+    return 0;
+}
 static void reset_rx(serial_link *s)
 {
     s->position = s->preamble = s->receiving = s->checksum = s->rx_age = 0;
@@ -102,6 +111,7 @@ void sl_tick(serial_link *s)
     if ((s->receiving || s->preamble) && ++s->rx_age >= 10) reset_rx(s);
     if (s->transmitting) {
         if (++s->tx_age_physical >= 100) {
+            if(relay_pending(s)) s->critical_failed=1;
             s->transmitting = 0; s->faults |= SL_FAULT_DELIVERY;
             s->reply_count = 0; s->replies = 0; s->tx_count = 0; drop_tx(s);
         }
@@ -115,7 +125,10 @@ uint8_t sl_next_tx(serial_link *s, uint8_t frame[SL_FRAME_MAX])
     if (s->transmitting) return 0;
     if (s->retry_due) {
         s->waiting_ack = s->retry_due = s->tx_age = 0;
-        if (s->attempts >= s->max_attempts) { s->faults |= SL_FAULT_DELIVERY; drop_tx(s); }
+        if (s->attempts >= s->max_attempts) {
+            if(s->tx_count && relay_command(s->tx[s->tx_head].cmd)) s->critical_failed=1;
+            s->faults |= SL_FAULT_DELIVERY; drop_tx(s);
+        }
     }
     memset(&response, 0, sizeof response);
     m = &response;
@@ -134,10 +147,5 @@ uint8_t sl_next_tx(serial_link *s, uint8_t frame[SL_FRAME_MAX])
 void sl_tx_complete(serial_link *s) { s->transmitting = 0; }
 uint8_t sl_critical_pending(const serial_link *s)
 {
-    uint8_t i;
-    for (i = 0; i < s->tx_count; ++i) {
-        uint8_t command = s->tx[slot(s->tx_head, i, s->tx_capacity)].cmd;
-        if (command >= 0x10 && command <= 0x33 && command != 0x1f && command != 0x20) return 1;
-    }
-    return s->faults & (SL_FAULT_DELIVERY | SL_FAULT_TX_FULL);
+    return s->critical_failed || relay_pending(s) || (s->faults & (SL_FAULT_DELIVERY | SL_FAULT_TX_FULL));
 }

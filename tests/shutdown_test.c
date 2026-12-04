@@ -43,7 +43,11 @@ void led_set_error(enum enum_led_state value) { assert(value==LED_STATE_ON); }
 void display_handler_new_view(unsigned int view) { assert(view==DISPLAY_HANDLER_VIEW_SHUTDOWN); }
 void display_handler_repaint(void) {}
 static void advance(uint32_t delta)
-{ now+=delta; ptt_engine_poll(&engine,&config,0,now); shutdown_poll(); }
+{
+    /* Normal periodic service; stalled-loop sequencing is tested separately. */
+    do { if(delta) { ++now; --delta; } ptt_engine_poll(&engine,&config,0,now); } while(delta);
+    shutdown_poll();
+}
 int main(int argc,char **argv)
 {
     uint8_t timeout=argc>1 && !strcmp(argv[1],"timeout");

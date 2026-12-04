@@ -152,7 +152,7 @@ static void scroll(uint8_t up)
     else {
         uint8_t *value=0,maximum=255;
         if(position==MENU_POS_BACKLIGHT_LEVEL) { value=&runtime_settings.lcd_backlight_value; maximum=100; }
-        else if(position==MENU_POS_SHOW_POWERMETER_ADDR) value=&runtime_settings.powermeter_address;
+        else if(position==MENU_POS_SHOW_POWERMETER_ADDR) { value=&runtime_settings.powermeter_address; maximum=254; }
         else if(position==MENU_POS_ANT_STATUS && band_valid() && !radio_get_ptt_status()) {
             value=&runtime_settings.antenna_disabled[status.selected_band-1u]; maximum=15;
         }

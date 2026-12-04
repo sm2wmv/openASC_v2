@@ -145,13 +145,13 @@ int main(void)
     sequencer_footsw_pressed(); assert(ptt_outputs==7);
     settings->powermeter_ref_power_limit[4]=100; reflected=100;
     application_check_protection(); assert(error_handler_get_state(ERROR_TYPE_HIGH_REF_POWER) && ptt_outputs==7);
-    now+=100; sequencer_poll(); assert(ptt_outputs==5);
+    now+=50; sequencer_poll(); now+=50; sequencer_poll(); assert(ptt_outputs==5);
     now+=100; sequencer_poll(); assert(!ptt_outputs);
     error_handler_clear_all(); sequencer_poll(); assert(!ptt_outputs); /* Held input stays suppressed. */
     reflected=0; sequencer_footsw_released(); sequencer_footsw_pressed(); assert(ptt_outputs==7);
     bus_ping_new_stamp(2,DEVICE_ID_MAINBOX,4,ping_data); lock_mask=1u<<4;
     application_check_protection(); assert(error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
-    now+=200; sequencer_poll(); assert(!ptt_outputs);
+    now+=50; sequencer_poll(); now+=50; sequencer_poll(); now+=100; sequencer_poll(); assert(!ptt_outputs);
     lock_mask=0; error_handler_clear_all(); healthy=0; check(INHIBIT_NOT_OK_TO_SEND); healthy=1;
     status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS; check(INHIBIT_NOT_OK_TO_SEND);
     assert(!ext_key_get_assignment(255) && !main_get_powermeter_address(255));
@@ -171,11 +171,24 @@ int main(void)
     event_check_pings(); assert(error_handler_get_state(ERROR_TYPE_BUS_RX_QUEUE_FULL));
     error_handler_clear_all(); check(INHIBIT_NOT_OK_TO_SEND); /* Acknowledge cannot hide incomplete discovery. */
     bus_ping_init(); error_handler_clear_all(); check(INHIBIT_OK_TO_SEND);
+    /* An explicit amplifier inhibit must stop an active sequence and suppress
+     * the held footswitch, even when it did not arrive as an error packet. */
+    sequencer_footsw_released(); settings->amp_ctrl_enabled=1;
+    status.amp_flags=(1u<<AMP_STATUS_MAINS)|(1u<<AMP_STATUS_OPR_STBY);
+    status.amp_band=5; status.amp_op_status=AMP_OP_STATUS_READY; status.amp_antenna_known=0;
+    sequencer_footsw_pressed(); assert(ptt_outputs==7);
+    status.amp_op_status=AMP_OP_STATUS_TUNING; main_update_ptt_status(); sequencer_poll();
+    now+=50; sequencer_poll(); now+=50; sequencer_poll(); now+=100; sequencer_poll();
+    assert(!ptt_outputs);
+    status.amp_op_status=AMP_OP_STATUS_READY; main_update_ptt_status(); sequencer_poll();
+    assert(!ptt_outputs); sequencer_footsw_released(); settings->amp_ctrl_enabled=0;
     saved_settings.network_address=1; saved_settings.network_device_is_master=1; saved_settings.network_device_count=2;
     saved_runtime.lcd_backlight_value=255; saved_runtime.radio_ptt_output=255;
     application_load_settings(); assert(!setup && runtime_settings.lcd_backlight_value==20 && !runtime_settings.radio_ptt_output);
     saved_settings.network_address=255; application_load_settings(); assert(setup);
     setup=0; saved_settings.network_address=1; config.footswitch.active=255; application_load_settings(); assert(setup);
+    setup=0; config.footswitch.active=0; saved_settings.ptt_interlock_input=8;
+    application_load_settings(); assert(setup); saved_settings.ptt_interlock_input=0;
     config.footswitch.active=0; setup=0; radio_model=RADIO_MODEL_FT2000;
     application_load_settings(); assert(!setup); /* Retain every existing model identifier. */
     radio_model=RADIO_MODEL_FT2000+1u; application_load_settings(); assert(setup);

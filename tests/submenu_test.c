@@ -12,6 +12,11 @@ struct_runtime_settings runtime_settings;
 static unsigned char types[4], tx, receiver, command, len, data[15], removed;
 static enum enum_inhibit_state inhibit;
 static unsigned char transmitting;
+static uint32_t now;
+uint32_t event_queue_time(void) { return now; }
+uint8_t main_get_ptt_interlock_input(void) { return 1; }
+unsigned char bus_check_critical_cmd_state(void) { return 0; }
+unsigned char internal_comm_check_critical_cmd_state(void) { return 0; }
 unsigned char antenna_ctrl_get_sub_menu_type(unsigned char i) { assert(i<4); return types[i]; }
 void eeprom_get_ant_sub_menu_array_structure(unsigned char band,unsigned char i,struct_sub_menu_array *p)
 { assert(band>=1 && band<=9 && i<4); memset(p,0,sizeof *p); p->direction_count=8; }
@@ -27,7 +32,7 @@ unsigned char radio_get_ptt_status(void) { return transmitting; }
 unsigned char bus_allowed_to_send(void) { return 1; }
 unsigned char bus_tx_available(void) { return 1; }
 unsigned char internal_comm_is_tx_queue_full(void) { return 0; }
-static void drain(void) { unsigned i=0; while(output_routes_busy() && ++i<100) output_routes_poll(); assert(i<100); }
+static void drain(void) { unsigned i=0; while(output_routes_busy() && ++i<100) { now+=10; output_routes_poll(); } assert(i<100); }
 unsigned char bus_get_address(void) { return 1; }
 bus_result bus_add_tx_message(unsigned char from,unsigned char to,unsigned char flags,unsigned char cmd,unsigned char length,const unsigned char *p)
 { assert(from==1 && flags==1); if(!length) { ++removed; return (bus_result)0; } ++tx; receiver=to; command=cmd; len=length; memcpy(data,p,length); return (bus_result)0; }

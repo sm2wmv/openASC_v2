@@ -39,6 +39,8 @@ if __name__ == "__main__":
     run_suite(args.compiler, "cat-stream", ["uC/front_panel/cat_stream.c", "tests/cat_stream_test.c"])
     run_suite(args.compiler, "setup-stream", ["uC/front_panel/setup_stream.c", "tests/setup_stream_test.c"])
     mock = ["-I", str(ROOT / "tests/avr_mock")]
+    run_suite(args.compiler, "driver-unit", ["uC/driver_unit_v2/control.c", "uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_ping.c", "tests/driver_unit_test.c"], mock)
+    run_suite(args.compiler, "switching-integration", ["uC/front_panel/output_routes.c", "uC/front_panel/route_codec.c", "uC/front_panel/ptt_engine.c", "uC/driver_unit_v2/control.c", "uC/motherboard/controller.c", "uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_ping.c", "uC/serial_link.c", "tests/switching_integration_test.c"], mock)
     run_suite(args.compiler, "remote-control", ["uC/front_panel/remote_control.c", "tests/remote_control_test.c"], mock)
     run_suite(args.compiler, "rotator-commands", ["uC/front_panel/rotator_commands.c", "tests/rotator_commands_test.c"])
     run_suite(args.compiler, "rotary-encoder", ["uC/front_panel/rotary_encoder.c", "tests/rotary_encoder_test.c"], mock)
@@ -68,6 +70,7 @@ if __name__ == "__main__":
     run_suite(args.compiler, "routing-integration", ["uC/front_panel/antenna_ctrl.c", "uC/front_panel/antenna_actions.c", "uC/front_panel/rotator_commands.c", "uC/front_panel/band_ctrl.c", "uC/front_panel/sub_menu.c", "uC/front_panel/output_routes.c", "uC/front_panel/route_codec.c", "uC/front_panel/powermeter.c", "tests/routing_integration_test.c"], mock)
     run_suite(args.compiler, "display-integration", ["uC/front_panel/display_handler.c", "uC/front_panel/view_model.c", "uC/front_panel/glcd.c", "uC/front_panel/fonts.c", "uC/event_queue.c", "tests/display_handler_test.c"], [*mock, "-Wno-old-style-declaration"])
     run_suite(args.compiler, "avr-adapter", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_usart.c", "tests/avr_adapter_test.c"], [*mock, "-DDEVICE_TYPE_MAIN_FRONT_UNIT"])
+    run_suite(args.compiler, "avr-driver-adapter", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_usart.c", "tests/avr_adapter_test.c"], [*mock, "-DDEVICE_TYPE_DRIVER_UNIT_V2"])
     reference = ROOT / "build/reference"
     for path in ["wmv_bus/bus.c", "wmv_bus/bus.h", "wmv_bus/bus_commands.h", "wmv_bus/bus_ping.h", "wmv_bus/bus_usart.h", "wmv_bus/global.h", "queue.c", "queue.h", "global.h"]:
         target = reference / path

@@ -47,6 +47,8 @@ uint8_t bus_tx_idle(void);
 bus_result bus_add_tx_message(uint8_t from, uint8_t to, uint8_t flags, uint8_t command, uint8_t length, const uint8_t *data);
 bus_result bus_add_rx_message(uint8_t from, uint8_t to, uint8_t flags, uint8_t command, uint8_t length, const uint8_t *data);
 uint8_t bus_check_rx_status(BUS_MESSAGE *message);
+uint8_t bus_peek_rx_message(BUS_MESSAGE *message);
+uint8_t bus_consume_rx_message(const BUS_MESSAGE *message);
 void bus_check_tx_status(void);
 void bus_check_ack_list(void);
 uint8_t bus_check_critical_cmd_state(void);

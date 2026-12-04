@@ -68,12 +68,17 @@ static void reliability(void)
     for (i = 0; i < 700; ++i) { wmv_tick(&b); CHECK(!wmv_next_tx(&b, wire)); }
     CHECK(b.stats.exhausted == 1 && b.stats.retries == 7 && !b.tx_count);
     CHECK(b.faults & WMV_FAULT_DELIVERY);
+    b.faults=0; CHECK(wmv_critical_pending(&b)); /* Acknowledging the error cannot prove relay state. */
     sync_bus(&b); m.flags = 0; CHECK(wmv_send(&b, &m) == WMV_OK);
     CHECK(transmit(&b, wire) == 10); CHECK(b.tx_count && wmv_critical_pending(&b));
     wmv_tx_complete(&b); CHECK(!b.tx_count && !b.waiting_ack);
     sync_bus(&b); m.to_addr = 0; m.flags = 1; CHECK(wmv_send(&b, &m) == WMV_OK);
     CHECK(transmit(&b, wire) == 10); CHECK(wire[5] == 0); wmv_tx_complete(&b);
     CHECK(!b.tx_count);
+    sync_bus(&b); m.to_addr=3; CHECK(wmv_send(&b,&m)==WMV_OK);
+    wmv_tx_abort(&b); b.faults=0; CHECK(wmv_critical_pending(&b));
+    sync_bus(&b); m.cmd=0x80; CHECK(wmv_send(&b,&m)==WMV_OK);
+    wmv_tx_abort(&b); b.faults=0; CHECK(!wmv_critical_pending(&b));
 }
 static void malformed_and_queues(void)
 {
@@ -152,9 +157,43 @@ static void hostile_stream(void)
         CHECK(guarded.before == 0xa5c35a3c && guarded.after == 0xa5c35a3c);
     }
 }
+static void deferred_driver_ack(void)
+{
+    wmv_bus b;
+    wmv_message request={3,2,0,1,0x22,0,{0}},seen,wrong;
+    uint8_t wire[WMV_FRAME_MAX],n;
+    unsigned i;
+    sync_bus(&b); b.defer_critical_ack=1;
+    n=wmv_encode(&request,wire);
+    for(i=0;i<20;++i) feed(&b,wire,n);
+    CHECK(b.rx_count==1 && !b.reply_count && !b.stats.rx_full);
+    CHECK(wmv_peek(&b,&seen) && !b.reply_count);
+    wrong=seen; wrong.cmd=0x23;
+    CHECK(!wmv_consume(&b,&wrong) && b.rx_count==1 && !b.reply_count);
+    CHECK(wmv_consume(&b,&seen) && !b.rx_count && b.reply_count==1);
+    CHECK(transmit(&b,wire)==9 && wire[6]==WMV_ACK); wmv_tx_complete(&b);
+    /* A lost ACK permits an idempotent retry after the first command ran. */
+    n=wmv_encode(&request,wire); feed(&b,wire,n);
+    CHECK(wmv_receive(&b,&seen) && b.reply_count==1);
+    sync_bus(&b); CHECK(!b.defer_critical_ack); b.defer_critical_ack=1;
+    /* Non-relay replies may fill the FIFO before a ready relay is consumed. */
+    request.cmd=0x80; n=wmv_encode(&request,wire);
+    for(i=0;i<WMV_REPLY_CAPACITY;++i) { feed(&b,wire,n); CHECK(wmv_receive(&b,&seen)); }
+    request.cmd=0x22; n=wmv_encode(&request,wire); feed(&b,wire,n);
+    CHECK(wmv_peek(&b,&seen) && !wmv_consume(&b,&seen) && b.rx_count==1);
+    CHECK(transmit(&b,wire)==9); wmv_tx_complete(&b);
+    CHECK(wmv_consume(&b,&seen) && !b.rx_count && b.reply_count==WMV_REPLY_CAPACITY);
+    sync_bus(&b); b.defer_critical_ack=1;
+    request.to_addr=0; n=wmv_encode(&request,wire); feed(&b,wire,n);
+    CHECK(wmv_receive(&b,&seen) && !b.reply_count); /* Broadcasts never ACK. */
+    request.to_addr=2; n=wmv_encode(&request,wire); feed(&b,wire,n);
+    CHECK(wmv_peek(&b,&seen));
+    for(i=0;i<48000;++i) wmv_tick(&b);
+    CHECK(!b.rx_count && !wmv_consume(&b,&seen) && !b.reply_count);
+}
 int main(void)
 {
-    golden_frames(); reliability(); malformed_and_queues(); timing_and_sync(); hostile_stream();
+    golden_frames(); reliability(); malformed_and_queues(); timing_and_sync(); hostile_stream(); deferred_driver_ack();
     printf("WMV protocol: %u assertions passed\n", checks);
     return 0;
 }

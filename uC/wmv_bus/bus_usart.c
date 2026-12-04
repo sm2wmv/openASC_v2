@@ -15,37 +15,53 @@
 #define UART_DATA_VECTOR USART2_UDRE_vect
 #define UART_TX_VECTOR USART2_TX_vect
 #define BUS_TIMER_VECTOR TIMER2_COMPA_vect
+#define BUS_TIMER_FLAGS TIFR2
+#define BUS_TIMER_COMPARE (1u<<OCF2A)
+#elif defined(DEVICE_TYPE_DRIVER_UNIT_V2)
+#define UART_A UCSR1A
+#define UART_B UCSR1B
+#define UART_C UCSR1C
+#define UART_DATA UDR1
+#define UART_BAUD_H UBRR1H
+#define UART_BAUD_L UBRR1L
+#define UART_RX_VECTOR USART1_RX_vect
+#define UART_DATA_VECTOR USART1_UDRE_vect
+#define UART_TX_VECTOR USART1_TX_vect
+#define BUS_TIMER_VECTOR TIMER2_COMP_vect
+#define BUS_TIMER_FLAGS TIFR
+#define BUS_TIMER_COMPARE (1u<<OCF2)
 #else
-#error This adapter targets the openASC ATmega2560 front panel
+#error Unsupported openASC WMV board
 #endif
-#define UART_RX_IRQ (1U << RXCIE2)
-#define UART_TX_IRQ (1U << TXCIE2)
-#define UART_DATA_IRQ (1U << UDRIE2)
-#define UART_ENABLE ((1U << RXEN2) | (1U << TXEN2) | UART_RX_IRQ)
+/* USART control/status bit positions are shared by these two AVR devices. */
+#define UART_RX_IRQ (1U << 7)
+#define UART_TX_IRQ (1U << 6)
+#define UART_DATA_IRQ (1U << 5)
+#define UART_ENABLE ((1U << 4) | (1U << 3) | UART_RX_IRQ)
 static uint8_t frame[WMV_FRAME_MAX];
 static uint8_t length, position;
 void bus_port_init(void)
 {
     UART_B = 0;
     UART_BAUD_H = 0; UART_BAUD_L = 15; /* 14.7456 MHz, 57600 baud */
-    UART_A = (1U << TXC2); /* Normal speed; write one to clear TXC. */
-    UART_C = (1U << UCSZ21) | (1U << UCSZ20);
+    UART_A = (1U << 6); /* Normal speed; write one to clear TXC. */
+    UART_C = (1U << 2) | (1U << 1);
     length = position = 0;
     UART_B = UART_ENABLE;
 }
 void bus_port_poll(void)
 {
     if (length && !bus_instance.transmitting) {
-        UART_B = (1U << RXEN2) | UART_RX_IRQ;
+        UART_B = (1U << 4) | UART_RX_IRQ;
         length = position = 0;
-        UART_A = (1U << TXC2);
+        UART_A = (1U << 6);
         UART_B = UART_ENABLE;
     }
     if (length) return;
     length = wmv_next_tx(&bus_instance, frame);
     if (length) {
         position = 0;
-        UART_A = (1U << TXC2);
+        UART_A = (1U << 6);
         /* Arm TXC only after loading the LAST byte. */
         UART_B = UART_ENABLE | UART_DATA_IRQ;
     }
@@ -54,10 +70,10 @@ ISR(UART_RX_VECTOR)
 {
     uint8_t status = UART_A; /* Status BEFORE data, as required by the AVR. */
     uint8_t byte = UART_DATA;
-    if (status & ((1U << FE2) | (1U << DOR2) | (1U << UPE2))) wmv_rx_error(&bus_instance);
+    if (status & ((1U << 4) | (1U << 3) | (1U << 2))) wmv_rx_error(&bus_instance);
     else if (wmv_rx_byte(&bus_instance, byte)) {
         TCNT2 = 0;
-        TIFR2 = (1U << OCF2A); /* Clear any compare pending from the old phase. */
+        BUS_TIMER_FLAGS = BUS_TIMER_COMPARE; /* Clear compare pending from the old phase. */
     }
 }
 ISR(UART_DATA_VECTOR)
@@ -65,7 +81,7 @@ ISR(UART_DATA_VECTOR)
     if (position < length) {
         UART_DATA = frame[position++];
         if (position == length) {
-            UART_A = (1U << TXC2);
+            UART_A = (1U << 6);
             UART_B = UART_ENABLE | UART_TX_IRQ;
         }
     } else UART_B = UART_ENABLE;

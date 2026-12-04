@@ -4,6 +4,17 @@ These are follow-up features, not additions to the current firmware rewrite.
 
 - Support more amateur-radio bands.
 - Add frequency slots and their associated settings/selection behavior.
+- Driver-board cleanup of outputs owned by a box that stops sending PINGs.
+  Explicitly deferred by the user on 2026-12-04 until after testing this version.
+  Missing-PING cleanup remains disabled in the current firmware.
+
+The driver cleanup needs a deliberately long timeout and a reviewed recovery path.
+Silence on the bus is not evidence that RF has stopped: timeout alone must not
+release relays during transmission. Before implementing it, define and test the
+hardware interlocks, release sequencing and behavior when the PTT indication itself
+is missing or faulty. Cleanup must affect only the absent owner's outputs and
+combinations. Recovery of PINGs, bus congestion/SYNC loss, prolonged transmission,
+clock wrap and restart must be covered before enabling automatic release.
 
 Configurator readback is now implemented: read a box into the GUI and use the
 normal Save command to create an INI. See [CONFIGURATOR.md](CONFIGURATOR.md).

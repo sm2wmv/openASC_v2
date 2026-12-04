@@ -13,7 +13,9 @@ reference. Some original comments disagree with its actual encoder and parser.
 * SYNC=01, broadcast, flags=0, one nonzero device-count byte.
 * ACK=FA, unicast, flags=0, zero payload. NACK=FB, unicast, one error byte;
   error 0 means checksum failure. PING=02 begins with a device-type byte.
-* ACK confirms acceptance into the receive queue, not successful actuation.
+* Legacy ACK confirms receive-queue acceptance, not successful actuation. The new
+  driver delays critical ACKs until its foreground can apply the command after
+  checking PTT; neither implementation measures physical relay contacts.
 * Existing application command numbers and data encodings remain unchanged.
 
 Timer2 uses the original OCR2A=30, prescaler 64. At 14.7456 MHz this is
@@ -50,7 +52,8 @@ Embedded frames cannot become relay requests, ACKs or early SYNC rephasing.
 The existing five-idle-tick timeout also abandons an incomplete discard. This
 changes malformed-stream recovery only; valid wire frames and timing are retained.
 
-`bus_usart.c` owns USART2 and timer2 interrupts on the ATmega2560. TX uses the
+`bus_usart.c` owns USART2/timer2 on the ATmega2560 front panel and USART1/timer2
+on the ATmega128 driver unit v2. TX uses the
 data-register-empty interrupt; only final transmit-complete releases the frame.
 RX remains enabled for echo. There is no invented RS485 direction pin.
 
@@ -58,6 +61,25 @@ RX remains enabled for echo. There is no invented RS485 direction pin.
 in foreground context through `front_panel/bus_service.c`. A rejected critical
 relay command latches an inhibit until reinitialization: silently ignoring a
 failed enqueue would let application and physical output states diverge.
+
+Exhausted critical retries, SYNC loss that discards relay work, and a physical TX
+abort that discards relay work also latch delivery uncertainty. Harvesting fault
+flags or clearing the menu errors cannot clear that latch. The internal UART has
+the same rule. Reinitializing the panel does not prove that retained external
+outputs have been cleared; warm-restart reconciliation remains outstanding.
+
+The driver enables deferred critical ACKs. The foreground peeks at the head,
+checks PTT interlocks, and consumes that same message only when a reply slot is
+available. Identical retries share the pending entry without receiving an early
+ACK. A lost bus session discards the queued command. Other boards retain the
+original ACK timing, and command bytes and retry windows are unchanged. A long
+interlock can exhaust the sender's retries; the panel then remains inhibited.
+
+TX/RX setup sends the existing acknowledged `SET_PTT_SETTINGS` command (`0x25`)
+before enabling the mode. Its payload is `[panel address, zero-based input 0..6]`;
+mainbox PINGs retain one-based inputs 1..7 (zero means none). Mode setup therefore
+does not depend on reception of an unacknowledged PING. Local motherboard TX/RX
+combination routes are rejected because that receiver has never implemented them.
 
 `bus_ping.c` tracks up to 25 peers at any valid address 1..254, with initialized
 status snapshots, individual timeout reports and reusable expired entries. A new

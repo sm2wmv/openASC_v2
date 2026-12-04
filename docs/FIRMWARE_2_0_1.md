@@ -1,10 +1,11 @@
 # Firmware 2.0.1 development review
 
-These source changes improve encoder, rotator, power-meter and peer handling in
-the front panel, and PS/2 receive recovery in the motherboard. The original bus protocol, internal serial
+These source changes improve routing, sequencing, encoder, rotator, power-meter
+and peer handling in the front panel, PS/2 recovery in the motherboard, and output
+control in driver unit v2. The original bus packet formats, internal serial
 commands and EEPROM layout are unchanged. The existing Qt Configurator readback
 and Controller packages remain compatible. The front-panel version is 2.0.1;
-the motherboard image is identified by the build's source commit and SHA-256.
+the motherboard and driver images are identified by source commit and SHA-256.
 Compiler checks have been run, but no new distribution package has been created.
 
 ## Changes
@@ -16,7 +17,7 @@ Compiler checks have been run, but no new distribution package has been created.
   transitions. Up to
   32 completed steps are buffered; further steps are dropped until space is free.
   The direction buffer uses four bytes. Including the additional rotator fixes,
-  the front-panel changes add 20 bytes of static RAM over the previous 2.0.0 build.
+  the front-panel changes add 28 bytes of static RAM over the previous 2.0.0 build.
 - Releasing PTT exits the transient power-meter view even if its source was
   changed during transmission. Band/source changes clear old meter samples and
   scale, so readings from the previous source are not used on the new selection.
@@ -53,7 +54,7 @@ Compiler checks have been run, but no new distribution package has been created.
 
 ## Validation and weekend checks
 
-The full host regression suite and both AVR builds pass with warnings treated
+The full host regression suite and all three AVR builds pass with warnings treated
 as errors. Tests cover encoder direction, half-steps, bounce, reversals, startup
 phases, invalid transitions, queue wrap and overflow; PS/2 damaged frames,
 timeouts, overflow and delivery backpressure; meter source/band/PTT changes;
@@ -66,6 +67,44 @@ Host GCC analysis completed without diagnostics for 35 production modules; the
 hardware-specific SPI adapter was checked by the AVR build rather than that host
 analysis, whose register mock does not include SPI.
 Software tests do not establish physical timing or mechanical behaviour.
+
+## Band, antenna and sequencing follow-up
+
+- Relay clears on the internal UART and WMV bus must both be acknowledged before
+  the existing 200 ms settling interval runs and any replacement route activates.
+  The normal final 200 ms PTT holdoff remains. Rapid changes retain the latest
+  requested route. Failed critical delivery or a physical-link abort retains an
+  inhibit after the error is acknowledged; it cannot be mistaken for success.
+- Sequencer deadlines preserve their configured gaps when foreground service is
+  late. Distinct steps no longer collapse into simultaneous GPIO changes. Equal
+  release deadlines remove radio drive before amplifier PTT; TX-active releases
+  last. An explicit inhibit, including amplifier-not-ready status, releases an
+  active sequence and requires the held PTT source to be released before rearming.
+- Before enabling TX/RX mode, the panel sends the existing acknowledged PTT-input
+  setup command. It no longer relies solely on broadcast PING reception. Invalid
+  input numbers are rejected during setup/startup, and unsupported local motherboard
+  TX/RX routes inhibit PTT. The meter menu stops at valid peer address 254.
+- Driver-unit output validation, ownership, 32-bit masks and PTT switching are
+  covered in [the driver review](DRIVER_UNIT_V2.md). Its new USART1 adapter uses
+  the same WMV core as the front panel; no packet identifiers or EEPROM layouts change.
+  Critical ACKs wait until PTT permits the driver to apply the command. Repeated
+  requests share the pending entry; an early ACK can no longer release the panel's
+  route barrier while the driver's old output remains interlocked.
+
+The switching test connects production routing to real serial/WMV decoders and
+motherboard/driver output handlers. It delays and drops ACKs, changes selection
+while waiting, and checks held-PTT suppression and TX/RX setup without PINGs.
+It also keeps the driver's bus service running while physical PTT delays a command.
+Sequencer tests check 256 profiles, enabled-output combinations, minimum step gaps
+and clock wrap under irregular polling. The ten changed control/transport modules
+also pass host GCC analysis without diagnostics.
+
+For hardware qualification, scope both link traffic and radio/amplifier/TX-active
+outputs during band and antenna changes, including delayed replies and rapid
+selection changes. Cold-start the affected output boards: resetting only the panel
+does not establish the state retained by external relays. Automatic warm-restart
+reconciliation remains a firmware follow-up; this development review is not a
+release or hardware qualification claim.
 
 The front-panel image can be tested with the old motherboard firmware. Update
 the motherboard as well to test the PS/2 recovery changes. Program via ISP,
@@ -89,8 +128,9 @@ retaining the existing hardware fuse settings and station EEPROM settings.
 
 | Image | MCU | Flash bytes | Static RAM bytes |
 | --- | --- | ---: | ---: |
-| Front panel | ATmega2560 | 69,108 | 5,196 |
-| Motherboard | ATmega128 | 6,246 | 1,863 |
+| Front panel | ATmega2560 | 70,512 | 5,204 |
+| Motherboard | ATmega128 | 6,468 | 1,865 |
+| Driver unit v2 | ATmega128 | 9,610 | 911 |
 
 Static RAM excludes stack use. Hardware testing and loaded interrupt/stack
 measurements remain pending. The previous `firmware-2.0.0-163b850` bundle is

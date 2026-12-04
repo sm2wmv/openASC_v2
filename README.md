@@ -24,10 +24,12 @@ See [rewrite status](docs/REWRITE_STATUS.md), [wire contract](docs/WMV_PROTOCOL.
 * Front panel: ATmega2560, 14.7456 MHz, WMV USART2 and timer2.
 * Motherboard: ATmega128, internal USART0 link, computer USART1 link, twelve relay
   outputs, AUX outputs, BCD input, power latch and PS/2 keyboard.
+* Driver unit v2: ATmega128, 14.7456 MHz, WMV USART1/timer2, twenty outputs and
+  seven PTT inputs. See [driver review and qualification](docs/DRIVER_UNIT_V2.md).
 
 Other firmware and desktop applications are retained as reference, apart from
 `c/openASC_Controller_v2` and `c/openASC_Configurator`.
-Only the two MCU targets above are supported by the v2 build; other boards need their own adapter
+Only the three board targets above are supported by the v2 build; other boards need their own adapter
 before using the new bus implementation.
 
 ## Build and test

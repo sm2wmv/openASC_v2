@@ -31,6 +31,7 @@ int main(void)
         for (i = 0; i < 100; ++i) sl_tick(&a);
     }
     CHECK(!sl_next_tx(&a,frame) && !a.tx_count && (a.faults & SL_FAULT_DELIVERY));
+    a.faults=0; CHECK(sl_critical_pending(&a)); /* Lost relay delivery survives fault collection. */
     sl_init(&a,at,3,ar,3,15,100,6); sl_init(&b,bt,3,br,3,15,100,6);
     CHECK(sl_send(&a,0x80,1,data)); CHECK(sl_next_tx(&a,frame)==7); sl_tx_complete(&a);
     frame[2]++; feed(&b,frame,7); CHECK(sl_next_tx(&b,reply)==6 && reply[3]==0xfb);
@@ -51,6 +52,13 @@ int main(void)
     CHECK(!a.receiving); CHECK(sl_send(&a,0x80,1,data)); CHECK(sl_next_tx(&a,frame));
     for (i=0;i<100;++i) sl_tick(&a);
     CHECK(!a.transmitting && !a.tx_count && (a.faults & SL_FAULT_DELIVERY));
+    a.faults=0; CHECK(!sl_critical_pending(&a)); /* Unrelated traffic does not latch relay uncertainty. */
+    sl_init(&a,at,3,ar,3,15,100,6);
+    CHECK(sl_send(&a,0x80,1,data)); CHECK(sl_send(&a,0x22,0,NULL));
+    CHECK(sl_next_tx(&a,frame));
+    for(i=0;i<100;++i) sl_tick(&a);
+    a.faults=0; CHECK(sl_critical_pending(&a) && !a.tx_count); /* Physical abort lost a queued clear. */
+    sl_init(&a,at,3,ar,3,15,100,6); CHECK(!sl_critical_pending(&a));
     puts("Internal/PC serial transport: all payload bytes/lengths, ACK/NACK, bounds and timeouts passed");
     return 0;
 }

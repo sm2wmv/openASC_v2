@@ -82,6 +82,13 @@ antenna tail is shorter. Radio-sense input functions remain unimplemented,
 matching the original firmware; wiring/feedback behavior must be specified before
 adding this function.
 
+If foreground service is late, remaining deadlines move by the lateness of the
+earliest pending step. Distinct configured gaps are preserved instead of applying
+several overdue steps simultaneously; equal deadlines still change together.
+Equal release deadlines remove radio drive before amplifier PTT. A genuine inhibit,
+including amplifier-not-ready status, locks and releases an active sequence. The
+normal transmitting status alone does not abort it.
+
 Remote bus PTT is a separate held source from the physical footswitch. Releasing
 one cannot cancel the other. Five-byte legacy amplifier status packets are
 accepted without inventing an antenna-combination value; extended packets retain
@@ -192,6 +199,13 @@ joining unrelated frame fragments.
 The route worker sends at most one command per call and waits for transport
 space. Changed groups release old destinations before activating new ones;
 rapid changes retain ownership of already queued outputs so those can be cleared.
+All changed groups' clears must be acknowledged on both independent links, followed
+by the existing 200 ms settling interval, before replacements activate. The final
+200 ms PTT holdoff is retained. Failed relay delivery remains latched even after
+the displayed error is cleared. TX/RX mode setup uses acknowledged legacy `0x25`
+PTT mapping before mode enable, so a dropped PING cannot silently lose the mapping.
+PTT input numbers are checked at setup/startup, and unsupported local motherboard
+TX/RX combinations inhibit PTT rather than passing ACKed-but-ignored commands.
 Empty routes clear outputs. RX selection scans all twelve configured slots.
 Pending routes, deferred knob selections, acknowledgements and settling time
 inhibit PTT. Integration tests exercise actual antenna/band/submenu code.
@@ -199,6 +213,22 @@ inhibit PTT. Integration tests exercise actual antenna/band/submenu code.
 The menu owns its input state, bounds numeric editors and paginates all sixteen
 errors. No selected band is a valid display state. Transmit-sensitive changes
 wait for PTT release. Rendering never applies a menu choice.
+The meter editor accepts AUTO or peer addresses 1..254; a no-op turn at a limit
+does not discard the current meter sample.
+
+## Driver unit v2
+
+Commands validate all output numbers before mutation, use 32-bit masks for twenty
+outputs, and preserve per-radio ownership of TX/RX combinations. All changed PTT
+inputs are handled from one port sample. The foreground defers unsafe mutations;
+the transport delays their critical ACKs until they can be consumed and applied.
+Retries share the pending entry, and lost SYNC discards it. Old driver firmware
+still ACKs queue acceptance and retains its original implementation bugs.
+See [driver review](DRIVER_UNIT_V2.md) for board mappings and qualification limits.
+
+Missing-PING output cleanup remains disabled, as requested until after initial
+hardware tests. Automatic warm-restart reconciliation is also outstanding: resetting
+the panel alone does not establish the retained output state of another board.
 
 ## Tests and hardware acceptance
 

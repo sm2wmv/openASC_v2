@@ -61,6 +61,10 @@ int main(void)
     /* A click at the address bound keeps the current source and its reading. */
     powermeter_update_values(150,10,110,0); menu_action(MENU_SCROLL_DOWN);
     assert(powermeter_get_fwd_power()==150);
+    for(i=0;i<300;++i) menu_action(MENU_SCROLL_UP);
+    assert(runtime_settings.powermeter_address==254); /* 255 is not a valid WMV peer address. */
+    powermeter_update_values(150,10,110,0); menu_action(MENU_SCROLL_UP);
+    assert(runtime_settings.powermeter_address==254 && powermeter_get_fwd_power()==150);
     faults=0xffff; menu_set_pos(MENU_POS_SHOW_ERRORS); show();
     assert(!strcmp(drawn[1],"Bus resend") && !strcmp(drawn[5],"P1/4  Push: clear"));
     menu_action(MENU_SCROLL_UP); show(); assert(!strcmp(drawn[1],"Int. comm resend"));

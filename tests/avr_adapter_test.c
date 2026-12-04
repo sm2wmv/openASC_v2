@@ -3,6 +3,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef DEVICE_TYPE_DRIVER_UNIT_V2
+#define UCSR2A UCSR1A
+#define UCSR2B UCSR1B
+#define UCSR2C UCSR1C
+#define UDR2 UDR1
+#define UBRR2H UBRR1H
+#define UBRR2L UBRR1L
+#define TIFR2 TIFR
+#define OCF2A OCF2
+#define USART2_RX_vect USART1_RX_vect
+#define USART2_UDRE_vect USART1_UDRE_vect
+#define USART2_TX_vect USART1_TX_vect
+#define TIMER2_COMPA_vect TIMER2_COMP_vect
+#endif
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "AVR adapter line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 wmv_bus bus_instance;
 uint8_t UCSR2A, UCSR2B, UCSR2C, UDR2, UBRR2H, UBRR2L, TCNT2, TIFR2;

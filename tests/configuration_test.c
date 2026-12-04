@@ -126,6 +126,7 @@ int main(int argc,char **argv)
     accept(0x15,d,50); assert(live.settings.powermeter_vswr_limit[8]==0x1a1b && live.settings.powermeter_ref_power_limit[8]==0x2c2d);
     assert(live.settings.powermeter_update_rate_bargraph==0x3031);
     ACCEPT(0x15,3,0,1,25,4,0x34,0x12,3,0); assert(live.settings.amp_func_conf==0x1234);
+    for(i=8;i<256;++i) reject(0x15,9,(uint8_t[]){3,(uint8_t)i,1,25,4,0x34,0x12,3,0});
     d[0]=4; accept(0x15,d,25); assert(live.settings.aux_led_func==24);
     ACCEPT(0x15,5,192,168,0,10,255,255,255,0,192,168,0,1,0x13,0x88,1); ACCEPT(0x15,7);
     assert(live.settings.ethernet_port==5000 && runtime_settings.ethernet_local_mode==1);

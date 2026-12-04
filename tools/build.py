@@ -29,10 +29,14 @@ def build(board, compiler):
         sources = ["front_panel/" + name for name in FRONT]
         sources += "front_panel/twi_master delay queue internal_comm serial_link event_queue wmv_bus/bus wmv_bus/bus_usart wmv_bus/bus_ping wmv_bus/protocol".split()
         definitions = "DEVICE_TYPE_MAIN_FRONT_UNIT SL_PAYLOAD_MAX=15 BUS_BASE_ADDR=0 BUS_RX_QUEUE_SIZE=8 BUS_TX_QUEUE_SIZE=12 EVENT_LIST_SIZE=7 INTERNAL_COMM_TX_QUEUE_SIZE=14 INTERNAL_COMM_RX_QUEUE_SIZE=7".split()
-    else:
+    elif board == "motherboard":
         mcu = "atmega128"
         sources = "motherboard/main motherboard/init motherboard/usart motherboard/controller motherboard/keyboard motherboard/ps2_decoder internal_comm comm_interface serial_link".split()
         definitions = "DEVICE_TYPE_MAIN_MOTHERBOARD_UNIT COMM_UART_INTERFACE1 INTERNAL_COMM_TX_QUEUE_SIZE=15 INTERNAL_COMM_RX_QUEUE_SIZE=15 COMM_INTERFACE_TX_QUEUE_SIZE=20 COMM_INTERFACE_RX_QUEUE_SIZE=20".split()
+    else:
+        mcu = "atmega128"
+        sources = "driver_unit_v2/main driver_unit_v2/control driver_unit_v2/init delay wmv_bus/bus wmv_bus/bus_usart wmv_bus/bus_ping wmv_bus/protocol".split()
+        definitions = "DEVICE_TYPE_DRIVER_UNIT_V2 CLOCK_FREQ_HIGH BUS_BASE_ADDR=0 BUS_RX_QUEUE_SIZE=10 BUS_TX_QUEUE_SIZE=10".split()
     flags = ["-mmcu=" + mcu, "-std=gnu99", "-fgnu89-inline", "-fcommon", "-Os", "-g",
              "-funsigned-char", "-funsigned-bitfields", "-fpack-struct", "-fshort-enums",
              "-ffunction-sections", "-fdata-sections", "-Wall", "-Wextra", "-Wstrict-prototypes", "-Werror",
@@ -65,9 +69,9 @@ def build(board, compiler):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("board", choices=["front_panel", "motherboard", "all"], default="all", nargs="?")
+    parser.add_argument("board", choices=["front_panel", "motherboard", "driver_unit_v2", "all"], default="all", nargs="?")
     parser.add_argument("--compiler")
     args = parser.parse_args()
     compiler = compiler_path(args.compiler)
-    for board in (["front_panel", "motherboard"] if args.board == "all" else [args.board]):
+    for board in (["front_panel", "motherboard", "driver_unit_v2"] if args.board == "all" else [args.board]):
         build(board, compiler)
