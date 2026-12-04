@@ -38,6 +38,11 @@
 #define RADIO_MODEL_FT1000MKV	4
 //! FT2000 radio connected to the box
 #define RADIO_MODEL_FT2000		5
+/* Append IDs: existing EEPROM/Configurator model numbers must not move. */
+#define RADIO_MODEL_FTDX101      6
+#define RADIO_MODEL_ELECRAFT_K3  7
+#define RADIO_MODEL_TS590        8
+#define RADIO_MODEL_MAX          RADIO_MODEL_TS590
 
 //! MANUAL mode which means no way to interface the radio
 #define RADIO_INTERFACE_MANUAL		0

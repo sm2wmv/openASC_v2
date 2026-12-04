@@ -112,6 +112,21 @@
                <string>FT-2000</string>
               </property>
              </item>
+             <item>
+              <property name="text">
+               <string>FTDX101D / FTDX101MP</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>Elecraft K3</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>Kenwood TS-590S / TS-590SG</string>
+              </property>
+             </item>
             </widget>
            </item>
            <item row="2" column="0">

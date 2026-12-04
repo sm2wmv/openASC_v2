@@ -1,10 +1,63 @@
 #include "front_panel/cat_stream.h"
+#include "front_panel/radio_interface.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 static uint32_t now;
 static unsigned feed(cat_stream *s,const uint8_t *p,unsigned n,uint16_t *f)
 { unsigned hits=0; while(n--) hits+=cat_stream_byte(s,*p++,now++,f); return hits; }
+static unsigned reply(cat_stream *s,const char *p,uint16_t *f)
+{ return feed(s,(const uint8_t*)p,(unsigned)strlen(p),f); }
+static void tx_profiles(void)
+{
+    cat_stream s;
+    uint16_t f=1234;
+    unsigned model;
+    char text[80];
+    cat_stream_init(&s,RADIO_MODEL_FTDX101,0);
+    assert(!reply(&s,"IF001014199900+200001200000;",&f)); /* Selection unknown. */
+    assert(reply(&s,"FT0;",&f)==1 && f==14201); /* +2 kHz TX CLAR. */
+    assert(reply(&s,"OI001007099900-200001200000;",&f)==1 && f==14201); /* RX/sub changes cannot select TX. */
+    assert(reply(&s,"FT1;",&f)==1 && f==7097);
+    assert(reply(&s,"FB007100100;",&f)==1 && f==7098); /* Apply offset before truncation. */
+    assert(reply(&s,"OI001007100100-200010200000;",&f)==1 && f==7100); /* RX CLAR alone does not affect TX. */
+    assert(!reply(&s,"OI001007100100+2x0001200000;",&f));
+    assert(!reply(&s,"FB00710010;",&f) && !reply(&s,"FT3;",&f));
+    assert(!reply(&s,"FA014000000;",&f)); /* Invalid selection cannot route to the old VFO. */
+    assert(reply(&s,"FT1;",&f)==1 && f==7100);
+    assert(!reply(&s,"OI001007100100+000000200001;",&f)); /* Unknown repeater offset. */
+    assert(!reply(&s,"FT1;",&f));
+    cat_stream_init(&s,RADIO_MODEL_FTDX101,0);
+    assert(!reply(&s,"FT0;FA014000000;",&f)); /* Do not assume TX CLAR is off. */
+    assert(reply(&s,"IF001014000000+000000200000;",&f)==1 && f==14000);
+    for(model=RADIO_MODEL_ELECRAFT_K3;model<=RADIO_MODEL_TS590;++model) {
+        cat_stream_init(&s,(uint8_t)model,0);
+        assert(!reply(&s,"FA00014199900;FB00007100100;FT1;",&f)); /* Offset unknown. */
+        snprintf(text,sizeof text,"IF%011lu     %+05d%c%c 00%c2%c0%c001 ;",14199900ul,2000,'0','1','0','0','1');
+        assert(strlen(text)==38);
+        assert(reply(&s,text,&f)==1 && f==7102); /* RX A, TX B, XIT. */
+        assert(reply(&s,"FA00028000000;",&f)==1 && f==7102);
+        assert(reply(&s,"FB00018100900;",&f)==1 && f==18102);
+        text[18]='-'; assert(reply(&s,text,&f)==1 && f==18098);
+        text[24]='0'; text[23]='1'; assert(reply(&s,text,&f)==1 && f==18100); /* RIT only. */
+        text[32]='0'; assert(reply(&s,text,&f)==1 && f==(model==RADIO_MODEL_TS590 ? 28000 : 14199));
+        text[24]='1'; text[18]='+'; text[32]='1';
+        assert(reply(&s,text,&f)==1 && f==18102);
+        assert(!reply(&s,"FB99999999999;",&f)); /* Decimal overflow cannot wrap into HF. */
+        assert(!reply(&s,"FB00065536000;",&f));
+        assert(reply(&s,"FB00065533999;",&f)==1 && f==65535);
+        assert(!reply(&s,"IF00014199900;",&f)); /* Truncated IF cannot replace TX state. */
+        text[24]='x'; assert(!reply(&s,text,&f)); text[24]='1';
+        cat_stream_init(&s,(uint8_t)model,0); /* Receive loss invalidates all cached state. */
+        assert(!reply(&s,"FT1;FB00007100100;",&f));
+    }
+    cat_stream_init(&s,RADIO_MODEL_TS590,0);
+    reply(&s,"FA00007000000;FB00014000000;",&f);
+    snprintf(text,sizeof text,"IF%011lu     %+05d%c%c 00%c2%c0%c001 ;",14000000ul,0,'0','0','0','1','1');
+    assert(reply(&s,text,&f)==1 && f==7000); /* RX B / split TX A. */
+    text[28]='1'; text[30]='0'; assert(reply(&s,text,&f)==1 && f==7000); /* IF function describes TX while keyed. */
+    text[30]='2'; assert(!reply(&s,text,&f)); /* Memory mode is not VFO A. */
+}
 int main(void)
 {
     cat_stream s;
@@ -42,6 +95,7 @@ int main(void)
     memcpy(frame,(uint8_t[]){0xfe,0xfe,0xe0,0x94,3,0x99,0x59,0x17,0x14,0,0xfd},11);
     cat_stream_init(&s,1,0x94);
     assert(feed(&s,frame,11,&f)==1 && f==14175);
+    tx_profiles();
     for(i=5;i<10;++i) for(k=10;k<16;++k) {
         memcpy(copy,frame,11); copy[i]=(uint8_t)k;
         assert(!feed(&s,copy,11,&f)); copy[i]=(uint8_t)(k<<4);

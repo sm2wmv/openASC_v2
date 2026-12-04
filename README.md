@@ -18,6 +18,8 @@ reading stored front-panel settings into its GUI for saving to INI files. See
 See [rewrite status](docs/REWRITE_STATUS.md), [wire contract](docs/WMV_PROTOCOL.md),
 [behavior and validation](docs/BEHAVIOR_AND_VALIDATION.md), and
 [requested future features](docs/FUTURE_WORK.md).
+See [radio CAT and TX-frequency support](docs/RADIO_CAT.md) for FTDX101D/MP,
+Elecraft K3 and Kenwood TS-590S/SG profiles and logger-isolated polling.
 
 ## Targets
 

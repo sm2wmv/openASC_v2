@@ -25,6 +25,7 @@ void radio_interface_init(void)
 {
     static const uint16_t divisors[] PROGMEM={767,383,191,95,63,47,31,23,15};
     cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr);
+    radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
     usart_set_cat_mode(radio_settings.cat_enabled==1,radio_settings.radio_model);
     if(radio_settings.cat_enabled==1 && radio_settings.baudrate<=RADIO_SERIAL_BAUDRATE_57600) {
         uint16_t divider=pgm_read_word(divisors+radio_settings.baudrate);
@@ -43,6 +44,10 @@ void radio_process_tasks(void)
             radio_status.current_freq=freq;
             radio_status.current_band=radio_freq_to_band(freq);
         }
+    }
+    if(radio_settings.radio_model>=RADIO_MODEL_FTDX101 && radio_settings.radio_model<=RADIO_MODEL_MAX &&
+       !cat_stream_tx_frequency(&decoder,&freq)) {
+        radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
     }
 }
 unsigned int radio_get_current_freq(void) { return radio_status.current_freq; }
@@ -75,10 +80,16 @@ unsigned char radio_poll_status(void)
         return !usart3_poll(request,sizeof request);
     }
     if(radio_settings.radio_model==RADIO_MODEL_KENWOOD) return !usart3_poll((const uint8_t*)"IF;",3);
+    if(radio_settings.radio_model==RADIO_MODEL_FTDX101) return !usart3_poll((const uint8_t*)"FT;IF;OI;",9);
+    if(radio_settings.radio_model==RADIO_MODEL_ELECRAFT_K3) return !usart3_poll((const uint8_t*)"IF;FA;FB;",9);
+    if(radio_settings.radio_model==RADIO_MODEL_TS590) return !usart3_poll((const uint8_t*)"IF;FA;FB;FT;",12);
     return 1;
 }
 void radio_communicaton_timeout(void)
-{ cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr); }
+{
+    cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr);
+    radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
+}
 void radio_interface_load_eeprom(void) { eeprom_get_radio_settings_structure(&radio_settings); }
 unsigned char radio_get_cat_enabled(void) { return radio_settings.cat_enabled; }
 void radio_ptt_active(void) {

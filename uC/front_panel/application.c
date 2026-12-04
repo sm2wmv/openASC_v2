@@ -398,7 +398,7 @@ void application_load_settings(void)
        settings.network_device_is_master>1 ||
        settings.ptt_interlock_input>7 ||
        (settings.network_device_is_master && settings.network_device_count<=settings.network_address) ||
-       radio_interface_get_model()>RADIO_MODEL_FT2000 ||
+       radio_interface_get_model()>RADIO_MODEL_MAX ||
        radio_interface_get_interface()>RADIO_INTERFACE_BCD || radio_get_cat_enabled()>1 ||
        radio_interface_get_baudrate()>RADIO_SERIAL_BAUDRATE_57600 || radio_interface_get_stopbits()>2 ||
        (ptt->ptt_input&128u) || ptt->footswitch.active>7 || ptt->computer.active>7 || ptt->radio_sense.active>7)
