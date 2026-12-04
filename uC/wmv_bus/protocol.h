@@ -46,6 +46,8 @@ typedef struct {
     uint8_t attempts, wraps, tx_ticks, tx_kind;
     uint8_t synchronized, slot_active, occupied, receiving, transmitting;
     uint8_t waiting_ack, retry_due, sync_pending, force_sync, faults;
+    uint8_t critical_failed; /* Relay delivery uncertain; only initialization clears it. */
+    uint8_t defer_critical_ack; /* Driver: ACK only when foreground consumes a ready command. */
 } wmv_bus;
 
 #define WMV_FAULT_SYNC 1
@@ -57,6 +59,10 @@ uint8_t wmv_checksum(const wmv_message *message);
 uint8_t wmv_encode(const wmv_message *message, uint8_t out[WMV_FRAME_MAX]);
 wmv_result wmv_send(wmv_bus *bus, const wmv_message *message);
 uint8_t wmv_receive(wmv_bus *bus, wmv_message *message);
+/* A driver may inspect a queued command without acknowledging it. Consume only
+ * the same head after checking its PTT interlocks; false leaves it queued. */
+uint8_t wmv_peek(const wmv_bus *bus, wmv_message *message);
+uint8_t wmv_consume(wmv_bus *bus, const wmv_message *message);
 /* Return 1 precisely when the physical slot timer must be reset. */
 uint8_t wmv_rx_byte(wmv_bus *bus, uint8_t byte);
 void wmv_rx_error(wmv_bus *bus);

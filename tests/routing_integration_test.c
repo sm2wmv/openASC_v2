@@ -19,6 +19,11 @@ static struct_sub_menu_array fixture_sub;
 static BUS_MESSAGE sent[400];
 static unsigned sent_count,errors,critical_updates;
 static uint8_t transmitting,bus_space=1,internal_full,connected=1;
+static uint8_t bus_pending,internal_pending;
+static uint32_t now;
+uint32_t event_queue_time(void) { return now; }
+unsigned char bus_check_critical_cmd_state(void) { return bus_pending; }
+unsigned char internal_comm_check_critical_cmd_state(void) { return internal_pending; }
 static uint8_t rx_leds[4],radio_band=1,radio_portion=BAND_LOW,radio_interface=RADIO_INTERFACE_MANUAL;
 void main_update_critical_list(void) { ++critical_updates; status.curr_critical_cmd_state=output_routes_busy(); }
 void main_update_ptt_status(void) {}
@@ -81,7 +86,7 @@ unsigned char internal_comm_add_tx_message(unsigned char command,unsigned char n
 static void drain(void)
 {
     unsigned n=0;
-    while(output_routes_busy() && ++n<200) { unsigned before=sent_count; output_routes_poll(); assert(sent_count-before<=1); }
+    while(output_routes_busy() && ++n<200) { unsigned before=sent_count; now+=10; output_routes_poll(); assert(sent_count-before<=1); }
     assert(n<200);
 }
 static void clear(void) { uint8_t i; for(i=0;i<ROUTE_COUNT;++i) output_route_clear(i); drain(); sent_count=0; }
@@ -89,6 +94,22 @@ int main(void)
 {
     uint8_t route[]={1,255,2,2,255,3,3,255,0,4,255,4,5,255,5};
     unsigned i,n;
+    /* A slow local clear must not be overtaken by activation on the WMV bus,
+     * nor a slow WMV clear by local activation. Retain the newest request. */
+    output_route_set(ROUTE_ANT,(uint8_t[]){1,255,0},3); drain();
+    output_route_set(ROUTE_BAND,(uint8_t[]){2,255,2},3); drain(); sent_count=0;
+    output_route_set(ROUTE_ANT,(uint8_t[]){3,255,3},3);
+    output_route_set(ROUTE_BAND,(uint8_t[]){4,255,0},3);
+    bus_pending=internal_pending=1;
+    for(i=0;i<5;++i) output_routes_poll();
+    assert(sent_count==2 && sent[0].cmd==0x22 && sent[1].cmd==0x23);
+    internal_pending=0; now+=1000; output_routes_poll(); assert(sent_count==2);
+    bus_pending=0; now=UINT32_MAX-100u; output_routes_poll(); assert(sent_count==2);
+    output_route_set(ROUTE_ANT,(uint8_t[]){5,255,4},3);
+    now+=CRITICAL_CMD_CHANGE_TAIL_TIME-1u; output_routes_poll(); assert(sent_count==2);
+    ++now; output_routes_poll(); assert(sent_count==3 && sent[2].to_addr==4 && sent[2].data[0]==5);
+    drain(); assert(sent_count==4 && sent[3].to_addr==0);
+    clear();
     assert(output_route_set(ROUTE_BAND,route,15)); assert(output_routes_busy() && critical_updates);
     bus_space=0; output_routes_poll(); assert(!sent_count);
     bus_space=1; connected=0; output_routes_poll(); assert(!sent_count);
@@ -112,10 +133,13 @@ int main(void)
     clear();
     output_route_set(ROUTE_TX_COMB,(uint8_t[]){1,255,2},3);
     output_route_set(ROUTE_RX_COMB,(uint8_t[]){2,255,2},3); drain();
-    assert(sent_count==4 && sent[0].cmd==0x12 && sent[1].cmd==0x10 && sent[2].cmd==0x14 && sent[3].cmd==0x10);
-    output_route_clear(ROUTE_TX_COMB); drain(); assert(sent_count==5 && sent[4].cmd==0x32);
-    output_route_clear(ROUTE_RX_COMB); drain(); assert(sent_count==7 && sent[5].cmd==0x33 && sent[6].cmd==0x11);
+    assert(sent_count==6 && sent[0].cmd==0x12 && sent[1].cmd==0x25 && sent[2].cmd==0x10 && sent[3].cmd==0x14 && sent[4].cmd==0x25 && sent[5].cmd==0x10);
+    assert(sent[1].length==2 && sent[1].data[0]==1 && !sent[1].data[1]);
+    output_route_clear(ROUTE_TX_COMB); drain(); assert(sent_count==7 && sent[6].cmd==0x32);
+    output_route_clear(ROUTE_RX_COMB); drain(); assert(sent_count==9 && sent[7].cmd==0x33 && sent[8].cmd==0x11);
     clear();
+    assert(!output_route_set(ROUTE_TX_COMB,(uint8_t[]){1,255,0},3)); /* Unsupported local TX/RX must inhibit. */
+    assert(output_routes_busy()); output_route_clear(ROUTE_TX_COMB); drain();
     /* Copy tests exercise the production setters that formerly copied &pointer. */
     memset(&fixture_ant,0,sizeof fixture_ant); fixture_ant.antenna_comb_allowed=0xffff;
     for(i=0;i<4;++i) { fixture_ant.antenna_flag[i]=(1u<<ANTENNA_EXIST_FLAG); fixture_ant.antenna_output_length[i]=3;

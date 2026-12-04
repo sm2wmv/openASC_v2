@@ -33,7 +33,7 @@ void ptt_engine_lock(ptt_engine *e, uint32_t now)
 }
 void ptt_engine_poll(ptt_engine *e, const struct_ptt *config, uint8_t allowed, uint32_t now)
 {
-    uint8_t i, enabled = 0, requested;
+    uint8_t i, next=PTT_OUTPUTS, enabled = 0, requested;
     if (config->ptt_input & bit(PTT_INPUT_FOOTSWITCH)) enabled |= bit(PTT_ACTIVE_FOOTSWITCH)|bit(PTT_ACTIVE_REMOTE);
     if (config->ptt_input & bit(PTT_INPUT_COMPUTER_RTS)) enabled |= bit(PTT_ACTIVE_COMPUTER_RTS);
     requested = e->held & enabled & (uint8_t)~e->suppressed;
@@ -50,6 +50,16 @@ void ptt_engine_poll(ptt_engine *e, const struct_ptt *config, uint8_t allowed, u
         e->due[PTT_OUT_AMP] = now + (uint16_t)e->profile.amp_pre_delay * 10u;
         e->due[PTT_OUT_INHIBIT] = now + (uint16_t)e->profile.inhibit_pre_delay * 10u;
         e->due[PTT_OUT_TX] = now;
+    }
+    /* Late foreground service must not collapse distinct relay/RF delays into
+     * simultaneous GPIO changes. Service the earliest deadline, shifting the
+     * remaining schedule by its lateness to preserve the configured gaps.
+     * Outputs with equal deadlines still change together. */
+    for(i=0;i<PTT_OUTPUTS;++i) if((e->pending&bit(i)) &&
+        (next==PTT_OUTPUTS || (int32_t)(e->due[i]-e->due[next])<0)) next=i;
+    if(next<PTT_OUTPUTS && (int32_t)(now-e->due[next])>=0) {
+        uint32_t late=now-e->due[next];
+        for(i=0;i<PTT_OUTPUTS;++i) if(e->pending&bit(i)) e->due[i]+=late;
     }
     for (i = 0; i < PTT_OUTPUTS; ++i) {
         if (!(e->pending & bit(i)) || (int32_t)(now - e->due[i]) < 0) continue;

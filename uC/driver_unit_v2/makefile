@@ -68,15 +68,15 @@ BUS_RX_QUEUE_SIZE = 10
 BUS_TX_QUEUE_SIZE = 10
 
 
-# CLOCK_FREQ_LOW  = Clock frequency is 7.3728 MHz
+# This rewrite supports the original 14.7456 MHz board only.
 # CLOCK_FREQ_HIGH = Clock frequency is 14.7456 MHz
 CLOCK_FREQ = CLOCK_FREQ_HIGH
 
 #Root directories
-WMV_BUS_SRC = ../wmv_bus/bus.c ../wmv_bus/bus_usart.c ../wmv_bus/bus_ping.c ../queue.c
+WMV_BUS_SRC = ../wmv_bus/bus.c ../wmv_bus/bus_usart.c ../wmv_bus/bus_ping.c ../wmv_bus/protocol.c
 
 # List C source files here. (C dependencies are automatically generated.)
-SRC = $(TARGET).c ../i2c.c init.c ../delay.c $(WMV_BUS_SRC)
+SRC = $(TARGET).c control.c init.c ../delay.c $(WMV_BUS_SRC)
 
 # List Assembler source files here.
 # Make them always end in a capital .S.  Files ending in a lowercase .s

@@ -8,6 +8,8 @@ extern uint8_t UCSR3A, UCSR3B, UCSR3C, UDR3, UBRR3H, UBRR3L;
 extern uint8_t PORTJ, PORTG, PORTE;
 extern uint8_t PORTA,PORTB,PORTC,PORTD,PORTH,PORTL;
 extern uint8_t OCR0A;
+extern uint8_t TIFR;
+enum { OCF2=7 };
 extern uint8_t DDRA, DDRE, PINA, PINE, EICRB, EIFR, EIMSK;
 enum { ISC61=5, ISC60=4, ISC71=7, ISC70=6, INTF6=6, INTF7=7, INT6=6, INT7=7 };
 enum { UCSZ01=2, UCSZ00=1, RXEN0=4, TXEN0=3, RXCIE0=7,

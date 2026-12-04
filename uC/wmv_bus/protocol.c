@@ -11,6 +11,7 @@ enum { RX_DISCARD = 2 };
 #endif
 #define INC(value) do { if ((value) != UINT16_MAX) ++(value); } while (0)
 enum { TX_SYNC = 1, TX_REPLY, TX_RELIABLE, TX_UNRELIABLE };
+static void add_reply(wmv_bus *b, uint8_t peer, uint8_t command);
 
 static uint8_t next(uint8_t head, uint8_t capacity)
 {
@@ -70,6 +71,7 @@ static void unsynchronize(wmv_bus *b)
         INC(b->stats.sync_losses);
         b->faults |= WMV_FAULT_SYNC;
     }
+    if (wmv_critical_pending(b)) b->critical_failed=1;
     if (b->tx_count) b->faults |= WMV_FAULT_DELIVERY;
     b->synchronized = b->slot_active = 0;
     b->tx_count = b->rx_count = b->reply_count = 0;
@@ -106,14 +108,25 @@ wmv_result wmv_send(wmv_bus *b, const wmv_message *m)
     ++b->tx_count;
     return WMV_OK;
 }
-uint8_t wmv_receive(wmv_bus *b, wmv_message *m)
+uint8_t wmv_peek(const wmv_bus *b, wmv_message *m)
 {
     if (!b || !m || !b->rx_count) return 0;
     *m = b->rx[b->rx_head];
+    return 1;
+}
+uint8_t wmv_consume(wmv_bus *b, const wmv_message *m)
+{
+    if (!b || !m || !b->rx_count || memcmp(m,&b->rx[b->rx_head],sizeof *m)) return 0;
+    if (b->defer_critical_ack && m->to_addr && (m->flags&WMV_ACK_REQUEST) && wmv_is_critical(m->cmd)) {
+        if (b->reply_count==WMV_REPLY_CAPACITY) return 0;
+        add_reply(b,m->from_addr,WMV_ACK);
+    }
     b->rx_head = next(b->rx_head, BUS_RX_QUEUE_SIZE);
     --b->rx_count;
     return 1;
 }
+uint8_t wmv_receive(wmv_bus *b, wmv_message *m)
+{ return wmv_peek(b,m) && wmv_consume(b,m); }
 static uint8_t sync_candidate(const wmv_message *m)
 {
     return m->from_addr && !m->to_addr && !m->flags && m->cmd == WMV_SYNC && m->length == 1;
@@ -149,13 +162,23 @@ static void accept_frame(wmv_bus *b)
             }
         } else {
             uint8_t acknowledge = m->to_addr && (m->flags & WMV_ACK_REQUEST);
+            uint8_t deferred = acknowledge && b->defer_critical_ack && wmv_is_critical(m->cmd);
+            if (deferred) {
+                uint8_t i,index=b->rx_head;
+                /* Retries of an interlocked command share its existing queue
+                 * entry. Never ACK one before the foreground can apply it. */
+                for(i=0;i<b->rx_count;++i) {
+                    if(!memcmp(m,&b->rx[index],sizeof *m)) { reset_rx(b,0); return; }
+                    index=next(index,BUS_RX_QUEUE_SIZE);
+                }
+            }
             /* Reserve delivery AND response storage before acknowledging. */
             if (b->rx_count == BUS_RX_QUEUE_SIZE) INC(b->stats.rx_full);
-            else if (acknowledge && b->reply_count == WMV_REPLY_CAPACITY) INC(b->stats.reply_full);
+            else if (acknowledge && !deferred && b->reply_count == WMV_REPLY_CAPACITY) INC(b->stats.reply_full);
             else {
                 b->rx[tail(b->rx_head, b->rx_count, BUS_RX_QUEUE_SIZE)] = *m;
                 ++b->rx_count;
-                if (acknowledge) add_reply(b, m->from_addr, WMV_ACK);
+                if (acknowledge && !deferred) add_reply(b, m->from_addr, WMV_ACK);
             }
         }
     }
@@ -245,6 +268,7 @@ uint8_t wmv_next_tx(wmv_bus *b, uint8_t out[WMV_FRAME_MAX])
     if (b->retry_due) {
         b->waiting_ack = b->retry_due = b->wraps = 0;
         if (b->attempts >= 8) {
+            if(b->tx_count && wmv_is_critical(b->tx[b->tx_head].cmd)) b->critical_failed=1;
             INC(b->stats.exhausted); b->faults |= WMV_FAULT_DELIVERY; drop_tx(b);
         }
     }
@@ -296,6 +320,7 @@ uint8_t wmv_is_critical(uint8_t command)
 uint8_t wmv_critical_pending(const wmv_bus *b)
 {
     uint8_t index = b->tx_head, count;
+    if(b->critical_failed) return 1;
     for (count = 0; count < b->tx_count; ++count) {
         if (wmv_is_critical(b->tx[index].cmd)) return 1;
         index = next(index, BUS_TX_QUEUE_SIZE);

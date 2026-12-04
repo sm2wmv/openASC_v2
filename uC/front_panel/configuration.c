@@ -151,7 +151,7 @@ static uint8_t settings(uint8_t n,const uint8_t *d)
         for(i=0;i<9;++i) { s->powermeter_address[i]=d[1+i]; s->powermeter_vswr_limit[i]=word(d+10+2*i); s->powermeter_ref_power_limit[i]=word(d+28+2*i); }
         s->powermeter_update_rate_text=word(d+46); s->powermeter_update_rate_bargraph=word(d+48); return 1;
     case 3:
-        if(n!=9) return 0;
+        if(n!=9 || d[1]>7) return 0;
         s->ptt_interlock_input=d[1]; s->amp_ctrl_enabled=d[2]; s->amp_addr=d[3]; s->amp_sub_addr=d[4];
         s->amp_func_conf=((uint16_t)d[6]<<8)|d[5]; s->amp_band_seg_count=d[7]; s->status_field_index=d[8]; return 1;
     case 4:

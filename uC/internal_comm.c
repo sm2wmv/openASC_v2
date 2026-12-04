@@ -48,6 +48,7 @@ unsigned char internal_comm_poll_tx_queue(void)
         sent = serial_port_poll(); faults = link.faults; link.faults = 0;
     }
     if (critical_failure) faults |= SL_FAULT_TX_FULL;
+    if (link.critical_failed) faults |= SL_FAULT_DELIVERY;
     if (faults) internal_comm_application_faults(faults);
     return sent;
 }

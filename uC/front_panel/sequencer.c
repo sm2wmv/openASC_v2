@@ -17,8 +17,10 @@ static void apply(void)
     applied = engine.outputs;
     /* TX-active precedes radio/amp activation. Radio/amp release precedes TX. */
     if ((changed & 8u) && (applied & 8u)) radio_tx_active();
+    /* For equal release deadlines, remove radio drive before amplifier PTT. */
+    if ((changed & 1u) && !(applied & 1u)) radio_ptt_deactive();
     if (changed & 2u) { if (applied & 2u) radio_amp_ptt_active(); else radio_amp_ptt_deactive(); }
-    if (changed & 1u) { if (applied & 1u) radio_ptt_active(); else radio_ptt_deactive(); }
+    if ((changed & 1u) && (applied & 1u)) radio_ptt_active();
     if (changed & 4u) {
         uint8_t high = (applied & 4u) ? !!(configuration.ptt_input & (1u<<PTT_INPUT_INHIBIT_POLARITY)) :
                                       !(configuration.ptt_input & (1u<<PTT_INPUT_INHIBIT_POLARITY));
@@ -28,6 +30,9 @@ static void apply(void)
 }
 void sequencer_poll(void)
 {
+    /* RADIO_TX is the expected state while active. A genuine inhibit (e.g.
+     * amplifier no longer ready) cancels pending activation and releases PTT. */
+    if(main_get_inhibit_state()==INHIBIT_NOT_OK_TO_SEND) ptt_engine_lock(&engine,event_queue_time());
     ptt_engine_poll(&engine, &configuration, main_get_inhibit_state() == INHIBIT_OK_TO_SEND, event_queue_time());
     apply();
 }

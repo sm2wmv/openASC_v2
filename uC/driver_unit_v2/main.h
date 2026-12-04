@@ -21,8 +21,12 @@
 //    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 
-#ifndef _MAIN_H_
-#define _MAIN_H_
+#ifndef OPENASC_DRIVER_UNIT_CONTROL_H
+#define OPENASC_DRIVER_UNIT_CONTROL_H
+#include <stdint.h>
+#include "../wmv_bus/bus.h"
+#define DRIVER_OUTPUTS 20
+#define DRIVER_INPUTS 7
 
 
 /*!Structure of the driver output status. It contains information of which address
@@ -33,15 +37,15 @@ typedef struct {
 	//! The type of message that activated the output
 	unsigned char driver_output_type[20];
   //! The state of the driver output if it's high or low
-	unsigned long driver_output_state;
+	uint32_t driver_output_state;
   //! The address of the device that last changed the status of the output */
 	unsigned char driver_output_owner_rx_comb[20];	//The address of the last device to change the status
 	//! The state of the driver output if it's high or low
-	unsigned long driver_output_state_rx_comb;
+	uint32_t driver_output_state_rx_comb;
   //! The address of the device that last changed the status of the output(TX/RX mode, RX state) */
 	unsigned char driver_output_owner_tx_comb[20];	//The address of the last device to change the status
 	//! The state of the driver output if it's high or low (RX state in TX/RX mode)
-	unsigned long driver_output_state_tx_comb;
+	uint32_t driver_output_state_tx_comb;
 
   
 	//! Flags
@@ -61,5 +65,13 @@ typedef struct {
 
 void update_txrx_state(unsigned char index, unsigned char state);
 unsigned char get_ptt_interlock_input(unsigned char index);
+extern driver_status_struct driver_status;
+extern uint8_t ptt_status_current,ptt_polarity;
+void driver_control_init(void);
+void activate_output(unsigned char owner,unsigned char output,unsigned char type);
+void deactivate_output(unsigned char owner,unsigned char output);
+void bus_parse_message(BUS_MESSAGE *message);
+uint8_t driver_message_ready(const BUS_MESSAGE *message);
+void driver_poll_ptt(uint8_t pins);
 
 #endif
