@@ -34,24 +34,39 @@ int main(void)
     eeprom_save_runtime_settings(&runtime); memset(&runtime,0,sizeof runtime);
     eeprom_get_runtime_settings(&runtime); assert(runtime.lcd_backlight_value==65);
     {
-        unsigned char text,marker,record[8],part[8];
+        unsigned char text,marker,samples,record[8],part[8];
+        uint16_t crc;
         const unsigned int extension=9720;
-        eeprom_get_meter_holds(&text,&marker);
-        assert(text==10 && marker==10); /* Old/erased EEPROM defaults to one second. */
+        eeprom_get_meter_settings(&text,&marker,&samples);
+        assert(text==10 && marker==10 && samples==1); /* Old/erased EEPROM: one second, live bars. */
         memory[extension-1]=0xa5; memory[extension+8]=0x5a;
-        eeprom_save_meter_holds(5,10); eeprom_get_meter_holds(&text,&marker);
-        assert(text==5 && marker==10 && memory[extension-1]==0xa5 && memory[extension+8]==0x5a);
+        eeprom_save_meter_settings(5,10,4); eeprom_get_meter_settings(&text,&marker,&samples);
+        assert(text==5 && marker==10 && samples==4 && memory[extension-1]==0xa5 && memory[extension+8]==0x5a);
         assert(eeprom_read_config_chunk(CONFIG_RECORD_METER,0,0,8,record));
-        assert(config_meter_valid(record) && record[3]==5 && record[4]==10);
+        assert(config_meter_valid(record) && record[2]==2 && record[3]==5 && record[4]==10 && record[5]==4);
         for(i=0;i<8;++i) {
             assert(eeprom_read_config_chunk(CONFIG_RECORD_METER,0,i,1,part)); assert(part[0]==record[i]);
-            memory[extension+i]^=1; eeprom_get_meter_holds(&text,&marker);
-            assert(text==10 && marker==10); memory[extension+i]^=1;
+            memory[extension+i]^=1; eeprom_get_meter_settings(&text,&marker,&samples);
+            assert(text==10 && marker==10 && samples==1); memory[extension+i]^=1;
         }
         assert(!eeprom_read_config_chunk(CONFIG_RECORD_METER,1,0,1,part));
         assert(!eeprom_read_config_chunk(CONFIG_RECORD_METER,0,7,2,part));
-        eeprom_save_meter_holds(0,255); eeprom_get_meter_holds(&text,&marker);
-        assert(!text && marker==255);
+        eeprom_save_meter_settings(0,255,16); eeprom_get_meter_settings(&text,&marker,&samples);
+        assert(!text && marker==255 && samples==16);
+        /* Prior peak-hold EEPROM format is accepted, without a write on read. */
+        record[2]=1; record[5]=0; crc=config_read_crc(record,6); record[6]=crc>>8; record[7]=crc&255;
+        memcpy(memory+extension,record,8); before=writes;
+        eeprom_get_meter_settings(&text,&marker,&samples);
+        assert(text==5 && marker==10 && samples==1 && writes==before);
+        assert(eeprom_read_config_chunk(CONFIG_RECORD_METER,0,0,8,part) && !memcmp(record,part,8));
+        for(i=0;i<4;++i) {
+            record[2]=i==0 ? 1 : i==3 ? 3 : 2; record[5]=i==1 ? 0 : i==2 ? 17 : 1;
+            crc=config_read_crc(record,6); record[6]=crc>>8; record[7]=crc&255;
+            assert(!config_meter_valid(record)); memcpy(memory+extension,record,8);
+            eeprom_get_meter_settings(&text,&marker,&samples);
+            assert(text==10 && marker==10 && samples==1 && writes==before);
+        }
+        assert(memory[extension-1]==0xa5 && memory[extension+8]==0x5a);
         unavailable=1; assert(!eeprom_read_config_chunk(CONFIG_RECORD_METER,0,0,8,record));
         assert(!eeprom_is_healthy()); unavailable=0; eeprom_read_table();
     }

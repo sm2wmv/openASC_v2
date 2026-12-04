@@ -25,12 +25,12 @@ Windows execution and both Windows/Linux port-selection fixtures are tested;
 execution on a Linux desktop has not yet been tested.
 
 Readback supports both the original rewrite's version 1 format and the new
-version 2 format with peak-hold settings. Sending settings with this Configurator
-requires front-panel firmware with peak-hold support. An unsupported hold command
+version 2 format with meter display settings. Sending settings with this Configurator
+requires front-panel firmware with peak-hold and bar-averaging support. An unsupported display command
 stops the upload before station records are sent. The motherboard does not handle
 configuration readback and does not need updating for it. The WMV bus protocol
 and legacy configuration write commands are unchanged. Older Configurators can
-still write legacy settings, but need updating to read the new version 2 format.
+still write legacy settings, but need updating to read the latest meter extension.
 
 The box never stored desktop-only rotator names or stack-editor labels. Readback
 reconstructs rotators from their address, subaddress, starting heading and travel;
@@ -75,28 +75,36 @@ RAM. The Configurator reports elapsed read/write time for hardware comparisons.
 
 ## Power-meter display timing
 
-The first tab's PowerMeter panel has four global timing controls. New configurations
+The first tab's PowerMeter panel has four global timing controls and bar averaging. New configurations
 default to a 100 ms text refresh, 50 ms live-bar refresh, 1,000 ms text peak hold
 and 1,000 ms peak-bar hold. Existing INI files retain their refresh rates.
 Both hold times are independent, use 100 ms steps, and range from 0 to 25,500 ms.
 Zero disables that hold: text then follows live watts, or the peak bar is hidden.
-The full-height peak marker is four pixels wide. The filled graphs always follow
-live readings; their speed is limited by incoming measurements and the chosen
-refresh interval. VSWR and protection checks use live
-values. Both forward and reflected watts have their own peaks.
+The full-height peak marker is four pixels wide. **Bar averaging** selects a rolling
+mean of the last 1–16 received samples for both filled graphs. The default of 1
+preserves live response; 4 or 8 are useful starting points for a smoother graph.
+This is a sample count, independent of the refresh interval: the smoothing time
+depends on how often the meter sends readings. Startup averages only the samples
+received so far. Redraws do not add samples. VSWR, protection, peak text and the
+peak marker continue to use unsmoothed measurements, so averaging cannot hide a
+brief peak from those functions. Forward and reflected power have separate histories.
 
 A received equal or higher peak restarts its hold timer. Lower readings and
 screen redraws do not extend it. At expiry the field returns to the current reading;
 the next received sample starts a new hold. Source, band, pickup-range and new-PTT
-changes clear old peaks. Menu ownership and the automatic return from the meter
+changes clear old peaks and averaging history. Menu ownership and the automatic return from the meter
 view on PTT release are retained. The Controller's mirrored LCD shows the same
 peak display; its separate power-meter window is unchanged.
 
 INI keys `Settings/PowerMeterTextHoldMs` and `Settings/PowerMeterMarkerHoldMs`
-store milliseconds; files without them default to 1,000 ms. Box readback populates
-these GUI fields and normal Save includes them. Reading a version 1 box shows
-both holds off, matching that firmware's capabilities. The new settings use setup
-command `0x15` with payload `06 text100ms marker100ms`; no WMV traffic is added.
+store milliseconds; files without them default to 1,000 ms.
+`Settings/PowerMeterBarSamples` stores the integer sample count; a missing key
+defaults to 1. Box readback populates these GUI fields and normal Save includes them.
+Reading a version 1 box shows both holds off and one sample, matching that
+firmware's capabilities. The earlier peak-hold record also reads as one sample.
+The settings use setup command `0x15` with payload
+`06 text100ms marker100ms samples`; no WMV traffic is added. Firmware also accepts
+the previous three-byte payload `06 text100ms marker100ms`, setting averaging to 1.
 
 ## Readback protocol, versions 1 and 2
 
@@ -123,7 +131,7 @@ byte first. The largest reply payload is 39 bytes and its frame is 44 bytes.
 | 6 | Band limits/routes/locks | 44 | Band 0–8 |
 | 7 | Vertical array submenu | 123 | Band * 4 + antenna, 0–35 |
 | 8 | Stack submenu | 129 | Band * 4 + antenna, 0–35 |
-| 9 | Meter peak holds (version 2) | 8 | 0 |
+| 9 | Meter display settings (readback version 2) | 8 | 0 |
 
 The record bytes use the existing packed AVR layout: little-endian 16-bit words.
 Each starts with its stored 16-bit structure size. Firmware assertions check
@@ -135,9 +143,12 @@ writes EEPROM nor loads these records into the live antenna/relay state.
 
 The new eight-byte record occupies EEPROM addresses 9720–9727, the unused gap
 between legacy device settings and runtime settings. Existing records keep their
-sizes and addresses. Its bytes are: size LE16=8, version=1, text hold in 100 ms
-units, marker hold in 100 ms units, reserved=0, CRC16 BE over the first six bytes.
-An absent/invalid extension uses the one-second defaults; readback exports those
+sizes and addresses. Its bytes are: size LE16=8, record version=2, text hold in
+100 ms units, marker hold in 100 ms units, averaging samples (1–16), CRC16 BE over
+the first six bytes. The earlier record version 1 has reserved=0 in byte 5 and
+means one sample. Both record versions are accepted; the readback envelope
+remains version 2 and no existing record is reinterpreted. An absent/invalid
+extension uses one-second holds and one sample; readback exports those
 effective defaults. An I2C failure still latches the normal storage fault and
 fails readback. The firmware does not write defaults merely by booting or reading.
 
@@ -183,8 +194,10 @@ published. Tests export actual outgoing frames into ignored
 `build/tests/configurator-frames/`; `tools/test.py` feeds those through the real
 firmware configuration dispatcher. Storage tests cover all page offsets,
 unchanged writes, one-byte edits, partial pages, busy/missing devices and failures.
-Peak-hold tests cover independent values, INI defaults/ranges/steps, version 1
-readback, version 2 read → GUI → INI → send, and an early unsupported-command
+Meter tests cover independent holds, all 16 averaging windows, startup and ring
+wrap, maximum-value arithmetic, unsmoothed peak/protection values, source/PTT
+resets, full/partial pixel equivalence, INI defaults/ranges/steps, version 1
+readback, both extension record versions, version 2 read → GUI → INI → send, and an early unsupported-command
 rejection. Offscreen screenshot checks on Windows can use
 `QT_QPA_FONTDIR=C:/Windows/Fonts` so controls render with installed fonts.
 

@@ -3,7 +3,7 @@
 These source changes improve routing, sequencing, encoder, rotator, power-meter
 and peer handling in the front panel, PS/2 recovery in the motherboard, and output
 control in driver unit v2. The original bus packet formats, internal serial
-commands and existing EEPROM records are unchanged. Peak holds use a separate
+commands and existing EEPROM records are unchanged. Peak holds and bar averaging use a separate
 eight-byte extension and version 2 setup readback; use the updated Configurator
 for those settings and readback. The Controller remains compatible.
 The front-panel version is 2.0.1;
@@ -19,8 +19,8 @@ Compiler checks have been run, but no new distribution package has been created.
   transitions. Up to
   32 completed steps are buffered; further steps are dropped until space is free.
   The direction buffer uses four bytes. Including the subsequent routing and
-  startup recovery, display, band-permission and peak-hold changes, static RAM
-  is 180 bytes above the previous 2.0.0 build.
+  startup recovery, display, band-permission, peak-hold and averaging changes, static RAM
+  is 255 bytes above the previous 2.0.0 build.
 - Releasing PTT exits the transient power-meter view even if its source was
   changed during transmission. Band/source changes clear old meter samples and
   scale, so readings from the previous source are not used on the new selection.
@@ -37,6 +37,12 @@ Compiler checks have been run, but no new distribution package has been created.
   New configurations use 50 ms bar and 100 ms text refresh intervals. Existing
   INI refresh rates are retained. Peak capture, display caching and hold settings
   add 28 bytes of static RAM; no additional WMV packets are sent.
+- The Configurator's Bar averaging option smooths filled forward/reflected graphs
+  over the last 1–16 received samples. Default 1 retains live response. Text peaks,
+  marker peaks, VSWR and protection remain unsmoothed. It uses 75 bytes of fixed
+  RAM, preserves fractional power through scaling, and resets history on a new
+  transmission or changed source/band/range. Readback/INI round trips include the
+  setting, and the previous peak-hold EEPROM record remains readable.
 - A failed physical LCD no longer freezes the remote display. Recovery stays
   limited to one attempt per second and restores a full physical frame. Cleared
   errors and released restart/PTT prompts now refresh; repeated identical
@@ -47,6 +53,13 @@ Compiler checks have been run, but no new distribution package has been created.
 - CAT band-portion changes refresh PTT permission even for identical or empty
   output routes. Selecting RX `None` releases RX knob focus without disturbing
   an unrelated editor.
+- Re-selecting the active band preserves antenna choices and the current band
+  portion, avoiding unnecessary EEPROM reloads and PINGs. Only a changed RX/submenu
+  knob selection resets its deferred timer; unrelated or ineffective turns cannot
+  postpone a pending route change. Remote STOP remains accepted while controlled
+  restart waits, including mapped button/keypad STOP commands.
+- Common scheduler ticks avoid software division when zero or one interval has
+  passed. Longer delays retain the bounded catch-up calculation and correct phase.
 - Repeated band-permission checks reuse the requested band's two-byte lock mask
   instead of rereading its whole 44-byte EEPROM record. Peer occupancy remains
   live on every check; configuration writes invalidate the cache, and storage
@@ -100,6 +113,10 @@ Follow-up regressions cover restart with pending knob selections, CAT transition
 without output commands, RX knob focus, cache invalidation, storage faults and
 changing peer occupancy. The five changed production modules also pass host GCC
 analysis without diagnostics.
+The subsequent input/scheduler and bar-averaging changes pass the full host suite,
+front-panel AVR build, Configurator build/tests and actual Configurator-frame
+dispatch tests. Host GCC analysis also passes for eight changed production modules.
+The Configurator layout was checked using its rendered window.
 
 ## Band, antenna and sequencing follow-up
 
@@ -179,7 +196,7 @@ cleanup and fixes inside the driver require updating that board separately. See
 
 | Image | MCU | Flash bytes | Static RAM bytes |
 | --- | --- | ---: | ---: |
-| Front panel | ATmega2560 | 74,400 | 5,356 |
+| Front panel | ATmega2560 | 75,166 | 5,431 |
 | Motherboard | ATmega128 | 6,468 | 1,865 |
 | Driver unit v2 | ATmega128 | 9,610 | 911 |
 

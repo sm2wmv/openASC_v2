@@ -141,6 +141,37 @@ static void meter_peaks(void)
         display_handler_repaint(); check(UI_VIEW_POWERMETER); assert(!memcmp(before,glcd_framebuffer(),sizeof before));
     }
 }
+static void meter_averages(void)
+{
+    uint8_t before[1024];
+    unsigned x,previous_writes;
+    powermeter_reset_values(); powermeter_set_bar_samples(4); powermeter_set_peak_hold(5,10);
+    scale=1000; fwd=ref=0; vswr=100;
+    for(x=0;x<3;++x) sample();
+    fwd=800; ref=100; vswr=220; sample();
+    display_handler_repaint(); check(UI_VIEW_POWERMETER);
+    assert(powermeter_get_bar_percent(0)==20 && powermeter_get_text_power(0)==800);
+    for(x=3+24;x<3+94;++x) assert(!glcd_framebuffer()[256+x]);
+    for(x=3+94;x<3+98;++x) assert(glcd_framebuffer()[256+x]==0xff);
+    /* Samples arriving while a menu owns the LCD must still enter the average. */
+    status.function_status=(1u<<FUNC_STATUS_MENU_ACTIVE); check(UI_VIEW_MENU);
+    fwd=400; ref=40; sample(); fwd=200; ref=20; sample();
+    display_handler_powermeter_bargraph_tick(); check(UI_VIEW_MENU);
+    status.function_status=0; display_handler_prev_view(); check(UI_VIEW_POWERMETER);
+    assert(powermeter_get_bar_percent(0)==35 && powermeter_get_peak_percent(0)==80);
+    for(x=0;x<64;++x) {
+        if(x==32) powermeter_set_bar_samples(16);
+        fwd=x%3 ? x*29u : 0; ref=x*7u; sample();
+        event_queue_advance(125);
+        display_handler_powermeter_bargraph_tick(); display_handler_powermeter_text_tick(); check(UI_VIEW_POWERMETER);
+        memcpy(before,glcd_framebuffer(),sizeof before);
+        display_handler_repaint(); check(UI_VIEW_POWERMETER); assert(!memcmp(before,glcd_framebuffer(),sizeof before));
+        previous_writes=writes;
+        display_handler_powermeter_bargraph_tick(); display_handler_powermeter_text_tick(); check(UI_VIEW_POWERMETER);
+        assert(writes==previous_writes); /* Redraws neither resample nor rewrite unchanged pixels. */
+    }
+    powermeter_set_bar_samples(1);
+}
 static unsigned char rx_label_visible(void)
 {
     unsigned x;
@@ -177,6 +208,7 @@ int main(void)
     meter=1; status.function_status=0; display_handler_prev_view(); check(UI_VIEW_POWERMETER);
     meter_updates();
     meter_peaks();
+    meter_averages();
     status.function_status=(1u<<FUNC_STATUS_ROTATE); status.antenna_to_rotate=1;
     status.new_beamheading=65535; check(UI_VIEW_ROTATOR);
     meter=0; display_handler_prev_view(); check(UI_VIEW_ROTATOR);
