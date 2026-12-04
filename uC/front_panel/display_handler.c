@@ -23,7 +23,7 @@ static unsigned char sleeping, configuring, shutting_down;
 static uint32_t lcd_retry;
 static char status_text[25];
 static uint8_t meter_due,meter_width[3],restart_held;
-static struct { uint16_t fwd,ref,vswr; uint8_t fwd_bar,ref_bar; } meter_drawn;
+static struct { uint16_t fwd,ref,vswr; uint8_t fwd_bar,ref_bar,fwd_peak,ref_peak; } meter_drawn;
 enum { METER_TEXT=1, METER_BARS=2 };
 
 static unsigned char bounded_length(const char *text, unsigned char limit)
@@ -96,17 +96,20 @@ void display_handler_update_screensaver(void)
     if (sleeping) display_handler_repaint();
 }
 
-static void bar(unsigned char percent, unsigned char width, unsigned char page)
+static void bar(unsigned char percent, unsigned char peak, unsigned char width, unsigned char page)
 {
-    unsigned char x, fill;
+    unsigned char x, fill,marker;
     if (percent > 100) percent = 100;
+    if (peak > 100) peak = 100;
     fill = (unsigned int)percent * width / 100u;
+    marker = peak ? ((unsigned int)peak * (width-4u) / 100u) : 0;
     for (x = 0; x < width; ++x)
-        glcd_set_byte(3u + x, page, x < fill && x % 5u ? 0xff : 0);
+        glcd_set_byte(3u + x, page, (x < fill && x % 5u ? 0xff : 0) |
+            (peak && x>=marker && x<marker+4u ? 0xff : 0));
 }
-void display_handler_show_bargraph_fwd(unsigned char percent) { bar(percent, 122, 2); }
+void display_handler_show_bargraph_fwd(unsigned char percent) { bar(percent, 0, 122, 2); }
 /* Leave the right-hand field wide enough for the largest VSWR value. */
-void display_handler_show_bargraph_ref(unsigned char percent) { bar(percent, 74, 6); }
+void display_handler_show_bargraph_ref(unsigned char percent) { bar(percent, 0, 74, 6); }
 void display_handler_show_powermeter_bargraph(unsigned int fwd, unsigned int ref)
 {
     display_handler_show_bargraph_fwd(powermeter_bar_percent(fwd, 0));
@@ -139,11 +142,12 @@ void display_handler_show_powermeter(void)
     glcd_text(3, 3, FONT_NINE_DOT, "FWD:", 4);
     glcd_text(3, 34, FONT_NINE_DOT, "REF:", 4);
     display_handler_text_right_adjust(125, 34, "VSWR", 4, FONT_NINE_DOT);
-    meter_drawn.fwd=powermeter_get_fwd_power(); meter_drawn.ref=powermeter_get_ref_power(); meter_drawn.vswr=powermeter_get_vswr();
-    meter_drawn.fwd_bar=powermeter_bar_percent(meter_drawn.fwd,0);
-    meter_drawn.ref_bar=powermeter_bar_percent(meter_drawn.ref,1);
+    meter_drawn.fwd=powermeter_get_text_power(0); meter_drawn.ref=powermeter_get_text_power(1); meter_drawn.vswr=powermeter_get_vswr();
+    meter_drawn.fwd_bar=powermeter_bar_percent(powermeter_get_fwd_power(),0);
+    meter_drawn.ref_bar=powermeter_bar_percent(powermeter_get_ref_power(),1);
+    meter_drawn.fwd_peak=powermeter_get_peak_percent(0); meter_drawn.ref_peak=powermeter_get_peak_percent(1);
     memset(meter_width,0,sizeof meter_width);
-    display_handler_show_bargraph_fwd(meter_drawn.fwd_bar); display_handler_show_bargraph_ref(meter_drawn.ref_bar);
+    bar(meter_drawn.fwd_bar,meter_drawn.fwd_peak,122,2); bar(meter_drawn.ref_bar,meter_drawn.ref_peak,74,6);
     display_handler_show_powermeter_text(meter_drawn.fwd,meter_drawn.ref,meter_drawn.vswr);
 }
 
@@ -153,12 +157,15 @@ static void update_meter(void)
     glcd_begin_partial_frame();
     if(meter_due&METER_BARS) {
         uint8_t fwd_bar=powermeter_bar_percent(fwd,0),ref_bar=powermeter_bar_percent(ref,1);
-        if(fwd_bar!=meter_drawn.fwd_bar) display_handler_show_bargraph_fwd(fwd_bar);
-        if(ref_bar!=meter_drawn.ref_bar) display_handler_show_bargraph_ref(ref_bar);
+        uint8_t fwd_peak=powermeter_get_peak_percent(0),ref_peak=powermeter_get_peak_percent(1);
+        if(fwd_bar!=meter_drawn.fwd_bar || fwd_peak!=meter_drawn.fwd_peak) bar(fwd_bar,fwd_peak,122,2);
+        if(ref_bar!=meter_drawn.ref_bar || ref_peak!=meter_drawn.ref_peak) bar(ref_bar,ref_peak,74,6);
         meter_drawn.fwd_bar=fwd_bar; meter_drawn.ref_bar=ref_bar;
+        meter_drawn.fwd_peak=fwd_peak; meter_drawn.ref_peak=ref_peak;
     }
     if(meter_due&METER_TEXT) {
         uint16_t vswr=powermeter_get_vswr();
+        fwd=powermeter_get_text_power(0); ref=powermeter_get_text_power(1);
         if(fwd!=meter_drawn.fwd) meter_number(0,fwd);
         if(ref!=meter_drawn.ref) meter_number(1,ref);
         if(vswr!=meter_drawn.vswr) meter_number(2,vswr);

@@ -50,8 +50,9 @@ int main(void)
     frame(3,0); computer_interface_parse_data(); assert(output[2]==3 && output[3]==strlen(VERSION));
     assert(!memcmp(output+4,VERSION,strlen(VERSION))); out_count=0;
     frame(CONFIG_READ_INFO,0); computer_interface_parse_data();
-    assert(output[2]==CONFIG_READ_INFO && output[3]==24 && output[4]==1 && output[5]==32);
-    assert(config_read_crc(output+4,22)==((unsigned)output[26]<<8|output[27])); out_count=0;
+    assert(output[2]==CONFIG_READ_INFO && output[3]==26 && output[4]==2 && output[5]==32);
+    assert(output[9]==9 && output[26]==0 && output[27]==8);
+    assert(config_read_crc(output+4,24)==((unsigned)output[28]<<8|output[29])); out_count=0;
     healthy=0; frame(CONFIG_READ_INFO,0); computer_interface_parse_data(); reply(0xfb); healthy=1;
     frame(CONFIG_READ_RECORD,5);
     memcpy(input+in_head-6,(uint8_t[]){CONFIG_RECORD_RX,0,0,255,32},5);

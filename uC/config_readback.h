@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Setup readback v1. This is separate from the unchanged WMV bus protocol.
+ * Setup readback v2. This is separate from the unchanged WMV bus protocol.
  * Record bytes use the legacy AVR EEPROM layout (packed, LE 16-bit words).
  * Changes to this layout require a new version, not reinterpretation of v1.
  */
@@ -8,17 +8,21 @@
 #include <stdint.h>
 #define CONFIG_READ_INFO 0x20
 #define CONFIG_READ_RECORD 0x21
-#define CONFIG_READ_VERSION 1
+#define CONFIG_READ_VERSION 2
+#define CONFIG_METER_HOLD_STEP_MS 100u
+#define CONFIG_METER_HOLD_DEFAULT 10u
+#define CONFIG_METER_RECORD_SIZE 8u
 #define CONFIG_READ_CHUNK 32
 #define CONFIG_READ_REPLY_MAX (5+CONFIG_READ_CHUNK+2)
 #define CONFIG_READ_FRAME_MAX (5+CONFIG_READ_REPLY_MAX)
 enum {
     CONFIG_RECORD_SETTINGS=1, CONFIG_RECORD_RX, CONFIG_RECORD_RADIO,
     CONFIG_RECORD_PTT, CONFIG_RECORD_ANTENNA, CONFIG_RECORD_BAND,
-    CONFIG_RECORD_ARRAY, CONFIG_RECORD_STACK, CONFIG_RECORD_COUNT=8
+    CONFIG_RECORD_ARRAY, CONFIG_RECORD_STACK, CONFIG_RECORD_METER, CONFIG_RECORD_COUNT=9
 };
 /* Info: version, max chunk, bands, RX slots, TX slots, record kinds, then
- * eight BE16 record lengths and a BE16 CRC. Read request: kind, index,
+ * BE16 record lengths and a BE16 CRC. V1 has eight kinds; v2 adds the meter
+ * record without changing any existing record. Read request: kind, index,
  * offset BE16, count. Reply echoes the request, followed by bytes and CRC.
  * CRC-16/CCITT-FALSE covers all reply payload bytes except the CRC itself.
  * Global record index=0, band index=0..8, submenu index=band*4+antenna.
@@ -34,6 +38,7 @@ static inline uint16_t config_read_size(uint8_t kind)
     case CONFIG_RECORD_BAND: return 44;
     case CONFIG_RECORD_ARRAY: return 123;
     case CONFIG_RECORD_STACK: return 129;
+    case CONFIG_RECORD_METER: return CONFIG_METER_RECORD_SIZE;
     default: return 0;
     }
 }
@@ -46,5 +51,19 @@ static inline uint16_t config_read_crc(const uint8_t *data,uint8_t count)
         for(bit=0;bit<8;++bit) crc=(crc&0x8000) ? (uint16_t)((crc<<1)^0x1021) : (uint16_t)(crc<<1);
     }
     return crc;
+}
+/* Separate extension in the unused eight bytes after the legacy settings.
+ * LE size, version, text hold / marker hold (100 ms units), reserved, BE CRC. */
+static inline void config_meter_encode(uint8_t *data,uint8_t text,uint8_t marker)
+{
+    uint16_t crc;
+    data[0]=CONFIG_METER_RECORD_SIZE; data[1]=0; data[2]=1;
+    data[3]=text; data[4]=marker; data[5]=0;
+    crc=config_read_crc(data,6); data[6]=crc>>8; data[7]=crc&255;
+}
+static inline uint8_t config_meter_valid(const uint8_t *data)
+{
+    return data[0]==CONFIG_METER_RECORD_SIZE && !data[1] && data[2]==1 && !data[5] &&
+        config_read_crc(data,6)==(((uint16_t)data[6]<<8)|data[7]);
 }
 #endif

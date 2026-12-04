@@ -164,6 +164,9 @@ static uint8_t settings(uint8_t n,const uint8_t *d)
     case 7:
         if(n!=1) return 0;
         s->struct_size=sizeof *s; eeprom_save_settings_structure(s); return eeprom_is_healthy();
+    case 6:
+        if(n!=3) return 0;
+        eeprom_save_meter_holds(d[1],d[2]); return eeprom_is_healthy();
     default: return 0;
     }
 }

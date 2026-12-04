@@ -4,6 +4,7 @@
 #include "front_panel/powermeter.h"
 #include <assert.h>
 #include <stdio.h>
+uint32_t event_queue_time(void) { return 0; }
 #include <string.h>
 struct_status status;
 struct_runtime_settings runtime_settings;

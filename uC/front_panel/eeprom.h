@@ -79,6 +79,9 @@ void eeprom_write_startup_byte(unsigned char val);
 
 //void eeprom_load_band(struct_band *ptr,unsigned char band);
 void eeprom_read_table(void);
+/* Peak hold is a separate, checksummed extension; legacy records stay intact. */
+void eeprom_get_meter_holds(unsigned char *text,unsigned char *marker);
+void eeprom_save_meter_holds(unsigned char text,unsigned char marker);
 void eeprom_create_table(void);
 
 void eeprom_save_runtime_settings(struct_runtime_settings *content);

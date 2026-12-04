@@ -11,6 +11,7 @@ static struct_eeprom_table eeprom_table;
 static unsigned char storage_fault;
 static unsigned char cached_lock_band;
 static unsigned int cached_lock_conf;
+#define METER_SETTINGS_ADDRESS 9720u
 unsigned char eeprom_is_healthy(void) { return !storage_fault; }
 unsigned char eeprom_read_startup_byte(void) { return eeprom_read_byte((const unsigned char *)EEPROM_STARTUP_BYTE_ADDR); }
 void eeprom_write_startup_byte(unsigned char value) { eeprom_update_byte((unsigned char *)EEPROM_STARTUP_BYTE_ADDR, value); }
@@ -27,6 +28,23 @@ static void write_record(unsigned int address, const void *data, unsigned int si
     if (!data || eeprom_m24_update_block(address, size, data)) storage_fault = 1;
 }
 static unsigned char valid_band(unsigned char band) { return band >= 1 && band <= BAND_MAX; }
+static void meter_record(unsigned char *data)
+{
+    read_record(METER_SETTINGS_ADDRESS,data,CONFIG_METER_RECORD_SIZE);
+    if(!config_meter_valid(data))
+        config_meter_encode(data,CONFIG_METER_HOLD_DEFAULT,CONFIG_METER_HOLD_DEFAULT);
+}
+void eeprom_get_meter_holds(unsigned char *text,unsigned char *marker)
+{
+    unsigned char data[CONFIG_METER_RECORD_SIZE];
+    meter_record(data); *text=data[3]; *marker=data[4];
+}
+void eeprom_save_meter_holds(unsigned char text,unsigned char marker)
+{
+    unsigned char data[CONFIG_METER_RECORD_SIZE];
+    config_meter_encode(data,text,marker);
+    write_record(METER_SETTINGS_ADDRESS,data,sizeof data);
+}
 static unsigned int submenu_address(unsigned char band, unsigned char antenna)
 {
     if (!valid_band(band) || antenna >= 4) return 0;
@@ -136,6 +154,8 @@ SUBMENU_ACCESS(stack, struct_sub_menu_stack)
 /* These assertions run with the actual AVR ABI, not the host test ABI. */
 #ifdef __AVR__
 typedef char readback_settings_size[sizeof(struct_setting)==120 ? 1 : -1];
+typedef char meter_extension_fits[METER_SETTINGS_ADDRESS==9600u+sizeof(struct_setting) &&
+    METER_SETTINGS_ADDRESS+CONFIG_METER_RECORD_SIZE==9728u ? 1 : -1];
 typedef char readback_rx_size[sizeof(struct_rx_antennas)==346 ? 1 : -1];
 typedef char readback_radio_size[sizeof(struct_radio_settings)==11 ? 1 : -1];
 typedef char readback_ptt_size[sizeof(struct_ptt)==27 ? 1 : -1];
@@ -219,6 +239,13 @@ unsigned char eeprom_read_config_chunk(unsigned char kind,unsigned char index,
        offset>=size || count>size-offset) return 0;
     if(kind<=CONFIG_RECORD_PTT && index) return 0;
     switch(kind) {
+    case CONFIG_RECORD_METER: {
+        unsigned char record[CONFIG_METER_RECORD_SIZE];
+        if(index) return 0;
+        meter_record(record);
+        if(storage_fault) return 0;
+        memcpy(data,record+offset,count); return 1;
+    }
     case CONFIG_RECORD_SETTINGS: address=eeprom_table.settings; break;
     case CONFIG_RECORD_RX: address=eeprom_table.rx_antennas; break;
     case CONFIG_RECORD_RADIO: address=eeprom_table.radio_settings; break;

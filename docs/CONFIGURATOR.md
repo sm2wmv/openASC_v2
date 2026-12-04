@@ -24,10 +24,13 @@ Port discovery uses `QSerialPortInfo`, including `/dev/ttyUSB*` paths on Linux.
 Windows execution and both Windows/Linux port-selection fixtures are tested;
 execution on a Linux desktop has not yet been tested.
 
-Readback requires front-panel firmware 2.0.0 from this rewrite. The motherboard
-does not handle configuration readback and does not need updating for it. The
-WMV bus protocol and legacy configuration write commands are unchanged. Mixed
-old/new board operation still needs physical testing.
+Readback supports both the original rewrite's version 1 format and the new
+version 2 format with peak-hold settings. Sending settings with this Configurator
+requires front-panel firmware with peak-hold support. An unsupported hold command
+stops the upload before station records are sent. The motherboard does not handle
+configuration readback and does not need updating for it. The WMV bus protocol
+and legacy configuration write commands are unchanged. Older Configurators can
+still write legacy settings, but need updating to read the new version 2 format.
 
 The box never stored desktop-only rotator names or stack-editor labels. Readback
 reconstructs rotators from their address, subaddress, starting heading and travel;
@@ -53,7 +56,7 @@ and called blocking `FlushFileBuffers` after every Windows serial write. The new
 transport uses asynchronous Qt notifications, with no added delay between ACK and
 the next command. It retains stop-and-wait ordering for old firmware compatibility.
 
-The three current example files generate 313–360 commands, but only 23 explicit
+The three current example files generate 314–361 commands, including 24 explicit
 save/table commands. Other commands assemble values in RAM. Including ACKs, their
 raw serial traffic takes about 0.41–0.51 seconds at 115200 baud/8N1, before EEPROM,
 USB adapter, driver, scheduling and other processing delays. These are calculated
@@ -70,14 +73,39 @@ I2C remains at its existing 100 kHz rate. No EEPROM layout or bus timing change
 is needed. The comparison buffer is 64 bytes on the stack, with no added static
 RAM. The Configurator reports elapsed read/write time for hardware comparisons.
 
-## Readback protocol, version 1
+## Power-meter display timing
+
+The first tab's PowerMeter panel has four global timing controls. New configurations
+default to a 100 ms text refresh, 50 ms live-bar refresh, 1,000 ms text peak hold
+and 1,000 ms peak-bar hold. Existing INI files retain their refresh rates.
+Both hold times are independent, use 100 ms steps, and range from 0 to 25,500 ms.
+Zero disables that hold: text then follows live watts, or the peak bar is hidden.
+The full-height peak marker is four pixels wide. The filled graphs always follow
+live readings; their speed is limited by incoming measurements and the chosen
+refresh interval. VSWR and protection checks use live
+values. Both forward and reflected watts have their own peaks.
+
+A received equal or higher peak restarts its hold timer. Lower readings and
+screen redraws do not extend it. At expiry the field returns to the current reading;
+the next received sample starts a new hold. Source, band, pickup-range and new-PTT
+changes clear old peaks. Menu ownership and the automatic return from the meter
+view on PTT release are retained. The Controller's mirrored LCD shows the same
+peak display; its separate power-meter window is unchanged.
+
+INI keys `Settings/PowerMeterTextHoldMs` and `Settings/PowerMeterMarkerHoldMs`
+store milliseconds; files without them default to 1,000 ms. Box readback populates
+these GUI fields and normal Save includes them. Reading a version 1 box shows
+both holds off, matching that firmware's capabilities. The new settings use setup
+command `0x15` with payload `06 text100ms marker100ms`; no WMV traffic is added.
+
+## Readback protocol, versions 1 and 2
 
 This is the dedicated serial setup protocol, **not WMV bus traffic**. Framing is
 unchanged: `FE FE command length8 payload FD`. Binary payloads may contain FE/FD.
 
 | Command | Request payload | Successful reply payload |
 | --- | --- | --- |
-| `0x20` READ_INFO | Empty | Version=1, chunk=32, bands=9, RX=12, TX=4, record kinds=8; eight big-endian 16-bit sizes; CRC16 |
+| `0x20` READ_INFO | Empty | Version=2, chunk=32, bands=9, RX=12, TX=4, record kinds=9; nine big-endian 16-bit sizes; CRC16. Version 1 has eight kinds. |
 | `0x21` READ_RECORD | Kind8, index8, offset16 big-endian, count8 | Echo of five request bytes, requested record bytes, CRC16 |
 
 Both replies use the request command. Errors use the existing `0xFB` NACK. CRC is
@@ -95,6 +123,7 @@ byte first. The largest reply payload is 39 bytes and its frame is 44 bytes.
 | 6 | Band limits/routes/locks | 44 | Band 0–8 |
 | 7 | Vertical array submenu | 123 | Band * 4 + antenna, 0–35 |
 | 8 | Stack submenu | 129 | Band * 4 + antenna, 0–35 |
+| 9 | Meter peak holds (version 2) | 8 | 0 |
 
 The record bytes use the existing packed AVR layout: little-endian 16-bit words.
 Each starts with its stored 16-bit structure size. Firmware assertions check
@@ -103,6 +132,14 @@ readback version; the desktop rejects unknown versions/layouts. Requests must
 stay inside a record and use 1–32 bytes. Inactive/wrong-type submenu slots and
 damaged EEPROM table pointers cannot be read as valid records. Readback neither
 writes EEPROM nor loads these records into the live antenna/relay state.
+
+The new eight-byte record occupies EEPROM addresses 9720–9727, the unused gap
+between legacy device settings and runtime settings. Existing records keep their
+sizes and addresses. Its bytes are: size LE16=8, version=1, text hold in 100 ms
+units, marker hold in 100 ms units, reserved=0, CRC16 BE over the first six bytes.
+An absent/invalid extension uses the one-second defaults; readback exports those
+effective defaults. An I2C failure still latches the normal storage fault and
+fails readback. The firmware does not write defaults merely by booting or reading.
 
 ## Build and validation
 
@@ -146,6 +183,10 @@ published. Tests export actual outgoing frames into ignored
 `build/tests/configurator-frames/`; `tools/test.py` feeds those through the real
 firmware configuration dispatcher. Storage tests cover all page offsets,
 unchanged writes, one-byte edits, partial pages, busy/missing devices and failures.
+Peak-hold tests cover independent values, INI defaults/ranges/steps, version 1
+readback, version 2 read → GUI → INI → send, and an early unsupported-command
+rejection. Offscreen screenshot checks on Windows can use
+`QT_QPA_FONTDIR=C:/Windows/Fonts` so controls render with installed fonts.
 
 The first panel test should verify readback/save/reload, two consecutive uploads,
 an upload after reconnecting another box, and the reported upload times for
