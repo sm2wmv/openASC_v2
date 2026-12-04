@@ -231,7 +231,11 @@ int main(void)
     application_load_settings(); assert(setup); saved_settings.ptt_interlock_input=0;
     config.footswitch.active=0; setup=0; radio_model=RADIO_MODEL_FT2000;
     application_load_settings(); assert(!setup); /* Retain every existing model identifier. */
-    radio_model=RADIO_MODEL_FT2000+1u; application_load_settings(); assert(setup);
+    radio_model=RADIO_MODEL_FTDX101; application_load_settings(); assert(!setup);
+    radio_model=RADIO_MODEL_ELECRAFT_K3; application_load_settings(); assert(!setup);
+    radio_model=RADIO_MODEL_TS590; application_load_settings(); assert(!setup);
+    radio_model=RADIO_MODEL_ICOM_TX; application_load_settings(); assert(!setup);
+    radio_model=RADIO_MODEL_MAX+1u; application_load_settings(); assert(setup);
     config.ptt_input=(1u<<PTT_INPUT_FOOTSWITCH)|(1u<<PTT_INPUT_COMPUTER_RTS);
     sequencer_load_eeprom(); status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;
     sequencer_footsw_pressed(); sequencer_computer_rts_activated(); sequencer_remote_ptt(1);

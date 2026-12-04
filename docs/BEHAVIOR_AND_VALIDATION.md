@@ -287,11 +287,21 @@ The legacy table's used record addresses are validated before use. A corrupt
 table or storage failure blocks further record writes until explicit recovery,
 preventing configuration writes from overwriting unrelated records.
 
-USART interrupts only move bytes through fixed rings. Foreground parsers handle
-setup and Kenwood/Icom CAT data, with overflow/timeout recovery. CAT polling
-requires a complete command slot and a quiet, idle radio bridge. There is no
-dynamic allocation. Full UART observation queues reset parsing rather than
-joining unrelated frame fragments.
+USART interrupts move bytes through fixed rings, classify ASCII/CI-V headers,
+and track MP/MKV binary commands/reply lengths to separate private poll replies
+from logger replies. Foreground parsers handle setup, legacy Kenwood/Icom data,
+and MP/MKV/FT-2000/FTDX101/K3/TS-590/Icom TX frequency. CAT polling requires a
+complete command slot and a quiet bridge without outstanding conflicting logger
+reads. There is no dynamic allocation. Full UART observation queues reset parsing
+and cached TX state rather than joining unrelated frame fragments. See
+[radio CAT behavior and limitations](RADIO_CAT.md), including auto-info and
+late-response ownership. Icom TX uses the common `1C 03` report and reserves
+controller address E1 to keep private polls/echoes off the PC port. The radio
+address is configurable in hexadecimal. MP/MKV and FT-2000 retain IDs 3-5 and
+now have active TX paths and Configurator entries. FT-1000D ID 2 remains CAT
+unavailable. Binary replies are serialized; a timeout or transport loss stops
+the MP/MKV bridge until reinitialization, keeping late private replies off the
+logger port.
 
 The route worker sends at most one command per call and waits for transport
 space. Changed groups release old destinations before activating new ones;

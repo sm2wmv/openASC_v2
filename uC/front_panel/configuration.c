@@ -195,7 +195,7 @@ uint8_t configuration_apply(uint8_t command,uint8_t length,const uint8_t *data)
         if(data[0]==1 && length==1) { r->struct_size=sizeof *r; eeprom_save_radio_settings_structure(r); return eeprom_is_healthy(); }
         /* Legacy Qt sends ten bytes although only nine are initialized.
          * Zero stop bits historically selects the hardware's one-stop-bit mode. */
-        if(data[0]!=2 || (length!=9 && length!=10) || data[1]>RADIO_MODEL_FT2000 || data[2]>RADIO_INTERFACE_BCD || data[3]>1 || data[4]>RADIO_SERIAL_BAUDRATE_57600 || data[5]>2) return 0;
+        if(data[0]!=2 || (length!=9 && length!=10) || data[1]>RADIO_MODEL_MAX || data[2]>RADIO_INTERFACE_BCD || data[3]>1 || data[4]>RADIO_SERIAL_BAUDRATE_57600 || data[5]>2) return 0;
         r->radio_model=data[1]; r->interface_type=data[2]; r->cat_enabled=data[3]; r->baudrate=data[4]; r->stopbits=data[5]; r->civ_addr=data[6]; r->poll_interval=data[7]; r->ptt_input=data[8]; return 1;
     }
     case 0x18: {

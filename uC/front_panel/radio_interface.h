@@ -38,6 +38,15 @@
 #define RADIO_MODEL_FT1000MKV	4
 //! FT2000 radio connected to the box
 #define RADIO_MODEL_FT2000		5
+/* Append IDs: existing EEPROM/Configurator model numbers must not move. */
+#define RADIO_MODEL_FTDX101      6
+#define RADIO_MODEL_ELECRAFT_K3  7
+#define RADIO_MODEL_TS590        8
+#define RADIO_MODEL_ICOM_TX      9
+#define RADIO_MODEL_MAX          RADIO_MODEL_ICOM_TX
+/* Reserve this controller address on the radio-side CI-V bus. The radio's
+ * own address remains configurable; loggers normally use controller E0. */
+#define RADIO_CIV_CONTROLLER     0xe1
 
 //! MANUAL mode which means no way to interface the radio
 #define RADIO_INTERFACE_MANUAL		0

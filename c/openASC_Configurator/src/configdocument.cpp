@@ -2,6 +2,7 @@
 #include "configdocument.h"
 #include "generic.h"
 #include "../../../uC/config_readback.h"
+#include "../../../uC/front_panel/radio_interface.h"
 #include <QRegularExpression>
 #include <QHostAddress>
 #include <cmath>
@@ -112,7 +113,7 @@ bool ConfigDocument::validate(QString &error) {
         return fail("Bar averaging must be 1–16 samples (1 shows live power).");
     for(unsigned int hold:{settingsClass.getPowerMeterTextHold(),settingsClass.getPowerMeterMarkerHold()})
         if(hold>25500 || hold%100) return fail("Peak hold must be 0–25500 ms in steps of 100 ms (0 disables hold).");
-    if(radioInterface.getRadioType()>5 || radioInterface.getRadioMode()>3 || radioInterface.getBaudrate()>8 || radioInterface.getStopbits()>2 || radioInterface.getSenseInput()>2) return fail("Invalid radio interface settings.");
+    if(radioInterface.getRadioType()>RADIO_MODEL_MAX || radioInterface.getRadioMode()>3 || radioInterface.getBaudrate()>8 || radioInterface.getStopbits()>2 || radioInterface.getSenseInput()>2) return fail("Invalid radio interface settings.");
     error.clear(); return true;
 }
 void ConfigDocument::send(CommClass &port) {

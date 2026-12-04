@@ -82,6 +82,9 @@
            </item>
            <item row="1" column="0">
             <widget class="QComboBox" name="comboBoxRadioType">
+             <property name="toolTip">
+              <string>Icom CI-V TX uses command 1C 03 (including IC-7300 / IC-7610). Set the radio's CI-V address below; reserve controller E1 for openASC, with the logger on E0. The legacy Icom option reads operating frequency and does not resolve split TX. FT-1000MP/MKV use 4800 baud and 2 stop bits; both logger directions must pass through openASC. MP/MKV and FT-2000 support VFO TX frequency, including split and TX clarifier. FT-1000D CAT remains unavailable.</string>
+             </property>
              <item>
               <property name="text">
                <string>KENWOOD</string>
@@ -89,12 +92,12 @@
              </item>
              <item>
               <property name="text">
-               <string>ICOM</string>
+               <string>Icom CI-V (legacy 00/03)</string>
               </property>
              </item>
              <item>
               <property name="text">
-               <string>FT-1000D</string>
+               <string>FT-1000D (CAT unavailable)</string>
               </property>
              </item>
              <item>
@@ -110,6 +113,26 @@
              <item>
               <property name="text">
                <string>FT-2000</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>FTDX101D / FTDX101MP</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>Elecraft K3</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>Kenwood TS-590S / TS-590SG</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>Icom CI-V TX (IC-7300 / IC-7610)</string>
               </property>
              </item>
             </widget>
@@ -311,6 +334,15 @@
                 </item>
                 <item row="2" column="1">
                  <widget class="QSpinBox" name="spinBoxCIVAddress">
+                  <property name="toolTip">
+                   <string>Radio CI-V address in hexadecimal. Typical defaults: IC-7300 = 0x94, IC-7610 = 0x98. Match the address configured in the radio. Controller 0xE1 is reserved for openASC private polling; the logger normally uses 0xE0.</string>
+                  </property>
+                  <property name="displayIntegerBase">
+                   <number>16</number>
+                  </property>
+                  <property name="prefix">
+                   <string>0x</string>
+                  </property>
                   <property name="enabled">
                    <bool>true</bool>
                   </property>
