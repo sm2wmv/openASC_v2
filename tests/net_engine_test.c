@@ -78,6 +78,20 @@ int main(void)
     for(i=5;i<1029;++i) assert(last_frame[i]==0x5a);
     poll(&n,now++); assert(n.displays_sent==1);
     before=sent; for(i=0;i<100;++i) poll(&n,now++); assert(sent==before);
+    /* Local mode cancels an uncommitted LCD copy but keeps both directions of
+     * control/status traffic running on the same connection. */
+    net_display(&n,display,sizeof display); poll(&n,now++); assert(n.copying && sent==before);
+    net_hide_display(&n); assert(!n.copying && !n.display && n.connected);
+    for(i=0;i<100;++i) poll(&n,now++);
+    assert(sent==before && n.displays_sent==1);
+    feed(request,sizeof request); assert(net_send(&n,REMOTE_COMMAND_STATUS,1,(uint8_t[]){5}));
+    for(i=0;i<20;++i) poll(&n,now++);
+    assert(received==4 && sent==before+1 && n.connected && n.displays_sent==1);
+    assert(last_size==7 && last_frame[2]==REMOTE_COMMAND_STATUS && last_frame[5]==5);
+    memset(display,0x33,sizeof display); net_display(&n,display,sizeof display);
+    for(i=0;i<20;++i) poll(&n,now++);
+    assert(sent==before+2 && n.displays_sent==2 && last_frame[2]==REMOTE_COMMAND_DISPLAY_DATA);
+    for(i=5;i<1029;++i) assert(last_frame[i]==0x33);
     hold_ack=1; assert(net_send(&n,0x55,0,0)); poll(&n,now++);
     assert(n.sending); assert(poll(&n,now+5001)&NET_EVENT_DISCONNECTED);
     assert(n.timeouts==1 && !n.connected);

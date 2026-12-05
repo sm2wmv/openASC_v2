@@ -22,7 +22,7 @@ static view_model views = { UI_VIEW_LOGO, UI_VIEW_COUNT, UI_VIEW_COUNT, 1 };
 static unsigned char sleeping, configuring, shutting_down;
 static uint32_t lcd_retry;
 static char status_text[25];
-static uint8_t meter_due,meter_width[3],restart_held;
+static uint8_t meter_due,meter_width[3],ptt_message_blocked;
 static struct { uint16_t fwd,ref,vswr; uint8_t fwd_bar,ref_bar,fwd_peak,ref_peak; } meter_drawn;
 enum { METER_TEXT=1, METER_BARS=2 };
 
@@ -35,7 +35,7 @@ static unsigned char bounded_length(const char *text, unsigned char limit)
 
 static void update_context(void)
 {
-    unsigned char c = 0, focus = UI_VIEW_ANTENNAS;
+    unsigned char c = 0, focus = UI_VIEW_ANTENNAS, blocked;
     if (status.selected_band >= 1 && status.selected_band <= BAND_MAX) c |= UI_VIEW_HAS_BAND;
     if (powermeter_is_active()) c |= UI_VIEW_METER_ACTIVE;
     if (status.function_status & (1u << FUNC_STATUS_MENU_ACTIVE)) c |= UI_VIEW_MENU_ACTIVE;
@@ -49,11 +49,14 @@ static void update_context(void)
     else if (status.knob_function == KNOB_FUNCTION_SET_HEADING) focus = UI_VIEW_ROTATOR;
     if (sleeping) c |= UI_VIEW_SLEEPING;
     if (configuring || setup_requested()) c |= UI_VIEW_CONFIGURING;
+    blocked=(c & UI_VIEW_MENU_ACTIVE) && radio_get_ptt_status();
     if (shutting_down || (status.function_status & (1u << FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) {
-        uint8_t held=(restart_requested() || setup_requested()) && (sequencer_inputs_held() || radio_get_ptt_status());
+        blocked=(restart_requested() || setup_requested()) && (sequencer_inputs_held() || radio_get_ptt_status());
         if(!setup_requested()) c |= UI_VIEW_SHUTTING_DOWN;
-        if(held!=restart_held) { restart_held=held; view_model_invalidate(&views); }
     }
+    /* The final sequencer tail can release after the radio-PTT repaint. Refresh
+     * the menu/restart prompt on that edge without redrawing on every poll. */
+    if(blocked!=ptt_message_blocked) { ptt_message_blocked=blocked; view_model_invalidate(&views); }
     view_model_update(&views, c, focus);
 }
 

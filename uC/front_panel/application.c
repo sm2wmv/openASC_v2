@@ -417,7 +417,9 @@ void application_load_settings(void)
     if(runtime_settings.lcd_backlight_value>100) runtime_settings.lcd_backlight_value=20;
     runtime_settings.radio_ptt_output=runtime_settings.radio_ptt_output==1;
     runtime_settings.amplifier_ptt_output=runtime_settings.amplifier_ptt_output==1;
-    runtime_settings.ethernet_local_mode=runtime_settings.ethernet_local_mode==1;
+    /* Local-mode menu changes last for this session only. Every restart restores
+     * the Configurator default, even if shutdown saved a runtime override. */
+    runtime_settings.ethernet_local_mode=settings.ethernet_local_mode==1;
     runtime_settings.inhibit_state=INHIBIT_NOT_OK_TO_SEND;
     for(i=0;i<BAND_MAX;++i) if(runtime_settings.antenna_disabled[i]>15) runtime_settings.antenna_disabled[i]=0;
     runtime_settings.band_change_mode=radio_interface_get_interface()==RADIO_INTERFACE_MANUAL ? BAND_CHANGE_MODE_MANUAL : BAND_CHANGE_MODE_AUTO;
