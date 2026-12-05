@@ -2,7 +2,7 @@
 
 Run the monitor on a Raspberry Pi connected to the bus adapter's USB serial
 port. Open its interface from a browser on the Pi or another computer. Python
-3.9+ is sufficient; only live serial capture needs the `pyserial` dependency.
+3.7.2+ is sufficient; only live serial capture needs the `pyserial` dependency.
 The interface has no external assets, build step or cloud service.
 
 It uses the **openASC_v2 WMV protocol: raw binary, 57600 baud, 8N1**. It does not

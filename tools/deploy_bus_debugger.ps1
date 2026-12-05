@@ -49,6 +49,7 @@ $installScript = @'
 set -eu
 cd "$HOME/__DIRECTORY__"
 tar -xzf debugger-upload.tar.gz
+python3 -c 'import sys; print("Pi Python: " + sys.version.split()[0]); sys.exit("Python 3.7.2 or newer is required") if sys.version_info < (3, 7, 2) else None'
 python3 -m venv .venv
 .venv/bin/python -m pip install -r tools/bus_monitor/requirements.txt
 printf '\nDebugger installed. Run with:\n'

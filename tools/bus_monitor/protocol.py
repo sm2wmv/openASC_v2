@@ -16,7 +16,9 @@ def inspect(raw, timestamp=None, *, noise=False, extra_errors=()):
     result = {
         "timestamp": timestamp,
         "time": datetime.fromtimestamp(timestamp, timezone.utc).isoformat(timespec="milliseconds"),
-        "raw_hex": raw.hex(" ").upper(), "size": len(raw),
+        # bytes.hex(separator) only exists in Python 3.8+. Older Pi images
+        # still run Python 3.7, including on the live serial capture path.
+        "raw_hex": " ".join(f"{value:02X}" for value in raw), "size": len(raw),
         "source": None, "destination": None, "checksum": None,
         "expected_checksum": None, "flags": None, "command": None,
         "length": None, "payload": [], "errors": list(extra_errors), "warnings": [],
