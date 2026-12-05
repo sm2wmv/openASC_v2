@@ -30,12 +30,12 @@ static uint8_t offset(const uint8_t *p,int16_t *value)
     *value=p[0]=='-' ? -(int16_t)v : (int16_t)v;
     return 1;
 }
-uint8_t cat_stream_tx_frequency(const cat_stream *s,uint16_t *result)
+uint8_t cat_stream_tx_hz(const cat_stream *s,uint32_t *result)
 {
     uint8_t v=s->tx_vfo, required=TX_VFO_VALID|(5u<<v);
     uint32_t hz;
     int16_t shift=s->tx_offset[v];
-    if(!result || s->model<RADIO_MODEL_FT1000MP || s->model>RADIO_MODEL_MAX) return 0;
+    if(!result || s->model>RADIO_MODEL_MAX) return 0;
     if((s->valid&required)!=required) return 0;
     hz=s->vfo_hz[v];
     if(shift<0) {
@@ -46,6 +46,12 @@ uint8_t cat_stream_tx_frequency(const cat_stream *s,uint16_t *result)
         hz+=(uint16_t)shift;
     }
     if(hz/1000u>UINT16_MAX) return 0;
+    *result=hz; return 1;
+}
+uint8_t cat_stream_tx_frequency(const cat_stream *s,uint16_t *result)
+{
+    uint32_t hz;
+    if(!result || !cat_stream_tx_hz(s,&hz)) return 0;
     *result=(uint16_t)(hz/1000u); return 1;
 }
 static uint8_t ascii_tx(cat_stream *s,uint16_t *result)
@@ -63,6 +69,7 @@ static uint8_t ascii_tx(cat_stream *s,uint16_t *result)
         if(!decimal(p+2,s->count-2,&hz)) return 0;
         v=p[1]=='B'; s->vfo_hz[v]=hz; s->valid|=1u<<v;
         s->refreshed|=1u<<v;
+        s->frequency_observed=v==s->tx_vfo;
     } else if(yaesu && s->count==digits+18u && ((p[0]=='I' && p[1]=='F') || (p[0]=='O' && p[1]=='I'))) {
         if(!decimal(p+5,digits,&hz) || !offset(p+5+digits,&shift) || p[digits+10]<'0' || p[digits+10]>'1' ||
            p[digits+11]<'0' || p[digits+11]>'1' || p[digits+17]<'0' || p[digits+17]>'2') return 0;
@@ -75,6 +82,7 @@ static uint8_t ascii_tx(cat_stream *s,uint16_t *result)
         s->vfo_hz[v]=hz; s->tx_offset[v]=p[digits+11]=='1' ? shift : 0;
         s->valid|=5u<<v;
         s->refreshed|=5u<<v;
+        s->frequency_observed=v==s->tx_vfo;
     } else if(!yaesu && s->count==37 && p[0]=='I' && p[1]=='F') {
         if(!decimal(p+2,11,&hz) || !offset(p+18,&shift) || p[23]<'0' || p[23]>'1' ||
            p[24]<'0' || p[24]>'1' || p[28]<'0' || p[28]>'1' ||
@@ -86,6 +94,7 @@ static uint8_t ascii_tx(cat_stream *s,uint16_t *result)
         if(s->model==RADIO_MODEL_ELECRAFT_K3) {
             s->tx_vfo=p[32]-'0'; /* K3 always receives on A. */
             if(p[28]=='0' || p[32]=='0') { s->vfo_hz[0]=hz; s->valid|=1; s->refreshed|=1; }
+            s->frequency_observed=!s->tx_vfo;
         } else {
             v=p[30]-'0';
             s->tx_vfo=p[28]=='1' ? v : v^(p[32]-'0');
@@ -133,10 +142,15 @@ static uint8_t frequency(cat_stream *s,uint16_t *result)
         }
     } else return 0;
     if(khz>UINT16_MAX) return 0;
-    if(s->model==RADIO_MODEL_ICOM_TX) {
-        s->vfo_hz[0]=khz*1000u; s->tx_offset[0]=0; s->tx_vfo=0; s->valid=TX_VFO_VALID|5u;
-        s->refreshed=s->valid;
+    s->vfo_hz[0]=khz*1000u;
+    if(s->model==RADIO_MODEL_KENWOOD)
+        s->vfo_hz[0]+=(uint16_t)(s->prefix[10]-'0')*100u+(s->prefix[11]-'0')*10u+s->prefix[12]-'0';
+    else {
+        first=s->model==RADIO_MODEL_ICOM_TX ? 6 : 5;
+        s->vfo_hz[0]+=(s->prefix[first+1]&15u)*100u+(s->prefix[first]>>4)*10u+(s->prefix[first]&15u);
     }
+    s->tx_offset[0]=0; s->tx_vfo=0; s->valid=TX_VFO_VALID|5u; s->refreshed=s->valid;
+    s->frequency_observed=1;
     *result=(uint16_t)khz; return 1;
 }
 void cat_stream_binary_start(cat_stream *s,uint8_t kind)
@@ -177,6 +191,7 @@ static void binary_vfo(cat_stream *s,const uint8_t *p,uint8_t v)
     s->vfo_hz[v]=(ticks/8u)*5u+(ticks%8u)*5u/8u;
     s->tx_offset[v]=0; s->valid|=5u<<v;
     s->refreshed|=5u<<v;
+    if(v==s->tx_vfo) s->frequency_observed=1;
 }
 static uint8_t binary_byte(cat_stream *s,uint8_t byte,uint32_t now,uint16_t *result)
 {
@@ -201,7 +216,7 @@ static uint8_t binary_byte(cat_stream *s,uint8_t byte,uint32_t now,uint16_t *res
 uint8_t cat_stream_byte(cat_stream *s,uint8_t byte,uint32_t now,uint16_t *result)
 {
     uint8_t complete,previous;
-    s->frame_length=0;
+    s->frame_length=s->frequency_observed=0;
     if(s->model==RADIO_MODEL_FT1000MP || s->model==RADIO_MODEL_FT1000MKV) return binary_byte(s,byte,now,result);
     if((uint32_t)(now-s->last_byte)>100u) { s->count=0; s->invalid=0; s->previous=0; }
     s->last_byte=now;

@@ -11,6 +11,8 @@
 #include "led_control.h"
 #include "display_handler.h"
 #include "powermeter.h"
+#include "frequency_display.h"
+#include "cat_power.h"
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_commands.h"
 extern unsigned int main_flags;
@@ -32,6 +34,21 @@ void band_ctrl_change_band_portion(unsigned char portion)
     /* A valid/undefined CAT portion can change even when both routes are empty
      * or identical. Do not rely on a queued relay command to refresh inhibit. */
     main_update_ptt_status();
+}
+void band_ctrl_step_segment(unsigned char next)
+{
+    uint8_t count=band_ctrl_segment_count(),portion=status.current_band_portion;
+    if(!status.selected_band || !count || radio_get_ptt_status()) return;
+    if(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && radio_get_cat_enabled() &&
+       !(radio_interface_get_interface()==RADIO_INTERFACE_BCD && !radio_get_cat_frequency())) return;
+    if(!portion || portion>count) portion=1;
+    else if(next) { if(portion<count) ++portion; }
+    else if(portion>1) --portion;
+    if(portion!=status.current_band_portion) {
+        status.new_band_portion=status.current_band_portion=portion;
+        band_ctrl_change_band_portion(portion); display_handler_repaint();
+    }
+    frequency_display_segment();
 }
 void band_ctrl_load_band(unsigned char band)
 {
@@ -56,6 +73,8 @@ void band_ctrl_change_band(unsigned char band)
     antenna_ctrl_deactivate_all(); antenna_ctrl_change_rx_ant(0);
     band_ctrl_deactivate_all(); sub_menu_deactivate_all();
     status.selected_band=status.new_band=band;
+    frequency_display_clear();
+    cat_power_band_changed(band);
     powermeter_reset_values();
     status.txrx_mode=0;
     status.function_status&=~((1u<<FUNC_STATUS_TXRX_MODE)|(1u<<FUNC_STATUS_SUBMENU)|
@@ -66,9 +85,13 @@ void band_ctrl_change_band(unsigned char band)
     led_set_rotate(LED_STATE_OFF); led_set_submenu(LED_STATE_OFF); led_set_rxant(LED_STATE_OFF);
     band_ctrl_load_band(band);
     if(band) {
+        status.current_band_portion=status.new_band_portion=BAND_LOW;
         if(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO &&
            (radio_interface_get_interface()==RADIO_INTERFACE_CAT_POLL || radio_interface_get_interface()==RADIO_INTERFACE_CAT_MON))
             status.current_band_portion=status.new_band_portion=radio_get_band_portion();
+        else if(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && radio_interface_get_interface()==RADIO_INTERFACE_BCD &&
+                radio_freq_to_band(radio_get_cat_frequency())==band)
+            status.current_band_portion=status.new_band_portion=band_ctrl_frequency_segment(band,radio_get_cat_frequency());
         band_ctrl_change_band_portion(status.current_band_portion);
         antenna_ctrl_send_rx_ant_band_data_to_bus(band);
         antenna_ctrl_select_default_ant(); sub_menu_activate_all();
@@ -125,9 +148,15 @@ void band_ctrl_sync_radio(void)
         else if(status.selected_band) main_set_new_band(BAND_UNDEFINED);
     }
     interface=radio_interface_get_interface();
-    if(!band || status.selected_band!=band ||
-       (interface!=RADIO_INTERFACE_CAT_POLL && interface!=RADIO_INTERFACE_CAT_MON)) return;
-    portion=radio_get_band_portion();
+    if(!band || status.selected_band!=band) return;
+    if(interface==RADIO_INTERFACE_BCD) {
+        unsigned int frequency=radio_get_cat_frequency();
+        if(!frequency || radio_freq_to_band(frequency)!=band) return;
+        portion=band_ctrl_frequency_segment(band,frequency);
+    } else {
+        if(interface!=RADIO_INTERFACE_CAT_POLL && interface!=RADIO_INTERFACE_CAT_MON) return;
+        portion=radio_get_band_portion();
+    }
     if(portion!=status.current_band_portion) {
         status.new_band_portion=status.current_band_portion=portion;
         band_ctrl_change_band_portion(portion);

@@ -227,6 +227,32 @@ int main(void)
         assert(!eeprom_read_config_chunk(8,0,0,0,data));
         assert(writes==old_writes);
     }
+    {
+        uint8_t enabled,f,s,watts[BAND_MAX],record[CONFIG_RADIO_FEATURES_RECORD_SIZE],part[CONFIG_RADIO_FEATURES_RECORD_SIZE];
+        memset(memory+RADIO_FEATURES_ADDRESS,255,sizeof record); before=writes;
+        eeprom_get_radio_features(&enabled,&f,&s); assert(!enabled && !f && s==3 && writes==before);
+        memory[RADIO_FEATURES_ADDRESS-1]=0x4a; memory[RADIO_FEATURES_ADDRESS+sizeof record]=0xa4;
+        for(i=0;i<BAND_MAX;++i) watts[i]=10+i;
+        eeprom_save_radio_features(1,4,5,watts); eeprom_get_radio_features(&enabled,&f,&s); assert(enabled && f==4 && s==5);
+        for(i=0;i<BAND_MAX;++i) assert(eeprom_get_band_power(i+1u)==watts[i]);
+        eeprom_set_band_power(BAND_6M,50); eeprom_set_radio_power_enabled(0);
+        assert(eeprom_get_band_power(BAND_6M)==50 && eeprom_get_band_power(1)==10);
+        eeprom_get_radio_features(&enabled,&f,&s); assert(!enabled && f==4 && s==5);
+        assert(eeprom_read_config_chunk(CONFIG_RECORD_RADIO_FEATURES,0,0,sizeof record,record));
+        assert(config_radio_features_valid(record));
+        for(i=0;i<sizeof record;++i) {
+            assert(eeprom_read_config_chunk(CONFIG_RECORD_RADIO_FEATURES,0,i,1,part) && part[0]==record[i]);
+            memcpy(part,record,sizeof record); part[i]^=1; assert(!config_radio_features_valid(part));
+        }
+        assert(!eeprom_read_config_chunk(CONFIG_RECORD_RADIO_FEATURES,1,0,1,part));
+        assert(memory[RADIO_FEATURES_ADDRESS-1]==0x4a && memory[RADIO_FEATURES_ADDRESS+sizeof record]==0xa4);
+        for(i=0;i<sizeof record;++i) {
+            memory[RADIO_FEATURES_ADDRESS+i]^=1; eeprom_get_radio_features(&enabled,&f,&s);
+            assert(!eeprom_is_healthy()); /* Includes a damaged size/version header. */
+            memcpy(memory+RADIO_FEATURES_ADDRESS,record,sizeof record); eeprom_create_table(); eeprom_read_table();
+            assert(eeprom_is_healthy());
+        }
+    }
     unavailable=1; eeprom_save_runtime_settings(&runtime); assert(!eeprom_is_healthy());
     unavailable=0; before=writes; eeprom_save_runtime_settings(&runtime); assert(writes==before);
     eeprom_create_table(); eeprom_read_table(); assert(eeprom_is_healthy());

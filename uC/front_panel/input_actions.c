@@ -100,6 +100,8 @@ void event_process_task(unsigned char task)
             band_ctrl_change_band_portion(status.current_band_portion); display_handler_repaint();
         }
         break;
+    case EXT_CTRL_SEGMENT_PREVIOUS: band_ctrl_step_segment(0); break;
+    case EXT_CTRL_SEGMENT_NEXT: band_ctrl_step_segment(1); break;
     /* Segment-selection-only commands were never implemented in the original.
      * Keep them inactive until an amplifier defines that command behavior. */
     default: break;

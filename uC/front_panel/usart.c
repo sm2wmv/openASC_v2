@@ -17,7 +17,7 @@ static volatile uint8_t bridge, cat_usb, radio_model, pc_open, pc_idle, radio_id
  * including AI (read only), and never poll over an outstanding logger read.
  * No frame buffer or frequency decoding is used in the IRQ. */
 static volatile uint16_t own_reads, filtered_reads, control_read;
-static volatile uint8_t pc_reads[9], ai_state, control_epoch;
+static volatile uint8_t pc_reads[11], ai_state, control_epoch;
 static volatile uint8_t pc_prefix[4], pc_count, radio_prefix[6], radio_count;
 static volatile uint16_t radio_key;
 static volatile uint8_t radio_hidden, ai_changed;
@@ -47,9 +47,11 @@ static uint16_t read_key(uint8_t a,uint8_t b)
     if(a=='A' && b=='I') return 32;
     if(radio_model==RADIO_MODEL_FTDX101 || radio_model==RADIO_MODEL_ELECRAFT_K3) {
         if(a=='P' && b=='A') return 64;
+        if(a=='P' && b=='C') return 512;
         if(radio_model==RADIO_MODEL_ELECRAFT_K3) {
             if(a=='O' && b=='M') return 128;
             if(a=='A' && b=='R') return 256;
+            if(a=='I' && b=='C') return 1024;
         }
     }
     return 0;
@@ -57,7 +59,7 @@ static uint16_t read_key(uint8_t a,uint8_t b)
 static uint8_t key_index(uint16_t key)
 { uint8_t i=0; while(key>1) { key>>=1; ++i; } return i; }
 static uint8_t logger_waiting(void)
-{ uint8_t i; for(i=0;i<9;++i) if(pc_reads[i]) return 1; return 0; }
+{ uint8_t i; for(i=0;i<sizeof pc_reads;++i) if(pc_reads[i]) return 1; return 0; }
 static void observe_tag(uint8_t byte,uint8_t tag)
 {
     uint8_t next=(rx_head+1u)&RX_MASK;
@@ -180,7 +182,7 @@ void usart_set_cat_mode(uint8_t enabled,uint8_t model)
         bin_head=bin_tail=bin_count=bin_kind=bin_owned=bin_first=0;
         bin_disabled=bin_poisoned=bin_used=0; bin_left=bin_age=0;
         poll_age=0;
-        { uint8_t i; for(i=0;i<9;++i) pc_reads[i]=0; }
+        { uint8_t i; for(i=0;i<sizeof pc_reads;++i) pc_reads[i]=0; }
         tx1_head=tx1_tail=tx1_started=0; tx3_head=tx3_tail=tx3_started=0;
         UCSR1B&=~(1u<<UDRIE1); UCSR3B&=~(1u<<UDRIE3);
     }
@@ -319,10 +321,22 @@ uint8_t usart_take_faults(void)
 uint8_t usart_control_epoch(void) { return control_epoch; }
 uint8_t usart3_control(uint8_t operation,uint8_t value)
 {
-    uint8_t data[10],n=0,i,ok=0;
+    uint8_t data[16],n=0,i,ok=0;
     uint16_t key=0;
     if(radio_model!=RADIO_MODEL_FTDX101 && radio_model!=RADIO_MODEL_ELECRAFT_K3) return 0;
-    if(operation==CAT_CONTROL_FREQ) { data[n++]='F'; data[n++]='A'; key=2; }
+    if(operation==CAT_CONTROL_TX_CONTEXT) {
+        const char *request=radio_model==RADIO_MODEL_FTDX101 ? "FT;IF;OI" : "IF;FA;FB";
+        for(i=0;i<8;++i) data[n++]=request[i];
+        key=radio_model==RADIO_MODEL_FTDX101 ? 25 : 7;
+    } else if(operation==CAT_CONTROL_IC && radio_model==RADIO_MODEL_ELECRAFT_K3) {
+        data[n++]='I'; data[n++]='C'; key=1024;
+    } else if(operation==CAT_CONTROL_SET_POWER) {
+        key=512;
+        if(!value || (radio_model==RADIO_MODEL_FTDX101 ? value<5 || value>200 : value>110)) return 0;
+        data[n++]='P'; data[n++]='C'; data[n++]='0'+value/100u;
+        data[n++]='0'+value/10u%10u; data[n++]='0'+value%10u; data[n++]=';';
+        data[n++]='P'; data[n++]='C';
+    } else if(operation==CAT_CONTROL_FREQ) { data[n++]='F'; data[n++]='A'; key=2; }
     else if(operation==CAT_CONTROL_OPTIONS && radio_model==RADIO_MODEL_ELECRAFT_K3) {
         data[n++]='O'; data[n++]='M'; key=128;
     } else if(operation==CAT_CONTROL_RX_PATH && radio_model==RADIO_MODEL_ELECRAFT_K3) {

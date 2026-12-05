@@ -22,6 +22,7 @@
 
 #ifndef _RADIO_INTERFACE_H_
 #define _RADIO_INTERFACE_H_
+#include <stdint.h>
 
 //! Flag to indicate that the frequency has changed
 #define RADIO_FLAG_FREQ_CHANGED		0
@@ -154,6 +155,9 @@ void radio_process_tasks(void);
 void radio_interface_init(void);
 	
 unsigned int radio_get_current_freq ( void );
+/* Fresh CAT data is independent of the authoritative BCD band. Zero = stale. */
+unsigned int radio_get_cat_frequency(void);
+uint32_t radio_get_frequency_hz(void);
 unsigned char radio_get_current_band(void);
 unsigned char radio_is_offline(void);
 void radio_set_current_band(unsigned char band);
@@ -163,6 +167,7 @@ void radio_ptt(unsigned char status);
 unsigned char radio_get_band_portion(void);
 
 unsigned char radio_poll_status(void);
+unsigned char radio_control_tx_context(void);
 unsigned char radio_poll_allowed(void);
 void radio_interface_set_no_poll_tx(unsigned char enabled);
 unsigned char radio_interface_get_no_poll_tx(void);

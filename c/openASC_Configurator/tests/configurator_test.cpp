@@ -111,6 +111,10 @@ static ConfigRecords fixture(int version=CONFIG_READ_VERSION) {
         auto &preamp=add(CONFIG_RECORD_CAT_OPTIONS);
         config_cat_options_encode(reinterpret_cast<uint8_t*>(preamp.data()),0,0);
     }
+    if(version>=8) {
+        auto &features=add(CONFIG_RECORD_RADIO_FEATURES);
+        config_radio_features_encode(reinterpret_cast<uint8_t*>(features.data()),0,0,3,nullptr);
+    }
     return records;
 }
 class FakeBox : public QIODevice {
@@ -139,7 +143,7 @@ protected:
             (oldPolicy && cmd==CTRL_SET_RADIO_SETTINGS && quint8(sent[4])==CTRL_SET_RADIO_POLL_POLICY) ||
             (oldMeter && cmd==CTRL_SET_DEVICE_SETTINGS && quint8(sent[4])==CTRL_SET_POWERMETER_DISPLAY)) response=COMPUTER_COMM_NACK;
         else if(cmd==CONFIG_READ_INFO) {
-            const int v=legacy ? 1 : version,kinds=v==1 ? 8 : v==2 ? 9 : v==3 ? 10 : v==4 ? 11 : v<=6 ? 12 : CONFIG_RECORD_COUNT;
+            const int v=legacy ? 1 : version,kinds=v==1 ? 8 : v==2 ? 9 : v==3 ? 10 : v==4 ? 11 : v<=6 ? 12 : v==7 ? 13 : CONFIG_RECORD_COUNT;
             response=cmd; payload=QByteArray::fromHex("0020090c0400"); payload[0]=char(v); payload[2]=char(v<6 ? 9 : BAND_MAX); payload[5]=char(kinds);
             for(int i=1;i<=kinds;++i) { payload+=char(config_read_size_version(i,v)>>8); payload+=char(config_read_size_version(i,v)); }
             payload=withCrc(payload);
@@ -342,6 +346,62 @@ private slots:
         QVERIFY(window.frameRadioInterface->geometry().bottom()<window.frameNetworkConfiguration->geometry().top());
         QVERIFY(window.grab().save(path+"/usb-cat.png"));
         window.tabWidgetSettings->setCurrentWidget(window.tabRXAntennas); QVERIFY(window.grab().save(path+"/rx-preamp.png"));
+    }
+    void radioPowerAndStatusFeatures() {
+        MainWindowImpl window; QString error;
+        auto *enabled=window.findChild<QCheckBox*>("checkBoxRadioPowerEnabled");
+        auto *frequency=window.findChild<QSpinBox*>("spinBoxFrequencyPopupSeconds");
+        auto *segment=window.findChild<QSpinBox*>("spinBoxSegmentPopupSeconds");
+        auto *page=window.findChild<QWidget*>("tabRadioFeatures");
+        QVERIFY(enabled && frequency && segment && page); QVERIFY(!enabled->isChecked());
+        QCOMPARE(frequency->value(),0); QCOMPARE(segment->value(),3);
+        QCOMPARE(window.comboBoxButtonAUX1->itemText(66),QString("Previous band segment"));
+        QCOMPARE(window.comboBoxButtonAUX2->itemText(67),QString("Next band segment"));
+        ConfigDocument document; document.radioInterface.setRadioType(RADIO_MODEL_FTDX101); document.radioInterface.setCATEnable(true);
+        document.radioInterface.setRadioMode(RADIO_INTERFACE_BCD); window.applyDocument(document);
+        QVERIFY(enabled->isEnabled()); enabled->setChecked(true); frequency->setValue(4); segment->setValue(5);
+        for(int i=0;i<BAND_MAX;++i) {
+            auto *spin=window.findChild<QSpinBox*>(QString("spinBoxRadioPower%1").arg(i)); QVERIFY(spin);
+            spin->setValue(10+i*5);
+        }
+        window.comboBoxStatusField->setCurrentIndex(8);
+        window.comboBoxButtonAUX1->setCurrentIndex(66); window.comboBoxButtonAUX2->setCurrentIndex(67);
+        QVERIFY2(window.validate(error),qPrintable(error));
+        auto features=QByteArray::fromHex("05010405"); for(int i=0;i<BAND_MAX;++i) features+=char(10+i*5);
+        QCOMPARE(messages(window)[6],frame(CTRL_SET_RADIO_SETTINGS,features)); exportFrames("radio-power-status",messages(window));
+        QTemporaryDir directory; QSettings ini(directory.filePath("radio-features.ini"),QSettings::IniFormat); window.save(ini);
+        QCOMPARE(ini.value("Format/Version").toInt(),3);
+        ConfigDocument loaded; QVERIFY2(loaded.load(ini,error),qPrintable(error)); QVERIFY(loaded.radioInterface.getPowerEnabled());
+        QCOMPARE(loaded.radioInterface.getFrequencySeconds(),4); QCOMPARE(loaded.radioInterface.getSegmentSeconds(),5);
+        for(int i=0;i<BAND_MAX;++i) QCOMPARE(loaded.radioInterface.getBandPower(i),10+i*5);
+        FakeBox box; box.records[CONFIG_RECORD_RADIO<<8][2]=RADIO_MODEL_FTDX101;
+        auto &record=box.records[CONFIG_RECORD_RADIO_FEATURES<<8]; uint8_t watts[BAND_MAX];
+        for(int i=0;i<BAND_MAX;++i) watts[i]=10+i*5;
+        config_radio_features_encode(reinterpret_cast<uint8_t*>(record.data()),1,4,5,watts);
+        CommClass port(&box); SettingsReadback read(port); QSignalSpy complete(&read,&SettingsReadback::completed);
+        QVERIFY(read.start()); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),1,10000);
+        window.applyDocument(read.document()); QVERIFY(enabled->isChecked()); QCOMPARE(frequency->value(),4);
+        for(int i=0;i<BAND_MAX;++i) QCOMPARE(window.radioInterface.getBandPower(i),10+i*5);
+        for(int i=0;i<record.size();++i) {
+            auto records=box.records; records[CONFIG_RECORD_RADIO_FEATURES<<8][i]^=1;
+            QVERIFY(!ConfigDocument::decode(records,loaded,error));
+        }
+        for(const auto &key:{"PowerEnabled","FrequencyPopupSeconds","SegmentPopupSeconds","BandPowerW[0]"}) {
+            const auto full=QString("RadioInterface/")+key;
+            const auto old=ini.value(full);
+            ini.setValue(full,"invalid"); QVERIFY(!loaded.load(ini,error)); ini.setValue(full,old);
+        }
+        document=window; document.radioInterface.setRadioType(RADIO_MODEL_TS590); QVERIFY(!document.validate(error));
+        document.radioInterface.setRadioType(RADIO_MODEL_ELECRAFT_K3); document.radioInterface.setBandPower(0,111); QVERIFY(!document.validate(error));
+        document.radioInterface.setBandPower(0,5); QVERIFY(document.validate(error));
+        document.radioInterface.setRadioType(RADIO_MODEL_FTDX101); document.radioInterface.setBandPower(0,4); QVERIFY(!document.validate(error));
+        document.radioInterface.setBandPower(0,0); QVERIFY(document.validate(error));
+        FakeBox old; old.version=7; old.records=fixture(7); CommClass oldPort(&old); SettingsReadback oldRead(oldPort);
+        QSignalSpy oldComplete(&oldRead,&SettingsReadback::completed); QVERIFY(oldRead.start()); QTRY_COMPARE_WITH_TIMEOUT(oldComplete.count(),1,10000);
+        QVERIFY(!oldRead.document().radioInterface.getPowerEnabled()); QCOMPARE(oldRead.document().radioInterface.getFrequencySeconds(),0);
+        window.tabWidgetSettings->setCurrentWidget(page); window.show(); QCoreApplication::processEvents();
+        QVERIFY(frequency->height()>=frequency->sizeHint().height()); QVERIFY(segment->height()>=segment->sizeHint().height());
+        QVERIFY(window.grab().save(QCoreApplication::applicationDirPath()+"/screenshots/radio-features.png"));
     }
     void radioTXPollingPolicy() {
         MainWindowImpl window; QString error;
@@ -600,7 +660,7 @@ private slots:
         QCOMPARE(w.settingsClass.getPowerMeterUpdateRateBargraph(),50u);
         w.spinBoxPowerMeterTextHold->setValue(500); w.spinBoxPowerMeterMarkerHold->setValue(700);
         QCOMPARE(w.settingsClass.getPowerMeterTextHold(),500u); QCOMPARE(w.settingsClass.getPowerMeterMarkerHold(),700u);
-        QCOMPARE(messages(w)[6],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("06050701")));
+        QCOMPARE(messages(w)[7],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("06050701")));
         QTemporaryDir directory; QSettings ini(directory.filePath("meter.ini"),QSettings::IniFormat); w.save(ini);
         ConfigDocument loaded; QString error; QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),messages(w));
         ini.remove("Settings/PowerMeterTextHoldMs"); ini.remove("Settings/PowerMeterMarkerHoldMs");
@@ -617,7 +677,7 @@ private slots:
         QCOMPARE(legacy.settingsClass.getPowerMeterBarSamples(),1u);
         FakeBox oldBox; oldBox.oldMeter=true; CommClass oldPort(&oldBox); QSignalSpy errors(&oldPort,&CommClass::failed);
         ConfigDocument().send(oldPort); QTRY_COMPARE(errors.count(),1);
-        QCOMPARE(oldBox.writes.size(),7); QVERIFY(oldPort.errorString().contains("peak-hold"));
+        QCOMPARE(oldBox.writes.size(),8); QVERIFY(oldPort.errorString().contains("peak-hold"));
     }
     void barAveragingSettings() {
         MainWindowImpl w;
@@ -628,7 +688,7 @@ private slots:
         ConfigDocument loaded; QString error;
         for(int samples=1;samples<=16;++samples) {
             w.spinBoxPowerMeterBarSamples->setValue(samples); QCOMPARE(w.settingsClass.getPowerMeterBarSamples(),unsigned(samples));
-            QCOMPARE(messages(w)[6],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("060a0a")+char(samples)));
+            QCOMPARE(messages(w)[7],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("060a0a")+char(samples)));
             w.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),messages(w));
         }
         ini.remove("Settings/PowerMeterBarSamples");

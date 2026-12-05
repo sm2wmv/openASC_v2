@@ -21,7 +21,9 @@ printed page 29. Forward autoinformation is not required for openASC CAT-poll.
 1. Use front-panel **2.1.2-dev or later** and its matching Configurator.
    No motherboard/driver firmware update or hardware modification is needed.
 2. In the Configurator, enable **CAT interface**, choose the radio model and
-   **CAT connection: USB via PC bridge**. Select **CAT-poll** for band decoding.
+   **CAT connection: USB via PC bridge**. Select **CAT-poll** for band decoding,
+   or **BCD** with front-panel 2.1.3 to keep BCD band selection while CAT supplies
+   segments and radio features; see [RADIO_BAND_FEATURES.md](RADIO_BAND_FEATURES.md).
    Set baud rate and stop bits to match the radio and Router. Send the settings.
 3. Exit setup mode and disconnect the Configurator's serial connection.
 4. Start `openASC_CAT_Bridge.exe`. Select the **same USB COM port normally used

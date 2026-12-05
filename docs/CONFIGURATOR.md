@@ -50,16 +50,17 @@ While the amplifier reports mains OFF, only its power-on action is sent; segment
 standby/reset, band and terminal commands to it are blocked. The selected antenna
 is included with each explicit segment command while mains is ON.
 
-Readback supports versions 1–7. Layout 6 adds 60 m, 6 m, one to five segments
+Readback supports versions 1–8. Layout 6 adds 60 m, 6 m, one to five segments
 per band, and the 60 m RX band route. In **TX Antennas**, select the band and set
 **Segments in use** to 1–5. Frequency limits and relay outputs share one table;
 inactive rows retain their values. See [Bands and segments](BANDS_AND_SEGMENTS.md).
 
-Sending settings requires the matching **2.1.2-dev / readback 7** front-panel
+Sending settings requires the matching **2.1.3-dev / readback 8** front-panel
 firmware. A read-only capability check rejects older firmware before any writes.
 A full configuration upload is required when upgrading from a pre-layout-6
-release. Existing layout-6 settings remain valid; the new CAT options default
-to disabled preamp control and the radio connector. Configure the new options
+release. Existing layout-6 settings remain valid; the CAT options default
+to disabled preamp control and the radio connector. Automatic power and temporary
+frequency status default off. Configure the new options
 only when wanted. Older INIs
 and older box readbacks can still be imported into this Configurator. The
 motherboard and driver bus commands are unchanged; those boards do not need
@@ -215,14 +216,45 @@ version=1, options (preamp in bits 0–1, USB in bit 2), CRC16 BE over bytes 0�
 Absent/corrupt records supply defaults without EEPROM writes. Other layout-6
 addresses, its ready marker and WMV bus messages are unchanged.
 
-## Readback protocol, versions 1–7
+## Radio power and frequency status
+
+The **Radio features** tab holds per-band radio watts and the global enable,
+plus temporary frequency/segment status durations (0 disables them). The box
+menu has **Radio power** ON/OFF and **Band power** for the selected band; menu
+edits are included in stored-settings readback. **Unchanged** means no automatic
+power command for that band. Power control is opt-in and requires FTDX101D/MP or
+K3 CAT plus successful readback before its PTT inhibit clears. Later changes on
+the radio are left alone. See [RADIO_BAND_FEATURES.md](RADIO_BAND_FEATURES.md).
+
+For permanent frequency select **Misc → Status field → Radio CAT frequency**
+(stored status index 8). Under **External control**, assign **Previous band
+segment** (action 66) / **Next band segment** (67) to AUX inputs. Existing action
+numbers are unchanged. Choose BCD band decoding and enable CAT independently
+for BCD-authoritative band selection with matching CAT segment selection.
+
+New INIs use `Format/Version=3`. The new `RadioInterface` keys are `PowerEnabled`,
+`FrequencyPopupSeconds`, `SegmentPopupSeconds` and `BandPowerW[0]` through `[10]`.
+The watt indexes retain band-ID order: 160, 80, 40, 30, 20, 17, 15, 12, 10, 60,
+6 m. Old INIs default to disabled power, zero watts, no frequency popup and a
+three-second segment popup. Older Configurators reject format 3.
+
+Setup `0x14` subcommand `0x05` carries `[enabled, frequency_seconds,
+segment_seconds, watts[11]]`; limits are 0/1, 0–60 seconds and 0–200 W. The
+19-byte record at 8229–8247 is size LE16=19, version=1, enabled, frequency seconds,
+segment seconds, eleven watt bytes, and CRC16 BE over the preceding 17 bytes.
+Recognizable corrupt records fault storage instead of silently disabling power
+protection. Allocation, physical layout version 6 and the ready marker remain
+unchanged. No complete configuration resend is needed just to boot this firmware
+over an existing layout-6 configuration.
+
+## Readback protocol, versions 1–8
 
 This is the dedicated serial setup protocol, **not WMV bus traffic**. Framing is
 unchanged: `FE FE command length8 payload FD`. Binary payloads may contain FE/FD.
 
 | Command | Request payload | Successful reply payload |
 | --- | --- | --- |
-| `0x20` READ_INFO | Empty | Version=7, chunk=32, bands=11, RX=12, TX=4, record kinds=13; thirteen big-endian 16-bit sizes; CRC16. Versions 1/2/3/4 have eight/nine/ten/eleven kinds; versions 5/6 have twelve. |
+| `0x20` READ_INFO | Empty | Version=8, chunk=32, bands=11, RX=12, TX=4, record kinds=14; fourteen big-endian 16-bit sizes; CRC16. Versions 1/2/3/4 have eight/nine/ten/eleven kinds; versions 5/6 have twelve, version 7 has thirteen. |
 | `0x21` READ_RECORD | Kind8, index8, offset16 big-endian, count8 | Echo of five request bytes, requested record bytes, CRC16 |
 
 Both replies use the request command. Errors use the existing `0xFB` NACK. CRC is
@@ -245,6 +277,7 @@ byte first. The largest reply payload is 39 bytes and its frame is 44 bytes.
 | 11 | Per-band meter scales (readback version 4) | 27 (legacy 23) | 0 |
 | 12 | TX/RX enable policy (readback version 5) | 6 | 0 |
 | 13 | CAT connection and MAIN preamp options (readback version 7) | 6 | 0 |
+| 14 | Radio power and status durations (readback version 8) | 19 | 0 |
 
 Versions 1–5 have nine bands and submenu indexes 0–35. READ_INFO reports
 capabilities even with an invalid EEPROM layout; actual record reads still fail
@@ -261,7 +294,7 @@ after the device settings. Its bytes are: size LE16=8, record version=2, text ho
 100 ms units, marker hold in 100 ms units, averaging samples (1–16), CRC16 BE over
 the first six bytes. The earlier record version 1 has reserved=0 in byte 5 and
 means one sample. Both meter record versions are accepted in readback envelopes
-2–7; its internal version remains independent of the overall layout. An absent/invalid
+2–8; its internal version remains independent of the overall layout. An absent/invalid
 extension uses one-second holds and one sample; readback exports those
 effective defaults. An I2C failure still latches the normal storage fault and
 fails readback. The firmware does not write defaults merely by booting or reading.

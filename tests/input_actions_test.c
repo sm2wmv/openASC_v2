@@ -104,6 +104,10 @@ int ih_poll_buttons(void) { return buttons; }
 unsigned char ih_poll_ext_devices(void) { return 0; }
 void event_parse_ext_event(unsigned int change) { (void)change; }
 static void sample(uint16_t value,unsigned n) { buttons=value; while(n--) { now+=10; event_poll_buttons(); } }
+
+static unsigned segment_previous,segment_next;
+void band_ctrl_step_segment(unsigned char next) { if(next) ++segment_next; else ++segment_previous; }
+
 int main(void)
 {
     unsigned i;
@@ -112,6 +116,8 @@ int main(void)
     assert(keys==21);
     event_process_task(EXT_CTRL_TOGGLE_RX_ANT4); event_process_task(EXT_CTRL_TOGGLE_TXRX_MODE);
     assert(rx4==1 && txrx==1);
+    event_process_task(EXT_CTRL_SEGMENT_PREVIOUS); event_process_task(EXT_CTRL_SEGMENT_NEXT);
+    assert(segment_previous==1 && segment_next==1);
     status.selected_ant=3; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6);
     assert(last_data[0]==3 && last_data[1]==5 && last_data[2]==5 && last_data[3]==3);
     assert(amp_messages==1); event_process_task(EXT_CTRL_AMPLIFIER_TUNE); assert(amp_messages==1);

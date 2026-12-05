@@ -22,6 +22,7 @@
 #define RADIOINTERFACECLASS_H
 
 #include <QSettings>
+#include "../../../uC/band_plan.h"
 
 //#include "mainwindowimpl.h"
 #include "commclass.h"
@@ -57,6 +58,14 @@ class RadioInterfaceClass
         void setRXPreamp(int value) { radioRXPreamp=value; }
         int getCATConnection() const { return radioCATConnection; }
         void setCATConnection(int value) { radioCATConnection=value; }
+        bool getPowerEnabled() const { return radioPowerEnabled; }
+        void setPowerEnabled(bool value) { radioPowerEnabled=value; }
+        int getBandPower(int band) const { return band>=0 && band<BAND_MAX ? bandPower[band] : 0; }
+        void setBandPower(int band,int value) { if(band>=0 && band<BAND_MAX) bandPower[band]=value; }
+        int getFrequencySeconds() const { return frequencySeconds; }
+        void setFrequencySeconds(int value) { frequencySeconds=value; }
+        int getSegmentSeconds() const { return segmentSeconds; }
+        void setSegmentSeconds(int value) { segmentSeconds=value; }
 	private:
 	
 	protected:
@@ -71,6 +80,9 @@ class RadioInterfaceClass
 		bool radioNoPollDuringTX=true;
         int radioRXPreamp=0;
         int radioCATConnection=0;
+        bool radioPowerEnabled=false;
+        int bandPower[BAND_MAX]={};
+        int frequencySeconds=0,segmentSeconds=3;
 };
 
 #endif

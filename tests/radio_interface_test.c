@@ -128,10 +128,17 @@ static void watchdog_tests(void)
     radio_set_current_band(255); assert(!radio_is_offline()); /* Invalid observations cannot replace a live band. */
     /* Allowing CAT polls in TX does not permit BCD requests during TX. */
     radio_interface_set_no_poll_tx(0); settings->interface_type=RADIO_INTERFACE_BCD;
-    radio_tx_active(); assert(!radio_poll_allowed() && radio_poll_status()); radio_tx_deactive();
+    radio_tx_active(); assert(radio_poll_allowed() && !radio_poll_status()); radio_tx_deactive();
     saved_policy=1; radio_interface_load_eeprom(); assert(radio_interface_get_no_poll_tx()==1);
     saved_policy=0; radio_interface_load_eeprom(); assert(radio_interface_get_no_poll_tx()==0);
 }
+
+
+void eeprom_get_radio_features(unsigned char *enabled,unsigned char *f,unsigned char *s) { *enabled=*f=0; *s=3; }
+unsigned char eeprom_get_band_power(unsigned char b) { (void)b; return 0; }
+void eeprom_set_radio_power_enabled(unsigned char v) { (void)v; }
+void frequency_display_init(uint8_t f,uint8_t s) { (void)f; (void)s; }
+void main_update_status_field(void) {}
 
 int main(void)
 {

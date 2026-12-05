@@ -87,8 +87,9 @@ is read, not changed, because its preamp memories depend on that path.
 BCD band decoding can be used with CAT enabled for this preamp function. BCD
 continues to supply the band and is polled even while a preamp transaction is
 pending. MAIN CAT reads never overwrite its band or turn CAT silence into a BCD
-radio-off indication. CAT-based segment selection alongside BCD is separate
-future work; the current BCD path does not automatically track CAT segments.
+radio-off indication. Front-panel 2.1.3 also uses matching fresh CAT data for
+automatic segments in BCD mode and offers verified per-band radio power. See
+[RADIO_BAND_FEATURES.md](RADIO_BAND_FEATURES.md) for fallback and menu behavior.
 
 Original settings are kept in RAM per MAIN band and K3 RX path. A MAIN band/path
 check precedes every write; restoration is sent only after that check confirms
@@ -137,10 +138,11 @@ An unchanged valid frequency counts as a response. TX profiles require a refresh
 of every field needed for the selected TX VFO, including selector and offset;
 selector-only replies cannot indefinitely keep an old frequency alive. Noise,
 partial frames and unrelated replies do not restart the allowance. PTT restarts
-the full allowance after release, under either TX polling policy. BCD, CAT-mon,
-disabled CAT and the ASCII auto-info monitoring fallback
-are excluded: a passive radio can legitimately be silent at an unchanged frequency.
-BCD instead uses a fresh band-None indication to clear a manual selection.
+the full allowance after release, under either TX polling policy. CAT-mon,
+disabled CAT and the ASCII auto-info monitoring fallback are excluded: a passive
+radio can legitimately be silent at an unchanged frequency. With BCD band
+decoding, CAT still polls and expires its auxiliary frequency but never clears
+the BCD band. BCD uses a fresh band-None indication to clear a manual selection.
 Radio-off/None restores the configured startup band-control mode, while normal
 live frequency changes leave a manual selection intact.
 

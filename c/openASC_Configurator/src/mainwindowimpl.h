@@ -41,6 +41,11 @@ private:
     void refreshSegments();
     void refreshRXPreamp();
     void setupSegmentEditor();
+    void setupRadioFeatures();
+    void refreshRadioFeatures();
+    QCheckBox *radioPowerCheck=nullptr;
+    QSpinBox *frequencyPopup=nullptr,*segmentPopup=nullptr,*radioPower[BAND_MAX]={};
+    QLabel *radioPowerHelp=nullptr;
 	void lineEditRXAntennaOutputs(QString str, int index);
 	void comboBoxRotatorsReload();
 	void reloadCurrentRotatorProperties();
