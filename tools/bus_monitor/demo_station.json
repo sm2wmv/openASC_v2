@@ -1,0 +1,18 @@
+{
+  "title": "Station overview",
+  "radios": {
+    "3": {"name": "Radio 1", "amplifier": "14:0", "bands": {"4": {"antennas": [{"name": "3-element Yagi", "rotator": "8:0"}], "power_meter": "12", "power_scale_w": 2000}}, "rx_antennas": ["North beverage", "West beverage"]},
+    "4": {"name": "Radio 2", "bands": {"5": {"antennas": [{"name": "Tower stack", "rotator": "9:0"}, {"name": "South Yagi", "fixed_heading": 180}]}}},
+    "6": {"name": "Radio 3", "bands": {"1": {"antennas": [{"name": "Vertical", "beam_width": 360}]}}},
+    "10": {"name": "Radio 4"}
+  },
+  "rotators": {
+    "8:0": {"name": "West tower", "start_heading": 0, "rotation_degrees": 450},
+    "9:0": {"name": "Main tower", "start_heading": 0, "rotation_degrees": 359},
+    "9:1": {"name": "North tower", "start_heading": 0, "rotation_degrees": 359},
+    "11:0": {"name": "WARC tower", "start_heading": 0, "rotation_degrees": 359},
+    "11:1": {"name": "Spare rotator", "start_heading": 0, "rotation_degrees": 359}
+  },
+  "power_meters": {"12": {"name": "Main RF pickup", "scale_w": 2000}},
+  "amplifiers": {"14:0": {"name": "Main amplifier"}}
+}

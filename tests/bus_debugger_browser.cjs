@@ -71,8 +71,39 @@ const root = path.resolve(__dirname, '..');
     await page.setViewportSize({width: 390, height: 844});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({path: path.join(output, 'preview-mobile.png'), fullPage: true});
+
+    await page.setViewportSize({width: 1600, height: 1100});
+    await page.goto(url + '/station');
+    await page.waitForFunction(() => document.querySelector('#rotator-9-0 .heading')?.textContent.includes('287°'));
+    assert.equal(await page.locator('.radio-card').count(), 4);
+    assert.equal(await page.locator('.rotator-card').count(), 5);
+    assert.match(await page.locator('#notice').textContent(), /DEMO.*Synthetic/);
+    assert.match(await page.locator('[data-radio="4"] .paths').textContent(), /Tower stack.*South Yagi/s);
+    assert.match(await page.locator('[data-radio="3"] .radio-bottom').textContent(), /1[,\s]000 W/);
+    assert.match(await page.locator('#rotator-11-1').textContent(), /NOT SEEN/);
+    assert.equal(await page.locator('.compass[role=img]').count(), 5);
+    await page.locator('#rotator-8-0 summary').click();
+    await page.waitForFunction(() => document.querySelector('#rotator-8-0 details[open]'));
+    await page.screenshot({path: path.join(output, 'station-preview.png'), fullPage: true});
+    await page.setViewportSize({width: 390, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({path: path.join(output, 'station-mobile.png'), fullPage: true});
+
+    await page.route('**/api/station', route => route.abort());
+    await page.waitForFunction(() => document.querySelector('#connection-state').textContent === 'UNAVAILABLE');
+    assert.match(await page.locator('[data-radio="3"] .badge').textContent(), /STALE/);
+    assert.match(await page.locator('#notice').textContent(), /last known/);
+    await page.unroute('**/api/station');
+    await page.waitForFunction(() => document.querySelector('#connection-state').textContent === 'DEMO');
+    await page.locator('#rotator-8-0 .address').click();
+    assert.equal(await page.locator('[name=source]').inputValue(), '8');
+    await page.waitForFunction(() => {
+      const routes = [...document.querySelectorAll('#records .route')].map(e => e.textContent);
+      return routes.length && routes.every(route => route.startsWith('8 →'));
+    });
+    assert.match(await page.locator('#export').getAttribute('href'), /source=8/);
     assert.deepEqual(errors, []);
-    console.log('Browser checks passed: filters, corrupt details, export, pause, command reference, desktop/mobile layout.');
+    console.log('Browser checks passed: inspector filters/export/pause, station telemetry, missing readings, disconnect/recovery, device links, desktop/mobile layout.');
   } finally {
     if (browser) await browser.close();
     server.kill();

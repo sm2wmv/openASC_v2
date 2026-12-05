@@ -1,6 +1,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const form = $("filters");
+// Device links from the overview open the inspector at that source address.
+const linkedSource = new URLSearchParams(location.search).get("source");
+if (linkedSource !== null) form.elements.namedItem("source").value = linkedSource;
 let cursor = 0, version = 0, paused = false, selected = null, rows = [], latestTotal = 0;
 let controller, filterTimer, scheduled;
 
@@ -178,4 +181,5 @@ getJSON("/api/commands").then(commands => {
     $("reference-rows").append(row);
   }
 }).catch(exc => error(`Could not load command reference: ${exc.message}`));
+$("export").href = "/api/export?" + params();
 poll();

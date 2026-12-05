@@ -14,10 +14,11 @@ from urllib.parse import parse_qs, urlsplit
 from .descriptors import COMMANDS, DEVICE_TYPES
 from .filters import RecordFilter
 from .protocol import StreamDecoder, inspect
+from .station import StationState, load_config
 
 
 class Capture:
-    def __init__(self, capacity=5000, writer=None, output=None):
+    def __init__(self, capacity=5000, writer=None, output=None, station_config=None, mode="live"):
         self.records = deque(maxlen=capacity)
         self.lock = threading.Lock()
         self.writer, self.output = writer, output
@@ -26,6 +27,8 @@ class Capture:
         self.devices = {}
         self.state, self.message = "starting", "Starting capture"
         self.source = ""
+        self.mode = mode
+        self.station = StationState(station_config)
 
     def status(self, state, message):
         with self.lock:
@@ -49,6 +52,7 @@ class Capture:
                 if record["command"] == 2 and record["payload"]:
                     device["type"] = DEVICE_TYPES.get(record["payload"][0], "Unknown")
             self.records.append(record)
+            self.station.add(record)
         # A single producer owns recording/output; never block HTTP on disk I/O.
         if self.writer:
             try:
@@ -69,6 +73,11 @@ class Capture:
                     "retained": len(self.records), "capacity": self.records.maxlen,
                     "evicted": self.total - len(self.records),
                     "devices": [dict(self.devices[k]) for k in sorted(self.devices)]}
+
+    def station_snapshot(self):
+        with self.lock:
+            return dict(self.station.snapshot(self.state, self.mode), source=self.source,
+                        message=self.message, total=self.total, counts=dict(self.counts))
 
     def query(self, record_filter, after=0, limit=500):
         with self.lock:
@@ -192,13 +201,19 @@ def demo(capture, stop):
         return bytes((254, 254, source, destination, checksum, flags, command, len(payload))) + payload + b"\xfd"
     bad = bytearray(frame(3, 5, 0x16, [1, 4], 1))
     bad[4] ^= 0x20
-    examples = [frame(1, 0, 1, [25]), frame(3, 0, 2, [1, 2, 4, 1, 0]),
+    examples = [frame(1, 0, 1, [25]), frame(3, 0, 2, [1, 2, 4, 1, 130]),
                 frame(5, 0, 2, [2]), frame(3, 5, 0x16, [1, 4], 1), frame(5, 3, 0xFA),
                 frame(8, 0, 0x66, [4, 0, 0, 182, 0, 225, 12]),
                 frame(12, 0, 0x70, [1, 3, 232, 0, 12, 0, 125]), bytes(bad),
                 frame(5, 3, 0xFB, [0]), frame(8, 3, 0x80, b"ready\r\n"),
                 frame(7, 3, 0x99, [254, 253]), b"\x00\x55\x80",
-                frame(3, 5, 0x25, [3, 8], 1)]
+                frame(3, 5, 0x25, [3, 8], 1),
+                frame(4, 0, 2, [1, 0, 5, 19, 0]), frame(6, 0, 2, [1, 0, 1, 1, 0]),
+                frame(10, 0, 2, [1, 0, 0, 0, 0]),
+                frame(9, 0, 0x66, [4, 0, 1, 31, 1, 31, 6]),
+                frame(9, 0, 0x66, [4, 1, 0, 45, 0, 45, 6]),
+                frame(11, 0, 0x66, [4, 0, 0, 92, 0, 92, 6]),
+                frame(14, 0, 0x46, [0, 3, 0, 4, 0, 1])]
     decoder = StreamDecoder()
     capture.status("demo", "Synthetic example traffic · no serial connection")
     while not stop.is_set():
@@ -211,6 +226,10 @@ def demo(capture, stop):
 def make_server(capture, host, port):
     web = Path(__file__).with_name("web")
     assets = {"/": ("index.html", "text/html; charset=utf-8"),
+              "/station": ("station.html", "text/html; charset=utf-8"),
+              "/station/": ("station.html", "text/html; charset=utf-8"),
+              "/station.js": ("station.js", "text/javascript; charset=utf-8"),
+              "/station.css": ("station.css", "text/css; charset=utf-8"),
               "/app.js": ("app.js", "text/javascript; charset=utf-8"),
               "/style.css": ("style.css", "text/css; charset=utf-8")}
 
@@ -242,6 +261,8 @@ def make_server(capture, host, port):
                     return
                 if url.path == "/api/status":
                     result = capture.snapshot()
+                elif url.path == "/api/station":
+                    result = capture.station_snapshot()
                 elif url.path == "/api/commands":
                     result = COMMANDS
                 elif url.path == "/api/records":
@@ -279,6 +300,7 @@ def main(argv=None):
     parser.add_argument("--headless", action="store_true", help="Print matching records as JSON lines; no web server")
     parser.add_argument("--exit-on-error", action="store_true", help="Exit on a fatal capture error so a service manager can restart the monitor")
     parser.add_argument("--record", help="Write all traffic to a NEW JSONL file, regardless of display filters")
+    parser.add_argument("--station-config", help="Station display mappings JSON (default: station.json in installation directory)")
     parser.add_argument("--capacity", type=int, default=5000, help="Number of recent records retained in memory")
     parser.add_argument("--idle-timeout", type=float, default=0.5, help="Host seconds before abandoning a partial frame; 0 disables")
     parser.add_argument("--speed", type=float, default=0, help="JSONL replay speed; 0=as fast as possible, 1=original timing")
@@ -310,6 +332,9 @@ def main(argv=None):
     values["hide_routine"] = "1" if args.hide_routine else "0"
     try:
         record_filter = RecordFilter(values)
+        config_path = Path(args.station_config) if args.station_config else (
+            Path(__file__).with_name("demo_station.json") if args.demo else Path(__file__).resolve().parents[2] / "station.json")
+        station_config = load_config(config_path) if args.station_config or config_path.exists() else None
     except ValueError as exc:
         parser.error(str(exc))
     def output(record):
@@ -318,7 +343,8 @@ def main(argv=None):
     stop, done = threading.Event(), threading.Event()
     writer = server = None
     worker = None
-    capture = Capture(args.capacity, output=output if args.headless else None)
+    capture = Capture(args.capacity, output=output if args.headless else None, station_config=station_config,
+                      mode="demo" if args.demo else "replay" if args.replay else "live")
     capture.source = args.port or args.replay or "Demo"
     failed = []
     try:
