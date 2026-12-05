@@ -85,7 +85,7 @@ GLOBAL_SRC =  delay.c queue.c internal_comm.c serial_link.c event_queue.c
 
 # Local sources
 LOCAL_SRC = $(TARGET).c application.c input_actions.c station_status.c shutdown.c runtime.c bus_service.c init.c usart.c twi_master.c ks0108.c glcd.c glcd_mirror.c view_model.c remote_stream.c net_engine.c fonts.c \
-	    radio_interface.c cat_stream.c setup_stream.c configuration.c route_codec.c output_routes.c sequencer.c ptt_engine.c led_control.c interrupt_handler.c \
+	    radio_interface.c cat_stream.c cat_preamp.c setup_stream.c configuration.c route_codec.c output_routes.c sequencer.c ptt_engine.c led_control.c interrupt_handler.c \
 	    eeprom.c ds1307.c computer_interface.c antenna_ctrl.c antenna_actions.c rotator_commands.c band_ctrl.c \
 	    eeprom_m24.c menu.c rotary_encoder.c event_handler.c \
 	    remote_control.c sub_menu.c powermeter.c errors.c \

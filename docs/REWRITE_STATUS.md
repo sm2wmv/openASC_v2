@@ -17,7 +17,8 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Motherboard application, relays, power latch, PS/2 | Rewritten; controller, decoder and interrupt-adapter tests include damaged frames, overflow, release recovery and deferred scan-enable |
 | Qt Controller v2 | Network and receive dispatcher rewritten; asynchronous DNS, cancellation, errors, preserved inactivity timer; Rotate, TX/RX and RX A1-A4 click handlers connected; Qt 6.5 release build and socket/UI tests pass |
 | Qt Configurator | Qt 6 SerialPort transport; repeat uploads, port discovery/persistence, INI validation and box → GUI → INI readback; Qt tests and firmware packet interoperability pass |
-| Setup readback and EEPROM updates | Layout 6 supports eleven bands, five segments and RX 60 m; desktop imports v1–5; capability checks precede writes and incomplete uploads remain in setup; CRC/round-trip tests pass |
+| Setup readback and EEPROM updates | Layout 6 supports eleven bands, five segments and RX 60 m; readback v7 adds CAT source/preamp options in six spare bytes; desktop imports v1–7; capability checks precede writes and incomplete uploads remain in setup; CRC/round-trip tests pass |
+| USB CAT and MAIN preamp | Standalone Qt tray bridge with per-user autostart, pause/reconnect and bounded raw forwarding; USB source on the existing front-panel UART; FTDX101/K3 original-setting restore, MAIN/SUB and band/path ownership, K3 AMP2 fallback, TX deferral and BCD independence tested |
 | Antenna/band output routing | Band segment deltas retain common outputs using legacy commands; TX-path releases require both links' ACKs and 5 ms; final PTT holdoff remains 200 ms; dedicated RX changes do not inhibit; lost TX-path delivery latches inhibit |
 | Driver unit v2 | Validated output commands, 32-bit masks, owner-specific TX/RX cleanup, simultaneous PTT edges and critical ACKs deferred until PTT permits application; ATmega128 USART1 adapter and host tests pass |
 | Setup/configurator dispatcher and radio/CAT | Integrated TX profiles for MP/MKV/2000/FTDX101/K3/TS-590/Icom, private reply ownership, configurable TX polling pause and ten-window missing-radio timeout; manual Controller bands retain radio-off monitoring; real UART/parser, route guards and backpressure tested |
@@ -30,7 +31,35 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Startup recovery and controlled restart | Owner-specific clears once per discovered/used receiver; pending knob previews cancelled; held-PTT, ACK failures, settling, other-radio ownership and UART-drain tests pass; no per-PTT bus traffic |
 | Physical bus, LCD, relay, PS/2, Ethernet validation | Partial operator checks reported, including live setup entry on 2026-12-05; complete hardware qualification remains pending |
 
-## Latest test-package changes
+## Current source changes (not yet packaged)
+
+Front-panel **2.1.2-dev** adds CAT through the existing front-panel USB port and
+MAIN RX preamp override/restoration for FTDX101D/MP and K3. The separate
+`openASC_CAT_Bridge` tray application connects that port to microHAM Router's
+2nd CAT port, can start at sign-in, and releases both ports when paused for
+configuration. The Configurator selects the CAT source and RX preamp option;
+its first page now uses normal-height controls and distinct radio, configuration
+connection and WMV-network groups. See [USB_CAT_BRIDGE.md](USB_CAT_BRIDGE.md)
+and [RADIO_CAT.md](RADIO_CAT.md).
+
+BCD still owns the band when selected, including while CAT changes the preamp;
+preamp transactions no longer delay BCD polling. CAT segments alongside BCD,
+per-band radio power and frequency/segment status display remain on the
+[future-work list](FUTURE_WORK.md). The radio/controller WMV protocol, motherboard
+and driver firmware are unchanged. EEPROM allocation and layout-6 ready marker
+are unchanged; a six-byte extension holds the new options. Existing layout-6
+settings boot with the new options off/default, and the matching Configurator
+uses readback protocol 7 when sending new settings.
+
+Validation: full host suite including original-driver compatibility, focused
+radio/UART/decoder/preamp integration, EEPROM defaults/CRC and Configurator
+upload frames, 21 Configurator tests (including the private station INIs), nine
+background bridge tests and executable startup/single-instance checks pass.
+ATmega2560 compilation passes with warnings as errors. Real radio/MK2R+ tests
+remain pending. No new distribution package or Windows startup registration
+was created during development.
+
+## Last test-package changes
 
 The Ethernet menu shows IP, gateway and TCP-port details only after actual
 W5100 startup detection. The `codex/bands-segments` branch now adds 60 m/6 m,
@@ -60,20 +89,22 @@ UI tests also click the popup while status arrives from the box.
 
 WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
-Front-panel 2.1.1-dev includes the eleven-band/five-segment changes on the
-feature branch. The full host regression suite, AVR build and desktop Qt tests
-pass. Motherboard and driver source behavior is unchanged by this feature.
+Front-panel 2.1.2-dev includes the USB CAT/preamp and eleven-band/five-segment
+changes on the feature branch. Motherboard and driver source behavior is
+unchanged by these features.
 
 | Image | Original flash | Last measured flash | Original static RAM | Last measured static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 90,190 | 5,814 | 5,950 |
+| Front panel | 73,416 | 94,318 | 5,814 | 6,009 |
 | Motherboard | 7,496 | 6,516 | 1,926 | 1,865 |
 | Driver unit v2 | Not measured | 10,446 | Not measured | 917 |
 
-The feature build uses **5,950 bytes static RAM**, leaving **2,242 bytes** for
-stack/runtime use, and **90,190 bytes flash**. This is 107 bytes RAM and 2,458
-bytes flash above packaged 2.0.7. EEPROM allocation is 19,712 of 32,768 bytes;
-maximum populated record data is 10,405 bytes. Only the active band's complete
+The feature build uses **6,009 bytes static RAM**, leaving **2,183 bytes** for
+stack/runtime use, and **94,318 bytes flash**. USB CAT/preamp support adds 59 bytes
+RAM and 4,128 bytes flash over packaged 2.1.1 (5,950 RAM / 90,190 flash). MAIN
+band lookup is cached per completed CAT frame, avoiding repeated division and
+table scans in the idle loop. EEPROM allocation remains 19,712 of 32,768 bytes;
+maximum populated record data is 10,411 bytes. Only the active band's complete
 segment record is cached. These are compiler/linker measurements, not a hardware
 stack high-water measurement.
 

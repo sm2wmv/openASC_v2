@@ -27,6 +27,9 @@ unsigned int eeprom_get_meter_scale(unsigned char band);
 void eeprom_save_meter_scales(const uint16_t *scales);
 unsigned char eeprom_get_txrx_enabled(void);
 void eeprom_save_txrx_enabled(unsigned char enabled);
+unsigned char eeprom_get_rx_preamp(void);
+unsigned char eeprom_get_cat_usb(void);
+void eeprom_save_cat_options(unsigned char mode,unsigned char usb);
 
 #include "board.h"
 #include "sequencer.h"

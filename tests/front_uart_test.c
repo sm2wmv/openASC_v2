@@ -278,6 +278,49 @@ static void binary_poll_tests(void)
     pc_bytes(poll,10); binary_bytes(reply,37);
     assert(cat_stream_tx_frequency(&binary_decoder,&binary_frequency) && binary_frequency==7098);
 }
+static void usb_source_tests(void)
+{
+    uint8_t b;
+    unsigned i;
+    const uint8_t *request=(const uint8_t*)"FT;IF;OI;";
+    start(RADIO_MODEL_FTDX101); usart_set_cat_usb(1); quiet();
+    assert(usart3_poll(request,9)==1); assert(!usart_begin_setup()); drain();
+    assert(!strcmp(pc_wire,"FT;IF;OI;") && !radio_size); clear_wires();
+    from_radio("FA003600000;"); assert(!pc_size && !radio_size && !usart_receive(&b));
+    from_pc("AI1;FT0;IF001003600000+000000200000;OI001014200000+000000200000;");
+    assert(!pc_size && !radio_size && !usart_cat_monitoring());
+    while(usart_receive(&b)) {}
+    quiet(); assert(usart3_poll(request,9)==1); drain(); clear_wires();
+    // Missing PC/router: poll ownership expires; a later connection can recover.
+    from_pc("IF001003");
+    for(i=0;i<2001;++i) usart_1ms_tick();
+    assert(usart_take_faults()==8 && usart3_poll(request,9)==1); drain(); clear_wires();
+    from_pc("FT0;IF001003600000+000000200000;OI001014200000+000000200000;");
+    while(usart_receive(&b)) {}
+    quiet(); assert(usart3_control(CAT_CONTROL_SET_PREAMP,2)); drain();
+    assert(!strcmp(pc_wire,"PA02;PA0;") && !radio_size); clear_wires();
+    from_pc("PA02;"); assert(!pc_size && !radio_size);
+    UCSR1A=1u<<TXC1; UCSR3A=1u<<TXC3; assert(usart_begin_setup());
+    pc(0xfe); assert(usart_receive(&b)==1 && b==0xfe);
+    assert(usart1_write((const uint8_t*)"OK",2)); drain(); assert(!strcmp(pc_wire,"OK"));
+    // CI-V responses on USB go to the observer without echoing onto either UART.
+    {
+        const uint8_t poll[]={0xfe,0xfe,0x94,0xe1,0x1c,3,0xfd};
+        const uint8_t reply[]={0xfe,0xfe,0xe1,0x94,0x1c,3,0,0,0x36,0,0,0xfd};
+        start(RADIO_MODEL_ICOM_TX); usart_set_cat_usb(1); quiet();
+        assert(usart3_poll(poll,sizeof poll)==1); drain(); assert(pc_size==sizeof poll && !memcmp(pc_wire,poll,sizeof poll));
+        clear_wires(); pc_bytes(reply,sizeof reply); assert(!pc_size && !radio_size);
+        for(i=0;i<sizeof reply;++i) assert(usart_receive(&b)==1 && b==reply[i]);
+    }
+    // MP/MKV's second complete command also leaves through USB after reply 1.
+    {
+        const uint8_t poll[]={0,0,0,0,0xfa,0,0,0,3,0x10};
+        start(RADIO_MODEL_FT1000MP); usart_set_cat_usb(1); quiet();
+        assert(usart3_poll(poll,sizeof poll)); drain(); assert(pc_size==5 && !radio_size); clear_wires();
+        for(i=0;i<5;++i) { pc(0); drain(); }
+        assert(pc_size==5 && !memcmp(pc_wire,poll+5,5) && !radio_size);
+    }
+}
 int main(void)
 {
     uint8_t b, frame[64]; unsigned i;
@@ -303,6 +346,7 @@ int main(void)
     private_poll_tests();
     civ_poll_tests();
     binary_poll_tests();
+    usb_source_tests();
     usart_set_cat_mode(1,RADIO_MODEL_ICOM);
     for(i=0;i<256;++i) { radio((uint8_t)i); USART1_UDRE_vect(); assert(UDR1==i); assert(usart_receive(&b)==1 && b==i); }
     radio(0xff); UCSR3A=(1u<<FE3); UDR3=0x11; USART3_RX_vect(); assert(usart_receive(&b)==2);

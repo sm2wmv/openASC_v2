@@ -10,6 +10,8 @@
 #include <QTemporaryDir>
 #include <QRegularExpressionValidator>
 #include <QSignalBlocker>
+#include <QStandardItemModel>
+#include "../../../uC/front_panel/radio_interface.h"
 #include <memory>
 #include <vector>
 
@@ -162,6 +164,8 @@ void MainWindowImpl::loadInitialGUIValues() {
     checkBoxRadioNoPollDuringTX->setChecked(radioInterface.getNoPollDuringTX());
     sliderPollIntervalChanged(radioInterface.getPollInterval());
 	groupBoxCAT->setChecked(radioInterface.getCATEnabled());
+    comboBoxRXPreamp->setCurrentIndex(radioInterface.getRXPreamp()); refreshRXPreamp();
+    comboBoxCATConnection->setCurrentIndex(radioInterface.getCATConnection());
 	comboBoxRadioSenseInput->setCurrentIndex(radioInterface.getSenseInput());
 	
 	checkBoxCombinationAllowed->setChecked(bandData[comboBoxBand->currentIndex()].getCombinationAllowed(comboBoxAntennaCombination->currentIndex()));	
@@ -760,10 +764,18 @@ void MainWindowImpl::radioButtonInhibitPolarityActiveHighClicked(bool state) {
 
 void MainWindowImpl::comboBoxRadioTypeCurrentIndexChanged(int index) {
     if(index>=0) radioInterface.setRadioType(index);
+    refreshRXPreamp();
+}
+void MainWindowImpl::refreshRXPreamp() {
+    const bool supported=radioInterface.getRadioType()==RADIO_MODEL_FTDX101 || radioInterface.getRadioType()==RADIO_MODEL_ELECRAFT_K3;
+    // Keep Disabled available when changing to another profile or turning CAT off.
+    auto *model=qobject_cast<QStandardItemModel*>(comboBoxRXPreamp->model());
+    if(model) for(int i=1;i<4;++i) model->item(i)->setEnabled(supported && radioInterface.getCATEnabled());
 }
 
 void MainWindowImpl::groupBoxCATClicked(bool state) {
 		radioInterface.setCATEnable(state);
+        refreshRXPreamp();
 }
 
 void MainWindowImpl::comboBoxRadioSenseInputCurrentIndexChanged(int index) {
@@ -1491,6 +1503,8 @@ void MainWindowImpl::setupConnections() {
 	connect(sliderPollInterval, SIGNAL(valueChanged(int)), this, SLOT(sliderPollIntervalChanged(int)));
     connect(checkBoxRadioNoPollDuringTX,&QCheckBox::toggled,this,[this](bool checked) { radioInterface.setNoPollDuringTX(checked); });
     connect(checkBoxTXRXEnabled,&QCheckBox::toggled,this,[this](bool checked) { settingsClass.setTXRXEnabled(checked); });
+    connect(comboBoxRXPreamp,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int value) { radioInterface.setRXPreamp(value); });
+    connect(comboBoxCATConnection,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int value) { radioInterface.setCATConnection(value); });
 	connect(groupBoxCAT, SIGNAL(clicked(bool)), this, SLOT(groupBoxCATClicked(bool)));
 	connect(comboBoxRadioSenseInput, SIGNAL(currentIndexChanged(int)), this, SLOT(comboBoxRadioSenseInputCurrentIndexChanged(int)));
 	/* RADIO INTERFACE END */

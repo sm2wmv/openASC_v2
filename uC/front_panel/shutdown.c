@@ -5,6 +5,7 @@
 #include "main.h"
 #include "computer_interface.h"
 #include "radio_interface.h"
+#include "cat_preamp.h"
 #include "sequencer.h"
 #include "band_ctrl.h"
 #include "output_routes.h"
@@ -37,6 +38,7 @@ static void request(uint8_t restart)
     }
     restarting=restart;
     status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;
+    cat_preamp_release(event_queue_time());
     /* Offline input service will not commit knob previews. Cancel only those
      * pending UI choices; the route worker still drains every accepted command. */
     main_flags&=~((1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE)|
@@ -95,6 +97,7 @@ void shutdown_poll(void)
         break;
     case POWER_OFF:
         if(!expired(now,minimum) || radio_get_ptt_status()) return;
+        if(!computer_interface_is_active() && !expired(now,deadline) && cat_preamp_busy()) return;
         if(restarting) {
             if(sequencer_inputs_held() || !internal_comm_tx_idle() || internal_comm_check_critical_cmd_state()) return;
             if(!computer_interface_is_active() &&

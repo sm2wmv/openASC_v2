@@ -9,7 +9,7 @@ typedef struct {
     uint32_t last_byte;
     uint32_t vfo_hz[2];
     int16_t tx_offset[2];
-    uint8_t valid, tx_vfo, refreshed;
+    uint8_t valid, tx_vfo, refreshed, frame_length;
 } cat_stream;
 void cat_stream_init(cat_stream *stream,uint8_t model,uint8_t address);
 /* A command-tracked MP/MKV reply begins here; bare radio bytes cannot frame it. */

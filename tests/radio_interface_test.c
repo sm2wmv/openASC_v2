@@ -13,6 +13,10 @@ struct_runtime_settings runtime_settings;
 unsigned int main_flags;
 uint8_t PORTJ, PORTG, PORTE;
 static uint8_t meter_address;
+unsigned char eeprom_get_rx_preamp(void) { return 0; }
+unsigned char eeprom_get_cat_usb(void) { return 0; }
+uint8_t usart3_control(uint8_t operation,uint8_t value) { (void)operation; (void)value; return 0; }
+uint8_t usart_control_epoch(void) { return 0; }
 static unsigned redraws, views, ptt_updates,critical_updates;
 static const char *incoming;
 static unsigned incoming_size,last_poll_size;
@@ -27,6 +31,7 @@ unsigned char main_get_powermeter_address(unsigned char band) { return band<9 ? 
 void display_handler_repaint(void) { ++redraws; }
 void display_handler_new_view_powermeter(void) { ++views; }
 void usart_set_cat_mode(uint8_t enabled,uint8_t model) { (void)enabled; (void)model; }
+void usart_set_cat_usb(uint8_t enabled) { (void)enabled; }
 void usart1_init(unsigned int baud,unsigned char stop) { (void)baud; (void)stop; }
 void usart3_init(unsigned int baud,unsigned char stop) { (void)baud; (void)stop; }
 uint8_t usart_receive(uint8_t *byte) {

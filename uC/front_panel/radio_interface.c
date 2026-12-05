@@ -6,6 +6,7 @@
 #include <avr/pgmspace.h>
 #include "radio_interface.h"
 #include "cat_stream.h"
+#include "cat_preamp.h"
 #include "usart.h"
 #include "main.h"
 #include "board.h"
@@ -23,6 +24,7 @@ static struct_radio_status radio_status;
 static cat_stream decoder;
 static uint8_t ptt_status;
 static uint8_t no_poll_tx=CONFIG_RADIO_NO_POLL_TX_DEFAULT;
+static uint8_t rx_preamp,cat_usb,preamp_main_band;
 static uint8_t poll_watch_active;
 static uint32_t poll_last_response;
 static uint8_t active_polling(void)
@@ -53,10 +55,12 @@ void radio_interface_init(void)
 {
     static const uint16_t divisors[] PROGMEM={767,383,191,95,63,47,31,23,15};
     cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr);
-    poll_watch_active=0;
+    poll_watch_active=preamp_main_band=0;
     radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
     radio_status.band_known=radio_status.communication_lost=0;
     usart_set_cat_mode(radio_settings.cat_enabled==1,radio_settings.radio_model);
+    usart_set_cat_usb(cat_usb);
+    cat_preamp_init(radio_settings.radio_model,radio_settings.cat_enabled ? rx_preamp : 0);
     if(radio_settings.cat_enabled==1 && radio_settings.baudrate<=RADIO_SERIAL_BAUDRATE_57600) {
         uint16_t divider=pgm_read_word(divisors+radio_settings.baudrate);
         usart1_init(divider,radio_settings.stopbits); usart3_init(divider,radio_settings.stopbits);
@@ -64,15 +68,31 @@ void radio_interface_init(void)
 }
 void radio_process_tasks(void)
 {
-    uint8_t count=64,byte,result;
+    uint8_t count=64,byte,result,complete;
     uint8_t use_cat=radio_settings.interface_type==RADIO_INTERFACE_CAT_POLL || radio_settings.interface_type==RADIO_INTERFACE_CAT_MON;
     uint16_t freq;
     if(!radio_settings.cat_enabled) { poll_watch_active=0; return; }
     while(count-- && (result=usart_receive(&byte))!=0) {
-        if(result==2) { if(use_cat) radio_communicaton_timeout(); break; }
-        if(result==USART_RX_INVALIDATE) { if(use_cat) radio_communicaton_timeout(); continue; }
+        if(result==2 || result==USART_RX_INVALIDATE) {
+            preamp_main_band=0;
+            if(use_cat) radio_communicaton_timeout();
+            else cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr);
+            if(result==2) break;
+            continue; /* A broken auxiliary CAT frame must not change a BCD band. */
+        }
         if(use_cat && result>USART_RX_BINARY) cat_stream_binary_start(&decoder,result-USART_RX_BINARY);
-        if(use_cat && cat_stream_byte(&decoder,byte,event_queue_time(),&freq)) {
+        complete=0;
+        if(use_cat || rx_preamp) {
+            complete=cat_stream_byte(&decoder,byte,event_queue_time(),&freq);
+            if(rx_preamp && decoder.frame_length) {
+                /* Recompute MAIN's band only on a complete radio frame, not
+                 * on every idle foreground loop. TX/split band is separate. */
+                preamp_main_band=(decoder.valid&1u) && decoder.vfo_hz[0]/1000u<=UINT16_MAX ?
+                    radio_freq_to_band((uint16_t)(decoder.vfo_hz[0]/1000u)) : 0;
+                cat_preamp_frame(decoder.prefix,decoder.frame_length,event_queue_time());
+            }
+        }
+        if(use_cat && complete) {
             radio_status.current_freq=freq;
             radio_status.current_band=radio_freq_to_band(freq);
             radio_status.band_known=1; radio_status.communication_lost=0;
@@ -86,6 +106,8 @@ void radio_process_tasks(void)
         radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
     }
     poll_watchdog(event_queue_time());
+    if(rx_preamp) cat_preamp_poll(status.selected_rx_antenna && !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)),
+        preamp_main_band,radio_get_ptt_status(),event_queue_time());
 }
 unsigned int radio_get_current_freq(void) { return radio_status.current_freq; }
 unsigned char radio_get_current_band(void) { return radio_status.current_band; }
@@ -130,6 +152,7 @@ unsigned char radio_poll_status(void)
     if(!radio_poll_allowed()) return 1;
     if(radio_settings.interface_type==RADIO_INTERFACE_BCD)
         return !internal_comm_add_tx_message(INT_COMM_GET_BAND_BCD_STATUS,0,0);
+    if(cat_preamp_busy()) return 1;
     if(radio_settings.interface_type!=RADIO_INTERFACE_CAT_POLL || !radio_settings.cat_enabled) return 1;
     if(radio_settings.radio_model==RADIO_MODEL_ICOM || radio_settings.radio_model==RADIO_MODEL_ICOM_TX) {
         request[2]=radio_settings.civ_addr;
@@ -152,6 +175,7 @@ unsigned char radio_poll_status(void)
 }
 void radio_communicaton_timeout(void)
 {
+    preamp_main_band=0;
     cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr);
     radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
     radio_status.band_known=0;
@@ -160,6 +184,8 @@ void radio_interface_load_eeprom(void)
 {
     eeprom_get_radio_settings_structure(&radio_settings);
     no_poll_tx=eeprom_get_radio_poll_policy();
+    rx_preamp=eeprom_get_rx_preamp();
+    cat_usb=eeprom_get_cat_usb();
 }
 void radio_interface_set_no_poll_tx(unsigned char enabled) { no_poll_tx=!!enabled; }
 unsigned char radio_interface_get_no_poll_tx(void) { return no_poll_tx; }

@@ -28,6 +28,26 @@ static void write_record(unsigned int address, const void *data, unsigned int si
     if (!data || eeprom_m24_update_block(address, size, data)) storage_fault = 1;
 }
 static unsigned char valid_band(unsigned char band) { return band >= 1 && band <= BAND_MAX; }
+static void cat_options_record(unsigned char *data)
+{
+    read_record(CAT_OPTIONS_ADDRESS,data,CONFIG_CAT_OPTIONS_RECORD_SIZE);
+    if(!config_cat_options_valid(data)) config_cat_options_encode(data,0,0);
+}
+unsigned char eeprom_get_rx_preamp(void)
+{
+    unsigned char data[CONFIG_CAT_OPTIONS_RECORD_SIZE];
+    cat_options_record(data); return data[3]&3u;
+}
+unsigned char eeprom_get_cat_usb(void)
+{
+    unsigned char data[CONFIG_CAT_OPTIONS_RECORD_SIZE];
+    cat_options_record(data); return (data[3]>>2)&1u;
+}
+void eeprom_save_cat_options(unsigned char mode,unsigned char usb)
+{
+    unsigned char data[CONFIG_CAT_OPTIONS_RECORD_SIZE];
+    config_cat_options_encode(data,mode,usb); write_record(CAT_OPTIONS_ADDRESS,data,sizeof data);
+}
 static void txrx_policy_record(unsigned char *data)
 {
     read_record(TXRX_POLICY_ADDRESS,data,CONFIG_TXRX_POLICY_RECORD_SIZE);
@@ -215,7 +235,8 @@ typedef char readback_rx_size[sizeof(struct_rx_antennas)==357 ? 1 : -1];
 typedef char readback_radio_size[sizeof(struct_radio_settings)==11 ? 1 : -1];
 typedef char extensions_fit[METER_SCALES_ADDRESS+CONFIG_METER_SCALE_RECORD_SIZE<=RADIO_POLICY_ADDRESS &&
     RADIO_POLICY_ADDRESS+CONFIG_RADIO_POLICY_RECORD_SIZE<=TXRX_POLICY_ADDRESS &&
-    TXRX_POLICY_ADDRESS+CONFIG_TXRX_POLICY_RECORD_SIZE<=EEPROM_RUNTIME_BASE ? 1 : -1];
+    TXRX_POLICY_ADDRESS+CONFIG_TXRX_POLICY_RECORD_SIZE<=CAT_OPTIONS_ADDRESS &&
+    CAT_OPTIONS_ADDRESS+CONFIG_CAT_OPTIONS_RECORD_SIZE<=EEPROM_RUNTIME_BASE ? 1 : -1];
 typedef char layout_fits[EEPROM_SUBMENU_BASE+1024u*BAND_MAX==EEPROM_LAYOUT_END && EEPROM_LAYOUT_END<=32768u ? 1 : -1];
 typedef char table_fits[sizeof(struct_eeprom_table)<=EEPROM_ANTENNA_BASE ? 1 : -1];
 typedef char readback_ptt_size[sizeof(struct_ptt)==27 ? 1 : -1];
@@ -297,6 +318,11 @@ unsigned char eeprom_read_config_chunk(unsigned char kind,unsigned char index,
        offset>=size || count>size-offset) return 0;
     if(kind<=CONFIG_RECORD_PTT && index) return 0;
     switch(kind) {
+    case CONFIG_RECORD_CAT_OPTIONS: {
+        unsigned char record[CONFIG_CAT_OPTIONS_RECORD_SIZE];
+        if(index || offset+count>sizeof record) return 0;
+        cat_options_record(record); memcpy(data,record+offset,count); return eeprom_is_healthy();
+    }
     case CONFIG_RECORD_TXRX_POLICY: {
         unsigned char record[CONFIG_TXRX_POLICY_RECORD_SIZE];
         if(index) return 0;

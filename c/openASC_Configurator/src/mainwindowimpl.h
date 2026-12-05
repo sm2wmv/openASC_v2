@@ -39,6 +39,7 @@ public:
 private:
     void setupConnections();
     void refreshSegments();
+    void refreshRXPreamp();
     void setupSegmentEditor();
 	void lineEditRXAntennaOutputs(QString str, int index);
 	void comboBoxRotatorsReload();

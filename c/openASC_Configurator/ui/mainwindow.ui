@@ -57,461 +57,568 @@
        <attribute name="title">
         <string>openASC</string>
        </attribute>
-       <layout class="QGridLayout" name="gridLayout_21">
-        <item row="0" column="0" rowspan="2">
-         <widget class="QFrame" name="frameRadioInterface">
-          <property name="frameShape">
-           <enum>QFrame::StyledPanel</enum>
-          </property>
-          <property name="frameShadow">
-           <enum>QFrame::Plain</enum>
-          </property>
-          <property name="lineWidth">
-           <number>1</number>
-          </property>
-          <property name="midLineWidth">
-           <number>0</number>
-          </property>
-          <layout class="QFormLayout" name="formLayout_2">
-           <item row="0" column="0">
-            <widget class="QLabel" name="labelRadioInterface">
-             <property name="text">
-              <string>Radio interface</string>
-             </property>
-            </widget>
-           </item>
-           <item row="1" column="0">
-            <widget class="QComboBox" name="comboBoxRadioType">
-             <property name="toolTip">
-              <string>Icom CI-V TX uses command 1C 03 (including IC-7300 / IC-7610). Set the radio's CI-V address below; reserve controller E1 for openASC, with the logger on E0. The legacy Icom option reads operating frequency and does not resolve split TX. FT-1000MP/MKV use 4800 baud and 2 stop bits; both logger directions must pass through openASC. MP/MKV and FT-2000 support VFO TX frequency, including split and TX clarifier. FT-1000D CAT remains unavailable.</string>
-             </property>
+       <layout class="QHBoxLayout" name="overviewColumns">
+        <item>
+         <layout class="QVBoxLayout" name="overviewRadioColumn">
+          <item>
+           <widget class="QGroupBox" name="frameRadioInterface">
+            <property name="title">
+             <string>Radio</string>
+            </property>
+            <layout class="QVBoxLayout" name="radioLayout">
              <item>
-              <property name="text">
-               <string>KENWOOD</string>
-              </property>
-             </item>
-             <item>
-              <property name="text">
-               <string>Icom CI-V (legacy 00/03)</string>
-              </property>
-             </item>
-             <item>
-              <property name="text">
-               <string>FT-1000D (CAT unavailable)</string>
-              </property>
-             </item>
-             <item>
-              <property name="text">
-               <string>FT-1000MP</string>
-              </property>
-             </item>
-             <item>
-              <property name="text">
-               <string>FT-1000MKV</string>
-              </property>
-             </item>
-             <item>
-              <property name="text">
-               <string>FT-2000</string>
-              </property>
-             </item>
-             <item>
-              <property name="text">
-               <string>FTDX101D / FTDX101MP</string>
-              </property>
-             </item>
-             <item>
-              <property name="text">
-               <string>Elecraft K3</string>
-              </property>
-             </item>
-             <item>
-              <property name="text">
-               <string>Kenwood TS-590S / TS-590SG</string>
-              </property>
-             </item>
-             <item>
-              <property name="text">
-               <string>Icom CI-V TX (IC-7300 / IC-7610)</string>
-              </property>
-             </item>
-            </widget>
-           </item>
-           <item row="2" column="0">
-            <spacer name="verticalSpacer_14">
-             <property name="orientation">
-              <enum>Qt::Vertical</enum>
-             </property>
-             <property name="sizeType">
-              <enum>QSizePolicy::Fixed</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>13</width>
-               <height>13</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-           <item row="3" column="0">
-            <widget class="QLabel" name="labelBandDecoding">
-             <property name="text">
-              <string>Band decoding</string>
-             </property>
-            </widget>
-           </item>
-           <item row="4" column="0">
-            <widget class="QComboBox" name="comboBoxRadioMode">
-             <item>
-              <property name="text">
-               <string>Manual</string>
-              </property>
-             </item>
-             <item>
-              <property name="text">
-               <string>CAT-poll</string>
-              </property>
-             </item>
-             <item>
-              <property name="text">
-               <string>CAT-mon</string>
-              </property>
-             </item>
-             <item>
-              <property name="text">
-               <string>BCD</string>
-              </property>
-             </item>
-            </widget>
-           </item>
-           <item row="5" column="0">
-            <spacer name="verticalSpacer_12">
-             <property name="orientation">
-              <enum>Qt::Vertical</enum>
-             </property>
-             <property name="sizeType">
-              <enum>QSizePolicy::Fixed</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>17</width>
-               <height>13</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-           <item row="6" column="0">
-            <widget class="QGroupBox" name="groupBoxCAT">
-             <property name="title">
-              <string>CAT interface</string>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-             <layout class="QVBoxLayout" name="verticalLayout_16">
-              <item>
-               <layout class="QFormLayout" name="formLayout">
-                <property name="fieldGrowthPolicy">
-                 <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
-                </property>
-                <item row="0" column="0">
-                 <widget class="QLabel" name="labelRadioInterfaceBaudrate">
-                  <property name="text">
-                   <string>Baudrate:</string>
-                  </property>
-                  <property name="alignment">
-                   <set>Qt::AlignBottom|Qt::AlignLeading|Qt::AlignLeft</set>
-                  </property>
-                 </widget>
-                </item>
-                <item row="0" column="1">
-                 <widget class="QComboBox" name="comboBoxRadioBaudRate">
-                  <property name="enabled">
-                   <bool>true</bool>
-                  </property>
-                  <property name="currentIndex">
-                   <number>2</number>
-                  </property>
-                  <item>
-                   <property name="text">
-                    <string>1200</string>
-                   </property>
-                  </item>
-                  <item>
-                   <property name="text">
-                    <string>2400</string>
-                   </property>
-                  </item>
-                  <item>
-                   <property name="text">
-                    <string>4800</string>
-                   </property>
-                  </item>
-                  <item>
-                   <property name="text">
-                    <string>9600</string>
-                   </property>
-                  </item>
-                  <item>
-                   <property name="text">
-                    <string>14400</string>
-                   </property>
-                  </item>
-                  <item>
-                   <property name="text">
-                    <string>19200</string>
-                   </property>
-                  </item>
-                  <item>
-                   <property name="text">
-                    <string>28800</string>
-                   </property>
-                  </item>
-                  <item>
-                   <property name="text">
-                    <string>38400</string>
-                   </property>
-                  </item>
-                  <item>
-                   <property name="text">
-                    <string>57600</string>
-                   </property>
-                  </item>
-                  <item>
-                   <property name="text">
-                    <string>76800</string>
-                   </property>
-                  </item>
-                  <item>
-                   <property name="text">
-                    <string>115200</string>
-                   </property>
-                  </item>
-                 </widget>
-                </item>
-                <item row="1" column="0">
-                 <widget class="QLabel" name="labelRadioInterfaceStopbits">
-                  <property name="text">
-                   <string>Stopbits:</string>
-                  </property>
-                  <property name="alignment">
-                   <set>Qt::AlignBottom|Qt::AlignLeading|Qt::AlignLeft</set>
-                  </property>
-                 </widget>
-                </item>
-                <item row="1" column="1">
-                 <widget class="QComboBox" name="comboBoxRadioStopbits">
-                  <property name="enabled">
-                   <bool>true</bool>
-                  </property>
-                  <property name="currentIndex">
-                   <number>1</number>
-                  </property>
-                  <item>
-                   <property name="text">
-                    <string>1</string>
-                   </property>
-                  </item>
-                  <item>
-                   <property name="text">
-                    <string>2</string>
-                   </property>
-                  </item>
-                 </widget>
-                </item>
-                <item row="2" column="0">
-                 <widget class="QLabel" name="labelRadioInterfaceCIV">
-                  <property name="enabled">
-                   <bool>true</bool>
-                  </property>
-                  <property name="text">
-                   <string>ICOM CI-V:</string>
-                  </property>
-                  <property name="alignment">
-                   <set>Qt::AlignBottom|Qt::AlignLeading|Qt::AlignLeft</set>
-                  </property>
-                 </widget>
-                </item>
-                <item row="2" column="1">
-                 <widget class="QSpinBox" name="spinBoxCIVAddress">
-                  <property name="toolTip">
-                   <string>Radio CI-V address in hexadecimal. Typical defaults: IC-7300 = 0x94, IC-7610 = 0x98. Match the address configured in the radio. Controller 0xE1 is reserved for openASC private polling; the logger normally uses 0xE0.</string>
-                  </property>
-                  <property name="displayIntegerBase">
-                   <number>16</number>
-                  </property>
-                  <property name="prefix">
-                   <string>0x</string>
-                  </property>
-                  <property name="enabled">
-                   <bool>true</bool>
-                  </property>
-                  <property name="minimum">
-                   <number>1</number>
-                  </property>
-                  <property name="maximum">
-                   <number>255</number>
-                  </property>
-                  <property name="value">
-                   <number>80</number>
-                  </property>
-                 </widget>
-                </item>
-               </layout>
-              </item>
-             </layout>
-            </widget>
-           </item>
-           <item row="7" column="0">
-            <spacer name="verticalSpacer_15">
-             <property name="orientation">
-              <enum>Qt::Vertical</enum>
-             </property>
-             <property name="sizeType">
-              <enum>QSizePolicy::Fixed</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>17</width>
-               <height>13</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-           <item row="8" column="0">
-            <layout class="QVBoxLayout" name="verticalLayoutPollInterval">
-             <item>
-              <layout class="QHBoxLayout" name="horizontalLayoutPoll">
-               <item>
-                <widget class="QLabel" name="labelRadioInterfacePollInterval">
+              <layout class="QFormLayout" name="radioModelForm">
+               <property name="fieldGrowthPolicy">
+                <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+               </property>
+               <property name="verticalSpacing">
+                <number>6</number>
+               </property>
+               <item row="0" column="0">
+                <widget class="QLabel" name="labelRadioInterface">
                  <property name="text">
-                  <string>Poll interval:</string>
+                  <string>Model:</string>
+                 </property>
+                 <property name="alignment">
+                  <set>Qt::AlignLeft|Qt::AlignVCenter</set>
                  </property>
                 </widget>
                </item>
-               <item>
-                <widget class="QLabel" name="labelRadioInterfacePoll">
+               <item row="0" column="1">
+                <widget class="QComboBox" name="comboBoxRadioType">
+                 <property name="toolTip">
+                  <string>Icom CI-V TX uses command 1C 03 (including IC-7300 / IC-7610). Set the radio's CI-V address below; reserve controller E1 for openASC, with the logger on E0. The legacy Icom option reads operating frequency and does not resolve split TX. FT-1000MP/MKV use 4800 baud and 2 stop bits; both logger directions must pass through openASC. MP/MKV and FT-2000 support VFO TX frequency, including split and TX clarifier. FT-1000D CAT remains unavailable.</string>
+                 </property>
+                 <item>
+                  <property name="text">
+                   <string>KENWOOD</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>Icom CI-V (legacy 00/03)</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>FT-1000D (CAT unavailable)</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>FT-1000MP</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>FT-1000MKV</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>FT-2000</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>FTDX101D / FTDX101MP</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>Elecraft K3</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>Kenwood TS-590S / TS-590SG</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>Icom CI-V TX (IC-7300 / IC-7610)</string>
+                  </property>
+                 </item>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="0">
+                <widget class="QLabel" name="labelBandDecoding">
                  <property name="text">
-                  <string>1000ms</string>
+                  <string>Band decoding:</string>
+                 </property>
+                 <property name="alignment">
+                  <set>Qt::AlignLeft|Qt::AlignVCenter</set>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="1">
+                <widget class="QComboBox" name="comboBoxRadioMode">
+                 <item>
+                  <property name="text">
+                   <string>Manual</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>CAT-poll</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>CAT-mon</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>BCD</string>
+                  </property>
+                 </item>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
                  </property>
                 </widget>
                </item>
               </layout>
              </item>
              <item>
-              <widget class="QSlider" name="sliderPollInterval">
-               <property name="enabled">
+              <widget class="QGroupBox" name="groupBoxCAT">
+               <property name="title">
+                <string>CAT interface</string>
+               </property>
+               <layout class="QVBoxLayout" name="verticalLayout_16">
+                <item>
+                 <layout class="QFormLayout" name="formLayout">
+                  <property name="fieldGrowthPolicy">
+                   <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+                  </property>
+                  <property name="verticalSpacing">
+                   <number>6</number>
+                  </property>
+                  <item row="0" column="0">
+                   <widget class="QLabel" name="labelCATConnection">
+                    <property name="text">
+                     <string>Connection:</string>
+                    </property>
+                    <property name="alignment">
+                     <set>Qt::AlignLeft|Qt::AlignVCenter</set>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="0" column="1">
+                   <widget class="QComboBox" name="comboBoxCATConnection">
+                    <property name="toolTip">
+                     <string>USB uses the front-panel configuration port and the separate openASC CAT Bridge utility on the PC. Pause the bridge before configuring the box. Baud rate and stop bits must match the bridge and microHAM Router.</string>
+                    </property>
+                    <item>
+                     <property name="text">
+                      <string>Radio connector</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>USB via PC bridge</string>
+                     </property>
+                    </item>
+                    <property name="sizePolicy">
+                     <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                      <horstretch>0</horstretch>
+                      <verstretch>0</verstretch>
+                     </sizepolicy>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="1" column="0">
+                   <widget class="QLabel" name="labelRadioInterfaceBaudrate">
+                    <property name="text">
+                     <string>Baudrate:</string>
+                    </property>
+                    <property name="alignment">
+                     <set>Qt::AlignLeft|Qt::AlignVCenter</set>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="1" column="1">
+                   <widget class="QComboBox" name="comboBoxRadioBaudRate">
+                    <property name="enabled">
+                     <bool>true</bool>
+                    </property>
+                    <property name="currentIndex">
+                     <number>2</number>
+                    </property>
+                    <item>
+                     <property name="text">
+                      <string>1200</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>2400</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>4800</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>9600</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>14400</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>19200</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>28800</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>38400</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>57600</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>76800</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>115200</string>
+                     </property>
+                    </item>
+                    <property name="sizePolicy">
+                     <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                      <horstretch>0</horstretch>
+                      <verstretch>0</verstretch>
+                     </sizepolicy>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="2" column="0">
+                   <widget class="QLabel" name="labelRadioInterfaceStopbits">
+                    <property name="text">
+                     <string>Stopbits:</string>
+                    </property>
+                    <property name="alignment">
+                     <set>Qt::AlignLeft|Qt::AlignVCenter</set>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="2" column="1">
+                   <widget class="QComboBox" name="comboBoxRadioStopbits">
+                    <property name="enabled">
+                     <bool>true</bool>
+                    </property>
+                    <property name="currentIndex">
+                     <number>1</number>
+                    </property>
+                    <item>
+                     <property name="text">
+                      <string>1</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>2</string>
+                     </property>
+                    </item>
+                    <property name="sizePolicy">
+                     <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                      <horstretch>0</horstretch>
+                      <verstretch>0</verstretch>
+                     </sizepolicy>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="3" column="0">
+                   <widget class="QLabel" name="labelRadioInterfaceCIV">
+                    <property name="enabled">
+                     <bool>true</bool>
+                    </property>
+                    <property name="text">
+                     <string>ICOM CI-V:</string>
+                    </property>
+                    <property name="alignment">
+                     <set>Qt::AlignLeft|Qt::AlignVCenter</set>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="3" column="1">
+                   <widget class="QSpinBox" name="spinBoxCIVAddress">
+                    <property name="toolTip">
+                     <string>Radio CI-V address in hexadecimal. Typical defaults: IC-7300 = 0x94, IC-7610 = 0x98. Match the address configured in the radio. Controller 0xE1 is reserved for openASC private polling; the logger normally uses 0xE0.</string>
+                    </property>
+                    <property name="displayIntegerBase">
+                     <number>16</number>
+                    </property>
+                    <property name="prefix">
+                     <string>0x</string>
+                    </property>
+                    <property name="enabled">
+                     <bool>true</bool>
+                    </property>
+                    <property name="minimum">
+                     <number>1</number>
+                    </property>
+                    <property name="maximum">
+                     <number>255</number>
+                    </property>
+                    <property name="value">
+                     <number>80</number>
+                    </property>
+                    <property name="sizePolicy">
+                     <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                      <horstretch>0</horstretch>
+                      <verstretch>0</verstretch>
+                     </sizepolicy>
+                    </property>
+                   </widget>
+                  </item>
+                 </layout>
+                </item>
+                <item>
+                 <layout class="QVBoxLayout" name="verticalLayoutPollInterval">
+                  <item>
+                   <layout class="QHBoxLayout" name="horizontalLayoutPoll">
+                    <item>
+                     <widget class="QLabel" name="labelRadioInterfacePollInterval">
+                      <property name="text">
+                       <string>Poll interval:</string>
+                      </property>
+                     </widget>
+                    </item>
+                    <item>
+                     <widget class="QLabel" name="labelRadioInterfacePoll">
+                      <property name="text">
+                       <string>1000ms</string>
+                      </property>
+                     </widget>
+                    </item>
+                   </layout>
+                  </item>
+                  <item>
+                   <widget class="QSlider" name="sliderPollInterval">
+                    <property name="enabled">
+                     <bool>true</bool>
+                    </property>
+                    <property name="minimum">
+                     <number>10</number>
+                    </property>
+                    <property name="maximum">
+                     <number>255</number>
+                    </property>
+                    <property name="singleStep">
+                     <number>10</number>
+                    </property>
+                    <property name="pageStep">
+                     <number>10</number>
+                    </property>
+                    <property name="value">
+                     <number>100</number>
+                    </property>
+                    <property name="sliderPosition">
+                     <number>100</number>
+                    </property>
+                    <property name="orientation">
+                     <enum>Qt::Horizontal</enum>
+                    </property>
+                   </widget>
+                  </item>
+                 </layout>
+                </item>
+                <item>
+                 <widget class="QCheckBox" name="checkBoxRadioNoPollDuringTX">
+                  <property name="text">
+                   <string>Don't poll radio during TX</string>
+                  </property>
+                  <property name="checked">
+                   <bool>true</bool>
+                  </property>
+                  <property name="toolTip">
+                   <string>Pause openASC's CAT polls while PTT is active. If unchecked, read-only polls may continue during TX; band and antenna changes still wait until TX ends. Logger traffic is always passed through. The radio timeout restarts after TX.</string>
+                  </property>
+                 </widget>
+                </item>
+               </layout>
+               <property name="checkable">
                 <bool>true</bool>
                </property>
+              </widget>
+             </item>
+             <item>
+              <layout class="QFormLayout" name="radioSenseForm">
+               <property name="fieldGrowthPolicy">
+                <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+               </property>
+               <property name="verticalSpacing">
+                <number>6</number>
+               </property>
+               <item row="0" column="0">
+                <widget class="QLabel" name="label_2">
+                 <property name="text">
+                  <string>Radio sense input:</string>
+                 </property>
+                 <property name="alignment">
+                  <set>Qt::AlignLeft|Qt::AlignVCenter</set>
+                 </property>
+                </widget>
+               </item>
+               <item row="0" column="1">
+                <widget class="QComboBox" name="comboBoxRadioSenseInput">
+                 <item>
+                  <property name="text">
+                   <string>None</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>Radio connector</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>Sense RCA</string>
+                  </property>
+                 </item>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
+                </widget>
+               </item>
+              </layout>
+             </item>
+            </layout>
+           </widget>
+          </item>
+          <item>
+           <widget class="QGroupBox" name="frameNetworkConfiguration">
+            <property name="title">
+             <string>Box network (WMV bus)</string>
+            </property>
+            <layout class="QFormLayout" name="boxNetworkForm">
+             <property name="fieldGrowthPolicy">
+              <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+             </property>
+             <property name="verticalSpacing">
+              <number>6</number>
+             </property>
+             <item row="0" column="0">
+              <widget class="QLabel" name="labelNetworkAddress">
+               <property name="text">
+                <string>Address (decimal):</string>
+               </property>
+               <property name="alignment">
+                <set>Qt::AlignLeft|Qt::AlignVCenter</set>
+               </property>
+              </widget>
+             </item>
+             <item row="0" column="1">
+              <widget class="QSpinBox" name="spinBoxNetworkAddress">
                <property name="minimum">
-                <number>10</number>
+                <number>1</number>
                </property>
                <property name="maximum">
                 <number>255</number>
                </property>
-               <property name="singleStep">
-                <number>10</number>
+               <property name="value">
+                <number>1</number>
                </property>
-               <property name="pageStep">
-                <number>10</number>
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                 <horstretch>0</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
+               </property>
+              </widget>
+             </item>
+             <item row="1" column="0">
+              <widget class="QLabel" name="labelNetworkNrOfDevices">
+               <property name="text">
+                <string>Number of devices:</string>
+               </property>
+               <property name="alignment">
+                <set>Qt::AlignLeft|Qt::AlignVCenter</set>
+               </property>
+              </widget>
+             </item>
+             <item row="1" column="1">
+              <widget class="QSpinBox" name="spinBoxNetworkNrOfDevices">
+               <property name="minimum">
+                <number>1</number>
+               </property>
+               <property name="maximum">
+                <number>255</number>
                </property>
                <property name="value">
-                <number>100</number>
+                <number>10</number>
                </property>
-               <property name="sliderPosition">
-                <number>100</number>
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                 <horstretch>0</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
                </property>
-               <property name="orientation">
-                <enum>Qt::Horizontal</enum>
+              </widget>
+             </item>
+             <item row="2" column="0" colspan="2">
+              <widget class="QCheckBox" name="checkBoxNetworkIsMaster">
+               <property name="text">
+                <string>Device is master</string>
                </property>
               </widget>
              </item>
             </layout>
-           </item>
-           <item row="9" column="0">
-            <widget class="QCheckBox" name="checkBoxRadioNoPollDuringTX">
-             <property name="text">
-              <string>Don't poll radio during TX</string>
-             </property>
-             <property name="checked">
-              <bool>true</bool>
-             </property>
-             <property name="toolTip">
-              <string>Pause openASC's CAT polls while PTT is active. If unchecked, read-only polls may continue during TX; band and antenna changes still wait until TX ends. Logger traffic is always passed through. The radio timeout restarts after TX.</string>
-             </property>
-            </widget>
-           </item>
-           <item row="10" column="0">
-            <widget class="QLabel" name="label_2">
-             <property name="text">
-              <string>Radio sense input</string>
-             </property>
-            </widget>
-           </item>
-           <item row="11" column="0">
-            <widget class="QComboBox" name="comboBoxRadioSenseInput">
-             <item>
-              <property name="text">
-               <string>None</string>
-              </property>
-             </item>
-             <item>
-              <property name="text">
-               <string>Radio connector</string>
-              </property>
-             </item>
-             <item>
-              <property name="text">
-               <string>Sense RCA</string>
-              </property>
-             </item>
-            </widget>
-           </item>
-           <item row="12" column="0">
-            <spacer name="verticalSpacer_11">
-             <property name="orientation">
-              <enum>Qt::Vertical</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>17</width>
-               <height>11</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-          </layout>
-         </widget>
+           </widget>
+          </item>
+          <item>
+           <spacer name="overviewLeftStretch">
+            <property name="orientation">
+             <enum>Qt::Vertical</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>20</width>
+              <height>0</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+         </layout>
         </item>
-
-        <item row="0" column="1" colspan="2">
-         <widget class="QFrame" name="frameDeviceConfiguration">
-          <property name="frameShape">
-           <enum>QFrame::StyledPanel</enum>
-          </property>
-          <property name="frameShadow">
-           <enum>QFrame::Plain</enum>
-          </property>
-          <layout class="QVBoxLayout" name="verticalLayout_9">
-           <item>
-            <widget class="QLabel" name="labelDeviceConfiguration">
-             <property name="text">
-              <string>Device settings</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="Line" name="line_3">
-             <property name="lineWidth">
-              <number>1</number>
-             </property>
-             <property name="orientation">
-              <enum>Qt::Horizontal</enum>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <layout class="QHBoxLayout" name="horizontalLayout_4">
+        <item>
+         <layout class="QVBoxLayout" name="overviewDeviceColumn">
+          <item>
+           <widget class="QGroupBox" name="frameDeviceConfiguration">
+            <property name="title">
+             <string>Configuration connection</string>
+            </property>
+            <layout class="QVBoxLayout" name="connectionLayout">
              <item>
               <widget class="QLabel" name="labelSerialPort">
                <property name="text">
@@ -520,565 +627,537 @@
               </widget>
              </item>
              <item>
-              <widget class="QComboBox" name="comboBoxDevicePort">
-               <property name="editable"><bool>true</bool></property>
-              </widget>
+              <layout class="QHBoxLayout" name="connectionPorts">
+               <item>
+                <widget class="QComboBox" name="comboBoxDevicePort">
+                 <property name="editable">
+                  <bool>true</bool>
+                 </property>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QPushButton" name="pushButtonRefreshPorts">
+                 <property name="text">
+                  <string>Refresh</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>Refresh the available serial ports</string>
+                 </property>
+                </widget>
+               </item>
+              </layout>
              </item>
+            </layout>
+           </widget>
+          </item>
+          <item>
+           <widget class="QGroupBox" name="framePowerMeter">
+            <property name="title">
+             <string>Power meter</string>
+            </property>
+            <layout class="QVBoxLayout" name="verticalLayout_2">
              <item>
-              <widget class="QPushButton" name="pushButtonRefreshPorts">
-               <property name="text"><string>Refresh</string></property>
-               <property name="toolTip"><string>Refresh the available serial ports</string></property>
-              </widget>
-             </item>
-            </layout>
-           </item>
-           <item>
-            <spacer name="verticalSpacer_10">
-             <property name="orientation">
-              <enum>Qt::Vertical</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>20</width>
-               <height>40</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-          </layout>
-         </widget>
-        </item>
-        <item row="3" column="1">
-         <spacer name="verticalSpacer_17">
-          <property name="orientation">
-           <enum>Qt::Vertical</enum>
-          </property>
-          <property name="sizeHint" stdset="0">
-           <size>
-            <width>20</width>
-            <height>40</height>
-           </size>
-          </property>
-         </spacer>
-        </item>
-        <item row="4" column="1">
-         <spacer name="verticalSpacer_16">
-          <property name="orientation">
-           <enum>Qt::Vertical</enum>
-          </property>
-          <property name="sizeHint" stdset="0">
-           <size>
-            <width>20</width>
-            <height>40</height>
-           </size>
-          </property>
-         </spacer>
-        </item>
-        <item row="0" column="3">
-         <spacer name="horizontalSpacer_7">
-          <property name="orientation">
-           <enum>Qt::Horizontal</enum>
-          </property>
-          <property name="sizeHint" stdset="0">
-           <size>
-            <width>40</width>
-            <height>20</height>
-           </size>
-          </property>
-         </spacer>
-        </item>
-        <item row="1" column="1" rowspan="2" colspan="2">
-         <widget class="QFrame" name="framePowerMeter">
-          <property name="frameShape">
-           <enum>QFrame::StyledPanel</enum>
-          </property>
-          <property name="frameShadow">
-           <enum>QFrame::Plain</enum>
-          </property>
-          <layout class="QVBoxLayout" name="verticalLayout_2">
-           <item>
-            <widget class="QLabel" name="labelPowerMeter">
-             <property name="text">
-              <string>PowerMeter</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="Line" name="line_8">
-             <property name="lineWidth">
-              <number>1</number>
-             </property>
-             <property name="orientation">
-              <enum>Qt::Horizontal</enum>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <layout class="QGridLayout" name="gridLayout_12">
-             <item row="4" column="0">
-              <widget class="QLabel" name="labelPowerMeterFullScale">
-               <property name="text"><string>Bar full scale:</string></property>
-               <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
-              </widget>
-             </item>
-             <item row="4" column="1">
-              <widget class="QSpinBox" name="spinBoxPowerMeterFullScale">
-               <property name="maximum"><number>65535</number></property>
-               <property name="singleStep"><number>100</number></property>
-               <property name="suffix"><string> W</string></property>
-               <property name="specialValueText"><string>From power meter</string></property>
-               <property name="toolTip"><string>Forward bar maximum for this band. Zero uses the power meter's reported range; enter watts for a custom scale. The reflected bar retains one-third of the forward scale. Changes only bar and peak-marker scaling; power readings and protection limits are unchanged.</string></property>
-              </widget>
-             </item>
-             <item row="4" column="2">
-              <widget class="QLabel" name="labelPowerMeterFullScaleHint">
-               <property name="text"><string>(0 = from meter)</string></property>
-              </widget>
-             </item>
-             <item row="1" column="1">
-              <widget class="QSpinBox" name="spinBoxPowerMeterAddress">
-               <property name="minimum">
-                <number>0</number>
-               </property>
-               <property name="maximum">
-                <number>255</number>
-               </property>
-               <property name="value">
-                <number>1</number>
-               </property>
-              </widget>
-             </item>
-             <item row="0" column="2">
-              <widget class="QCheckBox" name="checkBoxPowerMeterAllBands">
-               <property name="text">
-                <string>All bands</string>
-               </property>
-              </widget>
-             </item>
-             <item row="1" column="0">
-              <widget class="QLabel" name="labelPowerMeterAddress">
-               <property name="text">
-                <string>Address:</string>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-               </property>
-              </widget>
-             </item>
-             <item row="3" column="0">
-              <widget class="QLabel" name="labelPowerMeterRefPower">
-               <property name="text">
-                <string>Ref power:</string>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-               </property>
-              </widget>
-             </item>
-             <item row="2" column="2">
-              <widget class="QLabel" name="labelPowerMeterSWRLimit">
-               <property name="text">
-                <string>(0.0:1 = disabled)</string>
-               </property>
-              </widget>
-             </item>
-             <item row="1" column="2">
-              <widget class="QLabel" name="labelPowerMeterAddressDec">
-               <property name="text">
-                <string>(dec, 0 = disabled)</string>
-               </property>
-              </widget>
-             </item>
-             <item row="3" column="2">
-              <widget class="QLabel" name="labelPowerMeterRefPowerWatts">
-               <property name="text">
-                <string>(W, 0 = disabled)</string>
-               </property>
-              </widget>
-             </item>
-             <item row="3" column="1">
-              <widget class="QSpinBox" name="spinBoxPowerMeterRefPower">
-               <property name="minimum">
-                <number>0</number>
-               </property>
-               <property name="maximum">
-                <number>32000</number>
-               </property>
-               <property name="singleStep">
-                <number>10</number>
-               </property>
-               <property name="value">
-                <number>100</number>
-               </property>
-              </widget>
-             </item>
-             <item row="2" column="1">
-              <widget class="QDoubleSpinBox" name="doubleSpinBoxPowerMeterSWR">
-               <property name="suffix">
-                <string>:1</string>
-               </property>
-               <property name="minimum">
-                <double>0.000000000000000</double>
-               </property>
-               <property name="maximum">
-                <double>10.000000000000000</double>
-               </property>
-               <property name="value">
-                <double>2.500000000000000</double>
-               </property>
-              </widget>
-             </item>
-             <item row="2" column="0">
-              <widget class="QLabel" name="labelPowerMeterSWR">
-               <property name="text">
-                <string>SWR limit:</string>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-               </property>
-              </widget>
-             </item>
-             <item row="0" column="0">
-              <widget class="QLabel" name="labelPowerMeterBand">
-               <property name="text">
-                <string>Band:</string>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-               </property>
-              </widget>
-             </item>
-             <item row="0" column="1">
-              <widget class="QComboBox" name="comboBoxPowerMeterBand">
-               <item>
-                <property name="text">
-                 <string>160m</string>
-                </property>
+              <layout class="QGridLayout" name="gridLayout_12">
+               <item row="4" column="0">
+                <widget class="QLabel" name="labelPowerMeterFullScale">
+                 <property name="text">
+                  <string>Bar full scale:</string>
+                 </property>
+                 <property name="alignment">
+                  <set>Qt::AlignRight|Qt::AlignVCenter</set>
+                 </property>
+                </widget>
                </item>
-               <item>
-                <property name="text">
-                 <string>80m</string>
-                </property>
+               <item row="4" column="1">
+                <widget class="QSpinBox" name="spinBoxPowerMeterFullScale">
+                 <property name="maximum">
+                  <number>65535</number>
+                 </property>
+                 <property name="singleStep">
+                  <number>100</number>
+                 </property>
+                 <property name="suffix">
+                  <string> W</string>
+                 </property>
+                 <property name="specialValueText">
+                  <string>From power meter</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>Forward bar maximum for this band. Zero uses the power meter's reported range; enter watts for a custom scale. The reflected bar retains one-third of the forward scale. Changes only bar and peak-marker scaling; power readings and protection limits are unchanged.</string>
+                 </property>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
+                </widget>
                </item>
-               <item>
-                <property name="text">
-                 <string>40m</string>
-                </property>
+               <item row="4" column="2">
+                <widget class="QLabel" name="labelPowerMeterFullScaleHint">
+                 <property name="text">
+                  <string>(0 = from meter)</string>
+                 </property>
+                </widget>
                </item>
-               <item>
-                <property name="text">
-                 <string>30m</string>
-                </property>
+               <item row="1" column="1">
+                <widget class="QSpinBox" name="spinBoxPowerMeterAddress">
+                 <property name="minimum">
+                  <number>0</number>
+                 </property>
+                 <property name="maximum">
+                  <number>255</number>
+                 </property>
+                 <property name="value">
+                  <number>1</number>
+                 </property>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
+                 <property name="specialValueText">
+                  <string>Disabled</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>Decimal bus address. Zero disables the power meter for this band.</string>
+                 </property>
+                </widget>
                </item>
-               <item>
-                <property name="text">
-                 <string>20m</string>
-                </property>
+               <item row="0" column="2">
+                <widget class="QCheckBox" name="checkBoxPowerMeterAllBands">
+                 <property name="text">
+                  <string>All bands</string>
+                 </property>
+                </widget>
                </item>
-               <item>
-                <property name="text">
-                 <string>17m</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>15m</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>12m</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>10m</string>
-                </property>
-               </item>
-              </widget>
-             </item>
-            </layout>
-           </item>
-           <item>
-            <spacer name="verticalSpacer_18">
-             <property name="orientation">
-              <enum>Qt::Vertical</enum>
-             </property>
-             <property name="sizeType">
-              <enum>QSizePolicy::Fixed</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>20</width>
-               <height>10</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-           <item>
-            <widget class="QLabel" name="labelPowerMeterAddress_2">
-             <property name="text">
-              <string>Display timing (all bands):</string>
-             </property>
-             <property name="alignment">
-              <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter</set>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="Line" name="line_10">
-             <property name="lineWidth">
-              <number>1</number>
-             </property>
-             <property name="orientation">
-              <enum>Qt::Horizontal</enum>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <layout class="QGridLayout" name="gridLayout_14">
-             <item row="4" column="0">
-              <widget class="QLabel" name="labelPowerMeterBarSamples">
-               <property name="text"><string>Bar averaging:</string></property>
-               <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
-              </widget>
-             </item>
-             <item row="4" column="1">
-              <widget class="QSpinBox" name="spinBoxPowerMeterBarSamples">
-               <property name="minimum"><number>1</number></property>
-               <property name="maximum"><number>16</number></property>
-               <property name="value"><number>1</number></property>
-               <property name="toolTip"><string>Average the last 1–16 incoming power samples for the forward and reflected filled bars. 1 shows live power; larger values move more smoothly. Peak text, the peak bar and protection checks still use the original samples. Independent of the refresh interval.</string></property>
-              </widget>
-             </item>
-             <item row="4" column="2">
-              <widget class="QLabel" name="labelPowerMeterBarSamplesUnit">
-               <property name="text"><string>samples</string></property>
-              </widget>
-             </item>
-             <item row="2" column="0">
-              <widget class="QLabel" name="labelPowerMeterTextHold">
-               <property name="text"><string>Text peak hold:</string></property>
-               <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
-              </widget>
-             </item>
-             <item row="2" column="1">
-              <widget class="QSpinBox" name="spinBoxPowerMeterTextHold">
-               <property name="maximum"><number>25500</number></property>
-               <property name="singleStep"><number>100</number></property>
-               <property name="value"><number>1000</number></property>
-               <property name="specialValueText"><string>Off</string></property>
-               <property name="toolTip"><string>Hold the maximum forward and reflected power for this long after the last equal or higher sample. Steps of 100 ms; 0 shows live power. Requires front-panel firmware with peak-hold support.</string></property>
-              </widget>
-             </item>
-             <item row="2" column="2">
-              <widget class="QLabel" name="labelPowerMeterTextHoldMs">
-               <property name="text"><string>(ms)</string></property>
-              </widget>
-             </item>
-             <item row="3" column="0">
-              <widget class="QLabel" name="labelPowerMeterMarkerHold">
-               <property name="text"><string>Bar peak hold:</string></property>
-               <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
-              </widget>
-             </item>
-             <item row="3" column="1">
-              <widget class="QSpinBox" name="spinBoxPowerMeterMarkerHold">
-               <property name="maximum"><number>25500</number></property>
-               <property name="singleStep"><number>100</number></property>
-               <property name="value"><number>1000</number></property>
-               <property name="specialValueText"><string>Off</string></property>
-               <property name="toolTip"><string>Hold a full-height bar at the unsmoothed peak while the filled graph follows power with the selected averaging. Steps of 100 ms; 0 hides the peak bar. Independent of the text hold time.</string></property>
-              </widget>
-             </item>
-             <item row="3" column="2">
-              <widget class="QLabel" name="labelPowerMeterMarkerHoldMs">
-               <property name="text"><string>(ms)</string></property>
-              </widget>
-             </item>
-             <item row="0" column="1">
-              <widget class="QSpinBox" name="spinBoxPowerMeterUpdateRateText">
-               <property name="toolTip"><string>Text refresh interval; lower values refresh faster. 0 disables the automatic power-meter view.</string></property>
-               <property name="minimum">
-                <number>0</number>
-               </property>
-               <property name="maximum">
-                <number>5000</number>
-               </property>
-               <property name="singleStep">
-                <number>100</number>
-               </property>
-               <property name="value">
-                <number>100</number>
-               </property>
-              </widget>
-             </item>
-             <item row="1" column="2">
-              <widget class="QLabel" name="labelPowerMeterUpdateRateBargraphDec">
-               <property name="text">
-                <string>(ms)</string>
-               </property>
-              </widget>
-             </item>
-             <item row="1" column="1">
-              <widget class="QSpinBox" name="spinBoxPowerMeterUpdateRateBargraph">
-               <property name="toolTip"><string>Live graph and peak-bar refresh interval. 50 ms gives a fast graph when measurements arrive that often. 0 disables periodic bar updates.</string></property>
-               <property name="minimum">
-                <number>0</number>
-               </property>
-               <property name="maximum">
-                <number>5000</number>
-               </property>
-               <property name="singleStep">
-                <number>10</number>
-               </property>
-               <property name="value">
-                <number>50</number>
-               </property>
-              </widget>
-             </item>
-             <item row="0" column="2">
-              <widget class="QLabel" name="labelPowerMeterUpdateRateTextDec">
-               <property name="text">
-                <string>(ms)</string>
-               </property>
-              </widget>
-             </item>
-             <item row="0" column="0">
-              <widget class="QLabel" name="labelPowerMeterUpdateRateText">
-               <property name="text">
-                <string>Text:</string>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-               </property>
-              </widget>
-             </item>
-             <item row="1" column="0">
-              <widget class="QLabel" name="labelPowerMeterUpdateRateBargraph">
-               <property name="text">
-                <string>Bargraph:</string>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-               </property>
-              </widget>
-             </item>
-            </layout>
-           </item>
-           <item>
-            <spacer name="verticalSpacer_6">
-             <property name="orientation">
-              <enum>Qt::Vertical</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>20</width>
-               <height>40</height>
-              </size>
-             </property>
-            </spacer>
-           </item>
-          </layout>
-         </widget>
-        </item>
-        <item row="2" column="0">
-         <widget class="QFrame" name="frameNetworkConfiguration">
-          <property name="frameShape">
-           <enum>QFrame::StyledPanel</enum>
-          </property>
-          <property name="frameShadow">
-           <enum>QFrame::Plain</enum>
-          </property>
-          <layout class="QVBoxLayout" name="verticalLayout_7">
-           <item>
-            <widget class="QLabel" name="labelNetworkConfiguration">
-             <property name="text">
-              <string>Network configuration</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="Line" name="line_2">
-             <property name="lineWidth">
-              <number>1</number>
-             </property>
-             <property name="orientation">
-              <enum>Qt::Horizontal</enum>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <layout class="QVBoxLayout" name="verticalLayout">
-             <property name="spacing">
-              <number>5</number>
-             </property>
-             <item>
-              <layout class="QHBoxLayout" name="horizontalLayoutNetwork2">
-               <item>
-                <widget class="QLabel" name="labelNetworkAddress">
+               <item row="1" column="0">
+                <widget class="QLabel" name="labelPowerMeterAddress">
                  <property name="text">
                   <string>Address:</string>
                  </property>
+                 <property name="alignment">
+                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+                 </property>
                 </widget>
                </item>
-               <item>
-                <widget class="QSpinBox" name="spinBoxNetworkAddress">
+               <item row="3" column="0">
+                <widget class="QLabel" name="labelPowerMeterRefPower">
+                 <property name="text">
+                  <string>Ref power:</string>
+                 </property>
+                 <property name="alignment">
+                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+                 </property>
+                </widget>
+               </item>
+               <item row="3" column="1">
+                <widget class="QSpinBox" name="spinBoxPowerMeterRefPower">
                  <property name="minimum">
-                  <number>1</number>
+                  <number>0</number>
                  </property>
                  <property name="maximum">
-                  <number>255</number>
+                  <number>32000</number>
+                 </property>
+                 <property name="singleStep">
+                  <number>10</number>
                  </property>
                  <property name="value">
-                  <number>1</number>
+                  <number>100</number>
+                 </property>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
+                 <property name="specialValueText">
+                  <string>Disabled</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>Reflected power protection limit in watts. Zero disables this limit.</string>
+                 </property>
+                 <property name="suffix">
+                  <string> W</string>
                  </property>
                 </widget>
                </item>
-               <item>
-                <widget class="QLabel" name="labelNetworkAddressDec">
+               <item row="2" column="1">
+                <widget class="QDoubleSpinBox" name="doubleSpinBoxPowerMeterSWR">
+                 <property name="suffix">
+                  <string>:1</string>
+                 </property>
+                 <property name="minimum">
+                  <double>0.000000000000000</double>
+                 </property>
+                 <property name="maximum">
+                  <double>10.000000000000000</double>
+                 </property>
+                 <property name="value">
+                  <double>2.500000000000000</double>
+                 </property>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
+                 <property name="specialValueText">
+                  <string>Disabled</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>SWR protection limit. Zero disables this limit.</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="2" column="0">
+                <widget class="QLabel" name="labelPowerMeterSWR">
                  <property name="text">
-                  <string>(dec)</string>
+                  <string>SWR limit:</string>
+                 </property>
+                 <property name="alignment">
+                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+                 </property>
+                </widget>
+               </item>
+               <item row="0" column="0">
+                <widget class="QLabel" name="labelPowerMeterBand">
+                 <property name="text">
+                  <string>Band:</string>
+                 </property>
+                 <property name="alignment">
+                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+                 </property>
+                </widget>
+               </item>
+               <item row="0" column="1">
+                <widget class="QComboBox" name="comboBoxPowerMeterBand">
+                 <item>
+                  <property name="text">
+                   <string>160m</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>80m</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>40m</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>30m</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>20m</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>17m</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>15m</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>12m</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>10m</string>
+                  </property>
+                 </item>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
                  </property>
                 </widget>
                </item>
               </layout>
              </item>
              <item>
-              <widget class="QCheckBox" name="checkBoxNetworkIsMaster">
+              <spacer name="verticalSpacer_18">
+               <property name="orientation">
+                <enum>Qt::Vertical</enum>
+               </property>
+               <property name="sizeType">
+                <enum>QSizePolicy::Fixed</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>20</width>
+                 <height>10</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QLabel" name="labelPowerMeterAddress_2">
                <property name="text">
-                <string>Device is master</string>
+                <string>Display timing (all bands):</string>
+               </property>
+               <property name="alignment">
+                <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter</set>
                </property>
               </widget>
              </item>
              <item>
-              <layout class="QHBoxLayout" name="horizontalLayoutNetwork">
-               <item>
-                <widget class="QLabel" name="labelNetworkNrOfDevices">
+              <widget class="Line" name="line_10">
+               <property name="lineWidth">
+                <number>1</number>
+               </property>
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <layout class="QGridLayout" name="gridLayout_14">
+               <item row="4" column="0">
+                <widget class="QLabel" name="labelPowerMeterBarSamples">
                  <property name="text">
-                  <string>Nr of devices:</string>
+                  <string>Bar averaging:</string>
+                 </property>
+                 <property name="alignment">
+                  <set>Qt::AlignRight|Qt::AlignVCenter</set>
                  </property>
                 </widget>
                </item>
-               <item>
-                <widget class="QSpinBox" name="spinBoxNetworkNrOfDevices">
+               <item row="4" column="1">
+                <widget class="QSpinBox" name="spinBoxPowerMeterBarSamples">
                  <property name="minimum">
                   <number>1</number>
                  </property>
                  <property name="maximum">
-                  <number>255</number>
+                  <number>16</number>
                  </property>
                  <property name="value">
+                  <number>1</number>
+                 </property>
+                 <property name="toolTip">
+                  <string>Average the last 1–16 incoming power samples for the forward and reflected filled bars. 1 shows live power; larger values move more smoothly. Peak text, the peak bar and protection checks still use the original samples. Independent of the refresh interval.</string>
+                 </property>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
+                </widget>
+               </item>
+               <item row="4" column="2">
+                <widget class="QLabel" name="labelPowerMeterBarSamplesUnit">
+                 <property name="text">
+                  <string>samples</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="2" column="0">
+                <widget class="QLabel" name="labelPowerMeterTextHold">
+                 <property name="text">
+                  <string>Text peak hold:</string>
+                 </property>
+                 <property name="alignment">
+                  <set>Qt::AlignRight|Qt::AlignVCenter</set>
+                 </property>
+                </widget>
+               </item>
+               <item row="2" column="1">
+                <widget class="QSpinBox" name="spinBoxPowerMeterTextHold">
+                 <property name="maximum">
+                  <number>25500</number>
+                 </property>
+                 <property name="singleStep">
+                  <number>100</number>
+                 </property>
+                 <property name="value">
+                  <number>1000</number>
+                 </property>
+                 <property name="specialValueText">
+                  <string>Off</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>Hold the maximum forward and reflected power for this long after the last equal or higher sample. Steps of 100 ms; 0 shows live power. Requires front-panel firmware with peak-hold support.</string>
+                 </property>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
+                </widget>
+               </item>
+               <item row="2" column="2">
+                <widget class="QLabel" name="labelPowerMeterTextHoldMs">
+                 <property name="text">
+                  <string>(ms)</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="3" column="0">
+                <widget class="QLabel" name="labelPowerMeterMarkerHold">
+                 <property name="text">
+                  <string>Bar peak hold:</string>
+                 </property>
+                 <property name="alignment">
+                  <set>Qt::AlignRight|Qt::AlignVCenter</set>
+                 </property>
+                </widget>
+               </item>
+               <item row="3" column="1">
+                <widget class="QSpinBox" name="spinBoxPowerMeterMarkerHold">
+                 <property name="maximum">
+                  <number>25500</number>
+                 </property>
+                 <property name="singleStep">
+                  <number>100</number>
+                 </property>
+                 <property name="value">
+                  <number>1000</number>
+                 </property>
+                 <property name="specialValueText">
+                  <string>Off</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>Hold a full-height bar at the unsmoothed peak while the filled graph follows power with the selected averaging. Steps of 100 ms; 0 hides the peak bar. Independent of the text hold time.</string>
+                 </property>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
+                </widget>
+               </item>
+               <item row="3" column="2">
+                <widget class="QLabel" name="labelPowerMeterMarkerHoldMs">
+                 <property name="text">
+                  <string>(ms)</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="0" column="1">
+                <widget class="QSpinBox" name="spinBoxPowerMeterUpdateRateText">
+                 <property name="toolTip">
+                  <string>Text refresh interval; lower values refresh faster. 0 disables the automatic power-meter view.</string>
+                 </property>
+                 <property name="minimum">
+                  <number>0</number>
+                 </property>
+                 <property name="maximum">
+                  <number>5000</number>
+                 </property>
+                 <property name="singleStep">
+                  <number>100</number>
+                 </property>
+                 <property name="value">
+                  <number>100</number>
+                 </property>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="2">
+                <widget class="QLabel" name="labelPowerMeterUpdateRateBargraphDec">
+                 <property name="text">
+                  <string>(ms)</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="1">
+                <widget class="QSpinBox" name="spinBoxPowerMeterUpdateRateBargraph">
+                 <property name="toolTip">
+                  <string>Live graph and peak-bar refresh interval. 50 ms gives a fast graph when measurements arrive that often. 0 disables periodic bar updates.</string>
+                 </property>
+                 <property name="minimum">
+                  <number>0</number>
+                 </property>
+                 <property name="maximum">
+                  <number>5000</number>
+                 </property>
+                 <property name="singleStep">
                   <number>10</number>
+                 </property>
+                 <property name="value">
+                  <number>50</number>
+                 </property>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
+                </widget>
+               </item>
+               <item row="0" column="2">
+                <widget class="QLabel" name="labelPowerMeterUpdateRateTextDec">
+                 <property name="text">
+                  <string>(ms)</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="0" column="0">
+                <widget class="QLabel" name="labelPowerMeterUpdateRateText">
+                 <property name="text">
+                  <string>Text:</string>
+                 </property>
+                 <property name="alignment">
+                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="0">
+                <widget class="QLabel" name="labelPowerMeterUpdateRateBargraph">
+                 <property name="text">
+                  <string>Bargraph:</string>
+                 </property>
+                 <property name="alignment">
+                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
                  </property>
                 </widget>
                </item>
               </layout>
              </item>
             </layout>
-           </item>
-          </layout>
-         </widget>
+           </widget>
+          </item>
+          <item>
+           <spacer name="overviewRightStretch">
+            <property name="orientation">
+             <enum>Qt::Vertical</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>20</width>
+              <height>0</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+         </layout>
         </item>
        </layout>
       </widget>
@@ -1748,13 +1827,22 @@
        </attribute>
        <layout class="QGridLayout" name="gridLayout_19">
         <item row="0" column="2" rowspan="2">
-         <widget class="QFrame" name="frame">
-          <property name="frameShape">
-           <enum>QFrame::StyledPanel</enum>
-          </property>
-          <property name="frameShadow">
-           <enum>QFrame::Raised</enum>
-          </property>
+         <widget class="QGroupBox" name="groupBoxRXPreamp">
+          <property name="title"><string>Radio preamp with RX ANT</string></property>
+          <layout class="QVBoxLayout" name="layoutRXPreamp">
+           <item><widget class="QLabel" name="labelRXPreamp"><property name="text"><string>MAIN receiver / VFO A</string></property></widget></item>
+           <item><widget class="QComboBox" name="comboBoxRXPreamp">
+            <item><property name="text"><string>Disabled (leave radio unchanged)</string></property></item>
+            <item><property name="text"><string>IPO / Preamp off</string></property></item>
+            <item><property name="text"><string>AMP 1</string></property></item>
+            <item><property name="text"><string>AMP 2</string></property></item>
+           </widget></item>
+           <item><widget class="QLabel" name="labelRXPreampHelp">
+            <property name="text"><string>Restores the previous preamp setting when RX ANT is disabled. Requires CAT enabled and an FTDX101D/MP or Elecraft K3. The K3 uses AMP 1 when AMP 2 is unavailable. SUB is unchanged.</string></property>
+            <property name="wordWrap"><bool>true</bool></property>
+           </widget></item>
+           <item><spacer name="spacerRXPreamp"><property name="orientation"><enum>Qt::Vertical</enum></property><property name="sizeHint" stdset="0"><size><width>20</width><height>40</height></size></property></spacer></item>
+          </layout>
          </widget>
         </item>
         <item row="0" column="0">

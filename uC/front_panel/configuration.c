@@ -248,6 +248,10 @@ uint8_t configuration_apply(uint8_t command,uint8_t length,const uint8_t *data)
     case 0x16: return band(length,data);
     case 0x14: {
         struct_radio_settings *r=radio_settings_get_ptr();
+        if(data[0]==4) {
+            if(length!=3 || data[1]>CONFIG_RX_PREAMP_MAX || data[2]>1) return 0;
+            eeprom_save_cat_options(data[1],data[2]); return eeprom_is_healthy();
+        }
         if(data[0]==3) {
             if(length!=2 || data[1]>1) return 0;
             eeprom_save_radio_poll_policy(data[1]); return eeprom_is_healthy();

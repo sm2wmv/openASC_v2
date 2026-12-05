@@ -35,6 +35,26 @@ int main(void)
     eeprom_save_runtime_settings(&runtime); memset(&runtime,0,sizeof runtime);
     eeprom_get_runtime_settings(&runtime); assert(runtime.lcd_backlight_value==65);
     {
+        unsigned char record[CONFIG_CAT_OPTIONS_RECORD_SIZE],part[CONFIG_CAT_OPTIONS_RECORD_SIZE];
+        memset(memory+CAT_OPTIONS_ADDRESS,255,sizeof record);
+        before=writes; assert(!eeprom_get_rx_preamp() && !eeprom_get_cat_usb() && writes==before);
+        memory[CAT_OPTIONS_ADDRESS-1]=0x6a; memory[CAT_OPTIONS_ADDRESS+sizeof record]=0xa6;
+        eeprom_save_cat_options(3,1); assert(eeprom_get_rx_preamp()==3 && eeprom_get_cat_usb()==1);
+        assert(eeprom_read_config_chunk(CONFIG_RECORD_CAT_OPTIONS,0,0,sizeof record,record));
+        assert(config_cat_options_valid(record) && record[3]==7);
+        before=writes;
+        for(i=0;i<sizeof record;++i) {
+            assert(eeprom_read_config_chunk(CONFIG_RECORD_CAT_OPTIONS,0,i,1,part) && part[0]==record[i]);
+            memory[CAT_OPTIONS_ADDRESS+i]^=1;
+            assert(!eeprom_get_rx_preamp() && !eeprom_get_cat_usb());
+            memory[CAT_OPTIONS_ADDRESS+i]^=1;
+        }
+        assert(writes==before && memory[CAT_OPTIONS_ADDRESS-1]==0x6a && memory[CAT_OPTIONS_ADDRESS+sizeof record]==0xa6);
+        assert(!eeprom_read_config_chunk(CONFIG_RECORD_CAT_OPTIONS,1,0,1,part));
+        assert(!eeprom_read_config_chunk(CONFIG_RECORD_CAT_OPTIONS,0,sizeof record-1,2,part));
+        eeprom_save_cat_options(0,0); assert(!eeprom_get_rx_preamp() && !eeprom_get_cat_usb());
+    }
+    {
         unsigned char record[6],part[6];
         const unsigned int extension=TXRX_POLICY_ADDRESS;
         before=writes;
