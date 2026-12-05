@@ -10,6 +10,7 @@
 #include "glcd.h"
 #include "antenna_ctrl.h"
 #include "remote_control.h"
+#include "display_handler.h"
 #include "../event_queue.h"
 #include "../remote_commands.h"
 #include "../wmv_bus/bus.h"
@@ -96,14 +97,16 @@ static void send_initial_state(void)
 void ethernet_process(void)
 {
     uint32_t now = event_queue_time();
-    uint8_t events;
+    uint8_t events, detected;
     if (!initialized || now == last_poll) return;
     last_poll = now;
     if (main_get_ethernet_local_mode()) {
         /* Local mode only suppresses LCD frames. Keep commands and status live. */
         net_hide_display(&network);
     }
+    detected = network.detected;
     events = net_poll(&network, now);
+    if (!detected && network.detected) display_handler_repaint();
     if (events & NET_EVENT_CONNECTED) { startup_step = 1; last_status = now; }
     if (events & NET_EVENT_DISCONNECTED) { startup_step=0; remote_control_reset_connection(); }
     if (network.connected) {
@@ -117,7 +120,7 @@ void ethernet_process(void)
     }
 }
 unsigned char ethernet_is_active(void) { return initialized && network.connected; }
-unsigned char ethernet_get_chip_enabled(void) { return initialized; }
+unsigned char ethernet_get_chip_enabled(void) { return initialized && network.detected; }
 void ethernet_send_data(unsigned char socket, unsigned char command, unsigned char length, unsigned char *data)
 { if (!socket) net_send(&network, command, length, data); }
 unsigned int ethernet_send_display_data(unsigned char socket, unsigned char *frame, unsigned int length)

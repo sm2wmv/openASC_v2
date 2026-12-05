@@ -142,7 +142,8 @@ uint8_t net_poll(net_engine *n, uint32_t now)
             n->port.write(GAR+i, n->config.gateway[i]);
         }
         n->port.write(RMSR, 0x05); n->port.write(TMSR, 0x05);
-        if (!n->port.healthy() || n->port.read(TMSR) != 0x05) return recover(n, now);
+        if (n->port.read(TMSR) != 0x05 || !n->port.healthy()) return recover(n, now);
+        n->detected = 1;
         n->phase = SERVICE;
     }
     if (n->port.read(S_CR)) {

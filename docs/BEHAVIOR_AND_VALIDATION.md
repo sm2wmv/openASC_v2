@@ -61,6 +61,18 @@ is shown even when earlier slots are empty.
 
 ## Ethernet and Controller
 
+The Ethernet menu retains its Local mode toggle and displays the configured
+IPv4 address, gateway (`GW`) and TCP port after the W5100 responds to the existing
+startup register readback. Initialization being requested is not treated as
+hardware detection. With no responding module, the menu shows `No Ethernet module`
+instead of network details. Detection is cached through TCP disconnects and chip
+recovery; neither a network cable nor a Controller connection is needed to view
+the settings. A fresh initialization probes again. The first successful detection
+requests one repaint, including if recovery succeeds while the menu is open.
+Rendering adds no SPI reads or bus traffic. Even the widest address and port
+65535 fit within the LCD's 128-pixel width. The existing click still toggles only
+Local mode; network settings are read-only here.
+
 The W5100 socket engine handles reset, listen, reconnect, command completion and
 SEND_OK without blocking the main loop on network progress. Each poll transfers
 at most 128 payload bytes; RX and TX alternate when both need service. Unstable

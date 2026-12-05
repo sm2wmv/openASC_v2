@@ -6,7 +6,16 @@
 static uint8_t chip[0x8000], last_frame[2050], healthy_flag=1, hold_ack, stuck_command;
 static uint16_t sent_pointer, rx_write, rx_read;
 static unsigned io_count, sent, last_size, received;
-static uint8_t read_reg(uint16_t address) { ++io_count; assert(address<sizeof chip); return chip[address]; }
+static uint8_t bad_readback;
+static uint8_t read_reg(uint16_t address) {
+    ++io_count; assert(address<sizeof chip);
+    if(address==0x1b && bad_readback) {
+        if(bad_readback==1) return 0;
+        if(bad_readback==2) return 255;
+        healthy_flag=0; /* A transfer can fail while reading the probe itself. */
+    }
+    return chip[address];
+}
 static uint16_t word(uint16_t address) { return (uint16_t)((uint16_t)chip[address]*256u+chip[address+1u]); }
 static void set_word(uint16_t address,uint16_t value) { chip[address]=value>>8; chip[address+1u]=(uint8_t)value; }
 static void write_reg(uint16_t address,uint8_t value)
@@ -53,10 +62,16 @@ int main(void)
     uint8_t display[1024], request[]={0xfe,0xfe,0x12,1,0xfd,0xfd};
     uint32_t now=0;
     unsigned i,before;
+    for(bad_readback=1;bad_readback<=3;++bad_readback) {
+        net_init(&n,&port,&config,0); assert(!n.detected);
+        poll(&n,249); assert(!n.detected);
+        poll(&n,250); assert(!n.detected && !n.connected && n.timeouts==1);
+    }
+    bad_readback=0;
     memset(display,0xa5,sizeof display); set_word(0x420,2048);
     net_init(&n,&port,&config,now);
-    poll(&n,249); assert(chip[0x403]==0);
-    poll(&n,250); poll(&n,251); assert(chip[0x403]==0x14 && word(0x404)==4475);
+    poll(&n,249); assert(chip[0x403]==0 && !n.detected);
+    poll(&n,250); poll(&n,251); assert(chip[0x403]==0x14 && word(0x404)==4475 && n.detected && !n.connected);
     chip[0x403]=0x17; assert(poll(&n,252)&NET_EVENT_CONNECTED);
     for(i=0;i<sizeof request;++i) { feed(request+i,1); poll(&n,253+i); }
     assert(received==1);
@@ -94,13 +109,15 @@ int main(void)
     for(i=5;i<1029;++i) assert(last_frame[i]==0x33);
     hold_ack=1; assert(net_send(&n,0x55,0,0)); poll(&n,now++);
     assert(n.sending); assert(poll(&n,now+5001)&NET_EVENT_DISCONNECTED);
-    assert(n.timeouts==1 && !n.connected);
+    assert(n.timeouts==1 && !n.connected && n.detected); /* Presence survives a lost TCP connection. */
     poll(&n,now+6001); poll(&n,now+6251); poll(&n,now+6252);
     chip[0x403]=0x17; assert(poll(&n,now+6253)&NET_EVENT_CONNECTED);
     for(i=0;i<NET_QUEUE_CAPACITY;++i) assert(net_send(&n,0x55,0,0));
     assert(!net_send(&n,0x55,0,0) && n.overflows==1);
     assert(poll(&n,now+6254)&NET_EVENT_DISCONNECTED);
     stuck_command=1; poll(&n,now+6255); poll(&n,now+7256); assert(n.timeouts==2);
+    assert(n.detected);
+    net_init(&n,&port,&config,now+8000); assert(!n.detected); /* A fresh startup probes again. */
     puts("Ethernet engine: bounded SPI work, slow peer, SEND completion, reconnect, stream RX and untorn/throttled display passed");
     return 0;
 }
