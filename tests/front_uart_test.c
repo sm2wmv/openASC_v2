@@ -347,6 +347,23 @@ int main(void)
     civ_poll_tests();
     binary_poll_tests();
     usb_source_tests();
+    start(RADIO_MODEL_FTDX101); usart_set_cat_usb(1); quiet();
+    assert(usart3_control(CAT_CONTROL_SET_POWER,50)); drain(); assert(!strcmp(pc_wire,"PC050;PC;"));
+    clear_wires(); from_pc("PC050;"); quiet(); assert(!pc_size && !radio_size);
+    assert(usart3_control(CAT_CONTROL_TX_CONTEXT,0)); drain(); assert(!strcmp(pc_wire,"FT;IF;OI;"));
+    start(RADIO_MODEL_ELECRAFT_K3); usart_set_cat_usb(1); quiet();
+    assert(usart3_control(CAT_CONTROL_SET_POWER,5)); drain(); assert(!strcmp(pc_wire,"PC005;PC;"));
+    clear_wires(); from_pc("PC0500;"); quiet();
+    assert(usart3_control(CAT_CONTROL_SET_POWER,100)); drain(); assert(!strcmp(pc_wire,"PC100;PC;"));
+    clear_wires(); from_pc("PC1001;"); quiet();
+    assert(usart3_control(CAT_CONTROL_IC,0)); drain(); assert(!strcmp(pc_wire,"IC;"));
+    start(RADIO_MODEL_FTDX101); quiet();
+    assert(!usart3_control(CAT_CONTROL_SET_POWER,50)); drain(); assert(!strcmp(radio_wire,"AI;"));
+    from_radio("AI0;"); clear_wires(); quiet();
+    from_pc("PC;"); quiet(); assert(!usart3_control(CAT_CONTROL_SET_POWER,50));
+    from_radio("PC100;"); assert(!strcmp(pc_wire,"PC100;")); clear_wires(); quiet();
+    assert(usart3_control(CAT_CONTROL_SET_POWER,50)); drain(); from_pc("PC;");
+    from_radio("PC050;PC050;"); assert(!strcmp(pc_wire,"PC050;")); /* One logger reply stays public. */
     usart_set_cat_mode(1,RADIO_MODEL_ICOM);
     for(i=0;i<256;++i) { radio((uint8_t)i); USART1_UDRE_vect(); assert(UDR1==i); assert(usart_receive(&b)==1 && b==i); }
     radio(0xff); UCSR3A=(1u<<FE3); UDR3=0x11; USART3_RX_vect(); assert(usart_receive(&b)==2);

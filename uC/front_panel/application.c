@@ -19,6 +19,8 @@
 #include "display_handler.h"
 #include "led_control.h"
 #include "powermeter.h"
+#include "frequency_display.h"
+#include "cat_power.h"
 #include "../event_queue.h"
 #include "../wmv_bus/bus_ping.h"
 struct_status status;
@@ -241,7 +243,7 @@ void main_update_ptt_status(void) {
 	if (error_handler_is_ptt_locked() == 1) {
 		state = 3;
 	}
-    if (computer_interface_is_active() || !eeprom_is_healthy() || bus_ping_capacity_exceeded() ||
+    if (cat_power_inhibited() || computer_interface_is_active() || !eeprom_is_healthy() || bus_ping_capacity_exceeded() ||
         (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) state = 3;
 	if (state == 0) {
 		main_set_inhibit_state(INHIBIT_OK_TO_SEND);
@@ -296,6 +298,17 @@ enum enum_inhibit_state main_get_inhibit_state(void) {
 }
 
 void main_update_status_field(void ) {
+  char frequency[25];
+  if(cat_power_inhibited()) {
+    if(cat_power_status()==CAT_POWER_FAILED) display_handler_set_status_field_text_P(23,PSTR("CAT power: not verified"));
+    else display_handler_set_status_field_text_P(20,PSTR("CAT power: verifying"));
+    return;
+  }
+  if(!(main_get_status_field_index()==STATUS_FIELD_AMP_STATUS && status.amp_op_status==AMP_OP_STATUS_ERROR) &&
+     frequency_display_text(frequency,sizeof frequency,main_get_status_field_index()==STATUS_FIELD_FREQUENCY)) {
+    display_handler_set_status_field_text(strlen(frequency),frequency); return;
+  }
+  if(main_get_status_field_index()==STATUS_FIELD_NONE) display_handler_set_status_field_text(0,"");
   if (main_get_status_field_index() == STATUS_FIELD_AMP_ON_OFF_STATUS) {
     if (status.amp_flags & (1<<AMP_STATUS_MAINS))
       display_handler_set_status_field_text_P(13,PSTR("Amp: Mains On"));

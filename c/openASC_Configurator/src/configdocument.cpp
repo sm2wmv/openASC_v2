@@ -14,7 +14,7 @@ ConfigDocument::ConfigDocument() {
     sequencerRadioSense.setName("SequencerRadioSense");
 }
 void ConfigDocument::save(QSettings &s) {
-    s.setValue("Format/Version",2);
+    s.setValue("Format/Version",3);
     s.setValue("Configurator/SerialPort",preferredPort);
     for(auto &band:bandData) band.writeSettings(s);
     rxAntennas.writeSettings(s); sequencerFootswitch.writeSettings(s);
@@ -24,7 +24,7 @@ void ConfigDocument::save(QSettings &s) {
     s.setValue("Settings/InhibitActiveHigh",inhibitActiveHigh);
 }
 bool ConfigDocument::load(QSettings &s,QString &error) {
-    if(s.status()!=QSettings::NoError || s.value("Format/Version",0).toInt()>2) {
+    if(s.status()!=QSettings::NoError || s.value("Format/Version",0).toInt()>3) {
         error="Unreadable or unsupported configuration file."; return false;
     }
     if(!s.contains("Settings/networkAddress")) { error="This is not an openASC Configurator settings file."; return false; }
@@ -32,6 +32,15 @@ bool ConfigDocument::load(QSettings &s,QString &error) {
     // silently wrap large/negative values. Array sizes never control C arrays.
     const QRegularExpression byteKeys("(radio(Type|Mode|Baudrate|Stopbits|CIVAddress|PollInterval|SenseInput)|.*(PreDelay|PostDelay)|.*Address.*|.*Addr.*|.*SubAddr.*|.*Count|.*Index|.*Func|buttonFunctionArray|nrOfDevices|PTTInterlockInput|StatusFieldIndex)$");
     for(const auto &key:s.allKeys()) {
+        if(key=="RadioInterface/PowerEnabled" &&
+           !QStringList{"true","false","0","1"}.contains(s.value(key).toString().trimmed().toLower())) {
+            error="Radio power control must be true or false."; return false;
+        }
+        if(key.startsWith("RadioInterface/BandPowerW[") || key=="RadioInterface/FrequencyPopupSeconds" || key=="RadioInterface/SegmentPopupSeconds") {
+            bool ok; const int value=s.value(key).toString().toInt(&ok);
+            const int maximum=key.contains("BandPowerW[") ? CONFIG_RADIO_POWER_MAX : CONFIG_STATUS_SECONDS_MAX;
+            if(!ok || value<0 || value>maximum) { error="Invalid radio power or status duration: "+key; return false; }
+        }
         if(key=="RadioInterface/radioRXPreamp") {
             bool ok; const int value=s.value(key).toString().toInt(&ok);
             if(!ok || value<0 || value>static_cast<int>(CONFIG_RX_PREAMP_MAX)) { error="RX preamp must be Disabled, IPO/off, AMP 1 or AMP 2."; return false; }
@@ -134,7 +143,7 @@ bool ConfigDocument::validate(QString &error) {
         QHostAddress parsed;
         if(!parsed.setAddress(ip) || parsed.protocol()!=QAbstractSocket::IPv4Protocol || ip.count('.')!=3) return fail("Enter complete IPv4 addresses for Ethernet IP, subnet mask and gateway.");
     }
-    if(settingsClass.getEthernetPort()>65535 || settingsClass.getPTTInterlockInput()>7 || settingsClass.getStatusFieldIndex()<0 || settingsClass.getStatusFieldIndex()>7) return fail("Invalid device settings.");
+    if(settingsClass.getEthernetPort()>65535 || settingsClass.getPTTInterlockInput()>7 || settingsClass.getStatusFieldIndex()<0 || settingsClass.getStatusFieldIndex()>8) return fail("Invalid device settings.");
     for(int i=0;i<BAND_MAX;++i) if(!std::isfinite(settingsClass.getPowerMeterVSWRAlarm(i)) || settingsClass.getPowerMeterVSWRAlarm(i)<0 || settingsClass.getPowerMeterVSWRAlarm(i)>655.35 || settingsClass.getPowerMeterRefPower(i)>65535) return fail("Invalid power meter alarm limit.");
     if(settingsClass.getPowerMeterUpdateRateText()>65535 || settingsClass.getPowerMeterUpdateRateBargraph()>65535) return fail("Invalid power meter update interval.");
     if(settingsClass.getPowerMeterBarSamples()<1 || settingsClass.getPowerMeterBarSamples()>CONFIG_METER_BAR_SAMPLES_MAX)
@@ -148,6 +157,17 @@ bool ConfigDocument::validate(QString &error) {
     if(radioInterface.getRXPreamp() && (!radioInterface.getCATEnabled() ||
         (radioInterface.getRadioType()!=RADIO_MODEL_FTDX101 && radioInterface.getRadioType()!=RADIO_MODEL_ELECRAFT_K3)))
         return fail("Automatic RX preamp control requires CAT enabled and the FTDX101D/MP or Elecraft K3 radio profile.");
+    if(radioInterface.getFrequencySeconds()<0 || radioInterface.getFrequencySeconds()>60 ||
+       radioInterface.getSegmentSeconds()<0 || radioInterface.getSegmentSeconds()>60) return fail("Status popups must be 0–60 seconds (0 disables them).");
+    if(radioInterface.getPowerEnabled() && (!radioInterface.getCATEnabled() ||
+       (radioInterface.getRadioType()!=RADIO_MODEL_FTDX101 && radioInterface.getRadioType()!=RADIO_MODEL_ELECRAFT_K3)))
+        return fail("Radio power control requires CAT enabled and the FTDX101D/MP or Elecraft K3 profile.");
+    for(int i=0;i<BAND_MAX;++i) {
+        const int power=radioInterface.getBandPower(i);
+        if(power<0 || power>200 || (radioInterface.getPowerEnabled() && power &&
+           (radioInterface.getRadioType()==RADIO_MODEL_FTDX101 ? power<5 : power>110)))
+            return fail("Invalid radio power: use 0 for unchanged, 5–200 W for FTDX101 (D: maximum 100 W), or 1–110 W for K3. The radio must confirm the requested level.");
+    }
     error.clear(); return true;
 }
 void ConfigDocument::send(CommClass &port) {
@@ -174,6 +194,10 @@ void ConfigDocument::send(CommClass &port) {
     const unsigned char preamp[]={CTRL_SET_CAT_OPTIONS,static_cast<unsigned char>(radioInterface.getRXPreamp()),
         static_cast<unsigned char>(radioInterface.getCATConnection())};
     port.addTXMessage(CTRL_SET_RADIO_SETTINGS,sizeof preamp,preamp);
+    unsigned char features[4+BAND_MAX]={CTRL_SET_RADIO_FEATURES,static_cast<unsigned char>(radioInterface.getPowerEnabled()),
+        static_cast<unsigned char>(radioInterface.getFrequencySeconds()),static_cast<unsigned char>(radioInterface.getSegmentSeconds())};
+    for(int i=0;i<BAND_MAX;++i) features[4+i]=radioInterface.getBandPower(i);
+    port.addTXMessage(CTRL_SET_RADIO_SETTINGS,sizeof features,features);
     const unsigned char meter[]={CTRL_SET_POWERMETER_DISPLAY,
         static_cast<unsigned char>(settingsClass.getPowerMeterTextHold()/CONFIG_METER_HOLD_STEP_MS),
         static_cast<unsigned char>(settingsClass.getPowerMeterMarkerHold()/CONFIG_METER_HOLD_STEP_MS),
@@ -256,6 +280,12 @@ bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,
     s.setEthernetEnabled(true);
     const auto radio=record(CONFIG_RECORD_RADIO);
     auto &r=d.radioInterface;
+    if(records.contains(CONFIG_RECORD_RADIO_FEATURES<<8)) {
+        const auto features=record(CONFIG_RECORD_RADIO_FEATURES);
+        if(!config_radio_features_valid(reinterpret_cast<const uint8_t*>(features.constData()))) valid=false;
+        r.setPowerEnabled(byte(features,3)!=0); r.setFrequencySeconds(byte(features,4)); r.setSegmentSeconds(byte(features,5));
+        for(int i=0;i<BAND_MAX;++i) r.setBandPower(i,byte(features,6+i));
+    }
     if(records.contains(CONFIG_RECORD_CAT_OPTIONS<<8)) {
         const auto preamp=record(CONFIG_RECORD_CAT_OPTIONS);
         if(!config_cat_options_valid(reinterpret_cast<const uint8_t*>(preamp.constData()))) valid=false;

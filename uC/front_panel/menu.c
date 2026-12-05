@@ -16,14 +16,16 @@
 #include "version.h"
 #include "powermeter.h"
 #include "ethernet.h"
+#include "cat_power.h"
+#include "eeprom.h"
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_commands.h"
-#define MENU_COUNT 11
+#define MENU_COUNT 13
 #define ERROR_ROWS 4
-static uint8_t position,editing,choice,error_offset;
+static uint8_t position,editing,choice,error_offset,edit_band;
 static const char headings[MENU_COUNT][17] PROGMEM={
     "Band change","Radio PTT","Amplifier PTT","Backlight","Information",
-    "Miscellaneous","Powermeter","Antenna status","Power amplifier","Errors","Ethernet"
+    "Miscellaneous","Powermeter","Antenna status","Power amplifier","Errors","Ethernet","Radio power","Band power"
 };
 static const char errors[NR_OF_ERRORS][18] PROGMEM={
     "Bus resend","No bus sync","Bus TX queue full","Bus receive full",
@@ -75,6 +77,7 @@ static uint8_t current_choice(void)
     case MENU_POS_BAND_MODE: return runtime_settings.band_change_mode!=BAND_CHANGE_MODE_MANUAL;
     case MENU_POS_RADIO_PTT: return !runtime_settings.radio_ptt_output;
     case MENU_POS_AMP_PTT: return !runtime_settings.amplifier_ptt_output;
+    case MENU_POS_RADIO_POWER: return !cat_power_enabled();
     default: return 0;
     }
 }
@@ -87,6 +90,7 @@ static void draw_choices(void)
     if(editing) glcd_invert_area(2,118,16+selected*9u,24+selected*9u);
     else { glcd_text(116,17+selected*9u,FONT_SEVEN_DOT,"*",1); }
     if(editing && radio_get_ptt_status()) line_P(4,PSTR("Release PTT to apply"));
+    if(position==MENU_POS_RADIO_POWER) line_P(3,PSTR("Select ON to retry"));
 }
 void menu_show(unsigned char pos)
 {
@@ -94,12 +98,24 @@ void menu_show(unsigned char pos)
     uint8_t i,n,shown=0;
     if(pos>=MENU_COUNT) return;
     position=pos;
+    if(position==MENU_POS_BAND_POWER && editing && edit_band!=status.selected_band) editing=0;
     glcd_clear();
     memcpy_P(text,headings[pos],sizeof headings[0]); text[sizeof headings[0]]=0;
     glcd_text(0,0,FONT_NINE_DOT,text,(uint8_t)strlen(text)); glcd_line(0,127,12);
     switch(pos) {
-    case MENU_POS_BAND_MODE: case MENU_POS_RADIO_PTT: case MENU_POS_AMP_PTT: case MENU_POS_MISC:
+    case MENU_POS_BAND_MODE: case MENU_POS_RADIO_PTT: case MENU_POS_AMP_PTT: case MENU_POS_MISC: case MENU_POS_RADIO_POWER:
         draw_choices(); break;
+    case MENU_POS_BAND_POWER:
+        if(!band_valid()) { line_P(0,PSTR("No band selected")); break; }
+        { char band[5]; memcpy_P(band,bands[status.selected_band],5);
+          snprintf_P(text,sizeof text,PSTR("Band: %s"),band); line(0,text); }
+        n=editing ? choice : eeprom_get_band_power(status.selected_band);
+        if(n) { snprintf_P(text,sizeof text,PSTR("Power: %u W"),(unsigned)n); line(1,text); }
+        else line_P(1,PSTR("Power: Unchanged"));
+        line_P(3,PSTR("Next band change"));
+        if(editing) glcd_invert_area(2,118,25,33);
+        if(editing && radio_get_ptt_status()) line_P(4,PSTR("Release PTT to apply"));
+        break;
     case MENU_POS_BACKLIGHT_LEVEL:
         snprintf_P(text,sizeof text,PSTR("Level: %u%%"),runtime_settings.lcd_backlight_value); line(0,text); break;
     case MENU_POS_SHOW_POWERMETER_ADDR:
@@ -182,7 +198,12 @@ static void scroll(uint8_t up)
         position=up ? (position+1u)%MENU_COUNT : (position ? position-1u : MENU_COUNT-1u);
         return;
     }
-    if(position==MENU_POS_BAND_MODE || position==MENU_POS_RADIO_PTT || position==MENU_POS_AMP_PTT) choice=up ? 1 : 0;
+    if(position==MENU_POS_BAND_MODE || position==MENU_POS_RADIO_PTT || position==MENU_POS_AMP_PTT || position==MENU_POS_RADIO_POWER) choice=up ? 1 : 0;
+    else if(position==MENU_POS_BAND_POWER) {
+        uint8_t yaesu=radio_interface_get_model()==RADIO_MODEL_FTDX101;
+        if(up && choice<(yaesu ? 200 : 110)) choice=yaesu && choice<5 ? 5 : choice+1u;
+        else if(!up && choice) choice=yaesu && choice<=5 ? 0 : choice-1u;
+    }
     else {
         uint8_t *value=0,maximum=255;
         if(position==MENU_POS_BACKLIGHT_LEVEL) { value=&runtime_settings.lcd_backlight_value; maximum=100; }
@@ -203,7 +224,8 @@ static void scroll(uint8_t up)
 static void press(void)
 {
     if(editing) {
-        if(radio_get_ptt_status() && (position==MENU_POS_BAND_MODE || position==MENU_POS_RADIO_PTT || position==MENU_POS_AMP_PTT || position==MENU_POS_MISC)) return;
+        if(position==MENU_POS_BAND_POWER && edit_band!=status.selected_band) { editing=0; return; }
+        if(radio_get_ptt_status() && (position==MENU_POS_BAND_MODE || position==MENU_POS_RADIO_PTT || position==MENU_POS_AMP_PTT || position==MENU_POS_MISC || position==MENU_POS_RADIO_POWER || position==MENU_POS_BAND_POWER)) return;
         editing=0;
         switch(position) {
         case MENU_POS_BAND_MODE:
@@ -211,6 +233,8 @@ static void press(void)
         case MENU_POS_RADIO_PTT: runtime_settings.radio_ptt_output=!choice; main_update_status_field(); break;
         case MENU_POS_AMP_PTT: runtime_settings.amplifier_ptt_output=!choice; main_update_status_field(); break;
         case MENU_POS_MISC: forceHardReset(); break;
+        case MENU_POS_RADIO_POWER: cat_power_set_enabled(!choice); break;
+        case MENU_POS_BAND_POWER: eeprom_set_band_power(status.selected_band,choice); break;
         default: break;
         }
     } else if(position==MENU_POS_SHOW_ERRORS) {
@@ -219,9 +243,11 @@ static void press(void)
         if(sync) main_set_new_band(BAND_UNDEFINED);
     } else if(position==MENU_POS_ETHERNET) runtime_settings.ethernet_local_mode=!runtime_settings.ethernet_local_mode;
     else if(position==MENU_POS_BAND_MODE || position==MENU_POS_RADIO_PTT || position==MENU_POS_AMP_PTT ||
-            position==MENU_POS_BACKLIGHT_LEVEL || position==MENU_POS_MISC || position==MENU_POS_SHOW_POWERMETER_ADDR ||
+            position==MENU_POS_BACKLIGHT_LEVEL || position==MENU_POS_MISC || position==MENU_POS_SHOW_POWERMETER_ADDR || position==MENU_POS_RADIO_POWER ||
+            (position==MENU_POS_BAND_POWER && band_valid()) ||
             (position==MENU_POS_ANT_STATUS && band_valid())) {
-        choice=current_choice(); editing=1;
+        edit_band=status.selected_band;
+        choice=position==MENU_POS_BAND_POWER ? eeprom_get_band_power(edit_band) : current_choice(); editing=1;
     }
 }
 void menu_action(unsigned char action)

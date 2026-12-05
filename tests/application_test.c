@@ -122,6 +122,12 @@ void menu_reset(void) { menu_position=0; }
 void menu_set_pos(unsigned char pos) { menu_position=pos; }
 unsigned char menu_curr_pos(void) { return menu_position; }
 static void check(uint8_t expected) { main_update_ptt_status(); assert(main_get_inhibit_state()==expected); }
+
+static uint8_t power_guard;
+uint8_t cat_power_inhibited(void) { return power_guard; }
+uint8_t cat_power_status(void) { return power_guard ? 3 : 0; }
+uint8_t frequency_display_text(char *p,uint8_t n,uint8_t permanent) { (void)p; (void)n; (void)permanent; return 0; }
+
 int main(void)
 {
     struct_setting *settings=main_get_settings_ptr();
@@ -217,6 +223,9 @@ int main(void)
     main_update_critical_list(); check(INHIBIT_OK_TO_SEND);
     main_flags=1u<<FLAG_CHANGE_SUBMENU; main_update_critical_list(); check(INHIBIT_NOT_OK_TO_SEND);
     main_flags=0; main_update_critical_list(); now+=200; main_update_critical_list(); check(INHIBIT_OK_TO_SEND);
+    power_guard=1; check(INHIBIT_NOT_OK_TO_SEND);
+    healthy=0; power_guard=0; check(INHIBIT_NOT_OK_TO_SEND);
+    healthy=1; check(INHIBIT_OK_TO_SEND); /* Removing power's lock never removes another guard. */
     config.ptt_input=1u<<PTT_INPUT_FOOTSWITCH; config.footswitch=(struct_ptt_sequencer){0,20,0,10,0,5,1,7};
     sequencer_load_eeprom(); assert(idle_inhibit==1);
     sequencer_footsw_pressed(); assert(ptt_outputs==7);

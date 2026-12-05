@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Setup readback v7. This is separate from the unchanged WMV bus protocol.
+ * Setup readback v8. This is separate from the unchanged WMV bus protocol.
  * Record bytes use the versioned AVR EEPROM layout (packed, LE 16-bit words).
  * Changes to this layout require a new version, not reinterpretation of v1.
  */
@@ -9,7 +9,11 @@
 #include "band_plan.h"
 #define CONFIG_READ_INFO 0x20
 #define CONFIG_READ_RECORD 0x21
-#define CONFIG_READ_VERSION 7
+#define CONFIG_READ_VERSION 8
+#define CONFIG_RADIO_FEATURES_RECORD_SIZE (8u+BAND_MAX)
+#define CONFIG_RADIO_POWER_MAX 200u
+#define CONFIG_STATUS_SECONDS_MAX 60u
+#define CONFIG_SEGMENT_SECONDS_DEFAULT 3u
 #define CONFIG_CAT_OPTIONS_RECORD_SIZE 6u
 /* 0 disabled, 1 IPO/off, 2 AMP1, 3 AMP2 (K3 falls back to AMP1). */
 #define CONFIG_RX_PREAMP_MAX 3u
@@ -32,14 +36,15 @@ enum {
     CONFIG_RECORD_PTT, CONFIG_RECORD_ANTENNA, CONFIG_RECORD_BAND,
     CONFIG_RECORD_ARRAY, CONFIG_RECORD_STACK, CONFIG_RECORD_METER,
     CONFIG_RECORD_RADIO_POLICY, CONFIG_RECORD_METER_SCALES, CONFIG_RECORD_TXRX_POLICY,
-    CONFIG_RECORD_CAT_OPTIONS, CONFIG_RECORD_COUNT=13
+    CONFIG_RECORD_CAT_OPTIONS, CONFIG_RECORD_RADIO_FEATURES, CONFIG_RECORD_COUNT=14
 };
 /* Info: version, max chunk, bands, RX slots, TX slots, record kinds, then
  * BE16 record lengths and a BE16 CRC. V1 has eight kinds; v2 adds the meter
  * record; v3 adds the radio polling policy; v4 adds per-band meter scales;
  * v5 adds the box-wide TX/RX enable policy; v6 extends to eleven bands,
  * five segments and a fifth RX band route; v7 adds MAIN RX preamp and USB CAT
- * in unused extension space without moving layout-6 records.
+ * in unused extension space without moving layout-6 records; v8 adds per-band
+ * radio power and status-display durations in the same unused extension space.
  * Read request: kind, index,
  * offset BE16, count. Reply echoes the request, followed by bytes and CRC.
  * CRC-16/CCITT-FALSE covers all reply payload bytes except the CRC itself.
@@ -61,6 +66,7 @@ static inline uint16_t config_read_size_version(uint8_t kind,uint8_t version)
     case CONFIG_RECORD_METER_SCALES: return version<6 ? 23 : CONFIG_METER_SCALE_RECORD_SIZE;
     case CONFIG_RECORD_TXRX_POLICY: return CONFIG_TXRX_POLICY_RECORD_SIZE;
     case CONFIG_RECORD_CAT_OPTIONS: return CONFIG_CAT_OPTIONS_RECORD_SIZE;
+    case CONFIG_RECORD_RADIO_FEATURES: return CONFIG_RADIO_FEATURES_RECORD_SIZE;
     default: return 0;
     }
 }
@@ -154,5 +160,28 @@ static inline uint8_t config_cat_options_valid(const uint8_t *data)
 {
     return data[0]==CONFIG_CAT_OPTIONS_RECORD_SIZE && !data[1] && data[2]==1 && data[3]<=7 &&
         config_read_crc(data,4)==(((uint16_t)data[4]<<8)|data[5]);
+}
+/* Layout-6 extension: LE size, version, power enabled, frequency popup seconds,
+ * segment popup seconds, per-band watts (0 = leave unchanged), BE CRC. */
+static inline void config_radio_features_encode(uint8_t *data,uint8_t enabled,uint8_t frequency_seconds,
+    uint8_t segment_seconds,const uint8_t *watts)
+{
+    uint8_t i;
+    uint16_t crc;
+    data[0]=CONFIG_RADIO_FEATURES_RECORD_SIZE; data[1]=0; data[2]=1;
+    data[3]=enabled; data[4]=frequency_seconds; data[5]=segment_seconds;
+    for(i=0;i<BAND_MAX;++i) data[6+i]=watts ? watts[i] : 0;
+    crc=config_read_crc(data,CONFIG_RADIO_FEATURES_RECORD_SIZE-2);
+    data[CONFIG_RADIO_FEATURES_RECORD_SIZE-2]=crc>>8; data[CONFIG_RADIO_FEATURES_RECORD_SIZE-1]=crc&255;
+}
+static inline uint8_t config_radio_features_valid(const uint8_t *data)
+{
+    uint8_t i;
+    if(data[0]!=CONFIG_RADIO_FEATURES_RECORD_SIZE || data[1] || data[2]!=1 || data[3]>1 ||
+       data[4]>CONFIG_STATUS_SECONDS_MAX || data[5]>CONFIG_STATUS_SECONDS_MAX ||
+       config_read_crc(data,CONFIG_RADIO_FEATURES_RECORD_SIZE-2)!=
+       (((uint16_t)data[CONFIG_RADIO_FEATURES_RECORD_SIZE-2]<<8)|data[CONFIG_RADIO_FEATURES_RECORD_SIZE-1])) return 0;
+    for(i=0;i<BAND_MAX;++i) if(data[6+i]>CONFIG_RADIO_POWER_MAX) return 0;
+    return 1;
 }
 #endif

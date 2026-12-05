@@ -49,6 +49,7 @@ void band_ctrl_load_band(unsigned char band);
 void band_ctrl_deactivate_all(void);
 unsigned int band_ctrl_get_lock_conf(void);
 void band_ctrl_change_band_portion(unsigned char portion);
+void band_ctrl_step_segment(unsigned char next);
 void band_ctrl_change_band(unsigned char band);
 void band_ctrl_sync_radio(void);
 void band_ctrl_reset_radio_tracking(void);

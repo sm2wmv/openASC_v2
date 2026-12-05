@@ -4,6 +4,7 @@
 #include "front_panel/usart.h"
 #include "front_panel/main.h"
 #include "front_panel/cat_preamp.h"
+#include "front_panel/cat_power.h"
 #include "internal_comm_commands.h"
 #include <assert.h>
 #include <stdio.h>
@@ -97,6 +98,40 @@ static void bcd_preamp_test(void)
     assert(radio_get_current_band()==2 && !radio_is_offline() && !main_flags);
     radio_set_current_band(0); assert(radio_is_offline());
 }
+
+static uint8_t power_enabled,power_watts;
+void eeprom_get_radio_features(unsigned char *enabled,unsigned char *f,unsigned char *s) { *enabled=power_enabled; *f=0; *s=3; }
+unsigned char eeprom_get_band_power(unsigned char b) { return b ? power_watts : 0; }
+void eeprom_set_radio_power_enabled(unsigned char v) { power_enabled=v; }
+void frequency_display_init(uint8_t f,uint8_t s) { (void)f; (void)s; }
+void main_update_status_field(void) {}
+static void power_exchange(const char *command,const char *reply)
+{
+    advance(310); drain();
+    if(strcmp(pc_wire,command) || radio_size) fprintf(stderr,"Power expected <%s> USB <%s> radio <%s>\n",command,pc_wire,radio_wire);
+    assert(!strcmp(pc_wire,command) && !radio_size); clear_wires();
+    from_pc(reply); radio_process_tasks(); drain(); assert(!pc_size && !radio_size);
+}
+static void bcd_power_test(void)
+{
+    power_enabled=1; power_watts=50; status.selected_rx_antenna=0; status.selected_band=1;
+    radio_interface_load_eeprom(); radio_interface_init(); radio_set_current_band(1); clear_wires();
+    cat_power_band_changed(1);
+    power_exchange("FT;IF;OI;","FT0;IF001001850123+000000200000;OI001007100000+000000200000;");
+    assert(cat_power_inhibited() && radio_get_current_band()==1);
+    power_exchange("PC050;PC;","PC050;"); assert(cat_power_inhibited());
+    power_exchange("FT;IF;OI;","FT0;IF001001850123+000000200000;OI001007100000+000000200000;");
+    assert(cat_power_status()==CAT_POWER_CONFIRMED && !cat_power_inhibited());
+    assert(radio_get_frequency_hz()==1850123 && radio_get_cat_frequency()==1850);
+    advance(5100); assert(!radio_get_frequency_hz());
+    from_pc("IF001001850124+000000200000;"); radio_process_tasks();
+    assert(radio_get_frequency_hz()==1850124); /* Passive IF updates refresh the display without selector spam. */
+    clear_wires(); advance(110); radio_poll_status(); drain(); clear_wires();
+    advance(21000); assert(radio_get_current_band()==1 && !radio_is_offline() && !cat_power_inhibited());
+    assert(!radio_get_frequency_hz() && !pc_size && !radio_size);
+    power_enabled=0;
+}
+
 int main(void)
 {
     unsigned i;
@@ -143,6 +178,7 @@ int main(void)
     advance(1); assert(!radio_get_current_band() && main_flags);
     puts("CAT liveness: real UART/decoder, quiet AI monitor, retained late-reply ownership, fresh TX state and TX polling policy passed");
     bcd_preamp_test();
+    bcd_power_test();
     puts("BCD + USB CAT preamp: band retained, BCD polls continue during transactions, MAIN restore and CAT-loss isolation passed");
     return 0;
 }

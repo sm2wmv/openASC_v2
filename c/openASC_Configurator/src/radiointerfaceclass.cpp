@@ -44,6 +44,10 @@ void RadioInterfaceClass::writeSettings(QSettings& settings) {
 		settings.setValue("radioNoPollDuringTX",radioNoPollDuringTX);
         settings.setValue("radioRXPreamp",radioRXPreamp);
         settings.setValue("radioCATConnection",radioCATConnection);
+        settings.setValue("PowerEnabled",radioPowerEnabled);
+        settings.setValue("FrequencyPopupSeconds",frequencySeconds);
+        settings.setValue("SegmentPopupSeconds",segmentSeconds);
+        for(int i=0;i<BAND_MAX;++i) settings.setValue(QString("BandPowerW[%1]").arg(i),bandPower[i]);
 	settings.endGroup();
 }
 
@@ -62,6 +66,10 @@ void RadioInterfaceClass::loadSettings(QSettings& settings) {
         radioNoPollDuringTX = txPolicy!="false" && txPolicy!="0";
         radioRXPreamp=settings.value("radioRXPreamp",0).toInt();
         radioCATConnection=settings.value("radioCATConnection",0).toInt();
+        radioPowerEnabled=settings.value("PowerEnabled",false).toBool();
+        frequencySeconds=settings.value("FrequencyPopupSeconds",0).toInt();
+        segmentSeconds=settings.value("SegmentPopupSeconds",3).toInt();
+        for(int i=0;i<BAND_MAX;++i) bandPower[i]=settings.value(QString("BandPowerW[%1]").arg(i),0).toInt();
 	settings.endGroup();	
 }
 

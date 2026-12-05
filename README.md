@@ -18,6 +18,9 @@ reading stored front-panel settings into its GUI for saving to INI files. See
 The standalone [CAT Bridge](docs/USB_CAT_BRIDGE.md) connects the front-panel USB
 port to microHAM Router's second CAT port in the background. FTDX101D/MP and K3
 can apply a MAIN preamp setting while RX ANT is enabled and restore it afterward.
+The `codex/radio-band-features` branch adds verified per-band radio power,
+frequency status, AUX segment selection and BCD bands with independent CAT.
+See [radio band features](docs/RADIO_BAND_FEATURES.md) for setup and limits.
 See [rewrite status](docs/REWRITE_STATUS.md), [wire contract](docs/WMV_PROTOCOL.md),
 [behavior and validation](docs/BEHAVIOR_AND_VALIDATION.md), and
 [requested future features](docs/FUTURE_WORK.md).

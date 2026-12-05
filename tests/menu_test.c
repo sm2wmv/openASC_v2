@@ -39,6 +39,14 @@ void main_update_status_field(void) {}
 void set_knob_function(unsigned char function) { (void)function; }
 void forceHardReset(void) { ++resets; }
 static void show(void) { menu_show(menu_curr_pos()); }
+
+static uint8_t power_enabled,power_watts;
+uint8_t cat_power_enabled(void) { return power_enabled; }
+void cat_power_set_enabled(uint8_t v) { power_enabled=v; }
+unsigned char eeprom_get_band_power(unsigned char b) { return b ? power_watts : 0; }
+void eeprom_set_band_power(unsigned char b,unsigned char v) { assert(b && b<=BAND_MAX); power_watts=v; }
+unsigned char radio_interface_get_model(void) { return 7; }
+
 int main(void)
 {
     unsigned i;
@@ -58,7 +66,7 @@ int main(void)
     assert(!strcmp(drawn[4],"Port: 65535"));
     ethernet_detected=0; show(); assert(count==3 && !drawn[3][0] && !drawn[4][0]);
     menu_action(MENU_BUTTON_PRESSED); show(); assert(!runtime_settings.ethernet_local_mode);
-    menu_action(MENU_SCROLL_UP); assert(menu_curr_pos()==MENU_POS_BAND_MODE);
+    menu_action(MENU_SCROLL_UP); assert(menu_curr_pos()==MENU_POS_RADIO_POWER);
     runtime_settings.radio_ptt_output=1;
     menu_set_pos(MENU_POS_RADIO_PTT); menu_action(MENU_BUTTON_PRESSED); menu_action(MENU_SCROLL_UP);
     transmitting=1; menu_action(MENU_BUTTON_PRESSED); show();
@@ -108,8 +116,16 @@ int main(void)
     assert(strstr(drawn[4],"None") && strstr(drawn[3],"Standby"));
     menu_set_pos(MENU_POS_MISC); menu_action(MENU_BUTTON_PRESSED); transmitting=1;
     menu_action(MENU_BUTTON_PRESSED); assert(!resets); transmitting=0; menu_action(MENU_BUTTON_PRESSED); assert(resets==1);
+    status.selected_band=1; menu_set_pos(MENU_POS_RADIO_POWER); menu_action(MENU_BUTTON_PRESSED);
+    menu_action(MENU_SCROLL_DOWN); transmitting=1; menu_action(MENU_BUTTON_PRESSED); assert(!power_enabled);
+    transmitting=0; menu_action(MENU_BUTTON_PRESSED); assert(power_enabled);
+    menu_set_pos(MENU_POS_BAND_POWER); menu_action(MENU_BUTTON_PRESSED);
+    for(i=0;i<120;++i) menu_action(MENU_SCROLL_UP);
+    menu_action(MENU_BUTTON_PRESSED); assert(power_watts==110);
+    menu_action(MENU_BUTTON_PRESSED); menu_action(MENU_SCROLL_DOWN);
+    status.selected_band=2; menu_action(MENU_BUTTON_PRESSED); assert(power_watts==110);
     menu_reset();
-    for(i=0;i<1000;++i) { menu_action((uint8_t)(i%3)); show(); assert(menu_curr_pos()<11); }
+    for(i=0;i<1000;++i) { menu_action((uint8_t)(i%3)); show(); assert(menu_curr_pos()<13); }
     assert(redraws>1000);
     puts("Menus: bounded rows, all error pages, no-band/invalid-band handling, editor limits, unknown amplifier data and PTT-safe commits passed");
     return 0;

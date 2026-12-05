@@ -28,6 +28,47 @@ static void write_record(unsigned int address, const void *data, unsigned int si
     if (!data || eeprom_m24_update_block(address, size, data)) storage_fault = 1;
 }
 static unsigned char valid_band(unsigned char band) { return band >= 1 && band <= BAND_MAX; }
+static void radio_features_record(unsigned char *data)
+{
+    read_record(RADIO_FEATURES_ADDRESS,data,CONFIG_RADIO_FEATURES_RECORD_SIZE);
+    if(!config_radio_features_valid(data)) {
+        /* Missing extensions on older firmware default off. A recognizable
+         * but corrupt safety policy must not silently release its inhibit. */
+        /* Two matching header bytes also recognize a damaged third byte. */
+        if((data[0]==CONFIG_RADIO_FEATURES_RECORD_SIZE && (!data[1] || data[2]==1)) ||
+           (!data[1] && data[2]==1)) storage_fault=1;
+        config_radio_features_encode(data,0,0,CONFIG_SEGMENT_SECONDS_DEFAULT,0);
+    }
+}
+void eeprom_get_radio_features(unsigned char *enabled,unsigned char *frequency_seconds,unsigned char *segment_seconds)
+{
+    unsigned char data[CONFIG_RADIO_FEATURES_RECORD_SIZE];
+    radio_features_record(data); *enabled=data[3]; *frequency_seconds=data[4]; *segment_seconds=data[5];
+}
+unsigned char eeprom_get_band_power(unsigned char band)
+{
+    unsigned char data[CONFIG_RADIO_FEATURES_RECORD_SIZE];
+    if(!valid_band(band)) return 0;
+    radio_features_record(data); return data[5+band];
+}
+void eeprom_save_radio_features(unsigned char enabled,unsigned char frequency_seconds,unsigned char segment_seconds,const unsigned char *watts)
+{
+    unsigned char data[CONFIG_RADIO_FEATURES_RECORD_SIZE];
+    config_radio_features_encode(data,enabled,frequency_seconds,segment_seconds,watts);
+    if(config_radio_features_valid(data)) write_record(RADIO_FEATURES_ADDRESS,data,sizeof data);
+}
+void eeprom_set_radio_power_enabled(unsigned char enabled)
+{
+    unsigned char data[CONFIG_RADIO_FEATURES_RECORD_SIZE];
+    radio_features_record(data); eeprom_save_radio_features(!!enabled,data[4],data[5],data+6);
+}
+void eeprom_set_band_power(unsigned char band,unsigned char watts)
+{
+    unsigned char data[CONFIG_RADIO_FEATURES_RECORD_SIZE];
+    if(!valid_band(band) || watts>CONFIG_RADIO_POWER_MAX) return;
+    radio_features_record(data); data[5+band]=watts;
+    eeprom_save_radio_features(data[3],data[4],data[5],data+6);
+}
 static void cat_options_record(unsigned char *data)
 {
     read_record(CAT_OPTIONS_ADDRESS,data,CONFIG_CAT_OPTIONS_RECORD_SIZE);
@@ -236,7 +277,8 @@ typedef char readback_radio_size[sizeof(struct_radio_settings)==11 ? 1 : -1];
 typedef char extensions_fit[METER_SCALES_ADDRESS+CONFIG_METER_SCALE_RECORD_SIZE<=RADIO_POLICY_ADDRESS &&
     RADIO_POLICY_ADDRESS+CONFIG_RADIO_POLICY_RECORD_SIZE<=TXRX_POLICY_ADDRESS &&
     TXRX_POLICY_ADDRESS+CONFIG_TXRX_POLICY_RECORD_SIZE<=CAT_OPTIONS_ADDRESS &&
-    CAT_OPTIONS_ADDRESS+CONFIG_CAT_OPTIONS_RECORD_SIZE<=EEPROM_RUNTIME_BASE ? 1 : -1];
+    CAT_OPTIONS_ADDRESS+CONFIG_CAT_OPTIONS_RECORD_SIZE<=RADIO_FEATURES_ADDRESS &&
+    RADIO_FEATURES_ADDRESS+CONFIG_RADIO_FEATURES_RECORD_SIZE<=EEPROM_RUNTIME_BASE ? 1 : -1];
 typedef char layout_fits[EEPROM_SUBMENU_BASE+1024u*BAND_MAX==EEPROM_LAYOUT_END && EEPROM_LAYOUT_END<=32768u ? 1 : -1];
 typedef char table_fits[sizeof(struct_eeprom_table)<=EEPROM_ANTENNA_BASE ? 1 : -1];
 typedef char readback_ptt_size[sizeof(struct_ptt)==27 ? 1 : -1];
@@ -318,6 +360,11 @@ unsigned char eeprom_read_config_chunk(unsigned char kind,unsigned char index,
        offset>=size || count>size-offset) return 0;
     if(kind<=CONFIG_RECORD_PTT && index) return 0;
     switch(kind) {
+    case CONFIG_RECORD_RADIO_FEATURES: {
+        unsigned char record[CONFIG_RADIO_FEATURES_RECORD_SIZE];
+        if(index) return 0;
+        radio_features_record(record); memcpy(data,record+offset,count); return eeprom_is_healthy();
+    }
     case CONFIG_RECORD_CAT_OPTIONS: {
         unsigned char record[CONFIG_CAT_OPTIONS_RECORD_SIZE];
         if(index || offset+count>sizeof record) return 0;

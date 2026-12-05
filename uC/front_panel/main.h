@@ -214,6 +214,7 @@
 #define STATUS_FIELD_SHOW_RADIO_PTT_ON_OFF_STATUS   6
 //! Status field shows the Amp PTT ON/OFF status
 #define STATUS_FIELD_SHOW_AMP_PTT_ON_OFF_STATUS     7
+#define STATUS_FIELD_FREQUENCY                      8
 /****************************************************************/
 
 //! Different inhibit states

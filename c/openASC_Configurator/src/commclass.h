@@ -70,6 +70,7 @@
 #define CTRL_SET_POWERMETER_DISPLAY           0x06
 #define CTRL_SET_RADIO_POLL_POLICY            0x03
 #define CTRL_SET_CAT_OPTIONS                    0x04
+#define CTRL_SET_RADIO_FEATURES                 0x05
 #define CTRL_SET_DEVICE_SETTINGS_SAVE         0x07
 #define CTRL_SET_POWERMETER_SCALES             0x08
 #define CTRL_SET_TXRX_POLICY                  0x09

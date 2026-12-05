@@ -180,7 +180,7 @@ static uint8_t settings(uint8_t n,const uint8_t *d)
         for(i=0;i<9;++i) { s->powermeter_address[i]=d[1+i]; s->powermeter_vswr_limit[i]=word(d+10+2*i); s->powermeter_ref_power_limit[i]=word(d+28+2*i); }
         s->powermeter_update_rate_text=word(d+46); s->powermeter_update_rate_bargraph=word(d+48); return 1;
     case 3:
-        if(n!=9 || d[1]>7) return 0;
+        if(n!=9 || d[1]>7 || d[8]>STATUS_FIELD_FREQUENCY) return 0;
         s->ptt_interlock_input=d[1]; s->amp_ctrl_enabled=d[2]; s->amp_addr=d[3]; s->amp_sub_addr=d[4];
         s->amp_func_conf=((uint16_t)d[6]<<8)|d[5]; s->amp_band_seg_count=d[7]; s->status_field_index=d[8]; return 1;
     case 4:
@@ -248,6 +248,12 @@ uint8_t configuration_apply(uint8_t command,uint8_t length,const uint8_t *data)
     case 0x16: return band(length,data);
     case 0x14: {
         struct_radio_settings *r=radio_settings_get_ptr();
+        if(data[0]==5) {
+            uint8_t i;
+            if(length!=4+BAND_MAX || data[1]>1 || data[2]>CONFIG_STATUS_SECONDS_MAX || data[3]>CONFIG_STATUS_SECONDS_MAX) return 0;
+            for(i=0;i<BAND_MAX;++i) if(data[4+i]>CONFIG_RADIO_POWER_MAX) return 0;
+            eeprom_save_radio_features(data[1],data[2],data[3],data+4); return eeprom_is_healthy();
+        }
         if(data[0]==4) {
             if(length!=3 || data[1]>CONFIG_RX_PREAMP_MAX || data[2]>1) return 0;
             eeprom_save_cat_options(data[1],data[2]); return eeprom_is_healthy();

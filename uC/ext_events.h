@@ -163,4 +163,6 @@
 #define EXT_CTRL_TOGGLE_KNOB_ROTATE_CCW 64
 //! Ext ctrl - Knob pressed
 #define EXT_CTRL_TOGGLE_KNOB_BUTTON     65
+#define EXT_CTRL_SEGMENT_PREVIOUS      66
+#define EXT_CTRL_SEGMENT_NEXT          67
 #endif

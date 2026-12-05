@@ -35,9 +35,10 @@ uint8_t usart_begin_setup(void);
  * commands wait in a bounded queue during a reply. Loss/timeout stops this
  * unframed bridge until reinitialisation; private tails never become public. */
 uint8_t usart3_poll(const uint8_t *data,uint8_t length);
-/* Bounded MAIN-receiver control operations; never arbitrary CAT strings.
+/* Bounded preamp and band-power control operations; never arbitrary CAT strings.
  * SET queues the write and a readback together. Returns 1 only when queued. */
-enum { CAT_CONTROL_FREQ=1, CAT_CONTROL_PREAMP, CAT_CONTROL_OPTIONS, CAT_CONTROL_RX_PATH, CAT_CONTROL_SET_PREAMP };
+enum { CAT_CONTROL_FREQ=1, CAT_CONTROL_PREAMP, CAT_CONTROL_OPTIONS, CAT_CONTROL_RX_PATH, CAT_CONTROL_SET_PREAMP,
+    CAT_CONTROL_TX_CONTEXT, CAT_CONTROL_IC, CAT_CONTROL_SET_POWER };
 uint8_t usart3_control(uint8_t operation,uint8_t value);
 uint8_t usart_control_epoch(void);
 /* Auto-info may be silent while frequency is unchanged; do not time out this

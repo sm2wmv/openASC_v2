@@ -30,6 +30,11 @@ void eeprom_save_txrx_enabled(unsigned char enabled);
 unsigned char eeprom_get_rx_preamp(void);
 unsigned char eeprom_get_cat_usb(void);
 void eeprom_save_cat_options(unsigned char mode,unsigned char usb);
+void eeprom_get_radio_features(unsigned char *enabled,unsigned char *frequency_seconds,unsigned char *segment_seconds);
+unsigned char eeprom_get_band_power(unsigned char band);
+void eeprom_save_radio_features(unsigned char enabled,unsigned char frequency_seconds,unsigned char segment_seconds,const unsigned char *watts);
+void eeprom_set_radio_power_enabled(unsigned char enabled);
+void eeprom_set_band_power(unsigned char band,unsigned char watts);
 
 #include "board.h"
 #include "sequencer.h"

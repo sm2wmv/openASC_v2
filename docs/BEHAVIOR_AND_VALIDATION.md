@@ -409,13 +409,27 @@ the separate radio policy EEPROM record (setup readback v3). Turning it off
 allows read-only CAT polls during PTT; band synchronization and route changes
 retain their PTT guards. In AUTO/CAT-poll, ten unanswered response windows
 (minimum two seconds each) clear the frequency and request band None through
-normal synchronization. TX restarts the allowance after release; passive CAT-mon
-and ASCII auto-info monitoring, manual, BCD and disabled CAT are excluded.
+normal synchronization, including when a Controller selection temporarily puts
+band control in Manual. TX restarts the allowance after release; passive CAT-mon,
+ASCII auto-info monitoring and disabled CAT are excluded. In BCD mode the same
+CAT timeout expires auxiliary frequency only; it never clears a valid BCD band.
 Every field needed for the selected TX VFO must refresh to credit a response;
 unrelated/selector-only replies cannot keep stale frequency data alive. Watchdog
 expiry never resets UART reply ownership or injects extra retries. Tests exercise
 the production UART and decoder together, late private replies, quiet auto-info,
 PTT pause/poll policies, wrap, invalid frames, route release and recovery.
+
+Front-panel 2.1.3 adds a separate band-power verification state machine and
+frequency/segment status service. Tests cover exact-Hz decoding, stale data and
+deadline wrap; no repeated enforcement after confirmed power; failed readback,
+rejection, unsupported profiles, K3 units/basic-only writes, TX pause, logger
+context changes and rapid band changes; BCD ownership with CAT loss/disagreement;
+AUX segment bounds and real relay deltas; menu edits cancelled on band changes;
+EEPROM defaults/corrupt headers/CRC; and GUI/INI/upload/readback round trips.
+See [RADIO_BAND_FEATURES.md](RADIO_BAND_FEATURES.md) for the operator controls and
+model limits. The existing display service retains ownership of menu and meter
+views; the new service only supplies status-field text. Power is opt-in, its
+inhibit never clears another guard, and there is no new WMV heartbeat traffic.
 
 The route worker sends at most one command per call and waits for transport
 space. Changed groups release old destinations before activating new ones;

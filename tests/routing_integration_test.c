@@ -182,6 +182,21 @@ static void remote_band_selection(void)
         assert(!status.selected_band && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
     }
 }
+
+static uint16_t cat_frequency;
+static uint8_t cat_enabled,power_band;
+static unsigned segment_popups;
+void cat_power_band_changed(uint8_t b) { power_band=b; }
+void frequency_display_segment(void) { ++segment_popups; }
+void frequency_display_clear(void) {}
+unsigned char radio_get_cat_enabled(void) { return cat_enabled; }
+unsigned int radio_get_cat_frequency(void) { return cat_frequency; }
+unsigned char radio_freq_to_band(unsigned int f) {
+    unsigned char b;
+    for(b=1;b<=BAND_MAX;++b) if(f && f>=band_ctrl_low_limit(b) && f<=band_ctrl_high_limit(b)) return b;
+    return 0;
+}
+
 int main(void)
 {
     uint8_t route[]={1,255,2,2,255,3,3,255,0,4,255,4,5,255,5};
@@ -435,6 +450,28 @@ int main(void)
     fixture_band.segments[0].length=3;
     memcpy(fixture_band.segments[0].outputs,(uint8_t[]){1,255,3},3);
     remote_band_selection();
+    clear(); memset(&fixture_ant,0,sizeof fixture_ant); memset(&fixture_band,0,sizeof fixture_band);
+    fixture_ant.default_antenna=255; fixture_band.segment_count=5;
+    for(i=0;i<5;++i) {
+        struct_band_segment *s=fixture_band.segments+i;
+        s->low=50000+100*i; s->high=50100+100*i; s->length=5;
+        memcpy(s->outputs,(uint8_t[]){2,3,(uint8_t)(4+i),255,5},5);
+    }
+    memset(band_limits,0,sizeof band_limits); band_limits[BAND_6M-1]=(struct_band_limits){50000,50500};
+    runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO; radio_interface=RADIO_INTERFACE_BCD;
+    cat_enabled=1; cat_frequency=0; radio_band=BAND_6M; band_ctrl_change_band(BAND_6M); drain();
+    assert(power_band==BAND_6M && status.current_band_portion==1);
+    n=sent_count; band_ctrl_step_segment(1); drain(); assert(status.current_band_portion==2 && sent_count==n+2 && segment_popups);
+    assert(sent[n].data[0]==4 && sent[n+1].data[0]==5); /* Common outputs stay active. */
+    cat_frequency=50310; band_ctrl_sync_radio(); drain(); assert(status.current_band_portion==4);
+    band_ctrl_step_segment(0); assert(status.current_band_portion==4); /* Live CAT owns segments. */
+    cat_frequency=1800; band_ctrl_sync_radio(); drain(); assert(status.current_band_portion==4 && status.selected_band==BAND_6M);
+    cat_frequency=0; band_ctrl_sync_radio(); assert(status.current_band_portion==4);
+    transmitting=1; n=sent_count; band_ctrl_step_segment(0); drain(); assert(status.current_band_portion==4 && sent_count==n);
+    transmitting=0; band_ctrl_step_segment(0); drain(); assert(status.current_band_portion==3);
+    band_ctrl_step_segment(1); drain(); band_ctrl_step_segment(1); drain(); n=sent_count;
+    band_ctrl_step_segment(1); drain(); assert(status.current_band_portion==5 && sent_count==n);
+    radio_band=0; band_ctrl_sync_radio(); drain(); assert(!status.selected_band && !power_band);
     puts("Routing integration: queue backpressure/coalescing, five destinations, empty routes, TX/RX ownership, menu retention, sparse RX slots, remote manual bands and PTT release guards passed");
     return 0;
 }

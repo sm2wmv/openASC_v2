@@ -11,6 +11,8 @@
 #include <QRegularExpressionValidator>
 #include <QSignalBlocker>
 #include <QStandardItemModel>
+#include <QFormLayout>
+#include <QGroupBox>
 #include "../../../uC/front_panel/radio_interface.h"
 #include <memory>
 #include <vector>
@@ -73,6 +75,9 @@ void MainWindowImpl::listExtButtonFunctionsLoad() {
                 listExtButtonFunctions << "Amp tune to segment 4";
                 listExtButtonFunctions << "Amp tune to segment 5";
                 listExtButtonFunctions << "Amp tune to segment 6";
+        listExtButtonFunctions << "Rotate button" << "Sub button" << "Menu button"
+            << "Knob clockwise" << "Knob counterclockwise" << "Knob press"
+            << "Previous band segment" << "Next band segment";
 
 		comboBoxExtKeypadFunc->addItems(listExtButtonFunctions);
 		comboBoxButtonAUX1->addItems(listExtButtonFunctions);
@@ -166,6 +171,11 @@ void MainWindowImpl::loadInitialGUIValues() {
 	groupBoxCAT->setChecked(radioInterface.getCATEnabled());
     comboBoxRXPreamp->setCurrentIndex(radioInterface.getRXPreamp()); refreshRXPreamp();
     comboBoxCATConnection->setCurrentIndex(radioInterface.getCATConnection());
+    radioPowerCheck->setChecked(radioInterface.getPowerEnabled());
+    frequencyPopup->setValue(radioInterface.getFrequencySeconds());
+    segmentPopup->setValue(radioInterface.getSegmentSeconds());
+    for(int i=0;i<BAND_MAX;++i) radioPower[i]->setValue(radioInterface.getBandPower(i));
+    refreshRadioFeatures();
 	comboBoxRadioSenseInput->setCurrentIndex(radioInterface.getSenseInput());
 	
 	checkBoxCombinationAllowed->setChecked(bandData[comboBoxBand->currentIndex()].getCombinationAllowed(comboBoxAntennaCombination->currentIndex()));	
@@ -771,6 +781,55 @@ void MainWindowImpl::refreshRXPreamp() {
     // Keep Disabled available when changing to another profile or turning CAT off.
     auto *model=qobject_cast<QStandardItemModel*>(comboBoxRXPreamp->model());
     if(model) for(int i=1;i<4;++i) model->item(i)->setEnabled(supported && radioInterface.getCATEnabled());
+    refreshRadioFeatures();
+}
+void MainWindowImpl::refreshRadioFeatures() {
+    if(!radioPowerCheck) return;
+    const bool yaesu=radioInterface.getRadioType()==RADIO_MODEL_FTDX101;
+    const bool k3=radioInterface.getRadioType()==RADIO_MODEL_ELECRAFT_K3;
+    // Keep an imported enabled policy visible/editable so it can be disabled
+    // after changing models. Validation prevents sending unsupported settings.
+    radioPowerCheck->setEnabled(radioInterface.getPowerEnabled() || ((yaesu || k3) && radioInterface.getCATEnabled()));
+    radioPowerHelp->setText(yaesu ? tr("FTDX101D: 5–100 W. FTDX101MP: 5–200 W. A level above the radio's limit will fail verification and keep PTT inhibited.") :
+        k3 ? tr("K3: 1–110 W, within the radio's active power range. QRP/PA bypass is preserved. Transverter power in mW is not supported.") :
+        tr("Power control is available for FTDX101D/MP and Elecraft K3 with CAT enabled."));
+}
+void MainWindowImpl::setupRadioFeatures() {
+    auto *page=new QWidget(tabWidgetSettings); page->setObjectName("tabRadioFeatures");
+    auto *columns=new QHBoxLayout(page);
+    auto *powerGroup=new QGroupBox(tr("Radio power at band changes"),page);
+    auto *powerLayout=new QVBoxLayout(powerGroup);
+    radioPowerCheck=new QCheckBox(tr("Enable automatic radio power setting"),powerGroup);
+    radioPowerCheck->setObjectName("checkBoxRadioPowerEnabled"); powerLayout->addWidget(radioPowerCheck);
+    radioPowerHelp=new QLabel(powerGroup); radioPowerHelp->setWordWrap(true); powerLayout->addWidget(radioPowerHelp);
+    auto *table=new QTableWidget(BAND_MAX,2,powerGroup); table->setObjectName("tableRadioPower");
+    table->setHorizontalHeaderLabels({tr("Band"),tr("Radio power")}); table->verticalHeader()->hide();
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch); table->setSelectionMode(QAbstractItemView::NoSelection);
+    for(int i=0;i<BAND_MAX;++i) {
+        auto *label=new QTableWidgetItem(bandData[i].getBandName()); label->setFlags(Qt::ItemIsEnabled); table->setItem(i,0,label);
+        auto *spin=radioPower[i]=new QSpinBox(table); spin->setObjectName(QString("spinBoxRadioPower%1").arg(i));
+        spin->setRange(0,200); spin->setSuffix(tr(" W")); spin->setSpecialValueText(tr("Unchanged"));
+        spin->setToolTip(tr("Zero leaves this band's radio power unchanged. Other values are verified after a band change. Later changes on the radio are left alone."));
+        table->setCellWidget(i,1,spin); table->setRowHeight(i,qMax(28,spin->sizeHint().height()+4));
+        connect(spin,QOverload<int>::of(&QSpinBox::valueChanged),this,[this,i](int value) { radioInterface.setBandPower(i,value); });
+    }
+    powerLayout->addWidget(table,1);
+    auto *powerNote=new QLabel(tr("PTT stays inhibited until the radio confirms the setting. The box menu can disable the feature, retry verification, or edit the current band's saved power."),powerGroup);
+    powerNote->setWordWrap(true); powerLayout->addWidget(powerNote);
+    auto *statusGroup=new QGroupBox(tr("Front-panel status field"),page);
+    auto *statusLayout=new QVBoxLayout(statusGroup); auto *form=new QFormLayout;
+    frequencyPopup=new QSpinBox(statusGroup); frequencyPopup->setObjectName("spinBoxFrequencyPopupSeconds");
+    segmentPopup=new QSpinBox(statusGroup); segmentPopup->setObjectName("spinBoxSegmentPopupSeconds");
+    for(auto *spin:{frequencyPopup,segmentPopup}) { spin->setRange(0,60); spin->setSuffix(tr(" s")); spin->setSpecialValueText(tr("Disabled")); }
+    form->addRow(tr("Frequency change:"),frequencyPopup); form->addRow(tr("Manual segment:"),segmentPopup); statusLayout->addLayout(form);
+    auto *statusNote=new QLabel(tr("Show frequency temporarily after tuning, then restore the normal status field. For permanent frequency, select Radio CAT frequency under Misc.\n\nAssign Previous band segment and Next band segment to AUX buttons under External control. These select relays without sending a frequency command to the radio.\n\nWith BCD band decoding and CAT enabled, BCD chooses the band and matching CAT frequency chooses the segment. Missing CAT keeps the last segment; a new BCD band starts at segment 1 until matching CAT arrives."),statusGroup);
+    statusNote->setWordWrap(true); statusLayout->addWidget(statusNote); statusLayout->addStretch();
+    columns->addWidget(powerGroup,1); columns->addWidget(statusGroup,1);
+    tabWidgetSettings->insertTab(1,page,tr("Radio features"));
+    connect(radioPowerCheck,&QCheckBox::toggled,this,[this](bool value) { radioInterface.setPowerEnabled(value); refreshRadioFeatures(); });
+    connect(frequencyPopup,QOverload<int>::of(&QSpinBox::valueChanged),this,[this](int value) { radioInterface.setFrequencySeconds(value); });
+    connect(segmentPopup,QOverload<int>::of(&QSpinBox::valueChanged),this,[this](int value) { radioInterface.setSegmentSeconds(value); });
+    refreshRadioFeatures();
 }
 
 void MainWindowImpl::groupBoxCATClicked(bool state) {
@@ -1718,6 +1777,7 @@ void MainWindowImpl::serialPortEventReceieved(char id, QString str) {
 MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWindow(parent, f), configFile(QDir::currentPath() + "/openasc.ini") {
 	setupUi(this);
     setupSegmentEditor();
+    setupRadioFeatures();
 
 	tabWidgetSettings->setCurrentIndex(0);
 
@@ -1775,6 +1835,7 @@ MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWind
 	comboBoxStatusField->addItem("Antenna rotator focus"); //Shows the name of the antenna which has got rotator focus
 	comboBoxStatusField->addItem("Radio PTT ON/OFF");
 	comboBoxStatusField->addItem("Amplifier PTT ON/OFF");
+    comboBoxStatusField->addItem("Radio CAT frequency");
 
     connect(&serialPort,SIGNAL(eventReceieved(char,QString)),this,SLOT(serialPortEventReceieved(char,QString)));
     connect(&serialPort,&CommClass::stateChanged,this,&MainWindowImpl::updateTransferState);

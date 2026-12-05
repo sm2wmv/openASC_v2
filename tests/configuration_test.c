@@ -91,6 +91,12 @@ static void check_configurator_file(const char *path)
     fclose(file);
     printf("Configurator/firmware interoperability: %u commands accepted from %s\n",commands,path);
 }
+
+static uint8_t radio_features[CONFIG_RADIO_FEATURES_RECORD_SIZE];
+void eeprom_save_radio_features(unsigned char enabled,unsigned char f,unsigned char s,const unsigned char *watts) {
+    config_radio_features_encode(radio_features,enabled,f,s,watts); ++saves;
+}
+
 int main(int argc,char **argv)
 {
     uint8_t d[60]={0},saved[26],n;
@@ -211,5 +217,16 @@ int main(int argc,char **argv)
     reject(0x14,3,(uint8_t[]){4,4,0}); reject(0x14,3,(uint8_t[]){4,0,2});
     assert(rx_preamp==3 && cat_usb==1);
     ACCEPT(0x14,4,0,0); assert(!rx_preamp && !cat_usb);
+    {
+        uint8_t features[4+BAND_MAX]={5,1,4,3};
+        for(i=0;i<BAND_MAX;++i) features[4+i]=10+i;
+        accept(0x14,features,sizeof features);
+        assert(config_radio_features_valid(radio_features) && radio_features[3]==1 && radio_features[4]==4);
+        reject(0x14,sizeof features-1u,features);
+        features[1]=2; reject(0x14,sizeof features,features); features[1]=1;
+        features[2]=61; reject(0x14,sizeof features,features); features[2]=4;
+        features[3]=61; reject(0x14,sizeof features,features); features[3]=3;
+        features[4+BAND_MAX-1]=201; reject(0x14,sizeof features,features);
+    }
     return 0;
 }

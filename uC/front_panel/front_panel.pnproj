@@ -5,6 +5,9 @@
     <File path="band_ctrl.h" />
     <File path="board.h" />
     <File path="cat_stream.h" />
+    <File path="cat_preamp.h" />
+    <File path="cat_power.h" />
+    <File path="frequency_display.h" />
     <File path="computer_interface.h" />
     <File path="configuration.h" />
     <File path="display_handler.h" />
@@ -51,6 +54,9 @@
     <File path="band_ctrl.c" />
     <File path="bus_service.c" />
     <File path="cat_stream.c" />
+    <File path="cat_preamp.c" />
+    <File path="cat_power.c" />
+    <File path="frequency_display.c" />
     <File path="computer_interface.c" />
     <File path="configuration.c" />
     <File path="display_handler.c" />

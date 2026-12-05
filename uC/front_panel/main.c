@@ -16,6 +16,7 @@
 #include "eeprom.h"
 #include "computer_interface.h"
 #include "radio_interface.h"
+#include "frequency_display.h"
 #include "output_routes.h"
 #include "menu.h"
 #include "rotary_encoder.h"
@@ -112,6 +113,7 @@ static void poll_normal(void)
     if(bus_check_rx_status(&message)) event_bus_parse_message(message);
     bus_check_tx_status(); event_check_pings();
     radio_process_tasks(); /* Drain CAT observation during startup too. */
+    frequency_display_poll();
     if(!online && !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)) &&
        (int32_t)(event_queue_time()-online_at)>=0) {
         rotary_encoder_init(); online=1;

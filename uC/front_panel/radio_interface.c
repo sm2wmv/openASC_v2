@@ -7,6 +7,8 @@
 #include "radio_interface.h"
 #include "cat_stream.h"
 #include "cat_preamp.h"
+#include "cat_power.h"
+#include "frequency_display.h"
 #include "usart.h"
 #include "main.h"
 #include "board.h"
@@ -27,9 +29,12 @@ static uint8_t no_poll_tx=CONFIG_RADIO_NO_POLL_TX_DEFAULT;
 static uint8_t rx_preamp,cat_usb,preamp_main_band;
 static uint8_t poll_watch_active;
 static uint32_t poll_last_response;
+static uint8_t frequency_known;
+static uint32_t frequency_at;
+static uint32_t frequency_hz;
 static uint8_t active_polling(void)
 {
-    return radio_settings.cat_enabled==1 && radio_settings.interface_type==RADIO_INTERFACE_CAT_POLL &&
+    return radio_settings.cat_enabled==1 && radio_settings.interface_type!=RADIO_INTERFACE_CAT_MON &&
         radio_settings.radio_model<=RADIO_MODEL_MAX && radio_settings.radio_model!=RADIO_MODEL_FT1000 &&
         !usart_cat_monitoring();
 }
@@ -47,15 +52,20 @@ static void poll_watchdog(uint32_t now)
         radio_status.communication_lost=1;
         /* Use the normal band-change path, including route release,
          * inhibit, acknowledgements and PTT guards. No direct relay writes. */
-        main_flags|=1u<<FLAG_POLL_RADIO;
+        if(radio_settings.interface_type==RADIO_INTERFACE_CAT_POLL) main_flags|=1u<<FLAG_POLL_RADIO;
     }
 }
 struct_radio_settings *radio_settings_get_ptr(void) { return &radio_settings; }
 void radio_interface_init(void)
 {
     static const uint16_t divisors[] PROGMEM={767,383,191,95,63,47,31,23,15};
+    uint8_t power,frequency_seconds,segment_seconds;
+    eeprom_get_radio_features(&power,&frequency_seconds,&segment_seconds);
+    cat_power_init(radio_settings.radio_model,power);
+    frequency_display_init(frequency_seconds,segment_seconds);
     cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr);
-    poll_watch_active=preamp_main_band=0;
+    poll_watch_active=preamp_main_band=frequency_known=0;
+    frequency_hz=0;
     radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
     radio_status.band_known=radio_status.communication_lost=0;
     usart_set_cat_mode(radio_settings.cat_enabled==1,radio_settings.radio_model);
@@ -75,14 +85,14 @@ void radio_process_tasks(void)
     while(count-- && (result=usart_receive(&byte))!=0) {
         if(result==2 || result==USART_RX_INVALIDATE) {
             preamp_main_band=0;
-            if(use_cat) radio_communicaton_timeout();
-            else cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr);
+            radio_communicaton_timeout();
+            cat_power_lost();
             if(result==2) break;
             continue; /* A broken auxiliary CAT frame must not change a BCD band. */
         }
-        if(use_cat && result>USART_RX_BINARY) cat_stream_binary_start(&decoder,result-USART_RX_BINARY);
+        if(result>USART_RX_BINARY) cat_stream_binary_start(&decoder,result-USART_RX_BINARY);
         complete=0;
-        if(use_cat || rx_preamp) {
+        {
             complete=cat_stream_byte(&decoder,byte,event_queue_time(),&freq);
             if(rx_preamp && decoder.frame_length) {
                 /* Recompute MAIN's band only on a complete radio frame, not
@@ -91,25 +101,44 @@ void radio_process_tasks(void)
                     radio_freq_to_band((uint16_t)(decoder.vfo_hz[0]/1000u)) : 0;
                 cat_preamp_frame(decoder.prefix,decoder.frame_length,event_queue_time());
             }
+            if(decoder.frame_length) cat_power_frame(decoder.prefix,decoder.frame_length);
         }
-        if(use_cat && complete) {
+        if(complete) {
             radio_status.current_freq=freq;
-            radio_status.current_band=radio_freq_to_band(freq);
-            radio_status.band_known=1; radio_status.communication_lost=0;
+            cat_stream_tx_hz(&decoder,&frequency_hz);
+            if(decoder.frequency_observed) { frequency_at=event_queue_time(); frequency_known=1; }
+            if(use_cat) { radio_status.current_band=radio_freq_to_band(freq); radio_status.band_known=1; }
+            radio_status.communication_lost=0;
             /* An unchanged but valid frequency is still a live radio. Noise,
              * partial replies and unrelated CAT commands do not refresh this. */
-            if(cat_stream_take_response(&decoder)) poll_last_response=event_queue_time();
+            if(cat_stream_take_response(&decoder)) {
+                poll_last_response=frequency_at=event_queue_time(); frequency_known=1;
+                cat_power_frequency(radio_freq_to_band(freq));
+            }
         }
     }
-    if(use_cat && radio_settings.radio_model>=RADIO_MODEL_FT1000MP && radio_settings.radio_model<=RADIO_MODEL_MAX &&
+    if(radio_settings.radio_model>=RADIO_MODEL_FT1000MP && radio_settings.radio_model<=RADIO_MODEL_MAX &&
        !cat_stream_tx_frequency(&decoder,&freq)) {
-        radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
+        frequency_known=0; radio_status.current_freq=0;
+        if(use_cat) radio_status.current_band=BAND_UNDEFINED;
     }
     poll_watchdog(event_queue_time());
-    if(rx_preamp) cat_preamp_poll(status.selected_rx_antenna && !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)),
+    if(rx_preamp && (!cat_power_busy() || cat_preamp_busy())) cat_preamp_poll(status.selected_rx_antenna && !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)),
         preamp_main_band,radio_get_ptt_status(),event_queue_time());
+    if(!(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) cat_power_poll(radio_get_ptt_status(),event_queue_time());
 }
 unsigned int radio_get_current_freq(void) { return radio_status.current_freq; }
+static uint8_t frequency_fresh(void)
+{
+    uint16_t limit=(uint16_t)radio_settings.poll_interval*20u+2000u;
+    if(limit<5000u) limit=5000u;
+    return radio_settings.cat_enabled && frequency_known && (uint32_t)(event_queue_time()-frequency_at)<limit;
+}
+unsigned int radio_get_cat_frequency(void) { return frequency_fresh() ? radio_status.current_freq : 0; }
+uint32_t radio_get_frequency_hz(void)
+{
+    return frequency_fresh() ? frequency_hz : 0;
+}
 unsigned char radio_get_current_band(void) { return radio_status.current_band; }
 void radio_set_current_band(unsigned char band) {
     if(band<=BAND_MAX) { radio_status.current_band=band; radio_status.band_known=1; }
@@ -133,7 +162,7 @@ unsigned char radio_freq_to_band(unsigned int freq)
 unsigned char radio_poll_allowed(void)
 {
     return !radio_get_ptt_status() || (!no_poll_tx && radio_settings.cat_enabled==1 &&
-        radio_settings.interface_type==RADIO_INTERFACE_CAT_POLL);
+        radio_settings.interface_type!=RADIO_INTERFACE_CAT_MON);
 }
 /* Preserve the UART's reply ownership after a timeout. In particular, ASCII
  * cannot safely issue another batch while a late private reply is possible. */
@@ -149,11 +178,12 @@ static uint8_t send_poll(const uint8_t *request,uint8_t length)
 unsigned char radio_poll_status(void)
 {
     uint8_t request[7]={0xfe,0xfe,0,RADIO_CIV_CONTROLLER,0x1c,3,0xfd};
+    uint8_t bcd_result=1;
     if(!radio_poll_allowed()) return 1;
-    if(radio_settings.interface_type==RADIO_INTERFACE_BCD)
-        return !internal_comm_add_tx_message(INT_COMM_GET_BAND_BCD_STATUS,0,0);
-    if(cat_preamp_busy()) return 1;
-    if(radio_settings.interface_type!=RADIO_INTERFACE_CAT_POLL || !radio_settings.cat_enabled) return 1;
+    if(radio_settings.interface_type==RADIO_INTERFACE_BCD && !radio_get_ptt_status())
+        bcd_result=!internal_comm_add_tx_message(INT_COMM_GET_BAND_BCD_STATUS,0,0);
+    if(cat_preamp_busy() || cat_power_busy()) return bcd_result;
+    if(radio_settings.interface_type==RADIO_INTERFACE_CAT_MON || !radio_settings.cat_enabled) return bcd_result;
     if(radio_settings.radio_model==RADIO_MODEL_ICOM || radio_settings.radio_model==RADIO_MODEL_ICOM_TX) {
         request[2]=radio_settings.civ_addr;
         if(radio_settings.radio_model==RADIO_MODEL_ICOM) {
@@ -173,12 +203,19 @@ unsigned char radio_poll_status(void)
     if(radio_settings.radio_model==RADIO_MODEL_TS590) return send_poll((const uint8_t*)"IF;FA;FB;FT;",12);
     return 1;
 }
+unsigned char radio_control_tx_context(void)
+{
+    if(!usart3_control(CAT_CONTROL_TX_CONTEXT,0)) return 0;
+    decoder.refreshed=0; return 1;
+}
 void radio_communicaton_timeout(void)
 {
-    preamp_main_band=0;
+    preamp_main_band=frequency_known=0;
     cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr);
-    radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
-    radio_status.band_known=0;
+    radio_status.current_freq=0;
+    if(radio_settings.interface_type==RADIO_INTERFACE_CAT_POLL || radio_settings.interface_type==RADIO_INTERFACE_CAT_MON) {
+        radio_status.current_band=BAND_UNDEFINED; radio_status.band_known=0;
+    }
 }
 void radio_interface_load_eeprom(void)
 {
