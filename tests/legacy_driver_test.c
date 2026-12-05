@@ -13,6 +13,8 @@ static mb_controller motherboard;
 static uint32_t now;
 static uint8_t transmitting;
 static unsigned startup_clears,commands;
+static uint32_t steady_outputs;
+static uint8_t delta_trace,delta_count;
 uint32_t event_queue_time(void) { return now; }
 uint8_t main_get_ptt_interlock_input(void) { return 1; }
 unsigned char radio_get_ptt_status(void) { return transmitting; }
@@ -33,6 +35,11 @@ bus_result bus_add_tx_message(uint8_t from,uint8_t to,uint8_t flags,uint8_t c,ui
     wmv_message m={0};
     wmv_result result;
     assert(from==2 && to==3 && flags==WMV_ACK_REQUEST && n<=WMV_PAYLOAD_MAX);
+    if(delta_trace) {
+        assert(n==1 && delta_count<2);
+        assert(c==(delta_count ? 0x18 : 0x17) && data[0]==(delta_count ? 5 : 4));
+        ++delta_count;
+    }
     m.from_addr=from; m.to_addr=to; m.flags=flags; m.cmd=c; m.length=n;
     if(n) memcpy(m.data,data,n);
     result=wmv_send(&panel,&m);
@@ -57,6 +64,7 @@ static void step(void)
         wmv_tick(&panel); legacy_driver_tick();
         if((n=wmv_next_tx(&panel,frame))) { legacy_driver_feed(frame,n); wmv_tx_complete(&panel); }
         if((n=legacy_driver_service(frame))) feed_panel(frame,n);
+        assert((legacy_driver_outputs()&steady_outputs)==steady_outputs);
     }
     assert(!panel.critical_failed);
 }
@@ -90,6 +98,12 @@ int main(void)
         }
         output_route_clear(groups[group]); drain(); assert(!legacy_driver_outputs());
     }
+    assert(output_route_set(ROUTE_BAND,(uint8_t[]){2,3,4,255,3},5)); drain();
+    steady_outputs=(1u<<1)|(1u<<2); delta_trace=1; before=commands;
+    assert(output_route_set(ROUTE_BAND,(uint8_t[]){2,3,5,255,3},5)); drain();
+    assert(commands==before+2 && delta_count==2);
+    assert(legacy_driver_outputs()==(steady_outputs|(1u<<4)));
+    delta_trace=0; steady_outputs=0; output_route_clear(ROUTE_BAND); drain();
     /* Changes can cross from the external driver to the rewritten motherboard. */
     select_output(ROUTE_ANT,20,3); select_output(ROUTE_ANT,12,0);
     assert(!legacy_driver_outputs() && motherboard.outputs==(1u<<11));
