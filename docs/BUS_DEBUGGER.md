@@ -61,12 +61,59 @@ powershell -ExecutionPolicy Bypass -File tools/deploy_bus_debugger.ps1 -Target m
 Use your actual Pi login and hostname. The default destination is
 `~/openasc-bus-debugger`; override with `-Destination relative/path`. Use
 `-SshPort` or `-HttpPort` for non-default ports. Re-running updates the debugger
-files; restart an already running monitor to load the update. The script does
-not flash firmware, alter bus settings, install a service, or use sudo.
+files; restart an already running monitor to load the update. The optional
+`-InstallService` mode below uses sudo to install and restart a boot service.
 
 `-PackageOnly` makes a `.tar.gz` under `build/bus-debugger/` without contacting
 a Pi. `python tools/package_bus_debugger.py` produces a portable ZIP there too.
 Extract either archive, then follow the installation commands above.
+
+## Start automatically when the Pi boots
+
+Stop any foreground monitor with Ctrl+C first. From Windows, copy the latest
+files and enable the startup service in one command:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/deploy_bus_debugger.ps1 -Target pi@192.168.1.85 -InstallService
+```
+
+The defaults are `/dev/ttyUSB0` and TCP port `8765`. SSH prompts for your normal
+Pi login; sudo may also request your password to install the service. When setup
+succeeds, the monitor is running immediately and will start on subsequent boots.
+You can close the SSH session. Repeating `-InstallService` updates and restarts it.
+
+If the files and virtual environment are already on the Pi, run there instead:
+
+```sh
+cd ~/openasc-bus-debugger
+.venv/bin/python tools/install_bus_debugger_service.py
+```
+
+The installer selects your login user (or `SUDO_USER`), runs the monitor as that
+user with the `dialout` group, and installs
+`/etc/systemd/system/openasc-bus-debugger.service`. `--user`, `--port` and
+`--http-port` can override the defaults. `--print-unit` previews the service
+definition without changing anything. Installation refuses an occupied HTTP
+port unless the existing service is already running; it does not kill a
+foreground process or unrelated application.
+
+The service listens on all network interfaces. It starts even when the USB
+adapter is absent and keeps reconnecting until it appears. Fatal capture errors
+exit the process with `--exit-on-error`, allowing systemd to restart it after
+three seconds. A manual browser session without that flag keeps the error
+visible instead. A service stop sends SIGINT for a graceful capture shutdown.
+
+```sh
+sudo systemctl status openasc-bus-debugger --no-pager
+sudo journalctl -u openasc-bus-debugger -n 50 --no-pager
+sudo systemctl restart openasc-bus-debugger
+sudo systemctl disable --now openasc-bus-debugger  # Stop and disable boot startup
+```
+
+Re-enable later with `sudo systemctl enable --now openasc-bus-debugger`.
+The installer checks that the HTTP API becomes ready after starting. If the
+serial device is unavailable it reports that state; hardware connection is not
+required to enable boot startup.
 
 ## Try it without hardware
 

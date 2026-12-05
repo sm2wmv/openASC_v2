@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     output = ROOT / "build/bus-debugger/openasc-bus-debugger.zip"
     output.parent.mkdir(parents=True, exist_ok=True)
-    files = [ROOT / "tools/bus_debugger.py", ROOT / "docs/BUS_DEBUGGER.md", ROOT / "docs/WMV_PROTOCOL.md"]
+    files = [ROOT / "tools/bus_debugger.py", ROOT / "tools/install_bus_debugger_service.py",
+             ROOT / "docs/BUS_DEBUGGER.md", ROOT / "docs/WMV_PROTOCOL.md"]
     files += [p for p in (ROOT / "tools/bus_monitor").rglob("*") if p.is_file() and "__pycache__" not in p.parts]
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         for path in sorted(files):

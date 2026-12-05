@@ -23,6 +23,7 @@ from bus_monitor.app import Capture, main, make_server, monitor_serial, replay
 from bus_monitor.descriptors import COMMANDS
 from bus_monitor.filters import RecordFilter, byte_set
 from bus_monitor.protocol import StreamDecoder, inspect
+from install_bus_debugger_service import render_unit
 
 SYNC = bytes.fromhex("FE FE 01 00 1C 00 01 01 19 FD")
 OUTPUT = bytes.fromhex("FE FE 03 05 26 01 16 02 01 04 FD")
@@ -210,6 +211,16 @@ class FilterTests(unittest.TestCase):
 
 
 class CaptureTests(unittest.TestCase):
+    def test_service_mode_exits_on_fatal_capture_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "broken.jsonl"
+            path.write_text("invalid capture\n")
+            result = subprocess.run([sys.executable, str(ROOT / "tools/bus_debugger.py"),
+                                     "--replay", str(path), "--http-port", "0", "--exit-on-error"],
+                                    capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"Capture error:", result.stderr)
+
     def test_unexpected_receiver_error_is_visible_and_returns_failure(self):
         capture = Capture()
         stderr = io.StringIO()
@@ -306,6 +317,28 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual((port.options["bytesize"], port.options["parity"], port.options["stopbits"]), (8, "N", 1))
         self.assertFalse(any(port.options[key] for key in ("xonxoff", "rtscts", "dsrdtr")))
         self.assertEqual(capture.records[0]["raw_hex"], "FE FE 03 05 26 01 16 02 01 04 FD")
+
+
+class ServiceTests(unittest.TestCase):
+    def test_pi_defaults_and_boot_restart_configuration(self):
+        unit = render_unit("/home/pi/openasc-bus-debugger", "pi")
+        self.assertIn("User=pi\nSupplementaryGroups=dialout", unit)
+        self.assertIn("ExecStart=/home/pi/openasc-bus-debugger/.venv/bin/python /home/pi/openasc-bus-debugger/tools/bus_debugger.py --port /dev/ttyUSB0 --host 0.0.0.0 --http-port 8765 --exit-on-error", unit)
+        self.assertIn("WantedBy=multi-user.target", unit)
+        self.assertIn("Restart=on-failure\nRestartSec=3", unit)
+        self.assertIn("KillSignal=SIGINT", unit)
+        self.assertNotIn("Requires=dev-", unit)  # USB may appear after startup.
+
+    def test_unit_rejects_directives_and_expansion_in_inputs(self):
+        for directory in ("relative/path", "/home/pi/test\nUser=root", "/home/pi/%n", "/home/pi/$USER", "/home/pi/../root"):
+            with self.assertRaises(ValueError):
+                render_unit(directory, "pi")
+        for user in ("root", "pi\nUser=root", "-root"):
+            with self.assertRaises(ValueError):
+                render_unit("/home/pi/debugger", user)
+        for port in ("/dev/ttyUSB0 --demo", "/dev/../etc/passwd"):
+            with self.assertRaises(ValueError):
+                render_unit("/home/pi/debugger", "pi", port)
 
 
 class HTTPTests(unittest.TestCase):

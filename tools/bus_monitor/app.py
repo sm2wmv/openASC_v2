@@ -277,6 +277,7 @@ def main(argv=None):
     parser.add_argument("--host", default="127.0.0.1", help="Web bind address; use 0.0.0.0 for trusted LAN access")
     parser.add_argument("--http-port", type=int, default=8765)
     parser.add_argument("--headless", action="store_true", help="Print matching records as JSON lines; no web server")
+    parser.add_argument("--exit-on-error", action="store_true", help="Exit on a fatal capture error so a service manager can restart the monitor")
     parser.add_argument("--record", help="Write all traffic to a NEW JSONL file, regardless of display filters")
     parser.add_argument("--capacity", type=int, default=5000, help="Number of recent records retained in memory")
     parser.add_argument("--idle-timeout", type=float, default=0.5, help="Host seconds before abandoning a partial frame; 0 disables")
@@ -352,6 +353,8 @@ def main(argv=None):
         worker.start()
         started = time.monotonic()
         while not args.duration or time.monotonic() - started < args.duration:
+            if args.exit_on_error and done.is_set() and failed:
+                break
             if server:
                 server.handle_request()
             elif done.wait(0.1):
