@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import threading
 import time
+import traceback
 from urllib.parse import parse_qs, urlsplit
 
 from .descriptors import COMMANDS, DEVICE_TYPES
@@ -336,11 +337,15 @@ def main(argv=None):
                 else:
                     demo(capture, stop)
                 capture.status("complete", "Replay complete" if args.replay else "Capture stopped")
-            except (OSError, ValueError, RuntimeError) as exc:
-                failed.append(str(exc))
-                capture.status("error", str(exc))
+            except Exception as exc:
+                # This is the worker boundary: unexpected decoder failures must
+                # also reach the UI/API, never leave a dead receiver marked live.
+                message = f"{type(exc).__name__}: {exc}"
+                failed.append(message)
+                capture.status("error", message)
                 import sys
-                print(f"Capture error: {exc}", file=sys.stderr, flush=True)
+                print(f"Capture error: {message}", file=sys.stderr, flush=True)
+                traceback.print_exc()
             finally:
                 done.set()
         worker = threading.Thread(target=run, daemon=True, name="wmv-receiver")

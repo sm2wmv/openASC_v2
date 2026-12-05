@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Protocol, capture, serial and HTTP regression checks. No serial hardware needed."""
+import io
 import json
 import os
 from pathlib import Path
@@ -12,12 +13,13 @@ import tempfile
 import threading
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from bus_monitor.app import Capture, make_server, monitor_serial, replay
+from bus_monitor.app import Capture, main, make_server, monitor_serial, replay
 from bus_monitor.descriptors import COMMANDS
 from bus_monitor.filters import RecordFilter, byte_set
 from bus_monitor.protocol import StreamDecoder, inspect
@@ -35,6 +37,15 @@ def frame(command, payload=b"", source=3, destination=5, flags=0):
 
 
 class DecoderTests(unittest.TestCase):
+    def test_hex_output_supports_python37_bytes_api(self):
+        class Python37Bytes(bytes):
+            def hex(self):
+                return super().hex()
+        record = inspect(Python37Bytes(OUTPUT), 100)
+        self.assertEqual(record["raw_hex"], "FE FE 03 05 26 01 16 02 01 04 FD")
+        noise = inspect(Python37Bytes(b"\x00\x80\xff"), 100, noise=True)
+        self.assertEqual(noise["raw_hex"], "00 80 FF")
+
     def test_known_wire_examples(self):
         records = StreamDecoder().feed(SYNC + OUTPUT + ACK + NACK, 100)
         self.assertEqual([r["status"] for r in records], ["valid"] * 4)
@@ -199,6 +210,18 @@ class FilterTests(unittest.TestCase):
 
 
 class CaptureTests(unittest.TestCase):
+    def test_unexpected_receiver_error_is_visible_and_returns_failure(self):
+        capture = Capture()
+        stderr = io.StringIO()
+        with patch("bus_monitor.app.Capture", return_value=capture), \
+                patch("bus_monitor.app.demo", side_effect=TypeError("decoder failed")), \
+                patch("sys.stderr", stderr):
+            result = main(["--demo", "--headless"])
+        self.assertEqual(result, 1)
+        self.assertEqual(capture.snapshot()["state"], "error")
+        self.assertEqual(capture.snapshot()["message"], "TypeError: decoder failed")
+        self.assertIn("Traceback", stderr.getvalue())
+
     def test_ring_eviction_and_filtered_cursor(self):
         capture = Capture(capacity=2)
         for raw in (SYNC, OUTPUT, ACK, NACK):
@@ -282,7 +305,7 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(port.options["baudrate"], 57600)
         self.assertEqual((port.options["bytesize"], port.options["parity"], port.options["stopbits"]), (8, "N", 1))
         self.assertFalse(any(port.options[key] for key in ("xonxoff", "rtscts", "dsrdtr")))
-        self.assertEqual(capture.records[0]["raw_hex"], OUTPUT.hex(" ").upper())
+        self.assertEqual(capture.records[0]["raw_hex"], "FE FE 03 05 26 01 16 02 01 04 FD")
 
 
 class HTTPTests(unittest.TestCase):
@@ -309,7 +332,7 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual([r["command"] for r in data["records"]], [0x16])
         with urlopen(self.base + "/api/export?status=nack") as response:
             self.assertIn("attachment", response.headers["Content-Disposition"])
-            self.assertEqual(json.loads(response.read())["raw_hex"], NACK.hex(" ").upper())
+            self.assertEqual(json.loads(response.read())["raw_hex"], "FE FE 05 03 04 00 FB 01 00 FD")
 
     def test_invalid_filters_and_no_mutation_endpoint(self):
         for path, code in (("/api/records?address=999", 400), ("/api/records?limit=0", 400),
