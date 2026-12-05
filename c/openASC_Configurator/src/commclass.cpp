@@ -75,7 +75,11 @@ void CommClass::receive() {
         received.remove(0,length+5);
         if(!waiting || queue.isEmpty()) continue; // Ignore unsolicited/duplicate ACKs.
         const quint8 request=quint8(queue.head()[2]);
+        const bool layoutCheck=request==CONFIG_READ_INFO && queue.size()>1 && quint8(queue.at(1)[2])==CTRL_CREATE_EEPROM_TABLE;
         if(command==COMPUTER_COMM_NACK) {
+            if(layoutCheck) {
+                fail(tr("This front panel does not support the 11-band / 5-segment settings layout. Update its firmware before sending settings. No settings have been written.")); return;
+            }
             if(request==CTRL_SET_DEVICE_SETTINGS && queue.head().size()==7 && quint8(queue.head()[4])==CTRL_SET_TXRX_POLICY) {
                 fail(tr("The box rejected the TX/RX enable option. Update the front-panel firmware to 2.0.7 or later, then reconnect and retry. Station records have not been sent.")); return;
             }
@@ -88,6 +92,12 @@ void CommClass::receive() {
             if(request==CTRL_SET_DEVICE_SETTINGS && queue.head().size()>=8 && quint8(queue.head()[4])==CTRL_SET_POWERMETER_DISPLAY) {
                 fail(tr("The box rejected the power-meter display settings. Update the front-panel firmware to a version with bar averaging and peak-hold support, then reconnect and retry. Station records have not been sent.")); return;
             }
+            if(request==CTRL_CREATE_EEPROM_TABLE) {
+                if(quint8(queue.head()[3])==2) {
+                    fail(tr("The box could not complete the settings upload. It will remain in setup mode after restart. Reconnect and send the full configuration again.")); return;
+                }
+                fail(tr("This front panel does not support the 11-band / 5-segment settings layout. Update its firmware before sending settings. No settings have been written.")); return;
+            }
             fail(request==CONFIG_READ_INFO ? tr("The box rejected settings readback. It needs the updated front-panel firmware and valid stored settings.") :
                 tr("The box rejected command 0x%1. Transfer stopped; reconnect before trying again.").arg(request,2,16,QChar('0')));
             return;
@@ -96,6 +106,20 @@ void CommClass::receive() {
         if(command!=expected || ((command==COMPUTER_COMM_ACK || command==CTRL_DONE) && length)) {
             fail(request==CONFIG_READ_INFO ? tr("This box does not support settings readback. Update its front-panel firmware first.") :
                 tr("Unexpected reply from the box. Transfer stopped.")); return;
+        }
+        if(layoutCheck) {
+            bool valid=payload.size()==8+2*CONFIG_RECORD_COUNT && quint8(payload[0])==CONFIG_READ_VERSION &&
+                quint8(payload[1])==CONFIG_READ_CHUNK && quint8(payload[2])==BAND_MAX &&
+                quint8(payload[3])==12 && quint8(payload[4])==4 && quint8(payload[5])==CONFIG_RECORD_COUNT;
+            if(valid) {
+                valid=config_read_crc(reinterpret_cast<const uint8_t*>(payload.constData()),payload.size()-2)==
+                    ((quint8(payload[payload.size()-2])<<8)|quint8(payload.back()));
+                for(int i=1;i<=CONFIG_RECORD_COUNT;++i)
+                    valid=valid && ((quint8(payload[4+2*i])<<8)|quint8(payload[5+2*i]))==config_read_size(i);
+            }
+            if(!valid) {
+                fail(tr("The box did not confirm the required 11-band / 5-segment settings layout. Update its firmware and reconnect. No settings have been written.")); return;
+            }
         }
         timeout.stop(); waiting=false; queue.dequeue(); ++completed;
         // Defer notifications until the entire serial batch has been consumed,

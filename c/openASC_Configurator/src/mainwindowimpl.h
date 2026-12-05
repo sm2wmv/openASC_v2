@@ -38,6 +38,8 @@ public:
 
 private:
     void setupConnections();
+    void refreshSegments();
+    void setupSegmentEditor();
 	void lineEditRXAntennaOutputs(QString str, int index);
 	void comboBoxRotatorsReload();
 	void reloadCurrentRotatorProperties();
@@ -65,12 +67,10 @@ private slots:
 	void sliderPollIntervalChanged(int value);
 	void groupBoxCATClicked(bool);
 	void comboBoxRadioSenseInputCurrentIndexChanged(int);
-	
-	void lineEditBandLimitHighSegHighLimitChanged(QString str);
-	void lineEditBandLimitHighSegLowLimitChanged(QString str);
-	void lineEditBandLimitLowSegHighLimitChanged(QString str);
-	void lineEditBandLimitLowSegLowLimitChanged(QString str);
-	void comboBoxBandLimitBandCurrentIndexChanged(int index);
+
+
+
+
 	void pushButtonDefaultBandLimitsPressed();	
 	
 	void lineEditAntennaName1Changed(QString str);
@@ -80,8 +80,8 @@ private slots:
 	void lineEditAntennaOutputStrChanged(QString str);
 	void checkBoxCombinationAllowedClicked(bool state);
 	void comboBoxAntennaCombinationCurrentIndexChanged(int index);
-	void lineEditBandOutputStrHighChanged(QString str);
-	void lineEditBandOutputStrLowChanged(QString str);
+
+
 	void checkBoxMultiband1Clicked(bool state);
 	void checkBoxMultiband2Clicked(bool state);
 	void checkBoxMultiband3Clicked(bool state);

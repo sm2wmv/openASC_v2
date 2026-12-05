@@ -1,3 +1,4 @@
+#include <QHeaderView>
 #include <qmessagebox.h>
 #include <qsettings.h>
 #include <qfiledialog.h>
@@ -133,7 +134,7 @@ void MainWindowImpl::reloadCurrentRotatorProperties() {
 void MainWindowImpl::reloadAllRotatorProperties() {
     //Goes through all the rotators and compares with the band data information
     //and saves all into the band data variables to make sure its updated
-    for (int bandIndex=0;bandIndex<9;bandIndex++) {
+    for (int bandIndex=0;bandIndex<BAND_MAX;bandIndex++) {
         for (int antIndex=0;antIndex<4;antIndex++) {
             for (int rotatorIndex=0;rotatorIndex < rotators.getRotatorCount(); rotatorIndex++)
                 if (rotators.getRotatorIndex(rotatorIndex) == bandData[bandIndex].getRotatorIndex(antIndex)) {
@@ -143,12 +144,9 @@ void MainWindowImpl::reloadAllRotatorProperties() {
 }
 
 void MainWindowImpl::loadInitialGUIValues() {
+    refreshSegments();
     RefreshGuard refreshing(this);
     checkBoxTXRXEnabled->setChecked(settingsClass.getTXRXEnabled());
-	lineEditBandLimitHighSegHighLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitHighSegHighLimit()));
-	lineEditBandLimitHighSegLowLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitHighSegLowLimit()));
-	lineEditBandLimitLowSegHighLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitLowSegHighLimit()));
-	lineEditBandLimitLowSegLowLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitLowSegLowLimit()));
 
 	comboBoxBandCurrentIndexChanged(comboBoxBand->currentIndex());
 	
@@ -198,6 +196,7 @@ void MainWindowImpl::loadInitialGUIValues() {
 	lineEditRXAntennaOutputStr80M->setText(rxAntennas.getBandOutputString(1));
 	lineEditRXAntennaOutputStr40M->setText(rxAntennas.getBandOutputString(2));
 	lineEditRXAntennaOutputStr30M->setText(rxAntennas.getBandOutputString(3));
+    lineEditRXAntennaOutputStr60M->setText(rxAntennas.getBandOutputString(4));
 	
 	spinBoxNetworkAddress->setValue(settingsClass.getNetworkAddress());
 	checkBoxNetworkIsMaster->setChecked(settingsClass.getDeviceIsMaster());
@@ -265,89 +264,60 @@ void MainWindowImpl::loadInitialGUIValues() {
 }
 
 void MainWindowImpl::pushButtonDefaultBandLimitsPressed() {
-    for (int i=0;i<9;i++)
-		bandData[i].setDefaultBandLimits();
-	
-	lineEditBandLimitHighSegHighLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitHighSegHighLimit()));
-	lineEditBandLimitHighSegLowLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitHighSegLowLimit()));
-	lineEditBandLimitLowSegHighLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitLowSegHighLimit()));
-	lineEditBandLimitLowSegLowLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitLowSegLowLimit()));
+    bandData[comboBoxBand->currentIndex()].setDefaultBandLimits();
+    refreshSegments();
 }
-
-void MainWindowImpl::lineEditBandLimitLowSegLowLimitChanged(QString str) {
-	if (strIsNumeric(str)) {
-		bandData[comboBoxBandLimitBand->currentIndex()].setBandLimitLowSegLowLimit(str.toInt(0,10));
-	}
-	else {
-		QString tmp = QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitLowSegLowLimit());
-		lineEditBandLimitLowSegLowLimit->setText(tmp);
-	}
-}
-
-void MainWindowImpl::lineEditBandLimitLowSegHighLimitChanged(QString str) {
-	if (strIsNumeric(str)) {
-		bandData[comboBoxBandLimitBand->currentIndex()].setBandLimitLowSegHighLimit(str.toInt(0,10));
-	}
-	else {
-		QString tmp = QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitLowSegHighLimit());
-		lineEditBandLimitLowSegHighLimit->setText(tmp);
-	}
-}
-
-void MainWindowImpl::lineEditBandLimitHighSegLowLimitChanged(QString str) {
-	if (strIsNumeric(str)) {
-		bandData[comboBoxBandLimitBand->currentIndex()].setBandLimitHighSegLowLimit(str.toInt(0,10));
-	}
-	else {
-		QString tmp = QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitHighSegLowLimit());
-		lineEditBandLimitHighSegLowLimit->setText(tmp);
-	}
-}
-
-void MainWindowImpl::lineEditBandLimitHighSegHighLimitChanged(QString str) {
-	if (strIsNumeric(str)) {
-		bandData[comboBoxBandLimitBand->currentIndex()].setBandLimitHighSegHighLimit(str.toInt(0,10));
-	}
-	else {
-		QString tmp = QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitHighSegHighLimit());
-		lineEditBandLimitHighSegHighLimit->setText(tmp);
-	}
-}
-
-void MainWindowImpl::lineEditBandOutputStrHighChanged(QString str) {
-	if (strIsValidOutputStr(str)) {
-		bandData[comboBoxBand->currentIndex()].setBandOutputStrHigh(str);
-	}
-	else {		
-		lineEditBandOutputStrHigh->setText(bandData[comboBoxBand->currentIndex()].getBandOutputStrHigh());
-	}	
-}
-
-void MainWindowImpl::lineEditBandOutputStrLowChanged(QString str) {
-	if (strIsValidOutputStr(str)) {
-		bandData[comboBoxBand->currentIndex()].setBandOutputStrLow(str);
-	}
-	else {		
-		lineEditBandOutputStrLow->setText(bandData[comboBoxBand->currentIndex()].getBandOutputStrLow());
-	}	
-}
-
-void MainWindowImpl::comboBoxBandLimitBandCurrentIndexChanged(int index) {
-    if(index<0) return;
+void MainWindowImpl::refreshSegments() {
     RefreshGuard refreshing(this);
-	lineEditBandLimitHighSegHighLimit->setText(QString::number(bandData[index].getBandLimitHighSegHighLimit()));
-	lineEditBandLimitHighSegLowLimit->setText(QString::number(bandData[index].getBandLimitHighSegLowLimit()));
-	lineEditBandLimitLowSegHighLimit->setText(QString::number(bandData[index].getBandLimitLowSegHighLimit()));
-	lineEditBandLimitLowSegLowLimit->setText(QString::number(bandData[index].getBandLimitLowSegLowLimit()));
+    auto &band=bandData[comboBoxBand->currentIndex()];
+    spinBoxSegmentCount->setValue(band.getSegmentCount());
+    for(int i=0;i<BAND_SEGMENT_MAX;++i) {
+        for(int col=0;col<2;++col) {
+            auto *spin=qobject_cast<QSpinBox*>(tableBandSegments->cellWidget(i,col));
+            spin->setValue(col ? band.getSegmentHigh(i) : band.getSegmentLow(i));
+            spin->setEnabled(i<band.getSegmentCount());
+        }
+        auto *outputs=qobject_cast<QLineEdit*>(tableBandSegments->cellWidget(i,2));
+        outputs->setText(band.getSegmentOutputs(i)); outputs->setEnabled(i<band.getSegmentCount());
+    }
+}
+void MainWindowImpl::setupSegmentEditor() {
+    for(auto *combo:{comboBoxBand,comboBoxPowerMeterBand}) {
+        combo->insertItem(BAND_LEGACY_COUNT,"60m"); combo->insertItem(BAND_LEGACY_COUNT+1,"6m");
+    }
+    tableBandSegments->setRowCount(BAND_SEGMENT_MAX); tableBandSegments->setColumnCount(3);
+    tableBandSegments->setHorizontalHeaderLabels({tr("From kHz"),tr("To kHz"),tr("Outputs (e.g. 2,3,4@5)")});
+    tableBandSegments->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    tableBandSegments->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Fixed);
+    tableBandSegments->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Fixed);
+    tableBandSegments->setColumnWidth(0,100); tableBandSegments->setColumnWidth(1,100);
+    tableBandSegments->verticalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    tableBandSegments->setSelectionMode(QAbstractItemView::NoSelection);
+    for(int i=0;i<BAND_SEGMENT_MAX;++i) {
+        for(int col=0;col<2;++col) {
+            auto *spin=new QSpinBox(tableBandSegments); spin->setRange(0,65535); spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+            spin->setObjectName(QString("segment%1%2").arg(i+1).arg(col ? "High" : "Low"));
+            tableBandSegments->setCellWidget(i,col,spin);
+            connect(spin,&QSpinBox::valueChanged,this,[this,i,col](int value) {
+                auto &band=bandData[comboBoxBand->currentIndex()];
+                if(col) band.setSegmentHigh(i,value); else band.setSegmentLow(i,value);
+            });
+        }
+        auto *outputs=new QLineEdit(tableBandSegments);
+        outputs->setObjectName(QString("segment%1Outputs").arg(i+1)); tableBandSegments->setCellWidget(i,2,outputs);
+        connect(outputs,&QLineEdit::textChanged,this,[this,i](const QString &text) { bandData[comboBoxBand->currentIndex()].setSegmentOutputs(i,text); });
+    }
+    connect(spinBoxSegmentCount,&QSpinBox::valueChanged,this,[this](int value) {
+        bandData[comboBoxBand->currentIndex()].setSegmentCount(value); refreshSegments();
+    });
 }
 
 void MainWindowImpl::comboBoxBandCurrentIndexChanged(int index) {
     if(index<0) return;
     RefreshGuard refreshing(this);
+    refreshSegments();
 	comboBoxAntennaCombination->setCurrentIndex(0);
 
-	lineEditBandOutputStrHigh->setText(bandData[index].getBandOutputStrHigh());
-	lineEditBandOutputStrLow->setText(bandData[index].getBandOutputStrLow());
 	
 	lineEditAntennaName1->setText(bandData[index].getAntennaName(0));
 	lineEditAntennaName2->setText(bandData[index].getAntennaName(1));
@@ -366,50 +336,8 @@ void MainWindowImpl::comboBoxBandCurrentIndexChanged(int index) {
 	checkBoxMultiband3->setChecked(bandData[comboBoxBand->currentIndex()].getAntennaMultiband(2));
 	checkBoxMultiband4->setChecked(bandData[comboBoxBand->currentIndex()].getAntennaMultiband(3));
 	
-    if ((bandData[comboBoxBand->currentIndex()].getBandLockConf() & (1<<0)))
-        checkBoxBandLock160m->setChecked(true);
-    else
-        checkBoxBandLock160m->setChecked(false);
-
-    if ((bandData[comboBoxBand->currentIndex()].getBandLockConf()) & (1<<1))
-        checkBoxBandLock80m->setChecked(true);
-    else
-        checkBoxBandLock80m->setChecked(false);
-
-    if ((bandData[comboBoxBand->currentIndex()].getBandLockConf()) & (1<<2))
-        checkBoxBandLock40m->setChecked(true);
-    else
-        checkBoxBandLock40m->setChecked(false);
-
-    if ((bandData[comboBoxBand->currentIndex()].getBandLockConf()) & (1<<3))
-        checkBoxBandLock30m->setChecked(true);
-    else
-        checkBoxBandLock30m->setChecked(false);
-
-    if ((bandData[comboBoxBand->currentIndex()].getBandLockConf()) & (1<<4))
-        checkBoxBandLock20m->setChecked(true);
-    else
-        checkBoxBandLock20m->setChecked(false);
-
-    if ((bandData[comboBoxBand->currentIndex()].getBandLockConf()) & (1<<5))
-        checkBoxBandLock17m->setChecked(true);
-    else
-        checkBoxBandLock17m->setChecked(false);
-
-    if ((bandData[comboBoxBand->currentIndex()].getBandLockConf()) & (1<<6))
-        checkBoxBandLock15m->setChecked(true);
-    else
-        checkBoxBandLock15m->setChecked(false);
-
-    if ((bandData[comboBoxBand->currentIndex()].getBandLockConf()) & (1<<7))
-        checkBoxBandLock12m->setChecked(true);
-    else
-        checkBoxBandLock12m->setChecked(false);
-
-    if ((bandData[comboBoxBand->currentIndex()].getBandLockConf()) & (1<<8))
-        checkBoxBandLock10m->setChecked(true);
-    else
-        checkBoxBandLock10m->setChecked(false);
+    QCheckBox *locks[]={ checkBoxBandLock160m,checkBoxBandLock80m,checkBoxBandLock40m,checkBoxBandLock30m,checkBoxBandLock20m,checkBoxBandLock17m,checkBoxBandLock15m,checkBoxBandLock12m,checkBoxBandLock10m,checkBoxBandLock60m,checkBoxBandLock6m };
+    for(int i=0;i<BAND_MAX;++i) locks[i]->setChecked(bandData[index].getBandLockConf()&(1<<i));
 
 
 
@@ -1544,57 +1472,16 @@ void MainWindowImpl::comboBoxStatusFieldIndexChanged(int index) {
 }
 
 void MainWindowImpl::checkBoxBandLockClicked() {
-    int currConf = 0;
-
-    if (checkBoxBandLock160m->isChecked())
-        currConf |= (1<<0);
-    else
-        currConf &= ~(1<<0);
-
-    if (checkBoxBandLock80m->isChecked())
-        currConf |= (1<<1);
-    else
-        currConf &= ~(1<<1);
-
-    if (checkBoxBandLock40m->isChecked())
-        currConf |= (1<<2);
-    else
-        currConf &= ~(1<<2);
-
-    if (checkBoxBandLock30m->isChecked())
-        currConf |= (1<<3);
-    else
-        currConf &= ~(1<<3);
-
-    if (checkBoxBandLock20m->isChecked())
-        currConf |= (1<<4);
-    else
-        currConf &= ~(1<<4);
-
-    if (checkBoxBandLock17m->isChecked())
-        currConf |= (1<<5);
-    else
-        currConf &= ~(1<<5);
-
-    if (checkBoxBandLock15m->isChecked())
-        currConf |= (1<<6);
-    else
-        currConf &= ~(1<<6);
-
-    if (checkBoxBandLock12m->isChecked())
-        currConf |= (1<<7);
-    else
-        currConf &= ~(1<<7);
-
-    if (checkBoxBandLock10m->isChecked())
-        currConf |= (1<<8);
-    else
-        currConf &= ~(1<<8);
-
-    bandData[comboBoxBand->currentIndex()].setBandLockConf(currConf);
+    QCheckBox *locks[]={ checkBoxBandLock160m,checkBoxBandLock80m,checkBoxBandLock40m,checkBoxBandLock30m,checkBoxBandLock20m,checkBoxBandLock17m,checkBoxBandLock15m,checkBoxBandLock12m,checkBoxBandLock10m,checkBoxBandLock60m,checkBoxBandLock6m };
+    int mask=0;
+    for(int i=0;i<BAND_MAX;++i) if(locks[i]->isChecked()) mask|=1<<i;
+    bandData[comboBoxBand->currentIndex()].setBandLockConf(mask);
 }
 
 void MainWindowImpl::setupConnections() {
+    connect(lineEditRXAntennaOutputStr60M,&QLineEdit::textChanged,this,[this](const QString &text) { rxAntennas.setBandOutputString(4,text); });
+    connect(checkBoxBandLock60m,&QCheckBox::clicked,this,&MainWindowImpl::checkBoxBandLockClicked);
+    connect(checkBoxBandLock6m,&QCheckBox::clicked,this,&MainWindowImpl::checkBoxBandLockClicked);
 	/* RADIO INTERFACE START */
 	connect(comboBoxRadioType, SIGNAL(currentIndexChanged(int)), this, SLOT(comboBoxRadioTypeCurrentIndexChanged(int)));
 	connect(comboBoxRadioMode, SIGNAL(currentIndexChanged(int)), this, SLOT(comboBoxRadioModeCurrentIndexChanged(int)));
@@ -1609,11 +1496,7 @@ void MainWindowImpl::setupConnections() {
 	/* RADIO INTERFACE END */
 	
 	/* BAND LIMITS START */
-	connect(lineEditBandLimitHighSegHighLimit, SIGNAL(textChanged(QString)), this, SLOT(lineEditBandLimitHighSegHighLimitChanged(QString)));
-	connect(lineEditBandLimitHighSegLowLimit, SIGNAL(textChanged(QString)), this, SLOT(lineEditBandLimitHighSegLowLimitChanged(QString)));
-	connect(lineEditBandLimitLowSegHighLimit, SIGNAL(textChanged(QString)), this, SLOT(lineEditBandLimitLowSegHighLimitChanged(QString)));
-	connect(lineEditBandLimitLowSegLowLimit, SIGNAL(textChanged(QString)), this, SLOT(lineEditBandLimitLowSegLowLimitChanged(QString)));
-	connect(comboBoxBandLimitBand, SIGNAL(currentIndexChanged(int)), this, SLOT(comboBoxBandLimitBandCurrentIndexChanged(int)));
+	connect(comboBoxBand, SIGNAL(currentIndexChanged(int)), this, SLOT(comboBoxBandCurrentIndexChanged(int)));
 	connect(pushButtonDefaultBandLimits, SIGNAL(pressed()), this, SLOT(pushButtonDefaultBandLimitsPressed()));
 	/* BAND LIMITS END */
 	
@@ -1630,8 +1513,6 @@ void MainWindowImpl::setupConnections() {
 	connect(checkBoxMultiband3, SIGNAL(clicked(bool)), this, SLOT(checkBoxMultiband3Clicked(bool)));
 	connect(checkBoxMultiband4, SIGNAL(clicked(bool)), this, SLOT(checkBoxMultiband4Clicked(bool)));
 	
-	connect(lineEditBandOutputStrHigh, SIGNAL(textChanged(QString)), this, SLOT(lineEditBandOutputStrHighChanged(QString)));
-	connect(lineEditBandOutputStrLow, SIGNAL(textChanged(QString)), this, SLOT(lineEditBandOutputStrLowChanged(QString)));
 	connect(comboBoxBand, SIGNAL(currentIndexChanged(int)), this, SLOT(comboBoxBandCurrentIndexChanged(int)));
 	
 	connect(lineEditRXAntennaName1, SIGNAL(textChanged(QString)), this, SLOT(lineEditRXAntennaName1Changed(QString)));
@@ -1822,6 +1703,7 @@ void MainWindowImpl::serialPortEventReceieved(char id, QString str) {
 
 MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWindow(parent, f), configFile(QDir::currentPath() + "/openasc.ini") {
 	setupUi(this);
+    setupSegmentEditor();
 
 	tabWidgetSettings->setCurrentIndex(0);
 
@@ -1865,7 +1747,7 @@ MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWind
 	groupBoxEthernet->setChecked(false);
 
 	//Set the index of the class	
-	for (int i=0;i<9;i++) {
+	for (int i=0;i<BAND_MAX;i++) {
 		bandData[i].setIndex(i);
 		bandData[i].setDefaultBandLimits();
 	}
@@ -1897,7 +1779,6 @@ MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWind
     });
     groupBoxEthernet->setCheckable(false);
     frameRadioInterface->setMinimumWidth(180);
-    frameBandLimits->setMinimumWidth(190);
     comboBoxRadioSenseInput->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     comboBoxRadioSenseInput->setMinimumWidth(comboBoxRadioSenseInput->sizeHint().width());
     comboBoxRadioBaudRate->setMinimumContentsLength(6);

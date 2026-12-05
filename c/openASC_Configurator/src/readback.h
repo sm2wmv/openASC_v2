@@ -2,6 +2,7 @@
 #pragma once
 #include "configdocument.h"
 #include <QObject>
+#include "../../../uC/config_readback.h"
 
 class SettingsReadback : public QObject {
     Q_OBJECT
@@ -16,6 +17,7 @@ signals:
 private:
     CommClass &port;
     bool active=false;
+    int version=CONFIG_READ_VERSION;
     ConfigRecords records;
     QList<int> pending;
     QByteArray request,partial;

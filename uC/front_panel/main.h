@@ -239,11 +239,11 @@ typedef struct {
 	//! The external keypad assignments
 	unsigned char ext_key_assignments[21];
 	//! The powermeter address
-	unsigned char powermeter_address[9];	//We can have one power meter address for each band
+	unsigned char powermeter_address[BAND_MAX];	//We can have one power meter address for each band
 	//! The powermeter VSWR alarm limit (250 means 2.5:1)
-	unsigned int powermeter_vswr_limit[9];
+	unsigned int powermeter_vswr_limit[BAND_MAX];
   //! The powermeter reflected power limit (in watts)
-  unsigned int powermeter_ref_power_limit[9];
+  unsigned int powermeter_ref_power_limit[BAND_MAX];
 	//! The powermeter update rate on the display text (0 means it's disabled, both text and bargraph)
 	unsigned int powermeter_update_rate_text;
 	//! The powermeter update rate on the display bargraph
@@ -282,8 +282,7 @@ typedef struct {
   unsigned char ethernet_local_mode;
   //! Status field index
   unsigned char status_field_index;
-  //! Band lock configuration
-  unsigned int band_lock_conf[9];
+  /* Band locks live in each band record; no duplicate RAM table. */
 } struct_setting;
 
 //! This struct only contains information that is temporary
@@ -370,7 +369,7 @@ typedef struct {
 	//! Powermeter address
 	unsigned char powermeter_address;
   //! This is a runtime setting which makes it possible to cross out antennas
-  unsigned char antenna_disabled[9];
+  unsigned char antenna_disabled[BAND_MAX];
 	//! Ethernet local mode, 1 = ON, 0 = OFF
 	unsigned char ethernet_local_mode;
 } struct_runtime_settings;

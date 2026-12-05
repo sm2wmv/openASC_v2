@@ -1,13 +1,15 @@
+#include <QSignalBlocker>
 #include "settingsdialog.h"
 #include "ui_settingsdialog.h"
 #include "mainwindowimpl.h"
 
 SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::SettingsDialog) {
   m_ui->setupUi(this);
+  m_ui->comboBoxPowerMeterBand->addItems({"60m","6m"});
 
   m_ui->tabWidget->setCurrentIndex(0);
 
-  for (unsigned char i=0;i<9;i++)
+  for (unsigned char i=0;i<BAND_MAX;i++)
     cPickupAddr[i] = 0;
 
   bool bSaveSettings = false;
@@ -59,25 +61,9 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
     bandInfoBoxAddr[4] = settings.value("BoxENetworkAddr").toInt();
     bandInfoBoxAddr[5] = settings.value("BoxFNetworkAddr").toInt();
 
-    cPickupAddr[0] = settings.value("PickupAddr0").toInt();
-    cPickupAddr[1] = settings.value("PickupAddr1").toInt();
-    cPickupAddr[2] = settings.value("PickupAddr2").toInt();
-    cPickupAddr[3] = settings.value("PickupAddr3").toInt();
-    cPickupAddr[4] = settings.value("PickupAddr4").toInt();
-    cPickupAddr[5] = settings.value("PickupAddr5").toInt();
-    cPickupAddr[6] = settings.value("PickupAddr6").toInt();
-    cPickupAddr[7] = settings.value("PickupAddr7").toInt();
-    cPickupAddr[8] = settings.value("PickupAddr8").toInt();
+    for(int i=0;i<BAND_MAX;++i) cPickupAddr[i]=settings.value(QString("PickupAddr%1").arg(i),0).toUInt();
 
-    cPickupType[0] = settings.value("PickupType0").toInt();
-    cPickupType[1] = settings.value("PickupType1").toInt();
-    cPickupType[2] = settings.value("PickupType2").toInt();
-    cPickupType[3] = settings.value("PickupType3").toInt();
-    cPickupType[4] = settings.value("PickupType4").toInt();
-    cPickupType[5] = settings.value("PickupType5").toInt();
-    cPickupType[6] = settings.value("PickupType6").toInt();
-    cPickupType[7] = settings.value("PickupType7").toInt();
-    cPickupType[8] = settings.value("PickupType8").toInt();
+    for(int i=0;i<BAND_MAX;++i) cPickupType[i]=settings.value(QString("PickupType%1").arg(i),0).toUInt();
 
     powerMeterAllBands = settings.value("PowerMeterAllBands").toBool();
 
@@ -122,7 +108,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
     bandInfoBoxName[4] = "Radio 5";
     bandInfoBoxName[5] = "Radio 6";
 
-    for (unsigned char i=0;i<9;i++) {
+    for (unsigned char i=0;i<BAND_MAX;i++) {
       cPickupAddr[i] = 0;
       cPickupType[i] = 0;
     }
@@ -159,8 +145,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
 
   //Set combobox to show 160m
   m_ui->comboBoxPowerMeterBand->setCurrentIndex(0);
-  m_ui->spinBoxPowerMeterAddress->setValue(cPickupAddr[0]);
-  m_ui->comboBoxPowerMeterScaling->setCurrentIndex(cPickupType[0]);
+  on_comboBoxPowerMeterBand_currentIndexChanged(0);
 
   if (bSaveSettings)
     saveSettings();
@@ -267,25 +252,9 @@ void SettingsDialog::saveSettings() {
   settings.setValue("BoxENetworkAddr",bandInfoBoxAddr[4]);
   settings.setValue("BoxFNetworkAddr",bandInfoBoxAddr[5]);
 
-  settings.setValue("PickupAddr0",cPickupAddr[0]);
-  settings.setValue("PickupAddr1",cPickupAddr[1]);
-  settings.setValue("PickupAddr2",cPickupAddr[2]);
-  settings.setValue("PickupAddr3",cPickupAddr[3]);
-  settings.setValue("PickupAddr4",cPickupAddr[4]);
-  settings.setValue("PickupAddr5",cPickupAddr[5]);
-  settings.setValue("PickupAddr6",cPickupAddr[6]);
-  settings.setValue("PickupAddr7",cPickupAddr[7]);
-  settings.setValue("PickupAddr8",cPickupAddr[8]);
+  for(int i=0;i<BAND_MAX;++i) settings.setValue(QString("PickupAddr%1").arg(i),cPickupAddr[i]);
 
-  settings.setValue("PickupType0",cPickupType[0]);
-  settings.setValue("PickupType1",cPickupType[1]);
-  settings.setValue("PickupType2",cPickupType[2]);
-  settings.setValue("PickupType3",cPickupType[3]);
-  settings.setValue("PickupType4",cPickupType[4]);
-  settings.setValue("PickupType5",cPickupType[5]);
-  settings.setValue("PickupType6",cPickupType[6]);
-  settings.setValue("PickupType7",cPickupType[7]);
-  settings.setValue("PickupType8",cPickupType[8]);
+  for(int i=0;i<BAND_MAX;++i) settings.setValue(QString("PickupType%1").arg(i),cPickupType[i]);
 
   settings.setValue("PowerMeterAllBands",powerMeterAllBands);
 
@@ -461,11 +430,11 @@ bool SettingsDialog::getPowerMeterEnabled() {
 }
 
 unsigned char SettingsDialog::getPowerMeterPickupType(unsigned char band) {
-  return band < 9 ? cPickupType[band] : 0;
+  return band < BAND_MAX ? cPickupType[band] : 0;
 }
 
 unsigned char SettingsDialog::getPowerMeterPickupAddr(unsigned char band) {
-  return band < 9 ? cPickupAddr[band] : 0;
+  return band < BAND_MAX ? cPickupAddr[band] : 0;
 }
 
 //
@@ -480,14 +449,16 @@ void SettingsDialog::on_pushButtonCancel_clicked() {
 }
 
 void SettingsDialog::on_comboBoxPowerMeterBand_currentIndexChanged(int index) {
-  if (index < 0 || index >= 9) return;
+  if (index < 0 || index >= BAND_MAX) return;
+  QSignalBlocker address(m_ui->spinBoxPowerMeterAddress),scaling(m_ui->comboBoxPowerMeterScaling);
   m_ui->spinBoxPowerMeterAddress->setValue(cPickupAddr[index]);
   m_ui->comboBoxPowerMeterScaling->setCurrentIndex(cPickupType[index]);
 }
 
 void SettingsDialog::on_spinBoxPowerMeterAddress_valueChanged(int arg1) {
+  if(m_ui->comboBoxPowerMeterBand->currentIndex()<0 || m_ui->comboBoxPowerMeterBand->currentIndex()>=BAND_MAX) return;
   if (m_ui->checkBoxPowerMeterAllBands->isChecked()) {
-    for(unsigned char i=0;i<9;i++)
+    for(unsigned char i=0;i<BAND_MAX;i++)
       cPickupAddr[i] = arg1;
   }
   else
@@ -495,8 +466,9 @@ void SettingsDialog::on_spinBoxPowerMeterAddress_valueChanged(int arg1) {
 }
 
 void SettingsDialog::on_comboBoxPowerMeterScaling_currentIndexChanged(int index) {
+  if(m_ui->comboBoxPowerMeterBand->currentIndex()<0 || m_ui->comboBoxPowerMeterBand->currentIndex()>=BAND_MAX) return;
   if (m_ui->checkBoxPowerMeterAllBands->isChecked()) {
-    for(unsigned char i=0;i<9;i++)
+    for(unsigned char i=0;i<BAND_MAX;i++)
       cPickupType[i] = index;
   }
   else
@@ -505,7 +477,7 @@ void SettingsDialog::on_comboBoxPowerMeterScaling_currentIndexChanged(int index)
 
 void SettingsDialog::on_checkBoxPowerMeterAllBands_clicked(bool checked) {
   if(checked) {
-    for (unsigned char i=0;i<9;i++) {
+    for (unsigned char i=0;i<BAND_MAX;i++) {
       cPickupAddr[i] = m_ui->spinBoxPowerMeterAddress->value();
       cPickupType[i] = m_ui->comboBoxPowerMeterScaling->currentIndex();
     }

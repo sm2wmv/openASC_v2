@@ -23,31 +23,18 @@ typedef struct {
 	QString combinationOutputStr[6];
 } structSubMenuStack;
 
-typedef struct {
-	//! The size of this structure
-	unsigned int struct_size;
-	//! The low limit of the lower portion of the band
-	unsigned int low_portion_low_limit;
-	//! The high limit of the lower portion of the band
-	unsigned int low_portion_high_limit;
-	//! The low limit of the higher portion of the band
-	unsigned int high_portion_low_limit;
-	//! The high limit of the higher portion of the band
-	unsigned int high_portion_high_limit;
-	//! The length of the high output str
-	unsigned char band_high_output_str_length;
-	//! The length of the low output str
-	unsigned char band_low_output_str_length;
-	//! These outputs are activated when you enter the high area of a band
-	unsigned char band_high_output_str[BAND_OUTPUT_STR_SIZE];
-	//! These outputs are activated when you enter the low area of a band
-	unsigned char band_low_output_str[BAND_OUTPUT_STR_SIZE];
-} struct_band;
-
 class BandClass
 {
 	public:
-		BandClass();
+        BandClass();
+        int getSegmentCount() const { return segmentCount; }
+        void setSegmentCount(int count) { segmentCount=count; }
+        int getSegmentLow(int index) const { return segmentLow[index]; }
+        int getSegmentHigh(int index) const { return segmentHigh[index]; }
+        QString getSegmentOutputs(int index) const { return segmentOutputs[index]; }
+        void setSegmentLow(int index,int value) { segmentLow[index]=value; }
+        void setSegmentHigh(int index,int value) { segmentHigh[index]=value; }
+        void setSegmentOutputs(int index,const QString &value) { segmentOutputs[index]=value; }
 		void setIndex ( int new_index );
 		int getIndex ( void );
 		QString getBandName();
@@ -121,12 +108,13 @@ class BandClass
         int bandLockConf;
 	protected:
 		int bandIndex;
-		struct_band band_data;
+        int segmentCount=1;
+        int segmentLow[BAND_SEGMENT_MAX]={},segmentHigh[BAND_SEGMENT_MAX]={};
+        QString segmentOutputs[BAND_SEGMENT_MAX];
 		structSubMenu4SQ subMenu4SQ[4];
 		structSubMenuStack subMenuStack[4];
 //		struct_antenna antenna_data;
-		QString bandOutputStrHigh;
-		QString bandOutputStrLow;
+
 		QString antennaOutputStr[15];
 		QString antennaName[4];
 		int defaultAntennaIndex;

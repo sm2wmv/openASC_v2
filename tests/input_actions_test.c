@@ -1,3 +1,5 @@
+static unsigned char active_segments=2;
+unsigned char band_ctrl_segment_count(void) { return active_segments; }
 #include "front_panel/event_handler.h"
 #include "front_panel/main.h"
 #include "front_panel/runtime.h"
@@ -43,7 +45,8 @@ uint8_t bus_get_address(void) { return 1; }
 unsigned char main_get_amp_addr(void) { return 2; }
 unsigned char main_get_amp_ctrl_enabled(void) { return 1; }
 unsigned char main_get_amp_sub_addr(void) { return 3; }
-unsigned char main_get_current_band(void) { return 5; }
+static unsigned char active_band=5,last_segment;
+unsigned char main_get_current_band(void) { return active_band; }
 bus_result bus_add_tx_message(uint8_t f,uint8_t t,uint8_t flags,uint8_t c,uint8_t n,const uint8_t *d)
 { assert(f==1 && t==2 && flags==1 && c==BUS_CMD_AMPLIFIER_TUNE && n==4); ++amp_messages; memcpy(last_data,d,4); return WMV_OK; }
 void clear_screensaver_timer(void) {}
@@ -51,7 +54,7 @@ void display_handler_repaint(void) {}
 void display_handler_prev_view(void) {}
 void display_handler_new_view(unsigned int view) { (void)view; }
 void main_update_critical_list(void) { ++critical; }
-unsigned char main_set_new_band(unsigned char band) { assert(band<=9); if(transmitting) return 0; status.selected_band=band; return 1; }
+unsigned char main_set_new_band(unsigned char band) { assert(band<=BAND_MAX); if(transmitting) return 0; status.selected_band=band; return 1; }
 void set_knob_function(unsigned char function) { status.knob_function=function; }
 void set_tx_ant_leds(void) {}
 unsigned char main_get_aux_button(unsigned char index) { assert(index==1 || index==2); return aux; }
@@ -83,7 +86,7 @@ unsigned int antenna_ctrl_get_max_rotation(unsigned char index) { assert(index==
 unsigned char antenna_ctrl_next_rx(unsigned char current,unsigned char up) { (void)current; return up ? 12 : 2; }
 unsigned char radio_get_ptt_status(void) { return transmitting; }
 unsigned char radio_interface_get_interface(void) { return 0; }
-void band_ctrl_change_band_portion(unsigned char portion) { assert(portion==1 || portion==2); }
+void band_ctrl_change_band_portion(unsigned char portion) { assert(portion>=1 && portion<=active_segments); last_segment=portion; }
 void sub_menu_set_array_dir(unsigned char pos) { assert(pos<8); }
 void sub_menu_set_stack_comb(unsigned char pos) { assert(pos<6); }
 void sub_menu_pos_up(unsigned char index) { assert(index<4); if(index==2) sub_position=(sub_position+1u)%4; }
@@ -112,6 +115,20 @@ int main(void)
     status.selected_ant=3; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6);
     assert(last_data[0]==3 && last_data[1]==5 && last_data[2]==5 && last_data[3]==3);
     assert(amp_messages==1); event_process_task(EXT_CTRL_AMPLIFIER_TUNE); assert(amp_messages==1);
+    active_band=BAND_6M; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_1);
+    active_band=BAND_60M; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6);
+    assert(amp_messages==1); active_band=5;
+    runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
+    for(active_segments=1;active_segments<=5;++active_segments) {
+        status.current_band_portion=1; last_segment=0;
+        for(i=1;i<=active_segments;++i) {
+            event_process_task(EXT_CTRL_SEL_BAND_PORTION);
+            assert(last_segment==(i==active_segments ? 1 : i+1));
+        }
+        transmitting=1; event_process_task(EXT_CTRL_SEL_BAND_PORTION);
+        assert(last_segment==1 && status.current_band_portion==1); transmitting=0;
+    }
+    active_segments=2;
     event_process_task(EXT_CTRL_TOGGLE_ROTATE_BUTTON);
     assert(status.antenna_to_rotate==3 && last_rotator==2 && status.new_beamheading==500);
     status.rotator_step_resolution=5;

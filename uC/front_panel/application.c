@@ -210,7 +210,7 @@ void main_update_critical_list(void) {
 void main_update_ptt_status(void) {
     uint8_t state=0, i, mask=status.selected_ant&15u;
     if(!status.selected_band || status.selected_band>BAND_MAX || !mask || !antenna_ctrl_comb_allowed(mask) ||
-       (status.current_band_portion!=BAND_LOW && status.current_band_portion!=BAND_HIGH)) state=1;
+       (!status.current_band_portion || status.current_band_portion>band_ctrl_segment_count())) state=1;
     else {
         if(mask&runtime_settings.antenna_disabled[status.selected_band-1u]) state=1;
         for(i=0;i<4;++i) if((mask&(1u<<i)) && !(antenna_ctrl_get_flags(i)&(1u<<ANTENNA_EXIST_FLAG))) state=1;

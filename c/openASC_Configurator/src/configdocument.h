@@ -13,7 +13,7 @@ using ConfigRecords=QMap<int,QByteArray>;
 class ConfigDocument {
 public:
     ConfigDocument();
-    BandClass bandData[9];
+    BandClass bandData[BAND_MAX];
     RXAntennaClass rxAntennas;
     SequencerClass sequencerFootswitch,sequencerComputer,sequencerRadioSense;
     ExternalInputClass extInput;

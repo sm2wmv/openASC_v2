@@ -1,3 +1,4 @@
+#include "../../../uC/band_plan.h"
 #include "rotatordialog.h"
 #include <math.h>
 #include <QtMath>
@@ -145,6 +146,7 @@ void RotatorDialog::paintEvent(QPaintEvent *event) {
 }
 
 void RotatorDialog::setRotatorStatusText(unsigned char index, unsigned char status) {
+	if (index >= 4) return;
 	rotatorStatus[index] = status;
 
 	if (index == 0) {
@@ -308,10 +310,10 @@ int RotatorDialog::convRXAnt(int heading) {
 }
 
 void RotatorDialog::setTargetDir(int antIndex, int targetAngle) {
-	if (antIndex >= 0) {
+	if (antIndex >= 0 && antIndex < 4) {
 		targetAzimuthAngle[antIndex] = targetAngle;
 
-		if (TCPComm->isConnected()) {
+		if (TCPComm && TCPComm->isConnected()) {
 			if (antHasRotor[antIndex]) {
 				QByteArray temp;
 				temp.append(antIndex);
@@ -418,6 +420,23 @@ void RotatorDialog::setStatusPresetButtons() {
 
 void RotatorDialog::loadBand(int bandIndex) {
 	currAntIndex = -1;
+  lastAntIndex = -1;
+  singleShotTimer->stop();
+  if (bandIndex < 0 || bandIndex > BAND_MAX) bandIndex = 0;
+  // A new band can have fewer antennas, or no entry in an older INI file.
+  // Never carry a previous band's rotator/array configuration into it.
+  for (int i=0; i<4; ++i) {
+    antName[i].clear();
+    antExist[i] = antHasRotor[i] = antBiDirectional[i] = false;
+    antFixed[i] = antVerticalArray[i] = false;
+    antRotatorIndex[i] = antBeamWidth[i] = antFixedAngle[i] = 0;
+    currAzimuthAngle[i] = targetAzimuthAngle[i] = rotatorStatus[i] = 0;
+    verticalArrayNrDirs[i] = 0;
+    for (int direction=0; direction<4; ++direction) {
+      verticalArrayDirAngle[i][direction] = 0;
+      verticalArrayDirName[i][direction].clear();
+    }
+  }
 
   pushButtonAnt1->setChecked(false);
   pushButtonAnt2->setChecked(false);
@@ -455,8 +474,9 @@ void RotatorDialog::loadBand(int bandIndex) {
 			break;
 		case 8: bandName = "12m";
 			break;
-		case 9: bandName = "10m";
-			break;
+		case 9: bandName = "10m"; break;
+        case BAND_60M: bandName="60m"; break;
+        case BAND_6M: bandName="6m"; break;
 		default:
 			bandName = "None";
 			break;
@@ -506,7 +526,7 @@ void RotatorDialog::loadBand(int bandIndex) {
 
     antCount = 0;
 
-    int size = settings.beginReadArray("Ant");
+    int size = qBound(0, settings.beginReadArray("Ant"), 4);
 
     for (int i=0;i<size;i++) {
       settings.setArrayIndex(i);
@@ -525,7 +545,7 @@ void RotatorDialog::loadBand(int bandIndex) {
           antCount++;
 
       if (antVerticalArray[i]) {
-        verticalArrayNrDirs[i] = settings.value("VerticalArrayNrDirs").toInt();
+        verticalArrayNrDirs[i] = qBound(0, settings.value("VerticalArrayNrDirs").toInt(), 4);
 
         verticalArrayDirAngle[i][0] = settings.value("VerticalArrayDir1Angle").toInt();
         verticalArrayDirAngle[i][1] = settings.value("VerticalArrayDir2Angle").toInt();
@@ -824,9 +844,10 @@ void RotatorDialog::loadBand(int bandIndex) {
   if (antCount == 1) {
     for (int i=0;i<4;i++) {
       if (antExist[i])
-        currAntIndex = i;
+        currAntIndex = lastAntIndex = i;
     }
   }
+  setStatusPresetButtons();
 
 	repaint();
 }
@@ -876,26 +897,26 @@ void RotatorDialog::setRotatorAngle(int antIndex, unsigned int angle) {
 }
 
 void RotatorDialog::pushButtonRotateCWPressed() {
-	if (TCPComm->isConnected()) {
+	if (lastAntIndex >= 0 && lastAntIndex < 4 && TCPComm && TCPComm->isConnected()) {
         TCPComm->addTXMessage(REMOTE_COMMAND_ROTATOR_TURN_CW,lastAntIndex);
 	}
 }
 
 void RotatorDialog::pushButtonRotateCCWPressed() {
-	if (TCPComm->isConnected()) {
+	if (lastAntIndex >= 0 && lastAntIndex < 4 && TCPComm && TCPComm->isConnected()) {
         TCPComm->addTXMessage(REMOTE_COMMAND_ROTATOR_TURN_CCW,lastAntIndex);
 	}
 }
 
 void RotatorDialog::pushButtonRotateCWReleased() {	
-    if (TCPComm->isConnected()) {
+    if (lastAntIndex >= 0 && lastAntIndex < 4 && TCPComm && TCPComm->isConnected()) {
         TCPComm->addTXMessage(REMOTE_COMMAND_ROTATOR_STOP,lastAntIndex);
 	}
     pushButtonRotateCW->setEnabled(false);
 }
 
 void RotatorDialog::pushButtonRotateCCWReleased() {
-	if (TCPComm->isConnected()) {
+	if (lastAntIndex >= 0 && lastAntIndex < 4 && TCPComm && TCPComm->isConnected()) {
         TCPComm->addTXMessage(REMOTE_COMMAND_ROTATOR_STOP,lastAntIndex);
 	}
     pushButtonRotateCCW->setEnabled(false);
@@ -903,7 +924,7 @@ void RotatorDialog::pushButtonRotateCCWReleased() {
 
 void RotatorDialog::disableButtonAntSelection() {
   if (antCount != 1) {
-    if (!antVerticalArray[currAntIndex]) {
+    if (currAntIndex < 0 || currAntIndex >= 4 || !antVerticalArray[currAntIndex]) {
       pushButtonAnt1->setChecked(false);
       pushButtonAnt2->setChecked(false);
       pushButtonAnt3->setChecked(false);
@@ -941,8 +962,8 @@ void RotatorDialog::pushButtonAnt1Clicked() {
 	pushButtonAnt3->setChecked(false);
 	pushButtonAnt4->setChecked(false);
 
-  lastAntIndex = currAntIndex;
 	currAntIndex = 0;
+  lastAntIndex = currAntIndex;
 
   singleShotTimer->start();
 
@@ -1157,7 +1178,7 @@ RotatorDialog::RotatorDialog( QWidget * parent, Qt::WindowFlags f) : QDialog(par
   //Antennas except if there is only one on the band or if the last selected antenna is a
   //vertical array. This is because we want to avoid having people rotating antenna towers
   //by mistake.
-  singleShotTimer = new QTimer();
+  singleShotTimer = new QTimer(this);
   singleShotTimer->setSingleShot(true);
   singleShotTimer->setInterval(ANT_SEL_ROTATE_TIMEOUT);
   connect(singleShotTimer,SIGNAL(timeout()),this,SLOT(disableButtonAntSelection()));
@@ -1338,7 +1359,7 @@ void RotatorDialog::on_pushButtonRX_clicked(bool checked)
   }
   else {
     pushButtonRX->setChecked(false);
-    if (lastAntIndex != -1)
+    if (lastAntIndex >= 0 && lastAntIndex < 4)
       if (antVerticalArray[lastAntIndex] != 0) {
         switch (lastAntIndex) {
           case 0:

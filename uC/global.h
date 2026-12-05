@@ -32,17 +32,7 @@
 
 #define asm(x) __asm__ __volatile__ (x)
 
-#define BAND_UNDEFINED	0
-#define BAND_160M				1
-#define BAND_80M				2
-#define BAND_40M				3
-#define BAND_30M				4
-#define BAND_20M				5
-#define BAND_17M				6
-#define BAND_15M				7
-#define BAND_12M				8
-#define BAND_10M				9
-#define BAND_MAX				BAND_10M
+#include "band_plan.h"
 
 //! If it's neither the low or high portion of a band
 #define BAND_UNDEFINED	0

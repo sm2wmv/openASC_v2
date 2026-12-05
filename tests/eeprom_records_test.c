@@ -1,3 +1,4 @@
+#include "front_panel/eeprom_layout.h"
 #include "front_panel/eeprom.h"
 #include "front_panel/eeprom_m24.h"
 #include "config_readback.h"
@@ -35,7 +36,7 @@ int main(void)
     eeprom_get_runtime_settings(&runtime); assert(runtime.lcd_backlight_value==65);
     {
         unsigned char record[6],part[6];
-        const unsigned int extension=8282;
+        const unsigned int extension=TXRX_POLICY_ADDRESS;
         before=writes;
         assert(eeprom_get_txrx_enabled()==1);
         memset(memory+extension,255,6); assert(eeprom_get_txrx_enabled()==1 && writes==before);
@@ -58,7 +59,7 @@ int main(void)
     }
     {
         unsigned char record[6],part[6];
-        const unsigned int extension=8314;
+        const unsigned int extension=RADIO_POLICY_ADDRESS;
         before=writes;
         assert(eeprom_get_radio_poll_policy()==1); /* Absent extension preserves the old TX behaviour. */
         memset(memory+extension,255,6); assert(eeprom_get_radio_poll_policy()==1 && writes==before);
@@ -82,7 +83,7 @@ int main(void)
     {
         unsigned char text,marker,samples,record[8],part[8];
         uint16_t crc;
-        const unsigned int extension=9720;
+        const unsigned int extension=METER_SETTINGS_ADDRESS;
         eeprom_get_meter_settings(&text,&marker,&samples);
         assert(text==10 && marker==10 && samples==1); /* Old/erased EEPROM: one second, live bars. */
         memory[extension-1]=0xa5; memory[extension+8]=0x5a;
@@ -119,26 +120,26 @@ int main(void)
     {
         struct_band band={0};
         /* Separate scales record fits between legacy radio data and policy. */
-        const uint16_t scales[9]={0,3000,10000,1,65535,0,5000,1500,2000};
-        unsigned char record[23],part[23];
-        const unsigned int extension=8288;
+        const uint16_t scales[BAND_MAX]={0,3000,10000,1,65535,0,5000,1500,2000};
+        unsigned char record[CONFIG_METER_SCALE_RECORD_SIZE],part[CONFIG_METER_SCALE_RECORD_SIZE];
+        const unsigned int extension=METER_SCALES_ADDRESS;
         before=writes;
         for(i=0;i<=10;++i) assert(!eeprom_get_meter_scale(i));
         assert(writes==before);
-        memory[extension-1]=0x6a; memory[extension+23]=0xa6;
+        memory[extension-1]=0x6a; memory[extension+CONFIG_METER_SCALE_RECORD_SIZE]=0xa6;
         eeprom_save_meter_scales(scales);
-        for(i=0;i<9;++i) assert(eeprom_get_meter_scale(i+1u)==scales[i]);
-        assert(!eeprom_get_meter_scale(0) && !eeprom_get_meter_scale(10));
-        assert(eeprom_read_config_chunk(CONFIG_RECORD_METER_SCALES,0,0,23,record));
+        for(i=0;i<BAND_MAX;++i) assert(eeprom_get_meter_scale(i+1u)==scales[i]);
+        assert(!eeprom_get_meter_scale(0) && !eeprom_get_meter_scale(BAND_MAX+1));
+        assert(eeprom_read_config_chunk(CONFIG_RECORD_METER_SCALES,0,0,sizeof record,record));
         assert(config_meter_scales_valid(record) && record[5]==0xb8 && record[6]==0x0b);
         before=writes;
-        for(i=0;i<23;++i) {
+        for(i=0;i<sizeof record;++i) {
             assert(eeprom_read_config_chunk(CONFIG_RECORD_METER_SCALES,0,i,1,part) && part[0]==record[i]);
             memory[extension+i]^=1; assert(!eeprom_get_meter_scale(2)); memory[extension+i]^=1;
         }
-        assert(writes==before && memory[extension-1]==0x6a && memory[extension+23]==0xa6);
+        assert(writes==before && memory[extension-1]==0x6a && memory[extension+sizeof record]==0xa6);
         assert(!eeprom_read_config_chunk(CONFIG_RECORD_METER_SCALES,1,0,1,part));
-        assert(!eeprom_read_config_chunk(CONFIG_RECORD_METER_SCALES,0,22,2,part));
+        assert(!eeprom_read_config_chunk(CONFIG_RECORD_METER_SCALES,0,sizeof record-1,2,part));
         unavailable=1; assert(!eeprom_read_config_chunk(CONFIG_RECORD_METER_SCALES,0,0,23,part));
         assert(!eeprom_is_healthy()); unavailable=0; eeprom_read_table();
         band.band_lock_conf=0x155; eeprom_save_band_data(3,&band);
@@ -147,7 +148,7 @@ int main(void)
         assert(last_read_length==sizeof band.band_lock_conf);
         for(i=0;i<100;++i) assert(eeprom_get_band_lock_conf(3)==0x155);
         assert(reads==before+1); /* Rejected/repeated band requests do not keep reading EEPROM. */
-        assert(!eeprom_get_band_lock_conf(0) && !eeprom_get_band_lock_conf(10) && reads==before+1);
+        assert(!eeprom_get_band_lock_conf(0) && !eeprom_get_band_lock_conf(BAND_MAX+1) && reads==before+1);
         band.band_lock_conf=0x80; eeprom_save_band_data(3,&band);
         assert(eeprom_get_band_lock_conf(3)==0x80 && reads==before+2);
         band.band_lock_conf=0x40; eeprom_save_band_data(4,&band);
@@ -159,7 +160,7 @@ int main(void)
         before=reads; assert(!eeprom_get_band_lock_conf(3) && reads==before);
         unavailable=0; eeprom_read_table(); assert(eeprom_is_healthy());
     }
-    for(i=0;i<9;++i) for(j=0;j<6;++j) {
+    for(i=0;i<BAND_MAX;++i) for(j=0;j<6;++j) {
         unsigned int *fields[6];
         broken=table;
         fields[0]=broken.antenna; fields[1]=broken.band;
@@ -180,9 +181,9 @@ int main(void)
         unsigned old_writes=writes;
         for(kind=1;kind<=8;++kind) {
             size=config_read_size(kind);
-            for(index=0;index<(kind<=4 ? 1u : kind<=6 ? 9u : 36u);++index) {
+            for(index=0;index<(kind<=4 ? 1u : kind<=6 ? BAND_MAX : 4*BAND_MAX);++index) {
                 address=kind==1 ? table.settings : kind==2 ? table.rx_antennas : kind==3 ? table.radio_settings : kind==4 ? table.struct_ptt :
-                    kind==5 ? table.antenna[index] : kind==6 ? table.band[index] : 9856u+1024u*(index/4)+256u*(index%4);
+                    kind==5 ? table.antenna[index] : kind==6 ? table.band[index] : EEPROM_SUBMENU_BASE+1024u*(index/4)+256u*(index%4);
                 for(offset=0;offset<size;++offset) memory[address+offset]=(unsigned char)(offset+index);
                 memory[address]=(unsigned char)size; memory[address+1]=(unsigned char)(size>>8);
                 if(kind>=7) memory[table.antenna[index/4]+2+index%4]=(kind==7 ? 1 : 2);
@@ -201,8 +202,8 @@ int main(void)
         }
         assert(!eeprom_read_config_chunk(0,0,0,1,data));
         assert(!eeprom_read_config_chunk(1,1,0,1,data));
-        assert(!eeprom_read_config_chunk(5,9,0,1,data));
-        assert(!eeprom_read_config_chunk(7,36,0,1,data));
+        assert(!eeprom_read_config_chunk(5,BAND_MAX,0,1,data));
+        assert(!eeprom_read_config_chunk(7,4*BAND_MAX,0,1,data));
         assert(!eeprom_read_config_chunk(8,0,0,0,data));
         assert(writes==old_writes);
     }

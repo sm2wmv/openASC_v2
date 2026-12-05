@@ -99,17 +99,13 @@ unsigned char radio_is_offline(void) {
 }
 unsigned char radio_get_band_portion(void)
 {
-    uint8_t band=radio_status.current_band;
-    if(!band || band>BAND_MAX) return BAND_UNDEFINED;
-    if(radio_status.current_freq>=band_ctrl_get_low_portion_low(band) && radio_status.current_freq<band_ctrl_get_low_portion_high(band)) return BAND_LOW;
-    if(radio_status.current_freq>=band_ctrl_get_high_portion_low(band) && radio_status.current_freq<=band_ctrl_get_high_portion_high(band)) return BAND_HIGH;
-    return BAND_UNDEFINED;
+    return band_ctrl_frequency_segment(radio_status.current_band,radio_status.current_freq);
 }
 unsigned char radio_freq_to_band(unsigned int freq)
 {
     uint8_t band;
     if(freq) for(band=1;band<=BAND_MAX;++band)
-        if(freq>=band_ctrl_get_low_portion_low(band) && freq<=band_ctrl_get_high_portion_high(band)) return band;
+        if(freq>=band_ctrl_low_limit(band) && freq<=band_ctrl_high_limit(band)) return band;
     return BAND_UNDEFINED;
 }
 unsigned char radio_poll_allowed(void)

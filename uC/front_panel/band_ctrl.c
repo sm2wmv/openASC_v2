@@ -22,10 +22,12 @@ unsigned char band_ctrl_check_address_in_use(unsigned char address) { return out
 void band_ctrl_deactivate_all(void) { output_route_clear(ROUTE_BAND); }
 void band_ctrl_change_band_portion(unsigned char portion)
 {
-    if(radio_get_ptt_status() || portion>BAND_HIGH) return;
-    if(!status.selected_band || portion==BAND_UNDEFINED) band_ctrl_deactivate_all();
-    else if(portion==BAND_HIGH) output_route_set(ROUTE_BAND,current_band.band_high_output_str,current_band.band_high_output_str_length);
-    else output_route_set(ROUTE_BAND,current_band.band_low_output_str,current_band.band_low_output_str_length);
+    if(radio_get_ptt_status()) return;
+    if(!status.selected_band || !portion || portion>band_ctrl_segment_count()) band_ctrl_deactivate_all();
+    else {
+        const struct_band_segment *segment=&current_band.segments[portion-1u];
+        output_route_set(ROUTE_BAND,segment->outputs,segment->length);
+    }
     /* A valid/undefined CAT portion can change even when both routes are empty
      * or identical. Do not rely on a queued relay command to refresh inhibit. */
     main_update_ptt_status();
@@ -63,12 +65,15 @@ void band_ctrl_change_band(unsigned char band)
     led_set_rotate(LED_STATE_OFF); led_set_submenu(LED_STATE_OFF); led_set_rxant(LED_STATE_OFF);
     band_ctrl_load_band(band);
     if(band) {
+        if(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO &&
+           (radio_interface_get_interface()==RADIO_INTERFACE_CAT_POLL || radio_interface_get_interface()==RADIO_INTERFACE_CAT_MON))
+            status.current_band_portion=status.new_band_portion=radio_get_band_portion();
         band_ctrl_change_band_portion(status.current_band_portion);
         antenna_ctrl_send_rx_ant_band_data_to_bus(band);
         antenna_ctrl_select_default_ant(); sub_menu_activate_all();
     }
     set_knob_function(KNOB_FUNCTION_AUTO);
-    if(main_get_amp_ctrl_enabled() && main_get_amp_addr() &&
+    if(band<=BAND_LEGACY_COUNT && main_get_amp_ctrl_enabled() && main_get_amp_addr() &&
        (main_get_amp_func_flags()&(1u<<AMP_AUTO_BAND_CTRL_ENABLED)) && (status.amp_flags&(1u<<AMP_STATUS_MAINS))) {
         uint8_t data[3]={0,0,0}; data[0]=main_get_amp_sub_addr(); data[1]=band;
         bus_add_tx_message(bus_get_address(),main_get_amp_addr(),WMV_ACK_REQUEST,BUS_CMD_AMPLIFIER_BAND_CHANGE,3,data);
@@ -82,10 +87,15 @@ void band_ctrl_load_band_limits(void)
     uint8_t i;
     for(i=0;i<BAND_MAX;++i) {
         eeprom_get_band_data(i+1u,&temp);
-        band_limits[i].low_portion_low_limit=temp.low_portion_low_limit;
-        band_limits[i].low_portion_high_limit=temp.low_portion_high_limit;
-        band_limits[i].high_portion_low_limit=temp.high_portion_low_limit;
-        band_limits[i].high_portion_high_limit=temp.high_portion_high_limit;
+        uint8_t j;
+        band_limits[i].low=band_limits[i].high=0;
+        if(!temp.segment_count || temp.segment_count>BAND_SEGMENT_MAX) continue;
+        for(j=0;j<temp.segment_count;++j) {
+            const struct_band_segment *seg=temp.segments+j;
+            if(!seg->low || seg->low>seg->high) { band_limits[i].low=band_limits[i].high=0; break; }
+            if(!band_limits[i].low || seg->low<band_limits[i].low) band_limits[i].low=seg->low;
+            if(seg->high>band_limits[i].high) band_limits[i].high=seg->high;
+        }
     }
 }
 void band_ctrl_sync_radio(void)
@@ -114,15 +124,22 @@ void band_ctrl_sync_radio(void)
         display_handler_repaint();
     }
 }
-unsigned char *band_ctrl_get_high_output_str(void) { return current_band.band_high_output_str; }
-unsigned char *band_ctrl_get_low_output_str(void) { return current_band.band_low_output_str; }
-unsigned char band_ctrl_get_portion(void)
+unsigned char band_ctrl_segment_count(void)
+{ return current_band.segment_count<=BAND_SEGMENT_MAX ? current_band.segment_count : 0; }
+unsigned char band_ctrl_frequency_segment(unsigned char band,unsigned int frequency)
 {
-    if(runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL || radio_interface_get_interface()==RADIO_INTERFACE_BCD)
-        return status.current_band_portion<=BAND_HIGH ? status.current_band_portion : BAND_UNDEFINED;
-    return radio_get_band_portion();
+    uint8_t i,count=band_ctrl_segment_count();
+    if(!band || band!=status.selected_band) return BAND_UNDEFINED;
+    /* Earlier segments have priority in overlapping legacy INI ranges.
+     * At a shared boundary the next segment takes over; the final upper limit
+     * remains inclusive, exactly as with the old low/high pair. */
+    for(i=0;i<count;++i) {
+        const struct_band_segment *s=current_band.segments+i;
+        if(frequency>=s->low && (frequency<s->high || (i+1u==count && frequency==s->high))) return i+1u;
+    }
+    return BAND_UNDEFINED;
 }
-unsigned int band_ctrl_get_low_portion_low(unsigned char band) { return band && band<=BAND_MAX ? band_limits[band-1u].low_portion_low_limit : 0; }
-unsigned int band_ctrl_get_low_portion_high(unsigned char band) { return band && band<=BAND_MAX ? band_limits[band-1u].low_portion_high_limit : 0; }
-unsigned int band_ctrl_get_high_portion_low(unsigned char band) { return band && band<=BAND_MAX ? band_limits[band-1u].high_portion_low_limit : 0; }
-unsigned int band_ctrl_get_high_portion_high(unsigned char band) { return band && band<=BAND_MAX ? band_limits[band-1u].high_portion_high_limit : 0; }
+unsigned int band_ctrl_low_limit(unsigned char band)
+{ return band && band<=BAND_MAX ? band_limits[band-1u].low : 0; }
+unsigned int band_ctrl_high_limit(unsigned char band)
+{ return band && band<=BAND_MAX ? band_limits[band-1u].high : 0; }

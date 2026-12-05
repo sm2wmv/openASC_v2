@@ -1,5 +1,6 @@
 #include "wmv_bus/bus.h"
 #include "wmv_bus/bus_ping.h"
+#include "band_plan.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +11,13 @@ int main(void)
     unsigned char data[] = {1,9,3,0x82,5};
     bus_struct_ping_status failed;
     bus_ping_init();
+    data[1]=BAND_60M; bus_ping_new_stamp(2,DEVICE_ID_MAINBOX,4,data);
+    data[1]=BAND_6M; bus_ping_new_stamp(3,DEVICE_ID_MAINBOX,4,data);
+    CHECK(bus_ping_band_conflict(1,1u<<(BAND_60M-1))==2);
+    CHECK(bus_ping_band_conflict(1,1u<<(BAND_6M-1))==3);
+    CHECK(!bus_ping_band_conflict(1,1u<<8));
+    CHECK(!bus_ping_band_conflict(2,1u<<(BAND_60M-1)));
+    bus_ping_init(); data[1]=9;
     for (i = 0; i < 256; ++i) {
         bus_ping_new_stamp((unsigned char)i, DEVICE_ID_MAINBOX, 4, data);
         CHECK(bus_ping_device_is_present((unsigned char)i) == (i >= 1 && i <= 25));

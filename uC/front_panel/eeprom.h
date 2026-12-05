@@ -46,9 +46,9 @@ typedef struct {
 	//! The size of this structure
 	unsigned int struct_size;
 	//! The start address of the antenna structure in the EEPROM memory
-	unsigned int antenna[9];
+	unsigned int antenna[BAND_MAX];
 	//! The start address of the band structure in the EEPROM memory
-	unsigned int band[9];
+	unsigned int band[BAND_MAX];
 	//! The start address of the RX antenna structure in the EEPROM memory
 	unsigned int rx_antennas;
 	
@@ -60,13 +60,13 @@ typedef struct {
 	unsigned int struct_ptt;
 	
 	//! The sub menus of antenna 1
-	unsigned int antenna1_sub_menu[9];
+	unsigned int antenna1_sub_menu[BAND_MAX];
 	//! The sub menus of antenna 2
-	unsigned int antenna2_sub_menu[9];
+	unsigned int antenna2_sub_menu[BAND_MAX];
 	//! The sub menus of antenna 3
-	unsigned int antenna3_sub_menu[9];
+	unsigned int antenna3_sub_menu[BAND_MAX];
 	//! The sub menus of antenna 4
-	unsigned int antenna4_sub_menu[9];
+	unsigned int antenna4_sub_menu[BAND_MAX];
 	
 	//! The sub menus of the rx antennas
 	unsigned int rx_antenna_sub_menu[10];

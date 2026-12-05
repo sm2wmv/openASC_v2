@@ -27,10 +27,12 @@ unsigned char internal_comm_add_tx_message(unsigned char c,unsigned char n,char 
 { (void)c; (void)n; (void)data; return 1; }
 void eeprom_get_radio_settings_structure(struct_radio_settings *p) { memset(p,0,sizeof *p); }
 unsigned char eeprom_get_radio_poll_policy(void) { return 1; }
-unsigned int band_ctrl_get_low_portion_low(unsigned char band) { return band==1 ? 1800 : 0; }
-unsigned int band_ctrl_get_low_portion_high(unsigned char band) { return band==1 ? 1900 : 0; }
-unsigned int band_ctrl_get_high_portion_low(unsigned char band) { return band==1 ? 1900 : 0; }
-unsigned int band_ctrl_get_high_portion_high(unsigned char band) { return band==1 ? 2000 : 0; }
+unsigned int band_ctrl_low_limit(unsigned char band) { return band==1 ? 1800 : 0; }
+unsigned int band_ctrl_high_limit(unsigned char band) { return band==1 ? 2000 : 0; }
+unsigned char band_ctrl_frequency_segment(unsigned char band,unsigned int frequency) {
+    if(band!=1 || frequency<1800 || frequency>2000) return 0;
+    return frequency<1900 ? 1 : 2;
+}
 static void drain(void)
 {
     while(UCSR1B&(1u<<UDRIE1)) { USART1_UDRE_vect(); assert(pc_size+1<sizeof pc_wire); pc_wire[pc_size++]=(char)UDR1; }

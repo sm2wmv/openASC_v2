@@ -47,9 +47,11 @@ static void dispatch(void)
     case CONFIG_READ_INFO: case CONFIG_READ_RECORD: {
         uint8_t data[CONFIG_READ_REPLY_MAX],length=0,i;
         uint16_t crc;
-        if(decoder.command==CONFIG_READ_INFO && !decoder.length && eeprom_is_healthy()) {
+        /* Capabilities must also be available on a blank or older EEPROM layout,
+         * so the Configurator can verify compatibility before creating a table. */
+        if(decoder.command==CONFIG_READ_INFO && !decoder.length) {
             data[0]=CONFIG_READ_VERSION; data[1]=CONFIG_READ_CHUNK;
-            data[2]=9; data[3]=12; data[4]=4; data[5]=CONFIG_RECORD_COUNT;
+            data[2]=BAND_MAX; data[3]=12; data[4]=4; data[5]=CONFIG_RECORD_COUNT;
             length=6;
             for(i=1;i<=CONFIG_RECORD_COUNT;++i) {
                 uint16_t size=config_read_size(i);

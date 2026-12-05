@@ -139,7 +139,7 @@ private slots:
         QByteArray messages = frame(REMOTE_COMMAND_CONNECTED, {}) + frame(REMOTE_COMMAND_DISPLAY_DATA, pages);
         QByteArray radios(24, 0);
         radios[0]=10; radios[1]=20; radios[2]=30;
-        radios[6]=3; radios[7]=5; radios[8]=9;
+        radios[6]=BAND_60M; radios[7]=BAND_6M; radios[8]=9;
         messages += frame(REMOTE_COMMAND_BAND_INFO, radios);
         for (int i=0; i<antennas; ++i)
             messages += frame(REMOTE_COMMAND_RX_ANT_INFO, QByteArray(1, char(i)) + "Bev " + QByteArray::number(40+i*20) + " deg");
@@ -165,8 +165,8 @@ private slots:
         QVERIFY(!window.findChild<QStatusBar*>());
         QVERIFY(window.labelLEDRemote->toolTip().contains("Connected to localhost"));
         QVERIFY(!window.findChild<QLabel*>("powerMeterConnectionStatus"));
-        QCOMPARE(window.labelBoxABand->text(), QStringLiteral("40m"));
-        QCOMPARE(window.labelBoxBBand->text(), QStringLiteral("20m"));
+        QCOMPARE(window.labelBoxABand->text(), QStringLiteral("60m"));
+        QCOMPARE(window.labelBoxBBand->text(), QStringLiteral("6m"));
         QCOMPARE(window.labelBoxCBand->text(), QStringLiteral("10m"));
         // Match the supplied original layout: 70-pixel utility buttons and
         // equal 90-pixel TX/RX rows, rather than giving the TX row extra height.
@@ -296,17 +296,26 @@ private slots:
             peer->write(frame(REMOTE_COMMAND_STATUS, data)); peer->flush();
         };
         const QSize size=window.size();
+        for(const int band:{BAND_60M,BAND_6M}) for(const int automatic:{0,1}) {
+            report(band,automatic);
+            QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+            QCOMPARE(window.comboBoxBand->currentIndex(),automatic ? BAND_MAX+1 : band);
+            QVERIFY(window.comboBoxBand->currentText().contains(band==BAND_60M ? "60m" : "6m"));
+            QVERIFY(!window.TCPComm->transmitMsg());
+        }
         for (const int automatic : {1,0,1}) {
             report(1,automatic);
             QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
-            QCOMPARE(window.comboBoxBand->currentIndex(), automatic ? 10 : 1);
-            QVERIFY(window.comboBoxBand->itemText(10).contains("160m"));
+            QCOMPARE(window.comboBoxBand->currentIndex(), automatic ? BAND_MAX+1 : 1);
+            QVERIFY(window.comboBoxBand->itemText(BAND_MAX+1).contains("160m"));
             QVERIFY(!window.TCPComm->transmitMsg()); // Received status never sends a selection back.
             QCOMPARE(window.size(),size);
         }
         const struct { int index; unsigned char command,value; } choices[] = {
             {2,REMOTE_COMMAND_SET_NEW_BAND,2},
-            {10,REMOTE_COMMAND_SET_BAND_MODE,1},
+            {BAND_60M,REMOTE_COMMAND_SET_NEW_BAND,BAND_60M},
+            {BAND_6M,REMOTE_COMMAND_SET_NEW_BAND,BAND_6M},
+            {BAND_MAX+1,REMOTE_COMMAND_SET_BAND_MODE,1},
             {0,REMOTE_COMMAND_SET_NEW_BAND,0},
             {0,REMOTE_COMMAND_SET_NEW_BAND,0} // Re-selecting None must still restore the default.
         };
@@ -324,7 +333,7 @@ private slots:
         // even though the box's actual band did not change.
         window.comboBoxBand->setCurrentIndex(2); report(1,1);
         QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
-        QCOMPARE(window.comboBoxBand->currentIndex(),10);
+        QCOMPARE(window.comboBoxBand->currentIndex(),BAND_MAX+1);
         report(0,1);
         QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
         QCOMPARE(window.comboBoxBand->currentText(),QStringLiteral("Auto (None)"));
@@ -345,6 +354,66 @@ private slots:
             QCOMPARE(peer->bytesAvailable(),qint64(0));
         }
         window.actionDisconnectTriggered();
+    }
+    void extendedBandSettingsAndRotators() {
+        QTemporaryDir directory; QVERIFY(directory.isValid());
+        struct RestoreDirectory {
+            QString path = QDir::currentPath();
+            ~RestoreDirectory() { QDir::setCurrent(path); }
+        } restoreDirectory;
+        QVERIFY(QDir::setCurrent(directory.path()));
+        {
+            QSettings settings("settings.ini", QSettings::IniFormat);
+            settings.setValue("Settings/mainWindowPosX",0);
+            settings.setValue("Settings/PowerMeterAllBands",true);
+            for (int i=0;i<BAND_MAX;++i) {
+                settings.setValue(QString("Settings/PickupAddr%1").arg(i),20+i);
+                settings.setValue(QString("Settings/PickupType%1").arg(i),i%3);
+            }
+            QSettings rotators("rotator_settings.ini", QSettings::IniFormat);
+            rotators.beginGroup("6m"); rotators.beginWriteArray("Ant",5);
+            // Only four antennas fit the protocol and map, even with bad INI input.
+            for (int i=0;i<5;++i) {
+                rotators.setArrayIndex(i);
+                rotators.setValue("Name",QString("6m antenna %1").arg(i+1));
+                rotators.setValue("Exist",true); rotators.setValue("HasRotor",true);
+                rotators.setValue("BeamWidth",30); rotators.setValue("RotatorIndex",i+1);
+            }
+            rotators.endArray(); rotators.endGroup();
+        }
+        {
+            SettingsDialog settings;
+            auto *bands=settings.findChild<QComboBox*>("comboBoxPowerMeterBand"); QVERIFY(bands);
+            QCOMPARE(bands->count(),BAND_MAX);
+            QCOMPARE(bands->itemText(BAND_60M-1),QStringLiteral("60m"));
+            QCOMPARE(bands->itemText(BAND_6M-1),QStringLiteral("6m"));
+            // Displaying settings with "all bands" checked must not overwrite them.
+            for (int i=0;i<BAND_MAX;++i) {
+                bands->setCurrentIndex(i);
+                QCOMPARE(settings.getPowerMeterPickupAddr(i),quint8(20+i));
+                QCOMPARE(settings.getPowerMeterPickupType(i),quint8(i%3));
+            }
+            settings.saveSettings();
+        }
+        SettingsDialog saved;
+        QCOMPARE(saved.getPowerMeterPickupAddr(BAND_6M-1),quint8(30));
+        RotatorDialog rotators;
+        rotators.setRXAntStatus(false); // No selected antenna at startup.
+        rotators.disableButtonAntSelection();
+        rotators.loadBand(BAND_6M); rotators.show();
+        QCOMPARE(rotators.size(),QSize(800,600));
+        QVERIFY(rotators.frameAnt4->isVisible());
+        QCOMPARE(rotators.labelAnt1Title->text(),QStringLiteral("6m antenna 1"));
+        rotators.pushButtonAnt1Clicked();
+        rotators.loadBand(BAND_60M); // No mapping: do not inherit 6m rotators.
+        for (auto *frame : {rotators.frameAnt1,rotators.frameAnt2,rotators.frameAnt3,rotators.frameAnt4})
+            QVERIFY(!frame->isVisible());
+        QVERIFY(!rotators.pushButtonRotateCW->isEnabled());
+        QVERIFY(!rotators.pushButtonSTOP->isEnabled());
+        rotators.setRXAntStatus(false);
+        rotators.disableButtonAntSelection();
+        rotators.loadBand(255);
+        QCOMPARE(rotators.size(),QSize(800,600));
     }
     void rxAntennaMapStatus() {
         QTemporaryDir directory; QVERIFY(directory.isValid());
