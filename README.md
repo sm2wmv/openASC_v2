@@ -23,6 +23,14 @@ FT-2000, FTDX101D/MP, Elecraft K3, Kenwood TS-590S/SG and Icom CI-V TX profiles,
 logger-isolated polling, the configurable TX polling pause, missing-radio timeout,
 and the status of the older radio choices.
 
+## Bus debugger
+
+The passive [bus debugger](docs/BUS_DEBUGGER.md) runs on a Raspberry Pi or PC
+with a raw USB serial bus adapter. It provides browser-based address/command
+filters, command and payload descriptions, corrupt-frame inspection, and
+capture/replay. It never transmits. Try `python tools/bus_debugger.py --demo`
+without hardware, or use `tools/deploy_bus_debugger.ps1` to copy it to a Pi.
+
 ## Targets
 
 * Front panel: ATmega2560, 14.7456 MHz, WMV USART2 and timer2.

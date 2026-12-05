@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>openASC · Bus monitor</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="brandmark" aria-hidden="true">≈</span><div><h1>openASC <span>Bus monitor</span></h1><p>WMV protocol inspector</p></div></div>
+    <div class="header-actions"><span class="passive">● PASSIVE / RX ONLY</span><button id="reference">Command reference</button></div>
+  </header>
+  <div class="connection"><span id="state" class="badge">STARTING</span><span id="connection-message" role="status">Connecting to capture service…</span><span class="serial-format">57600 baud <b>·</b> 8N1</span></div>
+  <main>
+    <aside class="filters">
+      <div class="section-heading"><h2>Filters</h2><button id="reset" class="text-button">Reset</button></div>
+      <p class="hint">Search retained traffic. Capture continues with every filter.</p>
+      <form id="filters">
+        <label>Address <span>either direction</span><input name="address" placeholder="e.g. 3, 5-8, 0x10" autocomplete="off"></label>
+        <label>Exclude addresses<input name="exclude" placeholder="e.g. 1, 12" autocomplete="off"></label>
+        <div class="filter-pair"><label>Source<input name="source" placeholder="Any" autocomplete="off"></label><label>Destination<input name="destination" placeholder="Any" autocomplete="off"></label></div>
+        <label>Command<select name="command" id="command"><option value="">All commands</option></select></label>
+        <label>Message status<select name="status"><option value="all">All messages</option><option value="corrupt">Corrupted frames</option><option value="warnings">Payload / flag warnings</option><option value="noise">Unframed bytes</option><option value="nack">NACK replies</option><option value="unknown">Unknown commands</option><option value="valid">Valid frames</option></select></label>
+        <label class="checkbox"><input name="hide_routine" type="checkbox" value="1"> Hide SYNC and PING</label>
+        <label>Search<input name="search" placeholder="Command, decoded value, hex…" maxlength="200" autocomplete="off"></label>
+      </form>
+      <p class="hint">Decimal or <code>0x</code> hex · ranges allowed<br>Destination <code>0</code> is broadcast.</p>
+      <section class="devices"><h2>Observed devices <span id="device-count">0</span></h2><p class="hint">From valid traffic. Select to filter.</p><div id="devices"><p class="empty-small">Waiting for traffic…</p></div></section>
+      <p class="timing-note">Timestamps are USB receive times. They cannot establish bus slot timing.</p>
+    </aside>
+    <div class="workspace">
+      <section class="stats" aria-label="Capture statistics">
+        <div><span>Captured records</span><strong id="total">0</strong><small id="retention">0 retained</small></div>
+        <div><span>Corrupted</span><strong id="corrupt" class="red">0</strong><small>Checksum / framing</small></div>
+        <div><span>NACK replies</span><strong id="nack" class="amber">0</strong><small>Peer reported errors</small></div>
+        <div><span>In this view</span><strong id="visible">0</strong><small>Latest 500 matches</small></div>
+      </section>
+      <div id="error" class="error" role="alert" hidden></div>
+      <div id="notice" class="notice" hidden></div>
+      <div class="traffic-toolbar"><div><h2>Traffic</h2><span id="view-state" class="live-label">● LIVE VIEW</span></div><div class="toolbar-actions"><button id="pause">Pause view</button><button id="clear">Clear view</button><a id="export" class="button primary" href="/api/export">Save filtered capture ↓</a></div></div>
+      <div class="inspection">
+        <section class="traffic" aria-label="Bus traffic">
+          <div class="table-scroll"><table><thead><tr><th>Time</th><th>From → To</th><th>Command</th><th>Decoded message</th><th>Status</th></tr></thead><tbody id="records"></tbody></table><div id="empty" class="empty"><span>Waiting for matching traffic</span><p>Messages will appear here as they arrive.<br>Select a row to inspect its fields and raw bytes.</p></div></div>
+          <footer id="capture-footer">All counters describe the full capture session.</footer>
+        </section>
+        <section class="inspector" aria-label="Selected packet">
+          <div class="section-heading"><h2>Packet details</h2><span id="packet-id" class="muted">—</span></div>
+          <div id="packet"><p class="empty-small">Select a message to inspect it.</p></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <dialog id="reference-dialog"><div class="section-heading"><h2>WMV command reference</h2><button id="close-reference" aria-label="Close command reference">Close</button></div><p class="hint">Definitions from openASC_v2/uC/wmv_bus/bus_commands.h. Device-specific payloads remain visible as raw bytes.</p><table><thead><tr><th>Code</th><th>Command</th><th>Description</th></tr></thead><tbody id="reference-rows"></tbody></table></dialog>
+</body>
+</html>
