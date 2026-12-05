@@ -112,7 +112,7 @@ int main(void)
     output_route_set(ROUTE_BAND,(uint8_t[]){4,255,0},3);
     bus_pending=internal_pending=1;
     for(i=0;i<5;++i) output_routes_poll();
-    assert(sent_count==2 && sent[0].cmd==0x22 && sent[1].cmd==0x23);
+    assert(sent_count==2 && sent[0].cmd==0x22 && sent[1].cmd==0x17 && sent[1].length==1 && sent[1].data[0]==2);
     internal_pending=0; now+=1000; output_routes_poll(); assert(sent_count==2);
     bus_pending=0; now=UINT32_MAX-2u; output_routes_poll(); assert(sent_count==2);
     output_route_set(ROUTE_ANT,(uint8_t[]){5,255,4},3);
@@ -132,7 +132,19 @@ int main(void)
     n=sent_count; assert(output_route_set(ROUTE_BAND,route,15)); drain(); assert(sent_count==n); /* No unnecessary relay cycle. */
     assert(!output_route_set(ROUTE_BAND,(uint8_t[]){1,255},2)); assert(errors==1 && sent_count==n);
     output_route_clear(ROUTE_BAND); drain(); assert(sent_count==10);
-    for(i=5;i<10;++i) assert(sent[i].cmd==0x23 && !sent[i].length);
+    for(i=5;i<10;++i) assert(sent[i].cmd==0x17 && sent[i].length==1);
+    clear();
+    /* A new segment can arrive while a release is waiting for its ACK. Keep
+     * the shared relays and never apply the superseded segment's new output. */
+    assert(output_route_set(ROUTE_BAND,(uint8_t[]){2,3,4,255,5},5)); drain(); sent_count=0;
+    assert(output_route_set(ROUTE_BAND,(uint8_t[]){2,3,5,255,5},5));
+    bus_space=0; output_routes_poll(); assert(!sent_count); bus_space=1; bus_pending=1;
+    output_routes_poll(); assert(sent_count==1 && sent[0].cmd==0x17 && sent[0].length==1 && sent[0].data[0]==4);
+    assert(output_route_set(ROUTE_BAND,(uint8_t[]){2,3,6,255,5},5));
+    for(i=0;i<20;++i) { ++now; output_routes_poll(); } assert(sent_count==1);
+    bus_pending=0; drain();
+    assert(sent_count==2 && sent[1].cmd==0x18 && sent[1].length==1 && sent[1].data[0]==6);
+    assert(output_route_set(ROUTE_BAND,(uint8_t[]){6,3,2,255,5},5)); drain(); assert(sent_count==2);
     clear();
     assert(output_route_set(ROUTE_ANT,(uint8_t[]){1,255,2},3)); output_routes_poll();
     assert(sent_count==1 && output_route_uses(ROUTE_ANT,2));

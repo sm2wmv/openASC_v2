@@ -17,6 +17,11 @@ static route_state states[ROUTE_COUNT];
 /* All routes have 10 bytes except the 15-byte band route. A destination needs
  * at least three bytes in the legacy format, so 32 tracked addresses suffice. */
 static uint8_t desired[ROUTE_COUNT*10+5], destinations[ROUTE_COUNT*3+2];
+/* A 15-byte band route holds at most 13 outputs. Track queued band outputs so
+ * segment changes can retain their intersection, including during retargeting. */
+typedef struct { uint8_t output,address; } band_output;
+static band_output band_applied[13];
+static uint8_t band_applied_count;
 static uint16_t invalid;
 static uint8_t release_wait;
 static uint32_t release_deadline;
@@ -33,6 +38,7 @@ void output_routes_discovered(uint8_t address)
 void output_routes_startup(uint32_t discover_until)
 {
     memset(states,0,sizeof states); invalid=release_wait=0;
+    band_applied_count=0;
     memset(recovery_seen,0,sizeof recovery_seen); memset(recovery_pending,0,sizeof recovery_pending);
     recovery_count=recovery_cursor=0; recovery_due=discover_until; recovery_phase=REC_DISCOVER;
     output_routes_discovered(0); /* The motherboard can also retain outputs. */
@@ -110,6 +116,10 @@ uint8_t output_route_uses(uint8_t group,uint8_t address)
 {
     uint8_t i,*list;
     if(group>=ROUTE_COUNT) return 0;
+    if(group==ROUTE_BAND) {
+        for(i=0;i<band_applied_count;++i) if(band_applied[i].address==address) return 1;
+        return route_contains(group,address);
+    }
     list=addresses(group);
     for(i=0;i<states[group].count;++i) if(list[i]==address) return 1;
     return route_contains(group,address);
@@ -122,6 +132,67 @@ static uint8_t send(uint8_t address,uint8_t command,uint8_t n,const uint8_t *dat
     }
     if(internal_comm_is_tx_queue_full()) return 0;
     return internal_comm_add_tx_message(command,n,(char*)data);
+}
+static uint8_t band_wants(uint8_t address,uint8_t output)
+{
+    const uint8_t *route=route_bytes(ROUTE_BAND);
+    uint8_t begin=0,end,i;
+    for(end=0;end<states[ROUTE_BAND].length;++end) if(route[end]==255) {
+        if(route[end+1u]==address)
+            for(i=begin;i<end;++i) if(route[i]==output) return 1;
+        ++end; begin=end+1u;
+    }
+    return 0;
+}
+static uint8_t band_has(uint8_t address,uint8_t output)
+{
+    uint8_t i;
+    for(i=0;i<band_applied_count;++i)
+        if(band_applied[i].address==address && band_applied[i].output==output) return 1;
+    return 0;
+}
+/* Queue at most one destination's difference. Do not remove and add in the
+ * same phase: both transports must acknowledge releases before the 5 ms gap. */
+static uint8_t band_delta(uint8_t removing)
+{
+    uint8_t data[13],count=0,address=0,i,j;
+    if(removing) {
+        for(i=0;i<band_applied_count;++i) {
+            const band_output *p=band_applied+i;
+            if((!count || address==p->address) && !band_wants(p->address,p->output)) {
+                address=p->address; data[count++]=p->output;
+            }
+        }
+    } else {
+        const uint8_t *route=route_bytes(ROUTE_BAND);
+        uint8_t begin=0,end;
+        for(end=0;end<states[ROUTE_BAND].length;++end) if(route[end]==255) {
+            uint8_t target=route[end+1u];
+            if(!count || address==target) for(i=begin;i<end;++i) if(!band_has(target,route[i])) {
+                for(j=0;j<count && data[j]!=route[i];++j) {}
+                if(j==count) { address=target; data[count++]=route[i]; }
+            }
+            ++end; begin=end+1u;
+        }
+    }
+    if(!count) return 0;
+    /* Legacy 0x19 was defined but not handled by the old boards. Their 0x17
+     * handler releases the named outputs owned by this box, regardless of type. */
+    if(send(address,removing ? BUS_CMD_DRIVER_DEACTIVATE_ANT_OUTPUT : BUS_CMD_DRIVER_ACTIVATE_BAND_OUTPUT,count,data)) {
+        if(removing) {
+            uint8_t kept=0;
+            for(i=0;i<band_applied_count;++i) {
+                band_output p=band_applied[i];
+                for(j=0;j<count && (p.address!=address || p.output!=data[j]);++j) {}
+                if(j==count) band_applied[kept++]=p;
+            }
+            band_applied_count=kept; release_wait=1;
+        } else for(i=0;i<count;++i) {
+            band_applied[band_applied_count].address=address;
+            band_applied[band_applied_count++].output=data[i];
+        }
+    }
+    return 1;
 }
 static void recovery_poll(void)
 {
@@ -163,6 +234,10 @@ static uint8_t activate_route(uint8_t group)
     route_state *s=states+group;
     uint8_t *r=route_bytes(group), *list=addresses(group), end, address, i;
     if(s->phase==IDLE) return 0;
+    if(group==ROUTE_BAND) {
+        if(band_delta(0)) return 1;
+        s->phase=IDLE; return 0;
+    }
     if(s->phase==MODE_MAP) {
         uint8_t data[2]={bus_get_address(),main_get_ptt_interlock_input()-1u};
         /* Legacy 0x25 uses a zero-based input. */
@@ -215,6 +290,10 @@ void output_routes_poll(void)
         route_state *s=states+group;
         if(rx_only(group)) continue;
         if(s->phase==CLEAR || s->phase==MODE_OFF) {
+            if(group==ROUTE_BAND) {
+                if(band_delta(1)) return;
+                s->phase=ACTIVATE; continue;
+            }
             if(!s->count) { s->phase=ACTIVATE; continue; }
             {
                 uint8_t address=addresses(group)[s->count-1u];
