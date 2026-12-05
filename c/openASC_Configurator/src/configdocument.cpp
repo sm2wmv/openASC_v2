@@ -32,6 +32,10 @@ bool ConfigDocument::load(QSettings &s,QString &error) {
     // silently wrap large/negative values. Array sizes never control C arrays.
     const QRegularExpression byteKeys("(radio(Type|Mode|Baudrate|Stopbits|CIVAddress|PollInterval|SenseInput)|.*(PreDelay|PostDelay)|.*Address.*|.*Addr.*|.*SubAddr.*|.*Count|.*Index|.*Func|buttonFunctionArray|nrOfDevices|PTTInterlockInput|StatusFieldIndex)$");
     for(const auto &key:s.allKeys()) {
+        if(key.startsWith("Settings/PowerMeterFullScale[")) {
+            bool ok; const qlonglong n=s.value(key).toString().toLongLong(&ok);
+            if(!ok || n<0 || n>65535) { error="Power-meter full scale must be 0 (from meter) or 1–65535 W: "+key; return false; }
+        }
         if(key=="RadioInterface/radioNoPollDuringTX" &&
             !QStringList{"true","false","0","1"}.contains(s.value(key).toString().trimmed().toLower())) {
             error="Don't poll radio during TX must be true or false: "+key; return false;
@@ -115,6 +119,7 @@ bool ConfigDocument::validate(QString &error) {
     if(settingsClass.getPowerMeterUpdateRateText()>65535 || settingsClass.getPowerMeterUpdateRateBargraph()>65535) return fail("Invalid power meter update interval.");
     if(settingsClass.getPowerMeterBarSamples()<1 || settingsClass.getPowerMeterBarSamples()>CONFIG_METER_BAR_SAMPLES_MAX)
         return fail("Bar averaging must be 1–16 samples (1 shows live power).");
+    for(int i=0;i<9;++i) if(settingsClass.getPowerMeterFullScale(i)>65535) return fail("Invalid power-meter full scale (0 = from meter, 1–65535 W = custom).");
     for(unsigned int hold:{settingsClass.getPowerMeterTextHold(),settingsClass.getPowerMeterMarkerHold()})
         if(hold>25500 || hold%100) return fail("Peak hold must be 0–25500 ms in steps of 100 ms (0 disables hold).");
     if(radioInterface.getRadioType()>RADIO_MODEL_MAX || radioInterface.getRadioMode()>3 || radioInterface.getBaudrate()>8 || radioInterface.getStopbits()>2 || radioInterface.getSenseInput()>2) return fail("Invalid radio interface settings.");
@@ -125,6 +130,12 @@ void ConfigDocument::send(CommClass &port) {
     port.addTXMessage(CTRL_CREATE_EEPROM_TABLE,0,nullptr);
     // Send extensions before station records, so older firmware can reject
     // an unsupported option without a partly updated station configuration.
+    unsigned char scales[1+2*CONFIG_METER_SCALE_BANDS]={CTRL_SET_POWERMETER_SCALES};
+    for(int i=0;i<9;++i) {
+        const auto value=settingsClass.getPowerMeterFullScale(i);
+        scales[1+2*i]=value>>8; scales[2+2*i]=value&255;
+    }
+    port.addTXMessage(CTRL_SET_DEVICE_SETTINGS,sizeof scales,scales);
     const unsigned char policy[]={CTRL_SET_RADIO_POLL_POLICY,
         static_cast<unsigned char>(radioInterface.getNoPollDuringTX())};
     port.addTXMessage(CTRL_SET_RADIO_SETTINGS,sizeof policy,policy);
@@ -174,6 +185,12 @@ bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,
         s.setPowerMeterRefPower(i,word(settings,53+2*i));
     }
     s.setPowerMeterUpdateRateText(word(settings,71)); s.setPowerMeterUpdateRateBargraph(word(settings,73));
+    if(records.contains(CONFIG_RECORD_METER_SCALES<<8)) {
+        const auto scales=record(CONFIG_RECORD_METER_SCALES);
+        const auto data=reinterpret_cast<const uint8_t*>(scales.constData());
+        if(!config_meter_scales_valid(data)) valid=false;
+        for(int i=0;i<9;++i) s.setPowerMeterFullScale(i,config_meter_scale_value(data,i));
+    }
     if(records.contains(CONFIG_RECORD_METER<<8)) {
         const auto meter=record(CONFIG_RECORD_METER);
         if(!config_meter_valid(reinterpret_cast<const uint8_t*>(meter.constData()))) valid=false;

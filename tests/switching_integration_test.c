@@ -140,8 +140,8 @@ static void startup(const char *mode)
         assert(driver_status.txrx_mode_enabled[0]==0 && driver_status.txrx_mode_enabled[1]==3);
         assert(driver_status.driver_output_owner_tx_comb[19]==0 && driver_status.driver_output_owner_rx_comb[18]==0);
         assert(driver_status.driver_output_owner_tx_comb[9]==3 && driver_status.driver_output_owner_rx_comb[10]==3);
-        assert(first_mb_set-startup_driver_clear>=CRITICAL_CMD_CHANGE_TAIL_TIME);
-        assert(first_mb_set-last_mb_clear>=CRITICAL_CMD_CHANGE_TAIL_TIME);
+        assert(first_mb_set-startup_driver_clear>=RELAY_RELEASE_DELAY_MS);
+        assert(first_mb_set-last_mb_clear>=RELAY_RELEASE_DELAY_MS);
         before=network.stats.tx_frames;
         for(i=0;i<100;++i) { output_routes_discovered(2); run(10); }
         assert(startup_bus_clears==1 && network.stats.tx_frames==before); /* Repeated PINGs add no traffic. */
@@ -172,7 +172,8 @@ int main(int argc,char **argv)
     assert(output_route_set(ROUTE_ANT,(uint8_t[]){20,255,2},3));
     service_mb=1; drain();
     assert(!motherboard.outputs && driver_status.driver_output_state==(UINT32_C(1)<<19));
-    assert(first_driver_set-last_mb_clear>=CRITICAL_CMD_CHANGE_TAIL_TIME && !ptt.outputs);
+    assert(first_driver_set-last_mb_clear>=RELAY_RELEASE_DELAY_MS && !ptt.outputs);
+    assert(first_driver_set-last_mb_clear<100u); /* No old 200 ms pause in this simulated link. */
     ptt_engine_input(&ptt,PTT_ACTIVE_FOOTSWITCH,0); step();
     ptt_engine_input(&ptt,PTT_ACTIVE_FOOTSWITCH,1); step(); assert(ptt.outputs==15);
     assert(!output_route_set(ROUTE_ANT,(uint8_t[]){12,255,0},3));
@@ -183,7 +184,8 @@ int main(int argc,char **argv)
     assert(!motherboard.outputs && driver_status.driver_output_state==(UINT32_C(1)<<19));
     assert(wmv_critical_pending(&network) && !driver.reply_count);
     driver_poll_ptt(0); drain(); assert(motherboard.outputs==(1u<<11) && !driver_status.driver_output_state);
-    assert(first_mb_set-last_driver_clear>=CRITICAL_CMD_CHANGE_TAIL_TIME);
+    assert(first_mb_set-last_driver_clear>=RELAY_RELEASE_DELAY_MS);
+    assert(first_mb_set-last_driver_clear<100u);
     driver_status.ptt_interlock_input[0]=0;
     output_route_clear(ROUTE_ANT); drain();
     /* No PING has supplied the mapping. The acknowledged legacy setup command

@@ -25,6 +25,11 @@ class SettingsClass {
 		float getPowerMeterVSWRAlarm(unsigned char band);
 		void setPowerMeterRefPower(unsigned char band, unsigned int power);
 		unsigned int getPowerMeterRefPower(unsigned char band);
+        unsigned int getPowerMeterFullScale(unsigned char band) const { return band<9 ? powerMeterFullScale[band] : 0; }
+        void setPowerMeterFullScale(unsigned char band,unsigned int watts) {
+            if(band<9) powerMeterFullScale[band]=watts;
+            else if(band==99) for(auto &value:powerMeterFullScale) value=watts;
+        }
 		void setPowerMeterUpdateRateText(unsigned int rate);
 		void setPowerMeterUpdateRateBargraph(unsigned int rate);
 		unsigned int getPowerMeterUpdateRateText(void);
@@ -70,6 +75,7 @@ class SettingsClass {
 		unsigned char powerMeterAddress[9];
 		float powerMeterVSWRAlarmValue[9];
 		unsigned int powerMeterRefPowerValue[9];
+        unsigned int powerMeterFullScale[9]={}; // Zero: meter-reported range.
 		unsigned int powerMeterUpdateRateText;
 		unsigned int powerMeterUpdateRateBargraph;
 		unsigned int powerMeterTextHold=1000, powerMeterMarkerHold=1000;

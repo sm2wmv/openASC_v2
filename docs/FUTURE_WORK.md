@@ -4,10 +4,6 @@ These are follow-up features, not additions to the current firmware rewrite.
 
 - Support more amateur-radio bands.
 - Add frequency slots and their associated settings/selection behavior.
-- Per-band power-meter bargraph scale: select either the meter's reported full
-  scale or a configured full-scale power for that band (for example 3 kW or
-  10 kW). Deferred until the current firmware has been tested; keep protection
-  thresholds separate from this display-only setting.
 - FinnPA controller improvements are a separate later project; its code remains
   untouched by the current front-panel/motherboard/driver review.
 - Protection for unexpected front-panel resets during TX is deferred. Driver PTT
@@ -27,6 +23,8 @@ clock wrap and restart must be covered before enabling automatic release.
 
 Configurator readback is now implemented: read a box into the GUI and use the
 normal Save command to create an INI. See [CONFIGURATOR.md](CONFIGURATOR.md).
+Per-band bargraph scales are implemented in front-panel 2.0.3 and the matching
+Configurator, with meter-reported or custom watt scales and unchanged protection.
 
 Before increasing band/slot counts, review the on-wire band identifiers,
 EEPROM layout, configurator format and measured RAM/stack budgets together.
@@ -38,7 +36,7 @@ The owner's reported EEPROM marking `4256BWP` is consistent with the ST M24256-B
 32,768 bytes with 64-byte pages ([datasheet](https://www.st.com/resource/en/datasheet/m24256-bw.pdf)).
 The current external EEPROM allocation reserves addresses 0..19071, leaving
 13,696 bytes beyond those slots. The populated records themselves occupy at most
-8,036 bytes; the difference is legacy slot padding and gaps. The MCU's separate
+8,059 bytes; the difference is legacy slot padding and gaps. The MCU's separate
 4,096-byte EEPROM is only used for the startup marker. Estimated allocation for
 11 bands with four or five segments is 22,528 bytes with the existing slot approach,
 which fits the external chip. RAM/stack headroom and format migration still need

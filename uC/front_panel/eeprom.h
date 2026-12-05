@@ -22,6 +22,9 @@
 
 #ifndef _EEPROM_H_
 #define _EEPROM_H_
+#include <stdint.h>
+unsigned int eeprom_get_meter_scale(unsigned char band);
+void eeprom_save_meter_scales(const uint16_t *scales);
 
 #include "board.h"
 #include "sequencer.h"

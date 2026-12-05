@@ -888,6 +888,26 @@
            </item>
            <item>
             <layout class="QGridLayout" name="gridLayout_12">
+             <item row="4" column="0">
+              <widget class="QLabel" name="labelPowerMeterFullScale">
+               <property name="text"><string>Bar full scale:</string></property>
+               <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+              </widget>
+             </item>
+             <item row="4" column="1">
+              <widget class="QSpinBox" name="spinBoxPowerMeterFullScale">
+               <property name="maximum"><number>65535</number></property>
+               <property name="singleStep"><number>100</number></property>
+               <property name="suffix"><string> W</string></property>
+               <property name="specialValueText"><string>From power meter</string></property>
+               <property name="toolTip"><string>Forward bar maximum for this band. Zero uses the power meter's reported range; enter watts for a custom scale. The reflected bar retains one-third of the forward scale. Changes only bar and peak-marker scaling; power readings and protection limits are unchanged.</string></property>
+              </widget>
+             </item>
+             <item row="4" column="2">
+              <widget class="QLabel" name="labelPowerMeterFullScaleHint">
+               <property name="text"><string>(0 = from meter)</string></property>
+              </widget>
+             </item>
              <item row="1" column="1">
               <widget class="QSpinBox" name="spinBoxPowerMeterAddress">
                <property name="minimum">
@@ -4612,6 +4632,7 @@ a function to it</string>
   <tabstop>spinBoxPowerMeterAddress</tabstop>
   <tabstop>doubleSpinBoxPowerMeterSWR</tabstop>
   <tabstop>spinBoxPowerMeterRefPower</tabstop>
+  <tabstop>spinBoxPowerMeterFullScale</tabstop>
   <tabstop>spinBoxPowerMeterUpdateRateText</tabstop>
   <tabstop>spinBoxPowerMeterUpdateRateBargraph</tabstop>
   <tabstop>spinBoxPowerMeterTextHold</tabstop>

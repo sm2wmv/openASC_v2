@@ -34,6 +34,7 @@ void band_ctrl_load_band(unsigned char band)
 {
     if(band && band<=BAND_MAX) eeprom_get_band_data(band,&current_band);
     else memset(&current_band,0,sizeof current_band);
+    powermeter_set_full_scale(eeprom_get_meter_scale(band));
     antenna_ctrl_ant_read_eeprom(band); sub_menu_load(band);
 }
 void band_ctrl_change_band(unsigned char band)

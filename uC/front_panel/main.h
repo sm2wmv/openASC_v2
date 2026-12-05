@@ -67,6 +67,8 @@
     the time after an antenna change until the PTT is unlocked. This is so that we are sure
     that relays etc has had enough time to actually switch */
 #define CRITICAL_CMD_CHANGE_TAIL_TIME 200
+/* After both links acknowledge TX-path clears, before replacement outputs. */
+#define RELAY_RELEASE_DELAY_MS 5u
 
 /****************************************************************/
 

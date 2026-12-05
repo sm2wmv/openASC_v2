@@ -95,6 +95,29 @@ int main(void)
     }
     {
         struct_band band={0};
+        /* Separate scales record fits between legacy radio data and policy. */
+        const uint16_t scales[9]={0,3000,10000,1,65535,0,5000,1500,2000};
+        unsigned char record[23],part[23];
+        const unsigned int extension=8288;
+        before=writes;
+        for(i=0;i<=10;++i) assert(!eeprom_get_meter_scale(i));
+        assert(writes==before);
+        memory[extension-1]=0x6a; memory[extension+23]=0xa6;
+        eeprom_save_meter_scales(scales);
+        for(i=0;i<9;++i) assert(eeprom_get_meter_scale(i+1u)==scales[i]);
+        assert(!eeprom_get_meter_scale(0) && !eeprom_get_meter_scale(10));
+        assert(eeprom_read_config_chunk(CONFIG_RECORD_METER_SCALES,0,0,23,record));
+        assert(config_meter_scales_valid(record) && record[5]==0xb8 && record[6]==0x0b);
+        before=writes;
+        for(i=0;i<23;++i) {
+            assert(eeprom_read_config_chunk(CONFIG_RECORD_METER_SCALES,0,i,1,part) && part[0]==record[i]);
+            memory[extension+i]^=1; assert(!eeprom_get_meter_scale(2)); memory[extension+i]^=1;
+        }
+        assert(writes==before && memory[extension-1]==0x6a && memory[extension+23]==0xa6);
+        assert(!eeprom_read_config_chunk(CONFIG_RECORD_METER_SCALES,1,0,1,part));
+        assert(!eeprom_read_config_chunk(CONFIG_RECORD_METER_SCALES,0,22,2,part));
+        unavailable=1; assert(!eeprom_read_config_chunk(CONFIG_RECORD_METER_SCALES,0,0,23,part));
+        assert(!eeprom_is_healthy()); unavailable=0; eeprom_read_table();
         band.band_lock_conf=0x155; eeprom_save_band_data(3,&band);
         before=reads; assert(eeprom_get_band_lock_conf(3)==0x155 && reads==before+1);
         assert(last_read_start==table.band[2]+offsetof(struct_band,band_lock_conf));

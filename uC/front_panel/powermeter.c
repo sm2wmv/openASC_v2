@@ -10,7 +10,7 @@
 #include "../config_readback.h"
 static powermeter_struct values;
 static uint8_t active;
-static uint16_t full_scale;
+static uint16_t full_scale,configured_scale;
 static uint8_t text_hold,marker_hold;
 static struct peak { uint16_t value; uint32_t deadline; } peaks[4];
 /* Fixed storage, two running sums: no history scan or division on reception. */
@@ -47,11 +47,18 @@ static uint16_t held(unsigned char index,unsigned char hold)
 static const uint16_t ranges[] PROGMEM = {150,1000,1500,2000,3000,5000,10000,15000};
 void powermeter_init(unsigned int text_rate, unsigned int bar_rate)
 {
+    configured_scale=0;
     powermeter_reset_values();
     values.text_update_rate = text_rate; values.bargraph_update_rate = bar_rate;
     active = 0;
     powermeter_set_peak_hold(CONFIG_METER_HOLD_DEFAULT,CONFIG_METER_HOLD_DEFAULT);
     powermeter_set_bar_samples(CONFIG_METER_BAR_SAMPLES_DEFAULT);
+}
+void powermeter_set_full_scale(unsigned int watts)
+{
+    if(configured_scale==watts) return;
+    configured_scale=watts;
+    powermeter_reset_values();
 }
 void powermeter_set_peak_hold(unsigned char text,unsigned char marker)
 {
@@ -79,7 +86,8 @@ void powermeter_set_active(unsigned char state)
 }
 void powermeter_update_values(unsigned int fwd, unsigned int ref, unsigned int vswr, unsigned char type)
 {
-    uint16_t scale=type < sizeof ranges / sizeof ranges[0] ? pgm_read_word(&ranges[type]) : 0;
+    uint16_t scale=configured_scale ? configured_scale :
+        (type < sizeof ranges / sizeof ranges[0] ? pgm_read_word(&ranges[type]) : 0);
     uint32_t now=event_queue_time();
     if(scale!=full_scale) { memset(peaks,0,sizeof peaks); reset_average(); }
     values.curr_fwd_pwr_value = fwd; values.curr_ref_pwr_value = ref; values.curr_vswr_value = vswr;

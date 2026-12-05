@@ -10,15 +10,15 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Scheduler and foreground runtime | Rewritten; zero/one-period paths avoid division; bounded elapsed-time catch-up, accurate average millisecond clocks, stable deadlines and wrap tests pass |
 | PTT sequencing | Dedicated four-output state machine; delayed polls preserve configured gaps; explicit inhibits stop active sequences; 256 profiles and wrap tests pass |
 | Display ownership, GLCD, LCD driver | Editors follow knob focus; hidden status updates avoid redraws; TX/RX zero-selection, changed-range meter writes, separate rates, LCD recovery and pixel-equivalence tests pass |
-| Power meter | Configurable 1–16-sample filled bars, full-height raw peak bars, separate text/marker holds, per-sample capture, integer scaling, raw protection, source/band/PTT resets and pixel-equivalence tests pass |
+| Power meter | Per-band meter-reported or custom full scales, configurable 1–16-sample filled bars, full-height raw peak bars, separate text/marker holds, per-sample capture, integer scaling, raw protection, source/band/PTT resets and pixel-equivalence tests pass |
 | EEPROM/TWI, RTC configuration | Bounded transfers/page writes; corrupt table addresses block writes; cached band-lock masks retain live peer checks and fault guards; no RTC polling |
 | Submenus | Shared union storage, bounded counts/strings, empty-record shortcut handling, division-free wrapping, unchanged knob notification suppression and route checks; tests pass |
 | W5100 Ethernet | Nonblocking socket engine; register/ring-buffer tests pass; oversized command isolation and terminal-session reset tested |
 | Motherboard application, relays, power latch, PS/2 | Rewritten; controller, decoder and interrupt-adapter tests include damaged frames, overflow, release recovery and deferred scan-enable |
 | Qt Controller v2 | Network and receive dispatcher rewritten; asynchronous DNS, cancellation, errors, preserved inactivity timer; Qt 6.5 release build and socket/UI tests pass |
 | Qt Configurator | Qt 6 SerialPort transport; repeat uploads, port discovery/persistence, INI validation and box → GUI → INI readback; Qt tests and firmware packet interoperability pass |
-| Setup readback and EEPROM updates | Version 3 adds a six-byte TX polling policy record alongside the eight-byte meter extension; v1/v2 readback and legacy records remain supported; CRC, round-trip and storage/error tests pass |
-| Antenna/band output routing | TX-path clears require both links' ACKs and 200 ms settling; dedicated RX changes remain ordered without PTT inhibition; TX/RX input mapping is acknowledged; lost TX-path delivery latches inhibit |
+| Setup readback and EEPROM updates | Version 4 adds a 23-byte per-band meter-scale record; v1–3 readback and legacy records remain supported; CRC, round-trip and storage/error tests pass |
+| Antenna/band output routing | TX-path clears require both links' ACKs and 5 ms release time; final PTT holdoff remains 200 ms; dedicated RX changes remain ordered without PTT inhibition; lost TX-path delivery latches inhibit |
 | Driver unit v2 | Validated output commands, 32-bit masks, owner-specific TX/RX cleanup, simultaneous PTT edges and critical ACKs deferred until PTT permits application; ATmega128 USART1 adapter and host tests pass |
 | Setup/configurator dispatcher and radio/CAT | Integrated TX profiles for MP/MKV/2000/FTDX101/K3/TS-590/Icom, private reply ownership, configurable TX polling pause and ten-window missing-radio timeout; real UART/parser, route guards and backpressure tested |
 | Main menu | Rewritten; bounded rendering/editors, error paging with bus destination/command/reason, no-band and transmit guards tested |
@@ -36,12 +36,12 @@ WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
 | Image | Original flash | Current flash | Original static RAM | Current static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 85,054 | 5,814 | 5,819 |
+| Front panel | 73,416 | 86,046 | 5,814 | 5,821 |
 | Motherboard | 7,496 | 6,516 | 1,926 | 1,865 |
 | Driver unit v2 | Not measured | 10,446 | Not measured | 917 |
 
-Front-panel static RAM is 5,819 bytes (2,373 bytes remain for stack/runtime use);
-flash is 11,638 bytes above the original with the integrated CAT profiles,
+Front-panel static RAM is 5,821 bytes (2,371 bytes remain for stack/runtime use);
+flash is 12,630 bytes above the original with the integrated CAT profiles,
 peak holds, bar averaging, setup support and input/display fixes. Startup
 recovery/restart added 92 bytes of static RAM, including two address bitmaps and
 the restart display text. Partial display updates and the associated state add
@@ -54,6 +54,8 @@ The CAT merge, TX polling option and missing-radio timeout together add 382 byte
 relative to the preceding 75,282-byte flash / 5,431-byte RAM front-panel build.
 The 2.0.2 receive-switching/amplifier-policy fixes and first-failure bus diagnostics
 add 1,358 bytes of flash and six bytes of static RAM over the 2.0.1 test build.
+The 2.0.3 scale extension adds 992 bytes of flash and two bytes of static RAM;
+the nine-band scale table stays in EEPROM and only the active value is cached.
 The linked image no longer contains
 malloc/free; fixed UART rings replace the old
 radio/configurator allocation. RAM values exclude the stack, so the current RAM
