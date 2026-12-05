@@ -6,6 +6,8 @@ Copy only the bus debugger to a Raspberry Pi over SSH, then create its venv.
 .EXAMPLE
 .\tools\deploy_bus_debugger.ps1 -Target mike@192.168.1.50 -Start -SerialPort /dev/ttyUSB0
 .EXAMPLE
+.\tools\deploy_bus_debugger.ps1 -Target pi@192.168.1.85 -InstallService
+.EXAMPLE
 .\tools\deploy_bus_debugger.ps1 -PackageOnly
 #>
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -17,9 +19,11 @@ param(
     [string]$SerialPort = '/dev/ttyUSB0',
     [ValidateRange(1, 65535)][int]$HttpPort = 8765,
     [switch]$Start,
+    [switch]$InstallService,
     [switch]$PackageOnly
 )
 $ErrorActionPreference = 'Stop'
+if ($Start -and $InstallService) { throw 'Choose -Start for a foreground session or -InstallService for automatic startup.' }
 if (-not $PackageOnly -and $Target -notmatch '^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*$') {
     throw 'Supply -Target user@hostname (or user@IPv4-address). SSH must be enabled on the Pi.'
 }
@@ -34,7 +38,7 @@ $packageDirectory = Join-Path $repoRoot 'build/bus-debugger'
 $archivePath = Join-Path $packageDirectory 'openasc-bus-debugger.tar.gz'
 New-Item -ItemType Directory -Force -Path $packageDirectory | Out-Null
 Get-Command tar -ErrorAction Stop | Out-Null
-& tar -czf $archivePath '--exclude=__pycache__' -C $repoRoot tools/bus_debugger.py tools/bus_monitor docs/BUS_DEBUGGER.md docs/WMV_PROTOCOL.md
+& tar -czf $archivePath '--exclude=__pycache__' -C $repoRoot tools/bus_debugger.py tools/install_bus_debugger_service.py tools/bus_monitor docs/BUS_DEBUGGER.md docs/WMV_PROTOCOL.md
 if ($LASTEXITCODE -ne 0) { throw 'Creating the debugger archive failed.' }
 Write-Host "Packaged debugger: $archivePath"
 if ($PackageOnly) { return }
@@ -59,7 +63,14 @@ $installScript = $installScript.Replace('__DIRECTORY__', $Destination).Replace('
 # Feed a script on stdin, avoiding Windows-to-POSIX nested command quoting.
 $installScript.Replace("`r", '') | & ssh -p $SshPort $Target 'sh -s'
 if ($LASTEXITCODE -ne 0) { throw 'Pi setup failed. Ensure python3, python3-venv and tar are installed; see docs/BUS_DEBUGGER.md.' }
-if ($Start) {
+if ($InstallService) {
+    $serviceCommand = 'cd "$HOME/__DIRECTORY__" && .venv/bin/python tools/install_bus_debugger_service.py --port __SERIAL__ --http-port __HTTP__'
+    $serviceCommand = $serviceCommand.Replace('__DIRECTORY__', $Destination).Replace('__SERIAL__', $SerialPort).Replace('__HTTP__', [string]$HttpPort)
+    Write-Host 'Installing and enabling the boot service. Stop any foreground monitor first; sudo may request your Pi password.'
+    & ssh -t -p $SshPort $Target $serviceCommand
+    if ($LASTEXITCODE -ne 0) { throw 'Service installation failed. Review the Pi output above.' }
+}
+elseif ($Start) {
     $startCommand = 'cd "$HOME/__DIRECTORY__" && exec .venv/bin/python tools/bus_debugger.py --port __SERIAL__ --host 0.0.0.0 --http-port __HTTP__'
     $startCommand = $startCommand.Replace('__DIRECTORY__', $Destination).Replace('__SERIAL__', $SerialPort).Replace('__HTTP__', [string]$HttpPort)
     Write-Host 'Starting passive monitor in this SSH session. Ctrl+C stops it.'
