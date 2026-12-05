@@ -48,10 +48,10 @@ static void update_context(void)
     if (status.knob_function == KNOB_FUNCTION_SET_SUBMENU) focus = UI_VIEW_SUBMENU;
     else if (status.knob_function == KNOB_FUNCTION_SET_HEADING) focus = UI_VIEW_ROTATOR;
     if (sleeping) c |= UI_VIEW_SLEEPING;
-    if (configuring) c |= UI_VIEW_CONFIGURING;
+    if (configuring || setup_requested()) c |= UI_VIEW_CONFIGURING;
     if (shutting_down || (status.function_status & (1u << FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) {
-        uint8_t held=restart_requested() && sequencer_inputs_held();
-        c |= UI_VIEW_SHUTTING_DOWN;
+        uint8_t held=(restart_requested() || setup_requested()) && (sequencer_inputs_held() || radio_get_ptt_status());
+        if(!setup_requested()) c |= UI_VIEW_SHUTTING_DOWN;
         if(held!=restart_held) { restart_held=held; view_model_invalidate(&views); }
     }
     view_model_update(&views, c, focus);
@@ -176,7 +176,11 @@ static void update_meter(void)
 void display_handler_setup_view(void)
 {
     display_handler_text_center_adjust(10, "Setup", 5, FONT_FIFTEEN_DOT);
-    display_handler_text_center_adjust(30, "in progress", 11, FONT_FIFTEEN_DOT);
+    if(setup_requested()) {
+        if(sequencer_inputs_held() || radio_get_ptt_status())
+            display_handler_text_center_adjust(30, "Release PTT", 11, FONT_FIFTEEN_DOT);
+        else display_handler_text_center_adjust(30, "Preparing", 9, FONT_FIFTEEN_DOT);
+    } else display_handler_text_center_adjust(30, "in progress", 11, FONT_FIFTEEN_DOT);
 }
 void display_handler_shutdown_view(void)
 {

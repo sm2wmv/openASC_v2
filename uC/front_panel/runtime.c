@@ -43,12 +43,14 @@ void front_runtime_advance(uint16_t elapsed)
     phase=runtime.counter_poll_ext_devices;
     if(periods(&phase,elapsed,INTERVAL_POLL_EXT_DEVICES)) main_flags|=1u<<FLAG_POLL_EXT_DEVICES;
     runtime.counter_poll_ext_devices=(uint8_t)phase;
+    /* A live setup session must keep the existing bus master/presence alive. */
+    runtime.counter_ping_interval=saturated_add(runtime.counter_ping_interval,elapsed);
+    bus_ping_advance(periods(&ping_phase,elapsed,100));
     if(computer_interface_is_active()) return;
     phase=runtime.counter_poll_buttons;
     if(periods(&phase,elapsed,INTERVAL_POLL_BUTTONS)) main_flags|=1u<<FLAG_POLL_BUTTONS;
     runtime.counter_poll_buttons=(uint8_t)phase;
     runtime.counter_last_pulse_event=saturated_add(runtime.counter_last_pulse_event,elapsed);
-    runtime.counter_ping_interval=saturated_add(runtime.counter_ping_interval,elapsed);
     runtime.counter_powermeter_update_bargraph=saturated_add(runtime.counter_powermeter_update_bargraph,elapsed);
     runtime.counter_powermeter_update_text=saturated_add(runtime.counter_powermeter_update_text,elapsed);
     phase=saturated_add(runtime.counter_critical_cmd_check,elapsed);
@@ -82,7 +84,6 @@ void front_runtime_advance(uint16_t elapsed)
         if(!interval) interval=1000;
         if(periods(&runtime.counter_poll_radio,elapsed,interval)) main_flags|=1u<<FLAG_POLL_RADIO;
     }
-    bus_ping_advance(periods(&ping_phase,elapsed,100));
 }
 void front_runtime_poll(void)
 {

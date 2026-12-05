@@ -79,7 +79,10 @@ int main(void)
     status.knob_function=KNOB_FUNCTION_RX_ANT; front_runtime_advance(500); assert(!led_updates);
     status.knob_function=KNOB_FUNCTION_SET_HEADING; front_runtime_advance(500); assert(led_updates==2);
     status.knob_function=KNOB_FUNCTION_SET_SUBMENU; front_runtime_advance(500); assert(led_updates==2);
-    setup=1; main_flags=0; front_runtime_advance(UINT16_MAX); assert(main_flags==(1u<<FLAG_POLL_EXT_DEVICES));
+    setup=1; main_flags=0;
+    i=ping_ticks; runtime.counter_ping_interval=0;
+    front_runtime_advance(UINT16_MAX); assert(main_flags==(1u<<FLAG_POLL_EXT_DEVICES));
+    assert(ping_ticks>=i+655 && runtime.counter_ping_interval==UINT16_MAX);
     puts("Runtime: exact application clock average, bounded catch-up, saturation, menu/sleep ownership, CAT interval and setup passed");
     return 0;
 }

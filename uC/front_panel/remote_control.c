@@ -39,6 +39,7 @@
 #include "led_control.h"
 #include "../remote_commands.h"
 #include "ethernet.h"
+#include "computer_interface.h"
 
 //! Flag that the remote control is active
 #define FLAG_REMOTE_CONTROL_MODE_ACTIVE	0
@@ -72,7 +73,7 @@ void remote_control_parse_command(unsigned char command, unsigned char length, c
   }
   /* A controlled restart can wait indefinitely for PTT or a link. Continue
    * accepting validated stops during that wait, while rejecting new actions. */
-  if ((status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)) &&
+  if ((computer_interface_is_active() || (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) &&
       command!=REMOTE_COMMAND_ROTATOR_STOP && task!=EXT_CTRL_ROTATE_STOP) return;
   clear_screensaver_timer(); /* Direct rotator/band/terminal actions are user activity too. */
   switch(command) {

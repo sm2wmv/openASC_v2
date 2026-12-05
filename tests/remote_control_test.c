@@ -7,6 +7,8 @@
 #include "wmv_bus/bus_commands.h"
 #include <assert.h>
 #include <stdio.h>
+static uint8_t setup;
+unsigned char computer_interface_is_active(void) { return setup; }
 struct_status status;
 struct_runtime_settings runtime_settings;
 static unsigned sent,resets,wakes,movements,tasks;
@@ -81,6 +83,12 @@ int main(void)
     data=EXT_CTRL_ROTATE_CW; remote_control_parse_command(REMOTE_COMMAND_BUTTON_EVENT,1,&data);
     data=1; remote_control_parse_command(REMOTE_COMMAND_KEYPAD_BUTTON_EVENT,1,&data);
     assert(tasks==before+2);
+    setup=1; status.function_status=0; before=wakes;
+    remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&data);
+    remote_control_parse_command(REMOTE_COMMAND_FORCE_RESET,0,0);
+    remote_control_parse_command(REMOTE_COMMAND_TERMINAL_DATA,1,&data);
+    remote_control_parse_command(REMOTE_COMMAND_ROTATOR_TURN_CW,1,&data);
+    assert(wakes==before && resets==1 && sent==2);
     puts("Remote dispatcher: session destination reset, direct-command wake, unsigned headings, malformed inputs and PTT/shutdown guards passed");
     return 0;
 }

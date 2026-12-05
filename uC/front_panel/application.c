@@ -74,7 +74,7 @@ unsigned char main_get_status_field_index(void) {
 }
 
 void main_set_new_band(unsigned char band) {
-  if (band > BAND_MAX || radio_get_ptt_status() || (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return;
+  if (band > BAND_MAX || computer_interface_is_active() || radio_get_ptt_status() || (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return;
   status.new_band = band;
   /* Selecting the active band only cancels a preview. Reloading it would
    * discard antenna/editor choices and reset the high/low portion. */
@@ -227,7 +227,7 @@ void main_update_ptt_status(void) {
 	if (error_handler_is_ptt_locked() == 1) {
 		state = 3;
 	}
-    if (!eeprom_is_healthy() || bus_ping_capacity_exceeded() ||
+    if (computer_interface_is_active() || !eeprom_is_healthy() || bus_ping_capacity_exceeded() ||
         (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) state = 3;
 	if (state == 0) {
 		main_set_inhibit_state(INHIBIT_OK_TO_SEND);

@@ -13,6 +13,12 @@ struct_runtime_settings runtime_settings;
 front_runtime_state runtime;
 unsigned int main_flags;
 static uint16_t buttons;
+static uint32_t now;
+static unsigned setup_requests;
+static uint8_t setup;
+uint32_t event_queue_time(void) { return now; }
+unsigned char computer_interface_is_active(void) { return setup; }
+void setup_request(void) { ++setup_requests; status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS; }
 static uint8_t transmitting,rotatable=4,last_rotator,aux=EXT_CTRL_ROTATE_CW,sub_position;
 static unsigned keys,tx1,tx2,rx4,txrx,stops,critical,menu_actions,rotations,amp_messages;
 static uint8_t last_data[4];
@@ -79,7 +85,7 @@ void menu_action(unsigned char action) { assert(action<=MENU_BUTTON_PRESSED); ++
 int ih_poll_buttons(void) { return buttons; }
 unsigned char ih_poll_ext_devices(void) { return 0; }
 void event_parse_ext_event(unsigned int change) { (void)change; }
-static void sample(uint16_t value,unsigned n) { buttons=value; while(n--) event_poll_buttons(); }
+static void sample(uint16_t value,unsigned n) { buttons=value; while(n--) { now+=10; event_poll_buttons(); } }
 int main(void)
 {
     unsigned i;
@@ -151,6 +157,21 @@ int main(void)
     status.function_status=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;
     event_process_task(EXT_CTRL_TOGGLE_RX_ANT4); assert(rx4==1);
     i=stops; event_process_task(EXT_CTRL_ROTATE_STOP); assert(stops==i+1);
+    status.function_status=0; setup=1;
+    event_process_task(EXT_CTRL_TOGGLE_RX_ANT4); assert(rx4==1);
+    setup=0;
+    {
+        uint16_t chord=(1u<<FLAG_BUTTON_ROTATE_BIT)|(1u<<FLAG_BUTTON_SUBMENU_BIT);
+        unsigned previous=tx1;
+        sample(0,4); sample(chord,4); sample(chord,200);
+        sample(1u<<FLAG_BUTTON_ROTATE_BIT,4); /* Interrupted holds do not accumulate. */
+        assert(!setup_requests);
+        sample(0,4); now=UINT32_MAX-1500u;
+        sample(chord,4); sample(chord|1u,299);
+        assert(!setup_requests && tx1==previous);
+        sample(chord|1u,1); assert(setup_requests==1);
+        sample(chord,400); assert(setup_requests==1);
+    }
     puts("Inputs: all keypad bytes, shared remote/local actions, heading limits, menu ownership, deferred RX selection, debounce and AUX release passed");
     return 0;
 }

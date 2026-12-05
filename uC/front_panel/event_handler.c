@@ -18,6 +18,7 @@
 #include "display_handler.h"
 #include "menu.h"
 #include "ethernet.h"
+#include "computer_interface.h"
 #include "../internal_comm.h"
 #include "../wmv_bus/bus_ping.h"
 #include "../remote_commands.h"
@@ -42,6 +43,7 @@ void event_check_pings(void)
 void event_internal_comm_parse_message(struct_comm_interface_msg message)
 {
     if (message.length>UC_MESSAGE_DATA_SIZE) return;
+    if(computer_interface_is_active() && message.cmd!=INT_COMM_TURN_DEVICE_OFF) return;
     switch (message.cmd) {
     case INT_COMM_TURN_DEVICE_OFF:
         if (!message.length) shutdown_request();
@@ -156,7 +158,7 @@ void event_bus_parse_message(BUS_MESSAGE message)
         /* Restart waits for held sources to release. Reject new presses while
          * stopping, but never discard the release of an existing bus source. */
         if (message.length==2 && data[1]<=1 &&
-            (!data[1] || !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))))
+            (!data[1] || (!computer_interface_is_active() && !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)))))
             sequencer_remote_ptt(data[1]);
         break;
     default: break; /* ACK/NACK belong to the transport, not the application. */

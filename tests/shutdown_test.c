@@ -21,6 +21,14 @@ static unsigned aux_releases;
 static uint8_t stop_pending;
 static uint8_t serial_idle=1,delivery_failed;
 static unsigned resets;
+static unsigned setup_entries,setup_pings;
+static uint8_t cat_ready;
+unsigned char main_enter_setup_now(void) {
+    assert(!engine.outputs && !engine.held && !status.selected_band && !busy && !stop_pending && idle && serial_idle && !delivery_failed);
+    if(!cat_ready) return 0;
+    setup=1; ++setup_entries; return 1;
+}
+void send_ping(void) { assert(!status.selected_band && !engine.outputs); ++setup_pings; idle=0; }
 unsigned char sequencer_inputs_held(void) { return engine.held; }
 unsigned char internal_comm_tx_idle(void) { return serial_idle; }
 unsigned char internal_comm_check_critical_cmd_state(void) { return delivery_failed; }
@@ -31,12 +39,12 @@ void event_aux2_button_released(void) { ++aux_releases; }
 uint8_t rotator_stops_pending(void) { return stop_pending; }
 uint32_t event_queue_time(void) { return now; }
 void main_set_device_online(unsigned char value) { assert(!value); }
-void main_update_ptt_status(void) { assert(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)); }
+void main_update_ptt_status(void) { assert(setup || (status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))); }
 void sequencer_lock_all(void) { ++locks; ptt_engine_lock(&engine,now); }
 unsigned char radio_get_ptt_status(void) { return engine.outputs!=0; }
 void main_save_settings(void) { assert(!engine.outputs); ++saves; }
 unsigned char computer_interface_is_active(void) { return setup; }
-void band_ctrl_change_band(unsigned char band) { assert(!band && !engine.outputs); ++clears; }
+void band_ctrl_change_band(unsigned char band) { assert(!band && !engine.outputs); status.selected_band=status.new_band=band; ++clears; }
 uint8_t output_routes_busy(void) { return busy; }
 uint8_t bus_allowed_to_send(void) { return available; }
 uint8_t bus_tx_available(void) { return available; }
@@ -48,7 +56,7 @@ unsigned char internal_comm_is_tx_queue_full(void) { return full; }
 unsigned char internal_comm_add_tx_message(unsigned char c,unsigned char n,char *d)
 { assert(c==INT_COMM_PULL_THE_PLUG && !n && !d && !engine.outputs); ++off; return 1; }
 void led_set_error(enum enum_led_state value) { assert(value==LED_STATE_ON); }
-void display_handler_new_view(unsigned int view) { assert(view==DISPLAY_HANDLER_VIEW_SHUTDOWN); }
+void display_handler_new_view(unsigned int view) { assert(view==(setup_requested() ? DISPLAY_HANDLER_VIEW_CONFIG_SPLASH : DISPLAY_HANDLER_VIEW_SHUTDOWN)); }
 void display_handler_repaint(void) {}
 static void advance(uint32_t delta)
 {
@@ -64,6 +72,39 @@ int main(int argc,char **argv)
     config.ptt_input=1;
     config.footswitch=(struct_ptt_sequencer){0,255,0,100,0,150,1,7};
     ptt_engine_input(&engine,PTT_ACTIVE_FOOTSWITCH,1); ptt_engine_poll(&engine,&config,1,now);
+    if(argc>1 && !strncmp(argv[1],"live-setup",10)) {
+        status.selected_band=status.new_band=5;
+        main_flags=(1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE)|
+            (1u<<FLAG_CHANGE_SUBMENU)|(1u<<FLAG_PROCESS_SUBMENU_CHANGE);
+        setup_request(); setup_request();
+        assert(setup_requested() && !restart_requested() && locks==1 && aux_releases==2 && !main_flags);
+        advance(2549); assert(!clears && !setup && !saves && status.selected_band==5);
+        advance(20000); assert(!clears && !setup && !saves);
+        ptt_engine_input(&engine,PTT_ACTIVE_FOOTSWITCH,0); advance(0);
+        assert(clears==1 && saves==1 && !status.selected_band && !setup);
+        delivery_failed=1; advance(20000); assert(!setup && !setup_pings);
+        if(!strcmp(argv[1],"live-setup-failure")) {
+            shutdown_request(); assert(!setup_requested()); full=0;
+            advance(0); advance(10000); advance(0); advance(0);
+            assert(off==1 && !setup_entries && !resets);
+        } else {
+            delivery_failed=0; busy=0; status.curr_critical_cmd_state=0; stop_pending=1;
+            advance(0); assert(!setup_pings); stop_pending=0; available=0;
+            advance(0); advance(20000); assert(!setup_pings && !setup);
+            available=1; advance(0); assert(setup_pings==1);
+            advance(0); assert(!setup); /* Final PING must physically leave the bus. */
+            idle=1; serial_idle=0; advance(20000); assert(!setup);
+            serial_idle=1; delivery_failed=1; advance(0); assert(!setup);
+            delivery_failed=0; advance(0); assert(!setup); /* CAT bytes still draining. */
+            cat_ready=1; advance(0);
+            assert(setup && setup_entries==1 && !resets && !off && !setup_requested());
+            assert(!(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)));
+            setup_request(); advance(0); assert(setup_entries==1 && saves==1);
+            restart_request(); advance(0); advance(0); assert(resets==1 && saves==1);
+        }
+        puts("Live setup: held PTT and full release tails, band clear, ACK/rotator/link/CAT drains, no timeout bypass, band-free PING and setup exit passed");
+        return 0;
+    }
     if(argc>1 && !strncmp(argv[1],"restart",7)) {
         setup=!strcmp(argv[1],"restart-setup");
         main_flags=(1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE)|

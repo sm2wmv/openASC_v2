@@ -11,7 +11,7 @@
 struct_status status;
 struct_runtime_settings runtime_settings;
 uint8_t OCR1CH, OCR1CL;
-static uint8_t meter, ready=1, fail_frame, fail_recovery, submenu,restarting,held;
+static uint8_t meter, ready=1, fail_frame, fail_recovery, submenu,restarting,held,setup_pending;
 static uint16_t rx_slots=1;
 static uint16_t fwd=65535,ref=65535,vswr=65535,scale=100;
 static unsigned menus, writes, frames, clocks, recoveries,lcd_x,lcd_page;
@@ -21,6 +21,7 @@ static void sample(void)
 { powermeter_update_values(fwd,ref,vswr,scale==1000 ? PICKUP_TYPE_1000W : PICKUP_TYPE_150W); }
 unsigned char radio_get_ptt_status(void) { return meter; }
 unsigned char restart_requested(void) { return restarting; }
+unsigned char setup_requested(void) { return setup_pending; }
 unsigned char sequencer_inputs_held(void) { return held; }
 unsigned char sub_menu_get_type(unsigned char index) { assert(index<4); return submenu; }
 unsigned char sub_menu_get_combination_count(unsigned char index) { assert(index<4); return submenu ? 1 : 0; }
@@ -283,6 +284,13 @@ int main(void)
         assert(recoveries==2 && ready && writes==before+1024);
     }
     display_handler_set_backlight(255); assert(OCR1CL==255);
+    meter=0; setup_pending=held=1;
+    status.function_status=(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)|(1u<<FUNC_STATUS_MENU_ACTIVE);
+    display_handler_new_view(DISPLAY_HANDLER_VIEW_CONFIG_SPLASH); check(UI_VIEW_CONFIG);
+    n=frames; held=0; check(UI_VIEW_CONFIG); assert(frames==n+1);
+    setup_pending=0; status.function_status=0;
+    display_handler_new_view(DISPLAY_HANDLER_VIEW_CONFIG_SPLASH); check(UI_VIEW_CONFIG);
+    n=frames; check(UI_VIEW_CONFIG); assert(frames==n);
     restarting=held=1;
     display_handler_new_view(DISPLAY_HANDLER_VIEW_SHUTDOWN); check(UI_VIEW_SHUTDOWN);
     n=frames; held=0; check(UI_VIEW_SHUTDOWN); assert(frames==n+1);
