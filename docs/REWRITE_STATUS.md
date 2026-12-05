@@ -24,7 +24,7 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Main menu | Rewritten; bounded rendering/editors, error paging with bus destination/command/reason, no-band and transmit guards tested |
 | Application policy and bus events | Separated from board startup; actual sequencer/error/dispatcher integration tests include legacy amplifier packets and independent rotator faults |
 | Local/remote inputs, LEDs, station discovery | Shared validated actions; chooser buttons/LEDs follow focus; unchanged band requests preserve selections; only changed knob choices defer routes; restart STOP, independent debounce and live peer interlocks tested |
-| Quadrature encoder | Interrupt capture with a 32-event, four-byte direction FIFO; original half-step direction/response retained; bounce, reversals, startup and overflow tested |
+| Quadrature encoder | Interrupt capture with a 32-event, four-byte direction FIFO; bounded foreground batches before button actions; half-step direction/response, bounce, reversals, startup and overflow tested |
 | Rotator commands and AUX releases | Bounded stop retry queue retains physical destinations; AUX releases survive selection changes; failed starts remain visible and are not replayed; shutdown waits for pending stops |
 | Shutdown | Dedicated state machine waits for PTT release, relay cleanup and bus completion; offline deadline and configuration-mode tests pass |
 | Startup recovery and controlled restart | Owner-specific clears once per discovered/used receiver; pending knob previews cancelled; held-PTT, ACK failures, settling, other-radio ownership and UART-drain tests pass; no per-PTT bus traffic |
@@ -36,12 +36,12 @@ WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
 | Image | Original flash | Current flash | Original static RAM | Current static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 86,868 | 5,814 | 5,837 |
+| Front panel | 73,416 | 86,946 | 5,814 | 5,837 |
 | Motherboard | 7,496 | 6,516 | 1,926 | 1,865 |
 | Driver unit v2 | Not measured | 10,446 | Not measured | 917 |
 
 Front-panel static RAM is 5,837 bytes (2,355 bytes remain for stack/runtime use);
-flash is 13,452 bytes above the original with the integrated CAT profiles,
+flash is 13,530 bytes above the original with the integrated CAT profiles,
 peak holds, bar averaging, setup support and input/display fixes. Startup
 recovery/restart added 92 bytes of static RAM, including two address bitmaps and
 the restart display text. Partial display updates and the associated state add
@@ -58,6 +58,7 @@ The 2.0.3 scale extension adds 992 bytes of flash and two bytes of static RAM;
 the nine-band scale table stays in EEPROM and only the active value is cached.
 The 2.0.4 amplifier power-off label adds 26 bytes of flash and no static RAM.
 Live setup entry in 2.0.5 adds 796 bytes of flash and 16 bytes of static RAM.
+The 2.0.6 encoder batching fix adds 78 bytes of flash and no static RAM.
 The linked image no longer contains
 malloc/free; fixed UART rings replace the old
 radio/configurator allocation. RAM values exclude the stack, so the current RAM

@@ -17,6 +17,7 @@
 #include "display_handler.h"
 #include "computer_interface.h"
 #include "shutdown.h"
+#include "rotary_encoder.h"
 #include "../event_queue.h"
 extern unsigned int main_flags;
 static struct { uint8_t address, sub_address; } aux_rotator[2];
@@ -154,6 +155,28 @@ static void knob(uint8_t up)
 }
 void event_pulse_sensor_up(void) { knob(1); }
 void event_pulse_sensor_down(void) { knob(0); }
+void event_poll_inputs(void)
+{
+    uint8_t remaining=rotary_encoder_pending();
+    uint8_t stopped=computer_interface_is_active() ||
+        (status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS));
+    /* Apply all steps captured before this pass, in order, then repaint once.
+     * One step per main-loop pass lets fast turns build seconds of UI lag.
+     * A fixed snapshot also prevents continuous input starving other services. */
+    while(remaining--) {
+        int movement=rotary_encoder_poll();
+        if(stopped) continue;
+        if(movement>0) knob(1);
+        else if(movement<0) knob(0);
+    }
+    if(stopped) return;
+    /* A press must commit the edited value after pending movement, rather than
+     * accepting an old heading and replaying its steps in a different view. */
+    if(main_flags&(1u<<FLAG_POLL_BUTTONS)) {
+        main_flags&=~(1u<<FLAG_POLL_BUTTONS);
+        event_poll_buttons();
+    }
+}
 void event_rotate_button_pressed(void)
 {
     uint8_t i,mask=antenna_ctrl_get_rotatable(),count=0,index=0;
