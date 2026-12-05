@@ -30,6 +30,7 @@ void ethernet_process(void);
 unsigned char ethernet_is_active(void);
 unsigned int ethernet_send(unsigned char sock,const unsigned char *buf, unsigned int buflen);
 unsigned int ethernet_send_display_data(unsigned char sock, unsigned char *buf, unsigned int buflen);
+/* A chip has responded to initialization readback; no TCP client is required. */
 unsigned char ethernet_get_chip_enabled(void);
 
 void ethernet_send_data(unsigned char sock, unsigned char cmd, unsigned char length, unsigned char *buf);

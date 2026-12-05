@@ -11,6 +11,10 @@ struct_status status;
 struct_runtime_settings runtime_settings;
 static unsigned count,redraws,resets,band_changes,ptt_updates;
 static uint8_t transmitting;
+static uint8_t ethernet_detected;
+static struct_setting settings;
+unsigned char ethernet_get_chip_enabled(void) { return ethernet_detected; }
+struct_setting *main_get_settings_ptr(void) { return &settings; }
 static uint16_t faults;
 static wmv_failure failure;
 static char drawn[6][26];
@@ -39,6 +43,22 @@ int main(void)
 {
     unsigned i;
     menu_init(); assert(!menu_curr_pos());
+    memcpy(settings.ethernet_ip_addr,(uint8_t[]){192,168,1,130},4);
+    memcpy(settings.ethernet_gateway,(uint8_t[]){192,168,1,1},4); settings.ethernet_port=64335;
+    menu_set_pos(MENU_POS_ETHERNET); show();
+    assert(count==3 && !strcmp(drawn[1],"Local mode: OFF") && !strcmp(drawn[2],"No Ethernet module"));
+    ethernet_detected=1; show();
+    assert(count==5 && !strcmp(drawn[2],"IP: 192.168.1.130") && !strcmp(drawn[3],"GW: 192.168.1.1"));
+    assert(!strcmp(drawn[4],"Port: 64335"));
+    menu_action(MENU_BUTTON_PRESSED); show();
+    assert(runtime_settings.ethernet_local_mode && !strcmp(drawn[1],"Local mode: ON"));
+    assert(!strcmp(drawn[2],"IP: 192.168.1.130") && !strcmp(drawn[4],"Port: 64335"));
+    memset(settings.ethernet_ip_addr,255,4); memset(settings.ethernet_gateway,255,4); settings.ethernet_port=65535; show();
+    assert(!strcmp(drawn[2],"IP: 255.255.255.255") && !strcmp(drawn[3],"GW: 255.255.255.255"));
+    assert(!strcmp(drawn[4],"Port: 65535"));
+    ethernet_detected=0; show(); assert(count==3 && !drawn[3][0] && !drawn[4][0]);
+    menu_action(MENU_BUTTON_PRESSED); show(); assert(!runtime_settings.ethernet_local_mode);
+    menu_action(MENU_SCROLL_UP); assert(menu_curr_pos()==MENU_POS_BAND_MODE);
     runtime_settings.radio_ptt_output=1;
     menu_set_pos(MENU_POS_RADIO_PTT); menu_action(MENU_BUTTON_PRESSED); menu_action(MENU_SCROLL_UP);
     transmitting=1; menu_action(MENU_BUTTON_PRESSED); show();

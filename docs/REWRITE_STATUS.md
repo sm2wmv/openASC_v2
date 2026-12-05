@@ -30,6 +30,17 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Startup recovery and controlled restart | Owner-specific clears once per discovered/used receiver; pending knob previews cancelled; held-PTT, ACK failures, settling, other-radio ownership and UART-drain tests pass; no per-PTT bus traffic |
 | Physical bus, LCD, relay, PS/2, Ethernet validation | Partial operator checks reported, including live setup entry on 2026-12-05; complete hardware qualification remains pending |
 
+## Changes awaiting the next test package
+
+After the operator reported that 2.0.7 seems to work, the Ethernet menu gained
+IP, gateway and TCP-port details gated by actual W5100 startup readback. A module
+absent at startup does not show active network settings. Detection survives
+disconnects/recovery, and Local mode remains available. Targeted Ethernet,
+menu and LCD graphics regressions and AVR compilation of the changed modules
+pass. No new firmware image or package was created, as requested. The change
+adds one cached detection byte and no extra network or WMV traffic; the linked
+image sizes below still refer to the packaged 2.0.7 release.
+
 ## Measured build sizes
 
 WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:

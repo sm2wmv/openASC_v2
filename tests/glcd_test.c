@@ -27,6 +27,12 @@ int main(void)
     unsigned x, y, f, ch;
     unsigned char before[1024];
     char text[256];
+    /* Ethernet details must fit with the menu's four-pixel left margin, even
+     * with the widest legal address digits and maximum TCP port. */
+    assert(glcd_text_width("IP: 255.255.255.255",FONT_SEVEN_DOT,sizeof "IP: 255.255.255.255"-1)<=124);
+    assert(glcd_text_width("GW: 255.255.255.255",FONT_SEVEN_DOT,sizeof "GW: 255.255.255.255"-1)<=124);
+    assert(glcd_text_width("Port: 65535",FONT_SEVEN_DOT,11)<=124);
+    assert(glcd_text_width("No Ethernet module",FONT_SEVEN_DOT,18)<=124);
     glcd_clear(); glcd_invert();
     /* A non-page-aligned clear must preserve pixels above and below it. */
     glcd_clear_area(3, 5, 6, 11);

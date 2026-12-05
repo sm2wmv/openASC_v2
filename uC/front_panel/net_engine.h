@@ -28,6 +28,7 @@ typedef struct {
     uint16_t write_pointer, copy_position, copy_size;
     uint16_t timeouts, overflows, displays_sent, cancelled_frames;
     uint8_t phase, connected, head, count, command_pending, sending, copying, close_requested, prefer_tx;
+    uint8_t detected; /* Latched after successful chip readback; survives TCP/recovery. */
 } net_engine;
 enum { NET_EVENT_CONNECTED = 1, NET_EVENT_DISCONNECTED = 2 };
 void net_init(net_engine *net, const net_port *port, const net_config *config, uint32_t now);

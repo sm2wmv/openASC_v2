@@ -15,6 +15,7 @@
 #include "display_handler.h"
 #include "version.h"
 #include "powermeter.h"
+#include "ethernet.h"
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_commands.h"
 #define MENU_COUNT 11
@@ -117,7 +118,19 @@ void menu_show(unsigned char pos)
         }
         break;
     case MENU_POS_ETHERNET:
-        line_P(0,runtime_settings.ethernet_local_mode ? PSTR("Local mode: ON") : PSTR("Local mode: OFF")); break;
+        line_P(0,runtime_settings.ethernet_local_mode ? PSTR("Local mode: ON") : PSTR("Local mode: OFF"));
+        if(ethernet_get_chip_enabled()) {
+            const struct_setting *settings=main_get_settings_ptr();
+            const uint8_t *address=settings->ethernet_ip_addr;
+            snprintf_P(text,sizeof text,PSTR("IP: %u.%u.%u.%u"),
+                (unsigned)address[0],(unsigned)address[1],(unsigned)address[2],(unsigned)address[3]); line(1,text);
+            address=settings->ethernet_gateway;
+            /* The abbreviated label keeps even 255.255.255.255 within 128 pixels. */
+            snprintf_P(text,sizeof text,PSTR("GW: %u.%u.%u.%u"),
+                (unsigned)address[0],(unsigned)address[1],(unsigned)address[2],(unsigned)address[3]); line(2,text);
+            snprintf_P(text,sizeof text,PSTR("Port: %u"),settings->ethernet_port); line(3,text);
+        } else line_P(1,PSTR("No Ethernet module"));
+        break;
     case MENU_POS_AMP_STATUS:
         line_P(0,(status.amp_flags&(1u<<AMP_STATUS_MAINS)) ? PSTR("Mains: ON") : PSTR("Mains: OFF"));
         line_P(1,(status.amp_flags&(1u<<AMP_STATUS_OPR_STBY)) ? PSTR("Mode: Operate") : PSTR("Mode: Standby"));
