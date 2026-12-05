@@ -114,7 +114,7 @@ int main(int argc,char **argv)
         advance(2549); assert(!resets && !saves);
         advance(20000); assert(!resets && !saves); /* Held PTT still blocks reset after the full tail. */
         ptt_engine_input(&engine,PTT_ACTIVE_FOOTSWITCH,0); advance(0);
-        assert(saves==!setup && !clears && !announcements && !off);
+        assert(!saves && !clears && !announcements && !off); /* Restart retains the last saved runtime settings. */
         serial_idle=0; busy=0; status.curr_critical_cmd_state=0; advance(0); advance(0); assert(!resets);
         serial_idle=1; delivery_failed=1; advance(20000); assert(!resets);
         if(!strcmp(argv[1],"restart-failure")) {

@@ -89,6 +89,14 @@ int main(void)
     remote_control_parse_command(REMOTE_COMMAND_TERMINAL_DATA,1,&data);
     remote_control_parse_command(REMOTE_COMMAND_ROTATOR_TURN_CW,1,&data);
     assert(wakes==before && resets==1 && sent==2);
+    /* Local mode hides the LCD stream, not remote controls or restart. */
+    setup=0; runtime_settings.ethernet_local_mode=1;
+    data=6; remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&data);
+    assert(status.selected_band==6);
+    before=tasks; data=EXT_CTRL_ROTATE_STOP;
+    remote_control_parse_command(REMOTE_COMMAND_BUTTON_EVENT,1,&data); assert(tasks==before+1);
+    remote_control_parse_command(REMOTE_COMMAND_FORCE_RESET,0,0); assert(resets==2);
+    transmitting=1; remote_control_parse_command(REMOTE_COMMAND_FORCE_RESET,0,0); assert(resets==2);
     puts("Remote dispatcher: session destination reset, direct-command wake, unsigned headings, malformed inputs and PTT/shutdown guards passed");
     return 0;
 }

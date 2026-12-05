@@ -962,6 +962,21 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
 	connect(pushButtonTX2, SIGNAL(clicked()), this, SLOT(pushButtonTX2Clicked()));
 	connect(pushButtonTX3, SIGNAL(clicked()), this, SLOT(pushButtonTX3Clicked()));
 	connect(pushButtonTX4, SIGNAL(clicked()), this, SLOT(pushButtonTX4Clicked()));
+    // These are panel button events, using the same firmware actions as the
+    // physical controls. RX A1-A4 select the receive side of TX/RX combinations.
+    const struct { QPushButton *button; unsigned char command; } panelButtons[] = {
+        {pushButtonRotate, EXT_CTRL_TOGGLE_ROTATE_BUTTON},
+        {pushButtonTXRXMode, EXT_CTRL_TOGGLE_TXRX_MODE},
+        {pushButtonRX1, EXT_CTRL_TOGGLE_RX_ANT1},
+        {pushButtonRX2, EXT_CTRL_TOGGLE_RX_ANT2},
+        {pushButtonRX3, EXT_CTRL_TOGGLE_RX_ANT3},
+        {pushButtonRX4, EXT_CTRL_TOGGLE_RX_ANT4}
+    };
+    for (const auto &binding : panelButtons) {
+        connect(binding.button, &QPushButton::clicked, this, [this, command=binding.command] {
+            if (TCPComm->isConnected()) TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT, command);
+        });
+    }
   connect(pushButtonRXAntEnable, SIGNAL(clicked()), this, SLOT(pushButtonRXAntEnableClicked()));
 
 	connect(pushButtonMenu, SIGNAL(clicked()), this, SLOT(pushButtonMenuClicked()));

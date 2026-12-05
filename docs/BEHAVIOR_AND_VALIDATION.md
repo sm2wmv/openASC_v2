@@ -45,7 +45,10 @@ LCD busy waits have a fixed limit. A failed LCD no longer prevents software-fram
 updates, so the remote display remains usable. Recovery retries once per second
 and redraws the entire physical display after a successful reset. Background error
 clears refresh the Errors menu, and the controlled-restart prompt updates when the
-held PTT source releases. Unchanged status text and amplifier snapshots do not
+held PTT source releases. Menu editors also refresh their `Release PTT to apply`
+prompt when the final sequencer output releases, without requiring another knob
+turn or button press. Intermediate nonzero PTT masks and unchanged state do not
+cause repeated menu redraws. Unchanged status text and amplifier snapshots do not
 force a redraw. The host tests compare incremental and full-render pixels, simulate
 failure/recovery, and capture the logo and meter screens in `build/tests/*.pbm`.
 Changes to the antenna-screen status text and rotator headings no longer repaint
@@ -69,6 +72,21 @@ second 1 KB framebuffer is allocated. A quiet screen sends no repeated images.
 An existing status packet is sent every five seconds when there is queue space,
 so the SEND timeout can recover a quiet connection whose client disappeared.
 
+Local mode only suppresses transmission of the LCD framebuffer. Ethernet stays
+connected and remote commands (including restart), status and other data continue
+normally, subject to the usual PTT/setup/shutdown guards. A partially copied LCD
+frame is discarded before SEND; a frame already committed to the W5100 may finish.
+The Configurator's Local mode value is the startup default. A Local mode menu change lasts
+only for the current session: every restart reloads the configured default, even
+when shutdown saved the menu override in the legacy runtime record. Other runtime
+settings retain the original behavior: power-off saves them, while Restart reloads
+the last saved values without saving recent menu changes first. Power-meter AUTO
+and manual/automatic band startup choices also follow the original code.
+This lets a Controller restart restore
+display transmission after a contest when the configured default is Local mode off.
+Host tests cover both startup defaults, saved opposing menu overrides, continued
+remote commands/status with display hidden, and resuming display transmission.
+
 Both asymmetric TCP formats remain unchanged: panel-to-client uses a two-byte
 length; client-to-panel uses one byte. Parsers treat FE/FD inside payloads as data,
 not frame boundaries. Qt clears pending commands on disconnect so an old reset,
@@ -77,6 +95,13 @@ reused, bounded to twelve, and cleared when disconnected.
 The terminal destination is cleared on Ethernet initialization and disconnect;
 a new client must select its own target. Valid direct rotator, band and terminal
 commands wake the panel just as button events do. Invalid commands do not.
+
+The Controller's Rotate, TX/RX and RX A1-A4 buttons send the existing panel button
+events, just like their physical controls; they previously had no click handlers.
+RX A1-A4 select the receive side of TX/RX combinations, independently of the
+dedicated RX antenna list. A socket/UI regression clicks all 16 main-panel controls
+twice and checks the exact outgoing packets and absence of replay after reconnect.
+The main-window layout and fixed 800-by-600 rotator window are unchanged.
 
 Ethernet, internal serial and WMV decoders discard oversized payloads through
 their declared end, rather than searching rejected payload bytes for a new
@@ -154,6 +179,10 @@ CAT bytes finish first and subsequent setup bytes cannot reach the radio.
 Setup retains normal bus synchronization and PING timing, rejects remote/keypad
 actions and keeps PTT inhibited. Exit uses the existing controlled restart to
 apply new EEPROM settings. Missing relay delivery never bypasses the entry guard.
+
+On 2026-12-05 the operator reported that the two-button live setup entry worked
+on the box. This confirms the entry interaction; hardware validation of held-PTT,
+relay-delivery failures and the other guarded transition cases remains pending.
 
 Presence uses 25 slots for arbitrary valid addresses 1..254, rather than treating
 the slot count as a maximum address. Candidate-band and ongoing interlocks inspect

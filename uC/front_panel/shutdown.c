@@ -63,9 +63,10 @@ void shutdown_poll(void)
     case RELEASE_PTT:
         /* Never trade a radio/amplifier release tail for a power-off timeout. */
         if(radio_get_ptt_status() || (restarting && sequencer_inputs_held())) return;
-        /* Setup has just written fresh configuration. Do not overwrite it with
-         * the runtime copy loaded before the transfer. */
-        if(!restarting || !computer_interface_is_active()) main_save_settings();
+        /* Preserve the original distinction: power-off saves runtime settings,
+         * Restart reloads the last saved values. Live setup saves on entry,
+         * but its exit must not overwrite newly programmed settings. */
+        if(!restarting || (restarting==REQUEST_SETUP && !computer_interface_is_active())) main_save_settings();
         deadline=now+10000u;
         if(computer_interface_is_active()) phase=POWER_OFF;
         else {

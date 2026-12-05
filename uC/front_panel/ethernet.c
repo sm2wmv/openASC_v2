@@ -100,6 +100,7 @@ void ethernet_process(void)
     if (!initialized || now == last_poll) return;
     last_poll = now;
     if (main_get_ethernet_local_mode()) {
+        /* Local mode only suppresses LCD frames. Keep commands and status live. */
         net_hide_display(&network);
     }
     events = net_poll(&network, now);

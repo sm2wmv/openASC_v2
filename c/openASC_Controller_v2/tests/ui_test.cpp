@@ -10,6 +10,7 @@
 #include <QPainter>
 #include "mainwindowimpl.h"
 #include "commands.h"
+#include "../../../uC/ext_events.h"
 static QByteArray frame(quint8 command, QByteArray data) {
     QByteArray result(2, char(0xfe)); result.append(char(command));
     result.append(char(data.size() >> 8)); result.append(char(data.size()));
@@ -206,6 +207,66 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(!window.findChild<QStatusBar*>());
         window.TCPComm->connectionStatusChanged(connection);
+        window.actionDisconnectTriggered();
+    }
+    void panelButtonCommands() {
+        QTemporaryDir directory; QVERIFY(directory.isValid());
+        struct RestoreDirectory {
+            QString path = QDir::currentPath();
+            ~RestoreDirectory() { QDir::setCurrent(path); }
+        } restoreDirectory;
+        QVERIFY(QDir::setCurrent(directory.path()));
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
+        {
+            QSettings settings("settings.ini", QSettings::IniFormat);
+            settings.setValue("Settings/mainWindowPosX", 0);
+            settings.setValue("Settings/networkIPAddress", "127.0.0.1");
+            settings.setValue("Settings/networkPort", server.serverPort());
+            settings.setValue("Settings/powerMeterEnabled", false);
+        }
+        MainWindowImpl window; window.show();
+        window.actionConnectTriggered();
+        QTRY_VERIFY(window.TCPComm->isConnected()); QTRY_VERIFY(server.hasPendingConnections());
+        for (auto *timer : window.findChildren<QTimer*>()) timer->stop();
+        QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        const struct { QPushButton *button; unsigned char command; } actions[] = {
+            {window.pushButtonRotate, EXT_CTRL_TOGGLE_ROTATE_BUTTON},
+            {window.pushButtonTXRXMode, EXT_CTRL_TOGGLE_TXRX_MODE},
+            {window.pushButtonRX1, EXT_CTRL_TOGGLE_RX_ANT1},
+            {window.pushButtonRX2, EXT_CTRL_TOGGLE_RX_ANT2},
+            {window.pushButtonRX3, EXT_CTRL_TOGGLE_RX_ANT3},
+            {window.pushButtonRX4, EXT_CTRL_TOGGLE_RX_ANT4},
+            {window.pushButtonTX1, EXT_CTRL_TOGGLE_TX_ANT1},
+            {window.pushButtonTX2, EXT_CTRL_TOGGLE_TX_ANT2},
+            {window.pushButtonTX3, EXT_CTRL_TOGGLE_TX_ANT3},
+            {window.pushButtonTX4, EXT_CTRL_TOGGLE_TX_ANT4},
+            {window.pushButtonRXAntEnable, EXT_CTRL_TOGGLE_RX_ANT_MODE},
+            {window.pushButtonSub, EXT_CTRL_TOGGLE_SUBMENU_BUTTON},
+            {window.pushButtonMenu, EXT_CTRL_TOGGLE_MENU_BUTTON},
+            {window.pushButtonMenuEnter, EXT_CTRL_TOGGLE_KNOB_BUTTON},
+            {window.pushButtonMenuLeft, EXT_CTRL_TOGGLE_KNOB_ROTATE_CCW},
+            {window.pushButtonMenuRight, EXT_CTRL_TOGGLE_KNOB_ROTATE_CW}
+        };
+        for (const auto &action : actions) {
+            QVERIFY2(action.button->isEnabled(), qPrintable(action.button->objectName()));
+            QByteArray expected(2, char(0xfe)); expected.append(char(REMOTE_COMMAND_BUTTON_EVENT));
+            expected.append(char(1)); expected.append(char(action.command)); expected.append(char(0xfd));
+            for (int click=0; click<2; ++click) {
+                QTest::mouseClick(action.button, Qt::LeftButton);
+                window.timerPollStatusUpdate();
+                QTRY_COMPARE(peer->bytesAvailable(), qint64(expected.size()));
+                QCOMPARE(peer->readAll(), expected);
+                QVERIFY(!window.TCPComm->transmitMsg()); // Exactly one command per actual button click.
+            }
+        }
+        window.actionDisconnectTriggered();
+        for (const auto &action : actions) QTest::mouseClick(action.button, Qt::LeftButton);
+        window.actionConnectTriggered();
+        QTRY_VERIFY(window.TCPComm->isConnected()); QTRY_VERIFY(server.hasPendingConnections());
+        for (auto *timer : window.findChildren<QTimer*>()) timer->stop();
+        QScopedPointer<QTcpSocket> next(server.nextPendingConnection());
+        QVERIFY(!window.TCPComm->transmitMsg()); // Disconnected clicks must not replay after reconnection.
+        QCOMPARE(next->bytesAvailable(), qint64(0));
         window.actionDisconnectTriggered();
     }
     void inactivityAndReconnect() {

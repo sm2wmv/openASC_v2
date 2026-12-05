@@ -235,6 +235,35 @@ int main(void)
     saved_settings.network_address=1; saved_settings.network_device_is_master=1; saved_settings.network_device_count=2;
     saved_runtime.lcd_backlight_value=255; saved_runtime.radio_ptt_output=255;
     application_load_settings(); assert(!setup && runtime_settings.lcd_backlight_value==20 && !runtime_settings.radio_ptt_output);
+    /* A contest's menu override must not replace the Configurator's startup
+     * default. Other settings reload the last runtime record, as before. */
+    for(i=0;i<2;++i) {
+        saved_settings.ethernet_local_mode=i;
+        saved_runtime.ethernet_local_mode=!i;
+        saved_runtime.lcd_backlight_value=25+i;
+        saved_runtime.radio_ptt_output=i; saved_runtime.amplifier_ptt_output=!i;
+        saved_runtime.antenna_disabled[0]=1; saved_runtime.antenna_disabled[8]=2;
+        application_load_settings(); assert(!setup && main_get_ethernet_local_mode()==i);
+        runtime_settings.ethernet_local_mode=!i; runtime_settings.lcd_backlight_value=90;
+        runtime_settings.radio_ptt_output=!i; runtime_settings.amplifier_ptt_output=i;
+        runtime_settings.antenna_disabled[0]=15; runtime_settings.antenna_disabled[8]=15;
+        application_load_settings(); /* Restart does not save these session edits first. */
+        assert(main_get_ethernet_local_mode()==i && runtime_settings.lcd_backlight_value==25+i);
+        assert(runtime_settings.radio_ptt_output==i && runtime_settings.amplifier_ptt_output==!i);
+        assert(runtime_settings.antenna_disabled[0]==1 && runtime_settings.antenna_disabled[8]==2);
+        runtime_settings.ethernet_local_mode=!i;
+        runtime_settings.lcd_backlight_value=45+i;
+        runtime_settings.radio_ptt_output=runtime_settings.amplifier_ptt_output=1;
+        runtime_settings.antenna_disabled[0]=3; runtime_settings.antenna_disabled[8]=15;
+        main_save_settings(); /* Power-off still saves the other menu settings. */
+        assert(saved_runtime.ethernet_local_mode==!i && saved_settings.ethernet_local_mode==i);
+        application_load_settings();
+        assert(!setup && main_get_ethernet_local_mode()==i && settings->ethernet_local_mode==i);
+        assert(runtime_settings.lcd_backlight_value==45+i && runtime_settings.radio_ptt_output && runtime_settings.amplifier_ptt_output);
+        assert(runtime_settings.antenna_disabled[0]==3 && runtime_settings.antenna_disabled[8]==15);
+    }
+    saved_settings.ethernet_local_mode=255; application_load_settings(); assert(!main_get_ethernet_local_mode());
+    saved_settings.ethernet_local_mode=0;
     saved_settings.network_address=255; application_load_settings(); assert(setup);
     setup=0; saved_settings.network_address=1; config.footswitch.active=255; application_load_settings(); assert(setup);
     setup=0; config.footswitch.active=0; saved_settings.ptt_interlock_input=8;

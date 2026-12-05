@@ -13,22 +13,22 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Power meter | Per-band meter-reported or custom full scales, configurable 1–16-sample filled bars, full-height raw peak bars, separate text/marker holds, per-sample capture, integer scaling, raw protection, source/band/PTT resets and pixel-equivalence tests pass |
 | EEPROM/TWI, RTC configuration | Bounded transfers/page writes; corrupt table addresses block writes; cached band-lock masks retain live peer checks and fault guards; no RTC polling |
 | Submenus | Shared union storage, bounded counts/strings, empty-record shortcut handling, division-free wrapping, unchanged knob notification suppression and route checks; tests pass |
-| W5100 Ethernet | Nonblocking socket engine; register/ring-buffer tests pass; oversized command isolation and terminal-session reset tested |
+| W5100 Ethernet | Nonblocking socket engine; Local mode suppresses only display transmission and restart restores the Configurator default; register/ring-buffer, command/status continuity and session reset tests pass |
 | Motherboard application, relays, power latch, PS/2 | Rewritten; controller, decoder and interrupt-adapter tests include damaged frames, overflow, release recovery and deferred scan-enable |
-| Qt Controller v2 | Network and receive dispatcher rewritten; asynchronous DNS, cancellation, errors, preserved inactivity timer; Qt 6.5 release build and socket/UI tests pass |
+| Qt Controller v2 | Network and receive dispatcher rewritten; asynchronous DNS, cancellation, errors, preserved inactivity timer; Rotate, TX/RX and RX A1-A4 click handlers connected; Qt 6.5 release build and socket/UI tests pass |
 | Qt Configurator | Qt 6 SerialPort transport; repeat uploads, port discovery/persistence, INI validation and box → GUI → INI readback; Qt tests and firmware packet interoperability pass |
 | Setup readback and EEPROM updates | Version 4 adds a 23-byte per-band meter-scale record; v1–3 readback and legacy records remain supported; CRC, round-trip and storage/error tests pass |
 | Antenna/band output routing | TX-path clears require both links' ACKs and 5 ms release time; final PTT holdoff remains 200 ms; dedicated RX changes remain ordered without PTT inhibition; lost TX-path delivery latches inhibit |
 | Driver unit v2 | Validated output commands, 32-bit masks, owner-specific TX/RX cleanup, simultaneous PTT edges and critical ACKs deferred until PTT permits application; ATmega128 USART1 adapter and host tests pass |
 | Setup/configurator dispatcher and radio/CAT | Integrated TX profiles for MP/MKV/2000/FTDX101/K3/TS-590/Icom, private reply ownership, configurable TX polling pause and ten-window missing-radio timeout; real UART/parser, route guards and backpressure tested |
-| Main menu | Rewritten; bounded rendering/editors, error paging with bus destination/command/reason, no-band and transmit guards tested |
+| Main menu | Rewritten; bounded rendering/editors, error paging with bus destination/command/reason, no-band/transmit guards and prompt refresh after the final PTT tail tested |
 | Application policy and bus events | Separated from board startup; actual sequencer/error/dispatcher integration tests include legacy amplifier packets and independent rotator faults |
 | Local/remote inputs, LEDs, station discovery | Shared validated actions; chooser buttons/LEDs follow focus; unchanged band requests preserve selections; only changed knob choices defer routes; restart STOP, independent debounce and live peer interlocks tested |
 | Quadrature encoder | Interrupt capture with a 32-event, four-byte direction FIFO; bounded foreground batches before button actions; half-step direction/response, bounce, reversals, startup and overflow tested |
 | Rotator commands and AUX releases | Bounded stop retry queue retains physical destinations; AUX releases survive selection changes; failed starts remain visible and are not replayed; shutdown waits for pending stops |
 | Shutdown | Dedicated state machine waits for PTT release, relay cleanup and bus completion; offline deadline and configuration-mode tests pass |
 | Startup recovery and controlled restart | Owner-specific clears once per discovered/used receiver; pending knob previews cancelled; held-PTT, ACK failures, settling, other-radio ownership and UART-drain tests pass; no per-PTT bus traffic |
-| Physical bus, LCD, relay, PS/2, Ethernet validation | Not performed; hardware required |
+| Physical bus, LCD, relay, PS/2, Ethernet validation | Partial operator checks reported, including live setup entry on 2026-12-05; complete hardware qualification remains pending |
 
 ## Measured build sizes
 
@@ -36,12 +36,12 @@ WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
 | Image | Original flash | Current flash | Original static RAM | Current static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 86,946 | 5,814 | 5,837 |
+| Front panel | 73,416 | 86,976 | 5,814 | 5,837 |
 | Motherboard | 7,496 | 6,516 | 1,926 | 1,865 |
 | Driver unit v2 | Not measured | 10,446 | Not measured | 917 |
 
 Front-panel static RAM is 5,837 bytes (2,355 bytes remain for stack/runtime use);
-flash is 13,530 bytes above the original with the integrated CAT profiles,
+flash is 13,560 bytes above the original with the integrated CAT profiles,
 peak holds, bar averaging, setup support and input/display fixes. Startup
 recovery/restart added 92 bytes of static RAM, including two address bitmaps and
 the restart display text. Partial display updates and the associated state add
@@ -59,6 +59,8 @@ the nine-band scale table stays in EEPROM and only the active value is cached.
 The 2.0.4 amplifier power-off label adds 26 bytes of flash and no static RAM.
 Live setup entry in 2.0.5 adds 796 bytes of flash and 16 bytes of static RAM.
 The 2.0.6 encoder batching fix adds 78 bytes of flash and no static RAM.
+The 2.0.7 Local mode restart default and menu prompt fixes add 30 bytes of flash
+and no static RAM. EEPROM layouts and both bus protocols are unchanged.
 The linked image no longer contains
 malloc/free; fixed UART rings replace the old
 radio/configurator allocation. RAM values exclude the stack, so the current RAM

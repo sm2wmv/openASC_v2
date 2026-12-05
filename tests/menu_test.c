@@ -42,7 +42,8 @@ int main(void)
     menu_set_pos(MENU_POS_RADIO_PTT); menu_action(MENU_BUTTON_PRESSED); menu_action(MENU_SCROLL_UP);
     transmitting=1; menu_action(MENU_BUTTON_PRESSED); show();
     assert(runtime_settings.radio_ptt_output==1 && !strcmp(drawn[3],"Release PTT to apply"));
-    transmitting=0; menu_action(MENU_BUTTON_PRESSED); assert(!runtime_settings.radio_ptt_output);
+    transmitting=0; show(); assert(!drawn[3][0] && runtime_settings.radio_ptt_output);
+    menu_action(MENU_BUTTON_PRESSED); assert(!runtime_settings.radio_ptt_output);
     menu_set_pos(MENU_POS_ANT_STATUS); status.selected_band=0; show(); assert(!strcmp(drawn[1],"No band selected"));
     menu_action(MENU_BUTTON_PRESSED); menu_action(MENU_SCROLL_UP); assert(menu_curr_pos()==MENU_POS_AMP_STATUS);
     status.selected_band=255; menu_set_pos(MENU_POS_ANT_STATUS); show(); assert(!strcmp(drawn[1],"No band selected"));

@@ -245,10 +245,13 @@ int main(void)
     meter=1;
     display_handler_new_view_powermeter();
     for (n=0;n<100;++n) { display_handler_powermeter_text_tick(); display_handler_powermeter_bargraph_tick(); check(UI_VIEW_MENU); }
-    assert(menus==1); /* Background meter updates do not redraw a static menu. */
-    display_handler_repaint(); check(UI_VIEW_MENU); assert(menus==2);
+    assert(menus==2); /* PTT changes its prompt once; meter ticks do not redraw it. */
+    display_handler_repaint(); check(UI_VIEW_MENU); assert(menus==3);
     display_handler_enable_screensaver(); check(UI_VIEW_MENU); assert(!display_handler_screensaver_mode());
-    meter=0; display_handler_prev_view(); check(UI_VIEW_MENU); assert(menus==3);
+    meter=4; check(UI_VIEW_MENU); assert(menus==3); /* TX ACTIVE tail still blocks the edit. */
+    meter=0; check(UI_VIEW_MENU); assert(menus==4); /* Last tail release repaints without input. */
+    for(n=0;n<100;++n) check(UI_VIEW_MENU);
+    assert(menus==4);
     meter=1; status.function_status=0; display_handler_prev_view(); check(UI_VIEW_POWERMETER);
     meter_updates();
     meter_peaks();
