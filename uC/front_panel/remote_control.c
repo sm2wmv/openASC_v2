@@ -83,11 +83,17 @@ void remote_control_parse_command(unsigned char command, unsigned char length, c
     case REMOTE_COMMAND_KEYPAD_BUTTON_EVENT:
       event_process_task(task);
       break;
-    case REMOTE_COMMAND_SET_NEW_BAND:
-      if (main_set_new_band((uint8_t)data[0]) && data[0])
-        main_set_band_change_mode(BAND_CHANGE_MODE_MANUAL);
+    case REMOTE_COMMAND_SET_NEW_BAND: {
+      uint8_t band=(uint8_t)data[0],previous_mode=runtime_settings.band_change_mode;
+      if(!radio_get_ptt_status() && main_band_change_ok(band)) {
+        /* Apply the manual policy before loading routes: a CAT portion belongs
+         * to the radio's band, which need not be the operator's chosen band. */
+        if(band) main_set_band_change_mode(BAND_CHANGE_MODE_MANUAL);
+        if(!main_set_new_band(band)) main_set_band_change_mode(previous_mode);
+      }
       remote_control_send_status(); /* Also correct the GUI when a guard rejects the change. */
       break;
+    }
     case REMOTE_COMMAND_SET_BAND_MODE:
       if(!radio_get_ptt_status()) main_set_band_change_mode((uint8_t)data[0]);
       remote_control_send_status();

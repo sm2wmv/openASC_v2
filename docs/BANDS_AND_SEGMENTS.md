@@ -60,8 +60,10 @@ slots so their meaning is retained.
 
 ## Upgrade and storage
 
-Front-panel `2.1.0-dev` uses EEPROM/readback **layout 6**. A full configuration
-upload is required after upgrading. The Configurator imports old INIs and
+Front-panel `2.1.0-dev` and `2.1.1-dev` use EEPROM/readback **layout 6**. A full
+configuration upload is required when upgrading from an earlier layout, such
+as `2.0.7`. Updating from `2.1.0-dev` to `2.1.1-dev` preserves the layout and
+needs no new configuration upload. The Configurator imports old INIs and
 readback versions 1–5, retaining their original two-segment limits and routes.
 Missing 60/6 m entries default to one segment with no outputs. INI format 2
 stores `SegmentCount` and five `Segments` entries per band. Older Configurators

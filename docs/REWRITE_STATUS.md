@@ -30,7 +30,7 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Startup recovery and controlled restart | Owner-specific clears once per discovered/used receiver; pending knob previews cancelled; held-PTT, ACK failures, settling, other-radio ownership and UART-drain tests pass; no per-PTT bus traffic |
 | Physical bus, LCD, relay, PS/2, Ethernet validation | Partial operator checks reported, including live setup entry on 2026-12-05; complete hardware qualification remains pending |
 
-## Changes awaiting the next test package
+## Latest test-package changes
 
 The Ethernet menu shows IP, gateway and TCP-port details only after actual
 W5100 startup detection. The `codex/bands-segments` branch now adds 60 m/6 m,
@@ -41,25 +41,37 @@ old-band state, and rotator indexes/timers are initialised and bounded.
 
 See [BANDS_AND_SEGMENTS.md](BANDS_AND_SEGMENTS.md) for the branch checkpoint,
 selective legacy-driver commands, layout migration and detailed validation.
-Full configuration is required for layout 6. Compile checks and regression tests
-are run, but no new distribution package has been created.
+Full configuration is required when upgrading from a pre-layout-6 release.
+The 2.1.0-dev package introduced these changes; 2.1.1-dev retains layout 6, so
+settings already configured with 2.1.0-dev do not need to be sent again.
+
+The manual-band follow-up applies Manual before loading the requested band,
+so CAT data for another band cannot choose its initial relay segment. It also
+records whether the radio was already offline when Manual was selected: that
+existing state no longer cancels the choice on the next poll. A subsequent
+online-to-offline transition still selects None and restores the configured
+default after TX releases. Auto, None and restart retain their existing policy;
+PTT, setup, shutdown and band-lock checks still reject unsafe selections.
+Regression coverage now feeds Controller-format TCP frames through the actual
+remote dispatcher and band/relay logic, followed by BCD/CAT polling. Controller
+UI tests also click the popup while status arrives from the box.
 
 ## Measured build sizes
 
 WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
-Front-panel 2.1.0-dev includes the eleven-band/five-segment changes on the
+Front-panel 2.1.1-dev includes the eleven-band/five-segment changes on the
 feature branch. The full host regression suite, AVR build and desktop Qt tests
 pass. Motherboard and driver source behavior is unchanged by this feature.
 
 | Image | Original flash | Last measured flash | Original static RAM | Last measured static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 90,118 | 5,814 | 5,949 |
+| Front panel | 73,416 | 90,190 | 5,814 | 5,950 |
 | Motherboard | 7,496 | 6,516 | 1,926 | 1,865 |
 | Driver unit v2 | Not measured | 10,446 | Not measured | 917 |
 
-The feature build uses **5,949 bytes static RAM**, leaving **2,243 bytes** for
-stack/runtime use, and **90,118 bytes flash**. This is 106 bytes RAM and 2,386
+The feature build uses **5,950 bytes static RAM**, leaving **2,242 bytes** for
+stack/runtime use, and **90,190 bytes flash**. This is 107 bytes RAM and 2,458
 bytes flash above packaged 2.0.7. EEPROM allocation is 19,712 of 32,768 bytes;
 maximum populated record data is 10,405 bytes. Only the active band's complete
 segment record is cached. These are compiler/linker measurements, not a hardware

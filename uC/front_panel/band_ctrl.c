@@ -16,6 +16,7 @@
 extern unsigned int main_flags;
 struct_band_limits band_limits[BAND_MAX];
 static struct_band current_band;
+static uint8_t radio_was_offline;
 struct_band *band_ctrl_get_band_ptr(void) { return &current_band; }
 unsigned int band_ctrl_get_lock_conf(void) { return current_band.band_lock_conf; }
 unsigned char band_ctrl_check_address_in_use(unsigned char address) { return output_route_uses(ROUTE_BAND,address); }
@@ -98,16 +99,25 @@ void band_ctrl_load_band_limits(void)
         }
     }
 }
+void band_ctrl_reset_radio_tracking(void)
+{
+    /* A deliberate manual selection may be made with the radio already off.
+     * Only a later transition to offline should cancel that selection. */
+    radio_was_offline=radio_is_offline();
+}
 void band_ctrl_sync_radio(void)
 {
-    uint8_t band,portion,interface;
+    uint8_t band,portion,interface,offline;
     if(radio_get_ptt_status()) return;
+    offline=radio_is_offline();
     if(runtime_settings.band_change_mode!=BAND_CHANGE_MODE_AUTO) {
-        /* Manual holds the chosen band, but a confirmed radio-off indication
-         * still releases ownership through the ordinary guarded route path. */
-        if(radio_is_offline() && status.selected_band) main_set_new_band(BAND_UNDEFINED);
+        /* Keep the off edge pending through TX and any rejected release. */
+        if(offline && !radio_was_offline && status.selected_band &&
+           !main_set_new_band(BAND_UNDEFINED)) return;
+        radio_was_offline=offline;
         return;
     }
+    radio_was_offline=offline;
     band=radio_get_current_band();
     if(band>BAND_MAX) band=BAND_UNDEFINED;
     if(band!=status.selected_band) {
