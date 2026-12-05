@@ -290,7 +290,9 @@ void main_update_status_field(void ) {
   }
     
   if (main_get_status_field_index() == STATUS_FIELD_AMP_OP_STBY_STATUS) {
-    if (status.amp_flags & (1<<AMP_STATUS_OPR_STBY))
+    if (!(status.amp_flags & (1<<AMP_STATUS_MAINS)))
+      display_handler_set_status_field_text_P(14,PSTR("Amp: Power off"));
+    else if (status.amp_flags & (1<<AMP_STATUS_OPR_STBY))
       display_handler_set_status_field_text_P(12,PSTR("Amp: Operate"));
     else
       display_handler_set_status_field_text_P(12,PSTR("Amp: Standby"));    

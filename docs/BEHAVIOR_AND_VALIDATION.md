@@ -138,6 +138,12 @@ accepted without inventing an antenna-combination value; extended packets retain
 the antenna match check. Band-conflict and reflected-power protection use the
 actual sequencer lock/release path in integration tests.
 
+The amplifier Operate/Standby status field first checks the reported mains flag:
+it shows `Amp: Power off` when power is off, and `Amp: Standby` or `Amp: Operate`
+when power is on. The dedicated power and detailed operational-status fields
+retain their separate meanings. This display selection adds no bus polling and
+does not change amplifier commands or PTT interlocks.
+
 Presence uses 25 slots for arbitrary valid addresses 1..254, rather than treating
 the slot count as a maximum address. Candidate-band and ongoing interlocks inspect
 all tracked radios, independently of the six-entry display list. Mainbox PINGs
