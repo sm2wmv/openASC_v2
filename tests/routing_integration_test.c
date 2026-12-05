@@ -232,6 +232,23 @@ int main(void)
     assert(status.knob_function==KNOB_FUNCTION_AUTO); /* RX NONE also releases direct/keypad knob focus. */
     status.knob_function=KNOB_FUNCTION_SET_HEADING; event_set_rx_antenna(12); event_set_rx_antenna(0); drain();
     assert(status.knob_function==KNOB_FUNCTION_SET_HEADING); /* Preserve an unrelated editor. */
+    {
+        const uint8_t focus[]={KNOB_FUNCTION_AUTO,KNOB_FUNCTION_SET_HEADING,KNOB_FUNCTION_SET_SUBMENU,KNOB_FUNCTION_RX_ANT};
+        for(i=0;i<sizeof focus;++i) {
+            status.knob_function=focus[i];
+            event_set_rx_antenna(12); drain(); /* The same selection path used by keypad and Ethernet commands. */
+            n=sent_count; transmitting=1;
+            event_rxant_button_pressed();
+            assert(!status.selected_rx_antenna && !(status.function_status&(1u<<FUNC_STATUS_RXANT)));
+            assert(status.last_rx_antenna==12 && !output_routes_critical_busy());
+            assert(status.knob_function==(focus[i]==KNOB_FUNCTION_RX_ANT ? KNOB_FUNCTION_AUTO : focus[i]));
+            drain(); assert(sent_count==n+1 && sent[n].cmd==0x24);
+            event_rxant_button_pressed(); drain(); /* The next press restores the last selected antenna. */
+            assert(status.selected_rx_antenna==12 && status.knob_function==KNOB_FUNCTION_RX_ANT);
+            event_rxant_button_pressed(); drain(); assert(!status.selected_rx_antenna);
+            transmitting=0;
+        }
+    }
     event_txrx_mode_pressed(); drain(); assert(status.txrx_mode && status.selected_ant==0x11);
     event_rx_button1_pressed(); drain(); assert(status.selected_ant==1); /* Zero RX mask never indexes route 15. */
     event_tx_button1_pressed(); drain(); assert(status.selected_ant==0); /* Zero TX mask clears old output. */

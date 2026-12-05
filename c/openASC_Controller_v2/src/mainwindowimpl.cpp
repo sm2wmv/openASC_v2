@@ -877,12 +877,6 @@ void MainWindowImpl::selectRXAntenna(int index) {
   }
 }
 
-void MainWindowImpl::enableRXAntenna(void) {
-  if ((currStatus & (1<<LED_STATUS_RXANT)) == 0) {
-    pushButtonRXAntEnableClicked();
-  }
-}
-
 MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWindow ( parent, f ) {
 	setupUi(this);
 
@@ -987,7 +981,6 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
 
   connect(rotatorWindow, SIGNAL(quitProgram()), this, SLOT(quitProgram()));
   connect(rotatorWindow, SIGNAL(signalSelectRXAntenna(int)), this, SLOT(selectRXAntenna(int)));
-  connect(rotatorWindow, SIGNAL(signalEnableRXAntenna()), this, SLOT(enableRXAntenna()));
 
   //Set the default pixmaps
   resetGUI();

@@ -7,6 +7,7 @@
 #include "wmv_bus/bus_commands.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 static uint8_t setup;
 unsigned char computer_interface_is_active(void) { return setup; }
 struct_status status;
@@ -14,6 +15,9 @@ struct_runtime_settings runtime_settings;
 static unsigned sent,resets,wakes,movements,tasks;
 static uint8_t transmitting,destination,rotator,last_task;
 static uint16_t heading;
+static uint8_t status_dirty,ptt_led,status_packet[6];
+static uint16_t leds;
+static unsigned status_packets;
 void clear_screensaver_timer(void) { ++wakes; }
 void event_process_task(unsigned char task) { last_task=task; ++tasks; }
 unsigned char ext_key_get_assignment(unsigned char key) { assert(key<21); return key==0 ? EXT_CTRL_ROTATE_STOP : key+10; }
@@ -34,14 +38,44 @@ unsigned char sub_menu_get_type(unsigned char index) { assert(index<4); return S
 void sub_menu_set_current_pos(unsigned char index,unsigned char position) { assert(index<4 && position<3); }
 void sub_menu_send_data_to_bus(unsigned char index,unsigned char position) { assert(index<4 && position<3); }
 void display_handler_repaint(void) {}
-unsigned char led_get_ptt_status(void) { return 0; }
-unsigned int led_get_status(void) { return 0; }
-void led_status_clear(void) {}
+unsigned char led_get_ptt_status(void) { return ptt_led; }
+unsigned int led_get_status(void) { return leds; }
+unsigned char led_status_changed(void) { return status_dirty; }
+void led_status_clear(void) { status_dirty=0; }
 void ethernet_send_data(unsigned char s,unsigned char c,unsigned char n,unsigned char *p)
-{ (void)s; (void)c; (void)n; (void)p; }
+{ assert(!s && c==REMOTE_COMMAND_STATUS && n==sizeof status_packet); memcpy(status_packet,p,n); ++status_packets; }
 unsigned char antenna_ctrl_rx_exists(unsigned char index) { assert(index<=12); return 0; }
 char *antenna_ctrl_get_rx_antenna_name(unsigned char index) { (void)index; return ""; }
 unsigned char antenna_ctrl_get_rx_antenna_name_length(unsigned char index) { (void)index; return 0; }
+static void status_updates(void)
+{
+    unsigned i,before;
+    const uint8_t selections[]={2,3,12,1,0};
+    status.selected_band=1; status.selected_rx_antenna=1; runtime_settings.band_change_mode=0;
+    runtime_settings.ethernet_local_mode=1; leds=0x2000; ptt_led=2;
+    remote_control_reset_connection(); assert(remote_control_status_changed());
+    remote_control_send_status(); assert(!remote_control_status_changed());
+    assert(!memcmp(status_packet,(uint8_t[]){2,0x20,0,1,0,1},6));
+    for(i=0;i<sizeof selections;++i) {
+        before=status_packets;
+        status.selected_rx_antenna=selections[i];
+        assert(!status_dirty && remote_control_status_changed()); /* No LED edge or clock advance. */
+        remote_control_send_status();
+        assert(status_packets==before+1 && status_packet[5]==selections[i] && !remote_control_status_changed());
+    }
+    before=status_packets;
+    for(i=0;i<1000;++i) if(remote_control_status_changed()) remote_control_send_status();
+    assert(status_packets==before); /* Idle main-loop polls must not flood Ethernet. */
+    runtime_settings.band_change_mode=1; assert(remote_control_status_changed());
+    remote_control_send_status(); assert(status_packet[4]==1 && !remote_control_status_changed());
+    status.selected_band=9; assert(remote_control_status_changed());
+    remote_control_send_status(); assert(status_packet[3]==9 && !remote_control_status_changed());
+    status_dirty=1; leds=0x3456; ptt_led=1; assert(remote_control_status_changed());
+    remote_control_send_status(); assert(!memcmp(status_packet,(uint8_t[]){1,0x34,0x56,9,1,0},6));
+    assert(!remote_control_status_changed());
+    remote_control_reset_connection(); assert(remote_control_status_changed());
+    remote_control_send_status(); assert(!remote_control_status_changed());
+}
 int main(void)
 {
     char target=8,data=(char)0xfd,angle[]={2,(char)0x80,(char)0xfe};
@@ -97,6 +131,7 @@ int main(void)
     remote_control_parse_command(REMOTE_COMMAND_BUTTON_EVENT,1,&data); assert(tasks==before+1);
     remote_control_parse_command(REMOTE_COMMAND_FORCE_RESET,0,0); assert(resets==2);
     transmitting=1; remote_control_parse_command(REMOTE_COMMAND_FORCE_RESET,0,0); assert(resets==2);
+    status_updates();
     puts("Remote dispatcher: session destination reset, direct-command wake, unsigned headings, malformed inputs and PTT/shutdown guards passed");
     return 0;
 }

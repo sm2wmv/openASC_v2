@@ -105,7 +105,6 @@ private slots:
 signals:
     void quitProgram();
     void signalSelectRXAntenna(int index);
-    void signalEnableRXAntenna();
 public slots:
 	void pushButtonAnt1Clicked();
 	void pushButtonAnt2Clicked();

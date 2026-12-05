@@ -280,8 +280,9 @@ int RotatorDialog::rxAntennaCalcWidth(int index) {
 
 
 void RotatorDialog::selectRXAnt(int index) {
-  emit signalEnableRXAntenna();
-  emit signalSelectRXAntenna(index);
+  // Direct selection already enables RX in the panel. A preceding toggle can
+  // turn it off when the displayed status has not caught up with a prior click.
+  if (index >= 1 && index <= 12) emit signalSelectRXAntenna(index);
 }
 
 int RotatorDialog::convRXAnt(int heading) {

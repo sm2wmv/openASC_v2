@@ -71,6 +71,11 @@ the newest complete frame is sent, at no more than ten frames per second. No
 second 1 KB framebuffer is allocated. A quiet screen sends no repeated images.
 An existing status packet is sent every five seconds when there is queue space,
 so the SEND timeout can recover a quiet connection whose client disappeared.
+Changed RX selection, selected band and manual/automatic band-control mode also
+trigger the normal status sender, independently of LED transitions. Previously,
+switching between enabled RX antennas could wait for that five-second heartbeat.
+Three cached bytes track the last sent values; unchanged polls send nothing.
+The packet format, heartbeat interval and WMV traffic are unchanged.
 
 Local mode only suppresses transmission of the LCD framebuffer. Ethernet stays
 connected and remote commands (including restart), status and other data continue
@@ -102,6 +107,9 @@ RX A1-A4 select the receive side of TX/RX combinations, independently of the
 dedicated RX antenna list. A socket/UI regression clicks all 16 main-panel controls
 twice and checks the exact outgoing packets and absence of replay after reconnect.
 The main-window layout and fixed 800-by-600 rotator window are unchanged.
+Map selection sends one direct RX-antenna command, which already enables RX in
+the firmware. It no longer sends a preceding toggle based on possibly stale
+status, avoiding a temporary disable/re-enable during rapid selections.
 
 Ethernet, internal serial and WMV decoders discard oversized payloads through
 their declared end, rather than searching rejected payload bytes for a new
@@ -245,6 +253,10 @@ heading edits, band previews, TX-blocked turns and turns with no available next
 choice cannot postpone an already pending change or create a spurious PTT inhibit.
 Selecting RX `None` also releases RX-antenna knob focus, while retaining an
 unrelated heading or submenu editor.
+RX ANT toggles an enabled RX antenna off with one press even after keypad or
+remote selection, regardless of knob focus. A second press restores the last
+valid antenna and assigns RX knob focus. This dedicated receive route continues
+to switch without PTT inhibition; regression cases include an active transmission.
 Suspending the rotator chooser also releases its TX-button interception and
 blinking indicators. The TX LEDs return to the actual selection, and AUTO focus
 can resume the chooser after RX selection finishes. Runtime only blinks the

@@ -11,6 +11,7 @@
 #include "mainwindowimpl.h"
 #include "commands.h"
 #include "../../../uC/ext_events.h"
+#include "../../../uC/front_panel/led_control.h"
 static QByteArray frame(quint8 command, QByteArray data) {
     QByteArray result(2, char(0xfe)); result.append(char(command));
     result.append(char(data.size() >> 8)); result.append(char(data.size()));
@@ -267,6 +268,80 @@ private slots:
         QScopedPointer<QTcpSocket> next(server.nextPendingConnection());
         QVERIFY(!window.TCPComm->transmitMsg()); // Disconnected clicks must not replay after reconnection.
         QCOMPARE(next->bytesAvailable(), qint64(0));
+        window.actionDisconnectTriggered();
+    }
+    void rxAntennaMapStatus() {
+        QTemporaryDir directory; QVERIFY(directory.isValid());
+        struct RestoreDirectory {
+            QString path = QDir::currentPath();
+            ~RestoreDirectory() { QDir::setCurrent(path); }
+        } restoreDirectory;
+        QVERIFY(QDir::setCurrent(directory.path()));
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
+        {
+            QSettings settings("settings.ini", QSettings::IniFormat);
+            settings.setValue("Settings/mainWindowPosX", 0);
+            settings.setValue("Settings/networkIPAddress", "127.0.0.1");
+            settings.setValue("Settings/networkPort", server.serverPort());
+            settings.setValue("Settings/powerMeterEnabled", false);
+            QSettings rotators("rotator_settings.ini", QSettings::IniFormat);
+            rotators.beginGroup("RXAntennas");
+            for (int i=1; i<=12; ++i) {
+                rotators.setValue(QString("RXAnt%1Name").arg(i), QString("RX%1").arg(i));
+                rotators.setValue(QString("RXAnt%1StartDir").arg(i), -1);
+                rotators.setValue(QString("RXAnt%1StopDir").arg(i), -1);
+            }
+            rotators.setValue("RXAnt1StartDir", 20); rotators.setValue("RXAnt1StopDir", 60);
+            rotators.setValue("RXAnt2StartDir", 80); rotators.setValue("RXAnt2StopDir", 120);
+            rotators.setValue("RXAnt12StartDir", 260); rotators.setValue("RXAnt12StopDir", 300);
+        }
+        MainWindowImpl window; window.show(); window.rotatorWindow->show();
+        window.actionConnectTriggered();
+        QTRY_VERIFY(window.TCPComm->isConnected()); QTRY_VERIFY(server.hasPendingConnections());
+        for (auto *timer : window.findChildren<QTimer*>()) timer->stop();
+        QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        const auto sendStatus = [&](int antenna) {
+            const quint16 leds = antenna ? 1u<<LED_STATUS_RXANT : 0;
+            QByteArray data;
+            data.append(char(0)); data.append(char(leds>>8)); data.append(char(leds));
+            data.append(char(1)); data.append(char(0)); data.append(char(antenna));
+            peer->write(frame(REMOTE_COMMAND_STATUS, data)); peer->flush();
+        };
+        QRect previousLabel;
+        for (const int antenna : {1,2,12}) {
+            sendStatus(antenna);
+            QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+            QCoreApplication::processEvents();
+            QCOMPARE(window.rotatorWindow->labelMapNameRX->text(), QString("RX%1\u00b0").arg(antenna));
+            QVERIFY(window.rotatorWindow->labelMapNameRX->isVisible());
+            const auto geometry=window.rotatorWindow->labelMapNameRX->geometry();
+            QVERIFY(geometry!=previousLabel); previousLabel=geometry;
+            QCOMPARE(window.rotatorWindow->size(), QSize(800,600));
+        }
+        // The map's RX button only changes what map clicks edit. Toggling it
+        // must neither send a panel command nor hide the active RX direction.
+        QTest::mouseClick(window.rotatorWindow->pushButtonRX, Qt::LeftButton);
+        QVERIFY(window.rotatorWindow->pushButtonRX->isChecked());
+        QTest::mouseClick(window.rotatorWindow->pushButtonRX, Qt::LeftButton);
+        QVERIFY(!window.rotatorWindow->pushButtonRX->isChecked());
+        QCOMPARE(window.rotatorWindow->labelMapNameRX->text(), QStringLiteral("RX12\u00b0"));
+        QVERIFY(!window.TCPComm->transmitMsg()); QCOMPARE(peer->bytesAvailable(), qint64(0));
+        sendStatus(0);
+        QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+        QVERIFY(!window.rotatorWindow->labelMapNameRX->isVisible());
+        // Two map clicks before any new status arrives must send only direct
+        // selection, never an RX toggle based on the stale "off" indication.
+        QTest::mouseClick(window.rotatorWindow->pushButtonRX, Qt::LeftButton);
+        QVERIFY(window.rotatorWindow->pushButtonRX->isChecked());
+        QVERIFY(!window.TCPComm->transmitMsg()); QCOMPARE(peer->bytesAvailable(), qint64(0));
+        for (int click=0; click<2; ++click) {
+            QTest::mouseClick(window.rotatorWindow, Qt::LeftButton, Qt::NoModifier, QPoint(450,300));
+            window.timerPollStatusUpdate();
+            QByteArray expected(2, char(0xfe)); expected.append(char(REMOTE_COMMAND_BUTTON_EVENT));
+            expected.append(char(1)); expected.append(char(EXT_CTRL_SEL_RX_ANT2)); expected.append(char(0xfd));
+            QTRY_COMPARE(peer->bytesAvailable(), qint64(expected.size()));
+            QCOMPARE(peer->readAll(), expected); QVERIFY(!window.TCPComm->transmitMsg());
+        }
         window.actionDisconnectTriggered();
     }
     void inactivityAndReconnect() {
