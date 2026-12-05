@@ -1,4 +1,5 @@
 #include "front_panel/led_control.h"
+#include "band_plan.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -25,6 +26,9 @@ int main(void)
     }
     for(i=1;i<=9;++i) { led_set_band(i); assert(PORTJ&0x7f); }
     assert(PORTA==255 && PORTJ==255); led_set_all(LED_STATE_OFF); assert(!PORTA && PORTJ==0x7f);
+    led_set_band(BAND_60M); assert(PORTA==0x60 && PORTJ==0x7f);
+    led_set_band_none(); led_set_band(BAND_6M); assert(PORTA==1 && PORTJ==255);
+    led_set_band_none(); assert(!PORTA && PORTJ==0x7f);
     led_status_clear(); led_set_tx_ant(255,LED_STATE_ON); led_set_rx_ant(255,LED_STATE_ON); assert(!led_status_changed());
     puts("LEDs: GPIO mapping, unrelated pin preservation, PTT colors, full lamp test and change coalescing passed");
     return 0;

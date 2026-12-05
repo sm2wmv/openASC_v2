@@ -25,7 +25,7 @@ class RXAntennaClass
 	protected:
         QString antennaOutputStr[12];
         QString antennaName[12];
-		QString bandOutputStr[4];
+		QString bandOutputStr[RX_BAND_COUNT];
 };
 
 #endif // __RXAntennaCLASS_H__

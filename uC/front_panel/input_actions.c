@@ -56,6 +56,7 @@ void event_process_task(unsigned char task)
         sub_menu_set_stack_comb(task-EXT_CTRL_SET_STACK_COMB1); display_handler_repaint(); return;
     }
     if(task>=EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_1 && task<=EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6) {
+        if(main_get_current_band()>BAND_LEGACY_COUNT) return; /* Installed amplifiers have nine band slots. */
         amp_command(BUS_CMD_AMPLIFIER_TUNE,main_get_current_band(),task-EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_1,status.selected_ant&15u); return;
     }
     switch(task) {
@@ -94,7 +95,7 @@ void event_process_task(unsigned char task)
         break;
     case EXT_CTRL_SEL_BAND_PORTION:
         if(!radio_get_ptt_status() && (runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL || radio_interface_get_interface()==RADIO_INTERFACE_BCD)) {
-            status.new_band_portion=status.current_band_portion==BAND_HIGH ? BAND_LOW : BAND_HIGH;
+            status.new_band_portion=status.current_band_portion>=band_ctrl_segment_count() ? BAND_LOW : status.current_band_portion+1u;
             status.current_band_portion=status.new_band_portion;
             band_ctrl_change_band_portion(status.current_band_portion); display_handler_repaint();
         }

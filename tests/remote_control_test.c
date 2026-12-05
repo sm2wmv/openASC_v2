@@ -25,7 +25,7 @@ void event_process_task(unsigned char task) { last_task=task; ++tasks; }
 unsigned char ext_key_get_assignment(unsigned char key) { assert(key<21); return key==0 ? EXT_CTRL_ROTATE_STOP : key+10; }
 unsigned char radio_get_ptt_status(void) { return transmitting; }
 unsigned char main_set_new_band(unsigned char band) {
-    assert(band<=9);
+    assert(band<=BAND_MAX);
     if(transmitting || band_rejected) return 0;
     status.selected_band=band;
     if(!band) runtime_settings.band_change_mode=default_mode;
@@ -102,7 +102,7 @@ static void band_control(void)
     remote_control_parse_command(REMOTE_COMMAND_SET_BAND_MODE,1,&value);
     remote_control_parse_command(REMOTE_COMMAND_SET_BAND_MODE,0,0);
     remote_control_parse_command(REMOTE_COMMAND_SET_BAND_MODE,1,0);
-    value=10; remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value);
+    value=BAND_MAX+1; remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value);
     assert(wakes==before && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
     transmitting=1; value=0; remote_control_parse_command(REMOTE_COMMAND_SET_BAND_MODE,1,&value);
     value=4; remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value);

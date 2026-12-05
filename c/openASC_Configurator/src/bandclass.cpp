@@ -3,7 +3,7 @@
 #include "bandclass.h"
 #include "generic.h"
 
-BandClass::BandClass() : bandIndex(0), band_data{}, defaultAntennaIndex(255) {
+BandClass::BandClass() : bandIndex(0), defaultAntennaIndex(255) {
     for (int i=0;i<4;++i) {
         hasRotator[i]=multiband[i]=false; subMenuType[i]=antennaFlags[i]=0;
         rotatorIndex[i]=-1; rotatorAddress[i]=rotatorSubAddress[i]=rotatorDelay[i]=0;
@@ -35,8 +35,9 @@ void BandClass::setIndex(int new_index) {
 				break;
 		case 7: bandName = "12M";
 				break;
-		case 8: bandName = "10M";
-                break;
+		case 8: bandName = "10M"; break;
+        case 9: bandName = "60M"; break;
+        case 10: bandName = "6M"; break;
 	}
 
     bandLockConf = (1<<bandIndex);
@@ -59,51 +60,51 @@ bool BandClass::getCombinationAllowed(int combNr) {
 }
 
 void BandClass::setBandLimitHighSegHighLimit(int limit) {
-	band_data.high_portion_high_limit = limit;
+	segmentHigh[1] = limit;
 }
 
 int BandClass::getBandLimitHighSegHighLimit(void) {
-	return(band_data.high_portion_high_limit);
+	return(segmentHigh[1]);
 }
 
 void BandClass::setBandLimitHighSegLowLimit(int limit) {
-	band_data.high_portion_low_limit = limit;
+	segmentLow[1] = limit;
 }
 
 int BandClass::getBandLimitHighSegLowLimit(void) {
-	return(band_data.high_portion_low_limit);
+	return(segmentLow[1]);
 }
 
 void BandClass::setBandLimitLowSegHighLimit(int limit) {
-	band_data.low_portion_high_limit = limit;
+	segmentHigh[0] = limit;
 }
 
 int BandClass::getBandLimitLowSegHighLimit(void) {
-	return(band_data.low_portion_high_limit);
+	return(segmentHigh[0]);
 }
 
 void BandClass::setBandLimitLowSegLowLimit(int limit) {
-	band_data.low_portion_low_limit = limit;
+	segmentLow[0] = limit;
 }
 
 int BandClass::getBandLimitLowSegLowLimit(void) {
-	return(band_data.low_portion_low_limit);
+	return(segmentLow[0]);
 }
 
 void BandClass::setBandOutputStrHigh(QString str) {	
-	bandOutputStrHigh = str;
+	segmentOutputs[1] = str;
 }
 
 void BandClass::setBandOutputStrLow(QString str) {	
-	bandOutputStrLow = str;
+	segmentOutputs[0] = str;
 }
 
 QString BandClass::getBandOutputStrHigh() {	
-	return(bandOutputStrHigh);
+	return(segmentOutputs[1]);
 }
 
 QString BandClass::getBandOutputStrLow() {	
-	return(bandOutputStrLow);
+	return(segmentOutputs[0]);
 }
 
 QString BandClass::getAntennaName(int index) {
@@ -156,60 +157,13 @@ QString BandClass::getAntennaOutputStr(int index) {
 }
 
 void BandClass::setDefaultBandLimits() {
-	if (bandIndex == 0) {
-		band_data.low_portion_low_limit = 1800;
-		band_data.high_portion_low_limit = 1800;
-		band_data.low_portion_high_limit = 2000;
-		band_data.high_portion_high_limit = 2000;
-	}
-	else if (bandIndex == 1) {
-		band_data.low_portion_low_limit = 3500;
-		band_data.high_portion_low_limit = 3500;
-		band_data.low_portion_high_limit = 3900;
-		band_data.high_portion_high_limit = 3900;
-	}
-	else if (bandIndex == 2) {
-		band_data.low_portion_low_limit = 7000;
-		band_data.high_portion_low_limit = 7000;
-		band_data.low_portion_high_limit = 7300;
-		band_data.high_portion_high_limit = 7300;
-	}
-	else if (bandIndex == 3) {
-		band_data.low_portion_low_limit = 10100;
-		band_data.high_portion_low_limit = 10100;
-		band_data.low_portion_high_limit = 10200;
-		band_data.high_portion_high_limit = 10200;
-	}
-	else if (bandIndex == 4) {
-		band_data.low_portion_low_limit = 14000;
-		band_data.high_portion_low_limit = 14000;
-		band_data.low_portion_high_limit = 14350;
-		band_data.high_portion_high_limit = 14350;
-	}
-	else if (bandIndex == 5) {
-		band_data.low_portion_low_limit = 18068;
-		band_data.high_portion_low_limit = 18068;
-		band_data.low_portion_high_limit = 18180;
-		band_data.high_portion_high_limit = 18180;
-	}
-	else if (bandIndex == 6) {
-		band_data.low_portion_low_limit = 21000;
-		band_data.high_portion_low_limit = 21000;
-		band_data.low_portion_high_limit = 21450;
-		band_data.high_portion_high_limit = 21450;
-	}
-	else if (bandIndex == 7) {
-		band_data.low_portion_low_limit = 24800;
-		band_data.high_portion_low_limit = 24800;
-		band_data.low_portion_high_limit = 25000;
-		band_data.high_portion_high_limit = 25000;
-	}
-	else if (bandIndex == 8) {
-		band_data.low_portion_low_limit = 28000;
-		band_data.high_portion_low_limit = 28000;
-		band_data.low_portion_high_limit = 30000;
-		band_data.high_portion_high_limit = 30000;
-	}	
+    static const int limits[BAND_MAX][2]={{1800,2000},{3500,3900},{7000,7300},{10100,10200},
+        {14000,14350},{18068,18180},{21000,21450},{24800,25000},{28000,30000},{5300,5500},{50000,54000}};
+    if(bandIndex<0 || bandIndex>=BAND_MAX) return;
+    const int count=qBound(1,segmentCount,BAND_SEGMENT_MAX), low=limits[bandIndex][0], width=limits[bandIndex][1]-low;
+    for(int i=0;i<count;++i) {
+        segmentLow[i]=low+width*i/count; segmentHigh[i]=low+width*(i+1)/count;
+    }
 }
 
 void BandClass::setSubMenuType(int ant_index, int type) {
@@ -282,10 +236,17 @@ QString BandClass::getSubMenuStackCombinationOutputStr(int ant_index, int index)
 
 void BandClass::writeSettings(QSettings& settings) {
 	settings.beginGroup(bandName);
-		settings.setValue("BandLimitHighSegHighLimit",band_data.high_portion_high_limit);
-		settings.setValue("BandLimitHighSegLowLimit",band_data.high_portion_low_limit);
-		settings.setValue("BandLimitLowSegHighLimit",band_data.low_portion_high_limit);
-		settings.setValue("BandLimitLowSegLowLimit",band_data.low_portion_low_limit);
+        settings.setValue("SegmentCount",segmentCount);
+        settings.beginWriteArray("Segments",BAND_SEGMENT_MAX);
+        for(int i=0;i<BAND_SEGMENT_MAX;++i) {
+            settings.setArrayIndex(i); settings.setValue("LowKHz",segmentLow[i]);
+            settings.setValue("HighKHz",segmentHigh[i]); settings.setValue("Outputs",segmentOutputs[i]);
+        }
+        settings.endArray();
+		settings.setValue("BandLimitHighSegHighLimit",segmentHigh[1]);
+		settings.setValue("BandLimitHighSegLowLimit",segmentLow[1]);
+		settings.setValue("BandLimitLowSegHighLimit",segmentHigh[0]);
+		settings.setValue("BandLimitLowSegLowLimit",segmentLow[0]);
 		
 		settings.setValue("AntennaName1",antennaName[0]);
 		settings.setValue("AntennaName2",antennaName[1]);
@@ -397,8 +358,8 @@ void BandClass::writeSettings(QSettings& settings) {
 
 		settings.setValue("OutputCombAllowedNoAntenna",antennaOutputCombAllowed[15]);
 
-		settings.setValue("BandOutputStrHigh",bandOutputStrHigh);
-		settings.setValue("BandOutputStrLow",bandOutputStrLow);
+		settings.setValue("BandOutputStrHigh",segmentOutputs[1]);
+		settings.setValue("BandOutputStrLow",segmentOutputs[0]);
 		
         settings.setValue("BandLockConf",bandLockConf);
 
@@ -416,10 +377,10 @@ int BandClass::getDefaultAntenna() {
 void BandClass::loadSettings(QSettings& settings) {
 	settings.beginGroup(bandName);
 	
-	band_data.high_portion_high_limit = settings.value("BandLimitHighSegHighLimit",band_data.high_portion_high_limit).toInt();
-	band_data.high_portion_low_limit = settings.value("BandLimitHighSegLowLimit",band_data.high_portion_low_limit).toInt();
-	band_data.low_portion_high_limit = settings.value("BandLimitLowSegHighLimit",band_data.low_portion_high_limit).toInt();
-	band_data.low_portion_low_limit = settings.value("BandLimitLowSegLowLimit",band_data.low_portion_low_limit).toInt();
+	segmentHigh[1] = settings.value("BandLimitHighSegHighLimit",segmentHigh[1]).toInt();
+	segmentLow[1] = settings.value("BandLimitHighSegLowLimit",segmentLow[1]).toInt();
+	segmentHigh[0] = settings.value("BandLimitLowSegHighLimit",segmentHigh[0]).toInt();
+	segmentLow[0] = settings.value("BandLimitLowSegLowLimit",segmentLow[0]).toInt();
 
 	antennaName[0] = settings.value("AntennaName1",antennaName[0]).toString();
 	antennaName[1] = settings.value("AntennaName2",antennaName[1]).toString();
@@ -545,8 +506,18 @@ void BandClass::loadSettings(QSettings& settings) {
 
 	antennaOutputCombAllowed[15] = settings.value("OutputCombAllowedNoAntenna",antennaOutputCombAllowed[15]).toBool();
 
-	bandOutputStrHigh = settings.value("BandOutputStrHigh",bandOutputStrHigh).toString();
-	bandOutputStrLow  = settings.value("BandOutputStrLow").toString();
+	segmentOutputs[1] = settings.value("BandOutputStrHigh",segmentOutputs[1]).toString();
+	segmentOutputs[0]  = settings.value("BandOutputStrLow").toString();
+
+    if(settings.contains("SegmentCount")) {
+        segmentCount=settings.value("SegmentCount").toInt();
+        const int count=settings.beginReadArray("Segments");
+        for(int i=0;i<qMin(count,BAND_SEGMENT_MAX);++i) {
+            settings.setArrayIndex(i); segmentLow[i]=settings.value("LowKHz").toInt();
+            segmentHigh[i]=settings.value("HighKHz").toInt(); segmentOutputs[i]=settings.value("Outputs").toString();
+        }
+        settings.endArray();
+    } else if(settings.contains("BandLimitLowSegLowLimit")) segmentCount=2;
 
 	settings.endGroup();
 }
@@ -718,48 +689,18 @@ void BandClass::sendSettings(CommClass& serialPort) {
 			
 	serialPort.addTXMessage(CTRL_SET_ANT_DATA,2,tx_buff);
 	
-	tx_buff[0] = CTRL_SET_BAND_DATA_LIMITS;
-	tx_buff[1] = bandIndex;
-	tx_buff[2] = ((band_data.low_portion_low_limit & 0xFF00)>>8);
-	tx_buff[3] = (band_data.low_portion_low_limit & 0x00FF);
-	tx_buff[4] = ((band_data.low_portion_high_limit & 0xFF00)>>8);
-	tx_buff[5] = (band_data.low_portion_high_limit & 0x00FF);
-	tx_buff[6] = ((band_data.high_portion_low_limit & 0xFF00)>>8);
-	tx_buff[7] = (band_data.high_portion_low_limit & 0x00FF);
-	tx_buff[8] = ((band_data.high_portion_high_limit & 0xFF00)>>8);
-	tx_buff[9] = (band_data.high_portion_high_limit & 0x00FF);
-	
-	serialPort.addTXMessage(CTRL_SET_BAND_DATA,10,tx_buff);
-		
-	QByteArray temp = strConvertToOutputStr(bandOutputStrHigh);
-	int len = temp.size();
-	temp.insert(0,CTRL_SET_BAND_DATA_HIGH_OUT_STR);
-	temp.insert(1,bandIndex);
-	temp.insert(2,len);
-	
-	for (int x=0;x<temp.size();x++)
-		tx_buff[x] = temp.at(x);
-	
-	serialPort.addTXMessage(CTRL_SET_BAND_DATA,3+tx_buff[2],tx_buff);
-	
-	temp.clear();
-	temp = strConvertToOutputStr(bandOutputStrLow);
-	len = temp.size();
-	temp.insert(0,CTRL_SET_BAND_DATA_LOW_OUT_STR);
-	temp.insert(1,bandIndex);
-	temp.insert(2,len);
-
-	for (int x=0;x<temp.size();x++)
-		tx_buff[x] = temp.at(x);
-
-	serialPort.addTXMessage(CTRL_SET_BAND_DATA,3+tx_buff[2],tx_buff);	
-	
-    tx_buff[0] = CTRL_SET_BAND_LOCK_CONF;
-    tx_buff[1] = bandIndex;
-    tx_buff[2] = (bandLockConf >> 8) & 0x00FF;
-    tx_buff[3] = bandLockConf & 0x00FF;
-
-    serialPort.addTXMessage(CTRL_SET_BAND_DATA,4,tx_buff);
+    tx_buff[0]=8; tx_buff[1]=bandIndex; tx_buff[2]=segmentCount;
+    tx_buff[3]=bandLockConf>>8; tx_buff[4]=bandLockConf&255;
+    serialPort.addTXMessage(CTRL_SET_BAND_DATA,5,tx_buff);
+    for(int i=0;i<BAND_SEGMENT_MAX;++i) {
+        const QByteArray outputs=strConvertToOutputStr(segmentOutputs[i]);
+        tx_buff[0]=9; tx_buff[1]=bandIndex; tx_buff[2]=i;
+        tx_buff[3]=segmentLow[i]>>8; tx_buff[4]=segmentLow[i]&255;
+        tx_buff[5]=segmentHigh[i]>>8; tx_buff[6]=segmentHigh[i]&255;
+        tx_buff[7]=outputs.size();
+        for(int j=0;j<outputs.size();++j) tx_buff[8+j]=quint8(outputs[j]);
+        serialPort.addTXMessage(CTRL_SET_BAND_DATA,8+outputs.size(),tx_buff);
+    }
 
 	//Save the settings to the EEPROM
 	tx_buff[0] = CTRL_SET_BAND_DATA_SAVE;

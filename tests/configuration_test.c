@@ -1,6 +1,7 @@
 #include "front_panel/configuration.h"
 #include "front_panel/route_codec.h"
 #include "front_panel/eeprom.h"
+#include "config_readback.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -16,12 +17,14 @@ static struct {
     union { struct_sub_menu_array a; struct_sub_menu_stack s; } sub[4];
 } live;
 static unsigned saves, healthy=1, routes, creates;
+static uint8_t startup_byte;
+void eeprom_write_startup_byte(unsigned char value) { startup_byte=value; }
 static struct_antenna saved_ant;
 static unsigned char text_hold,marker_hold,bar_samples;
 static unsigned char no_poll_tx;
 static unsigned char txrx_enabled;
 void eeprom_save_txrx_enabled(unsigned char value) { txrx_enabled=value; ++saves; }
-static uint16_t meter_scales[9];
+static uint16_t meter_scales[BAND_MAX];
 void eeprom_save_meter_scales(const uint16_t *values) { memcpy(meter_scales,values,sizeof meter_scales); ++saves; }
 void eeprom_save_radio_poll_policy(unsigned char value) { no_poll_tx=value; ++saves; }
 void eeprom_save_meter_settings(unsigned char text,unsigned char marker,unsigned char samples)
@@ -35,13 +38,13 @@ struct_ptt *sequencer_get_ptt_ptr(void) { return &live.ptt; }
 struct_sub_menu_array *sub_menu_get_array_ptr(unsigned char i) { assert(i<4); return &live.sub[i].a; }
 struct_sub_menu_stack *sub_menu_get_stack_ptr(unsigned char i) { assert(i<4); return &live.sub[i].s; }
 void eeprom_save_ant_structure(unsigned char band,struct_antenna *p)
-{ assert(band>=1 && band<=9 && p->struct_size==sizeof *p); saved_ant=*p; ++saves; }
+{ assert(band>=1 && band<=BAND_MAX && p->struct_size==sizeof *p); saved_ant=*p; ++saves; }
 void eeprom_save_ant_sub_menu_array_structure(unsigned char band,unsigned char i,struct_sub_menu_array *p)
-{ assert(band>=1 && band<=9 && i<4 && p->struct_size==sizeof *p); ++saves; }
+{ assert(band>=1 && band<=BAND_MAX && i<4 && p->struct_size==sizeof *p); ++saves; }
 void eeprom_save_ant_sub_menu_stack_structure(unsigned char band,unsigned char i,struct_sub_menu_stack *p)
-{ assert(band>=1 && band<=9 && i<4 && p->struct_size==sizeof *p); ++saves; }
+{ assert(band>=1 && band<=BAND_MAX && i<4 && p->struct_size==sizeof *p); ++saves; }
 void eeprom_save_band_data(unsigned char band,struct_band *p)
-{ assert(band>=1 && band<=9 && p->struct_size==sizeof *p); ++saves; }
+{ assert(band>=1 && band<=BAND_MAX && p->struct_size==sizeof *p); ++saves; }
 #define SAVE_FN(name,type) void name(type *p) { assert(p->struct_size==sizeof *p); ++saves; }
 SAVE_FN(eeprom_save_rx_ant_structure,struct_rx_antennas)
 SAVE_FN(eeprom_save_settings_structure,struct_setting)
@@ -74,6 +77,7 @@ static void check_configurator_file(const char *path)
         assert(command>=0 && length>=0 && length<=50);
         assert(fread(data,1,(size_t)length,file)==(size_t)length && fgetc(file)==0xfd);
         if(command==4) { assert(!length); ++done; }
+        else if(command==CONFIG_READ_INFO) { assert(!commands && !length); } /* Dispatch tested separately. */
         else if(!configuration_apply((uint8_t)command,(uint8_t)length,data)) {
             fprintf(stderr,"Rejected Configurator command %u: 0x%02x length %d subcommand %u in %s\n",commands,command,length,length ? data[0] : 0,path);
             assert(0);
@@ -81,6 +85,7 @@ static void check_configurator_file(const char *path)
         ++commands;
     }
     assert(!ferror(file) && done==1 && commands>300);
+    assert(startup_byte==6);
     fclose(file);
     printf("Configurator/firmware interoperability: %u commands accepted from %s\n",commands,path);
 }
@@ -123,6 +128,9 @@ int main(int argc,char **argv)
     ACCEPT(0x13,1,0,11,13,'T','w','e','l','f','t','h',' ','r','x',' ','a','n');
     assert(live.rx.name_length[11]==13 && live.rx.output_length[0]==0);
     ACCEPT(0x13,2,11,4,1,12,255,0); ACCEPT(0x13,3,3,3,32,255,25);
+    ACCEPT(0x13,3,4,3,6,255,25);
+    assert(live.rx.band_output_length[4]==3 && live.rx.band_output_str[4][0]==6);
+    reject(0x13,6,(uint8_t[]){3,5,3,1,255,25});
     ACCEPT(0x13,7,0); ACCEPT(0x13,7);
     ACCEPT(0x11,2,8,3,10,'1','2','3','4','5','6','7','8','9','0');
     assert(live.ant.antenna_text_length[3]==10 && !live.ant.antenna_flag[0]);
@@ -149,15 +157,15 @@ int main(int argc,char **argv)
     reject(0x11,4,(uint8_t[]){6,0,1,255});
     ACCEPT(0x11,1,8); assert(saved_ant.antenna_comb_allowed==65535 && !live.ant.antenna_comb_allowed);
     ACCEPT(0x16,1,8,0x6d,0x60,0x70,0,0x70,0,0x74,4);
-    assert(live.band.low_portion_low_limit==28000 && live.band.high_portion_high_limit==29700);
+    assert(live.band.segments[0].low==28000 && live.band.segments[1].high==29700);
     ACCEPT(0x16,2,8,3,1,255,0); ACCEPT(0x16,3,8,3,2,255,25);
     ACCEPT(0x16,4,8,1,255); ACCEPT(0x16,7,8);
     d[0]=2; for(i=1;i<50;++i) d[i]=(uint8_t)i;
     accept(0x15,d,50); assert(live.settings.powermeter_vswr_limit[8]==0x1a1b && live.settings.powermeter_ref_power_limit[8]==0x2c2d);
     assert(live.settings.powermeter_update_rate_bargraph==0x3031);
-    d[0]=8; memset(d+1,0,18); d[3]=0x0b; d[4]=0xb8; d[13]=0x27; d[14]=0x10; d[17]=d[18]=255;
-    accept(0x15,d,19); assert(!meter_scales[0] && meter_scales[1]==3000 && meter_scales[6]==10000 && meter_scales[8]==65535);
-    for(i=0;i<50;++i) if(i!=19) reject(0x15,(uint8_t)i,d);
+    d[0]=8; memset(d+1,0,2*BAND_MAX); d[3]=0x0b; d[4]=0xb8; d[13]=0x27; d[14]=0x10; d[17]=d[18]=255;
+    accept(0x15,d,1+2*BAND_MAX); assert(!meter_scales[0] && meter_scales[1]==3000 && meter_scales[6]==10000 && meter_scales[8]==65535);
+    for(i=0;i<50;++i) if(i!=1+2*BAND_MAX) reject(0x15,(uint8_t)i,d);
     ACCEPT(0x15,9,0); assert(!txrx_enabled);
     ACCEPT(0x15,9,1); assert(txrx_enabled);
     for(i=2;i<256;++i) reject(0x15,2,(uint8_t[]){9,(uint8_t)i});
@@ -173,11 +181,28 @@ int main(int argc,char **argv)
     assert(live.ptt.ptt_input==73 && live.ptt.footswitch.antennas_post_delay==7 && live.ptt.computer.active==3);
     for(n=0;n<50;++n) { d[0]=2; reject(0x15,n,d); }
     healthy=0; assert(!configuration_apply(0x15,1,(uint8_t[]){7})); healthy=1;
-    assert(configuration_apply(0x12,0,0) && creates==2);
+    assert(configuration_apply(0x12,1,(uint8_t[]){6}) && creates==2);
     assert(!configuration_apply(0x12,1,d) && !configuration_apply(0x11,1,0));
     assert(route_decode((uint8_t[]){1,12,255,0,3,255,25},7,10,route,&routes) && routes==2);
     assert(!route_decode((uint8_t[]){1,12,255,0,3,255},6,10,route,&routes) && routes==2);
     assert(route_decode(0,0,10,route,&routes) && routes==2);
+    /* The layout must be acknowledged before any older firmware can be written. */
+    reject(0x12,0,0); reject(0x12,1,(uint8_t[]){5});
+    reject(0x12,2,(uint8_t[]){6,1}); assert(!startup_byte);
+    ACCEPT(0x16,8,BAND_6M-1,5,4,0);
+    reject(0x16,2,(uint8_t[]){7,BAND_6M-1}); /* Incomplete band cannot be saved. */
+    for(i=0;i<5;++i) {
+        unsigned low=50000+100*i,high=50100+100*i;
+        uint8_t seg[]={9,BAND_6M-1,(uint8_t)i,(uint8_t)(low>>8),(uint8_t)low,(uint8_t)(high>>8),(uint8_t)high,3,(uint8_t)(i+1),255,5};
+        accept(0x16,seg,sizeof seg);
+    }
+    assert(live.band.segment_count==5 && live.band.segments[4].high==50500);
+    reject(0x16,2,(uint8_t[]){7,BAND_60M-1});
+    ACCEPT(0x16,7,BAND_6M-1);
+    reject(0x16,5,(uint8_t[]){8,0,6,0,1});
+    ACCEPT(0x15,10,BAND_6M-1,25,0,150,0x27,0x10);
+    assert(live.settings.powermeter_address[BAND_6M-1]==25 && live.settings.powermeter_ref_power_limit[BAND_6M-1]==10000);
+    reject(0x12,2,(uint8_t[]){6,1}); assert(!startup_byte); /* One saved band is not a complete upload. */
     puts("Configuration: legacy write fixtures, bounded fields, invalid writes unchanged, EEPROM failure, submenu union and route validation passed");
     return 0;
 }

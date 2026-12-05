@@ -65,7 +65,9 @@ void antenna_ctrl_change_rx_ant(unsigned char index)
 }
 void antenna_ctrl_send_rx_ant_band_data_to_bus(char band)
 {
-    if(band>=1 && band<=4) output_route_set(ROUTE_RX_BAND,(const uint8_t*)rx_antennas.band_output_str[(uint8_t)band-1u],rx_antennas.band_output_length[(uint8_t)band-1u]);
+    uint8_t slot=band==BAND_60M ? 4 : (uint8_t)band-1u;
+    if((band>=BAND_160M && band<=BAND_30M) || band==BAND_60M)
+        output_route_set(ROUTE_RX_BAND,(const uint8_t*)rx_antennas.band_output_str[slot],rx_antennas.band_output_length[slot]);
     else output_route_clear(ROUTE_RX_BAND);
 }
 void antenna_ctrl_deactivate_all(void) { output_route_clear(ROUTE_ANT); }

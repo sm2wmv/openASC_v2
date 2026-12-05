@@ -26,18 +26,13 @@ normal Save command to create an INI. See [CONFIGURATOR.md](CONFIGURATOR.md).
 Per-band bargraph scales are implemented in front-panel 2.0.3 and the matching
 Configurator, with meter-reported or custom watt scales and unchanged protection.
 
-Before increasing band/slot counts, review the on-wire band identifiers,
-EEPROM layout, configurator format and measured RAM/stack budgets together.
-The current rewrite retains the existing EEPROM record layouts and bus protocol.
-Avoid allocating all future band configurations in RAM; load the active records
-from EEPROM as the current firmware does.
+The `codex/bands-segments` branch implements 60 m, 6 m and a per-band count of
+1–5 segments. See [BANDS_AND_SEGMENTS.md](BANDS_AND_SEGMENTS.md) for EEPROM
+layout 6, mixed-firmware behavior and validation. Frequency-slot expansion beyond
+this remains future work; continue to cache only the active records in RAM.
 
 The owner's reported EEPROM marking `4256BWP` is consistent with the ST M24256-BW:
 32,768 bytes with 64-byte pages ([datasheet](https://www.st.com/resource/en/datasheet/m24256-bw.pdf)).
-The current external EEPROM allocation reserves addresses 0..19071, leaving
-13,696 bytes beyond those slots. The populated records themselves occupy at most
-8,059 bytes; the difference is legacy slot padding and gaps. The MCU's separate
-4,096-byte EEPROM is only used for the startup marker. Estimated allocation for
-11 bands with four or five segments is 22,528 bytes with the existing slot approach,
-which fits the external chip. RAM/stack headroom and format migration still need
-review before that expansion; no bands, segments or EEPROM addresses change here.
+The new allocation uses 19,712 bytes, leaving 13,056 bytes beyond its slots.
+The MCU's separate EEPROM still stores only the startup marker. Stack headroom
+must also be checked on hardware before adding substantially more runtime state.

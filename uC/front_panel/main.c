@@ -65,7 +65,7 @@ static void prepare_settings(void)
         runtime_settings.amplifier_ptt_output=runtime_settings.radio_ptt_output=1;
         runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
         eeprom_save_runtime_settings(&runtime_settings);
-        if(eeprom_is_healthy()) eeprom_write_startup_byte(0x06);
+        /* Only a complete Configurator upload sets the persistent ready byte. */
         computer_interface_activate_setup();
     }
     status.current_band_portion=status.new_band_portion=BAND_LOW;

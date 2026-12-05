@@ -17,8 +17,8 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Motherboard application, relays, power latch, PS/2 | Rewritten; controller, decoder and interrupt-adapter tests include damaged frames, overflow, release recovery and deferred scan-enable |
 | Qt Controller v2 | Network and receive dispatcher rewritten; asynchronous DNS, cancellation, errors, preserved inactivity timer; Rotate, TX/RX and RX A1-A4 click handlers connected; Qt 6.5 release build and socket/UI tests pass |
 | Qt Configurator | Qt 6 SerialPort transport; repeat uploads, port discovery/persistence, INI validation and box → GUI → INI readback; Qt tests and firmware packet interoperability pass |
-| Setup readback and EEPROM updates | Version 5 adds a six-byte TX/RX enable record; v1–4 readback and legacy records remain supported; CRC, round-trip and storage/error tests pass |
-| Antenna/band output routing | TX-path clears require both links' ACKs and 5 ms release time; final PTT holdoff remains 200 ms; dedicated RX changes remain ordered without PTT inhibition; lost TX-path delivery latches inhibit |
+| Setup readback and EEPROM updates | Layout 6 supports eleven bands, five segments and RX 60 m; desktop imports v1–5; capability checks precede writes and incomplete uploads remain in setup; CRC/round-trip tests pass |
+| Antenna/band output routing | Band segment deltas retain common outputs using legacy commands; TX-path releases require both links' ACKs and 5 ms; final PTT holdoff remains 200 ms; dedicated RX changes do not inhibit; lost TX-path delivery latches inhibit |
 | Driver unit v2 | Validated output commands, 32-bit masks, owner-specific TX/RX cleanup, simultaneous PTT edges and critical ACKs deferred until PTT permits application; ATmega128 USART1 adapter and host tests pass |
 | Setup/configurator dispatcher and radio/CAT | Integrated TX profiles for MP/MKV/2000/FTDX101/K3/TS-590/Icom, private reply ownership, configurable TX polling pause and ten-window missing-radio timeout; manual Controller bands retain radio-off monitoring; real UART/parser, route guards and backpressure tested |
 | Main menu | Rewritten; bounded rendering/editors, error paging with bus destination/command/reason, no-band/transmit guards and prompt refresh after the final PTT tail tested |
@@ -32,31 +32,41 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 
 ## Changes awaiting the next test package
 
-After the operator reported that 2.0.7 seems to work, the Ethernet menu gained
-IP, gateway and TCP-port details gated by actual W5100 startup readback. A module
-absent at startup does not show active network settings. Detection survives
-disconnects/recovery, and Local mode remains available. Targeted Ethernet,
-menu and LCD graphics regressions and AVR compilation of the changed modules
-pass. No new firmware image or package was created, as requested. The change
-adds one cached detection byte and no extra network or WMV traffic; the linked
-image sizes below still refer to the packaged 2.0.7 release.
+The Ethernet menu shows IP, gateway and TCP-port details only after actual
+W5100 startup detection. The `codex/bands-segments` branch now adds 60 m/6 m,
+configurable 1–5 segments per band, a consolidated TX segment editor and RX 60 m
+routing. Controller selection/status, meter settings and map configuration include
+the new bands; the rotator window remains 800×600. Missing map entries now clear
+old-band state, and rotator indexes/timers are initialised and bounded.
+
+See [BANDS_AND_SEGMENTS.md](BANDS_AND_SEGMENTS.md) for the branch checkpoint,
+selective legacy-driver commands, layout migration and detailed validation.
+Full configuration is required for layout 6. Compile checks and regression tests
+are run, but no new distribution package has been created.
 
 ## Measured build sizes
 
 WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
-Front-panel 2.0.7 includes the band-mode, RX status and TX/RX policy changes.
-The full host regression suite, AVR build and desktop Qt tests pass.
-Motherboard and driver images are unchanged from the previous test bundle.
+Front-panel 2.1.0-dev includes the eleven-band/five-segment changes on the
+feature branch. The full host regression suite, AVR build and desktop Qt tests
+pass. Motherboard and driver source behavior is unchanged by this feature.
 
 | Image | Original flash | Last measured flash | Original static RAM | Last measured static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 87,732 | 5,814 | 5,843 |
+| Front panel | 73,416 | 90,118 | 5,814 | 5,949 |
 | Motherboard | 7,496 | 6,516 | 1,926 | 1,865 |
 | Driver unit v2 | Not measured | 10,446 | Not measured | 917 |
 
-The measured front-panel static RAM was 5,843 bytes (2,349 bytes remain for stack/runtime use);
-flash was 14,316 bytes above the original with the integrated CAT profiles,
+The feature build uses **5,949 bytes static RAM**, leaving **2,243 bytes** for
+stack/runtime use, and **90,118 bytes flash**. This is 106 bytes RAM and 2,386
+bytes flash above packaged 2.0.7. EEPROM allocation is 19,712 of 32,768 bytes;
+maximum populated record data is 10,405 bytes. Only the active band's complete
+segment record is cached. These are compiler/linker measurements, not a hardware
+stack high-water measurement.
+
+For comparison, packaged 2.0.7 used 5,843 bytes static RAM and 87,732 bytes flash.
+Its flash was 14,316 bytes above the original with integrated CAT profiles,
 peak holds, bar averaging, setup support and input/display fixes. Startup
 recovery/restart added 92 bytes of static RAM, including two address bitmaps and
 the restart display text. Partial display updates and the associated state add
@@ -75,7 +85,8 @@ The 2.0.4 amplifier power-off label adds 26 bytes of flash and no static RAM.
 Live setup entry in 2.0.5 adds 796 bytes of flash and 16 bytes of static RAM.
 The 2.0.6 encoder batching fix adds 78 bytes of flash and no static RAM.
 The 2.0.7 Local mode restart default and menu prompt fixes add 30 bytes of flash
-and no static RAM. EEPROM layouts and both bus protocols are unchanged.
+and no static RAM. Those 2.0.x changes kept the legacy EEPROM layout. The 2.1
+feature uses layout 6 while retaining WMV framing and relay commands.
 The linked image no longer contains
 malloc/free; fixed UART rings replace the old
 radio/configurator allocation. RAM values exclude the stack, so the current RAM

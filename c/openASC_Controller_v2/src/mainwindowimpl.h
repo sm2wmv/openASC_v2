@@ -1,5 +1,6 @@
 #ifndef MAINWINDOWIMPL_H
 #define MAINWINDOWIMPL_H
+#include "../../../uC/band_plan.h"
 //
 #include <QMainWindow>
 #include "ui_mainwindow.h"
@@ -64,7 +65,7 @@ private:
   unsigned char currBandInfoAntComb[6];
   unsigned char currBandInfoRXAnt[6];
   unsigned char currBandInfoPTTState[6];
-  unsigned char rotatorIndexList[9][4];
+  unsigned char rotatorIndexList[BAND_MAX][4]{};
   void updateBandInfo();
   void updateAntInfo();
   QMutex mutex;

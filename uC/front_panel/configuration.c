@@ -12,7 +12,13 @@
 #include "route_codec.h"
 #include "../config_readback.h"
 static uint8_t rotator_repeat_band, rotator_repeat_address, rotator_repeats;
-void configuration_reset(void) { rotator_repeats=0; }
+static uint8_t band_assembly, segment_mask;
+static uint16_t saved_bands,saved_antennas;
+static uint8_t saved_globals,upload_active;
+void configuration_reset(void) {
+    rotator_repeats=band_assembly=segment_mask=0;
+    saved_bands=saved_antennas=saved_globals=upload_active=0;
+}
 static uint16_t word(const uint8_t *data) { return ((uint16_t)data[0]<<8)|data[1]; }
 static uint8_t variable(uint8_t n,const uint8_t *d,uint8_t prefix,uint8_t maximum)
 { return n>=prefix && d[prefix-1]<=maximum && n==prefix+d[prefix-1]; }
@@ -36,6 +42,7 @@ static uint8_t antenna(uint8_t n,const uint8_t *d)
             }
         }
         if(!eeprom_is_healthy()) return 0;
+        saved_antennas|=(uint16_t)1u<<d[1];
         memset(a,0,sizeof *a); return 1;
     case 2:
         if(!variable(n,d,4,ANTENNA_TEXT_SIZE) || d[1]>=BAND_MAX || d[2]>=4) return 0;
@@ -106,11 +113,11 @@ static uint8_t rx_antenna(uint8_t n,const uint8_t *d)
         if(!variable(n,d,3,RX_ANTENNA_OUTPUT_STR_LENGTH) || d[1]>=RX_ANT_MAX_COUNT || !route_valid(d+3,d[2],RX_ANTENNA_OUTPUT_STR_LENGTH)) return 0;
         text_field(a->output_str[d[1]],RX_ANTENNA_OUTPUT_STR_LENGTH,d+3,d[2]); a->output_length[d[1]]=d[2]; return 1;
     case 3:
-        if(!variable(n,d,3,RX_ANTENNA_BAND_OUTPUT_STR_LENGTH) || d[1]>=4 || !route_valid(d+3,d[2],RX_ANTENNA_BAND_OUTPUT_STR_LENGTH)) return 0;
+        if(!variable(n,d,3,RX_ANTENNA_BAND_OUTPUT_STR_LENGTH) || d[1]>=RX_BAND_COUNT || !route_valid(d+3,d[2],RX_ANTENNA_BAND_OUTPUT_STR_LENGTH)) return 0;
         text_field(a->band_output_str[d[1]],RX_ANTENNA_BAND_OUTPUT_STR_LENGTH,d+3,d[2]); a->band_output_length[d[1]]=d[2]; return 1;
     case 7:
         if(n!=1 && n!=2) return 0; /* Legacy sender includes an unused zero. */
-        a->struct_size=sizeof *a; eeprom_save_rx_ant_structure(a); return eeprom_is_healthy();
+        a->struct_size=sizeof *a; eeprom_save_rx_ant_structure(a); saved_globals|=1; return eeprom_is_healthy();
     default: return 0;
     }
 }
@@ -119,23 +126,44 @@ static uint8_t band(uint8_t n,const uint8_t *d)
     struct_band *b=band_ctrl_get_band_ptr();
     if(n<2 || d[1]>=BAND_MAX) return 0;
     switch(d[0]) {
-    case 1:
+    case 1: /* Legacy two-segment assembly, retained for protocol diagnostics. */
         if(n!=10) return 0;
-        b->low_portion_low_limit=word(d+2); b->low_portion_high_limit=word(d+4);
-        b->high_portion_low_limit=word(d+6); b->high_portion_high_limit=word(d+8); return 1;
-    case 2: case 3:
+        memset(b,0,sizeof *b); b->segment_count=2; band_assembly=d[1]+1u; segment_mask=3;
+        b->segments[0].low=word(d+2); b->segments[0].high=word(d+4);
+        b->segments[1].low=word(d+6); b->segments[1].high=word(d+8); return 1;
+    case 2: case 3: {
+        struct_band_segment *segment=b->segments+(d[0]-2u);
         if(!variable(n,d,3,BAND_OUTPUT_STR_SIZE) || !route_valid(d+3,d[2],BAND_OUTPUT_STR_SIZE)) return 0;
-        if(d[0]==2) { text_field(b->band_low_output_str,BAND_OUTPUT_STR_SIZE,d+3,d[2]); b->band_low_output_str_length=d[2]; }
-        else { text_field(b->band_high_output_str,BAND_OUTPUT_STR_SIZE,d+3,d[2]); b->band_high_output_str_length=d[2]; }
-        return 1;
+        text_field(segment->outputs,BAND_OUTPUT_STR_SIZE,d+3,d[2]); segment->length=d[2]; return 1;
+    }
     case 4:
         if(n!=4) return 0;
         b->band_lock_conf=word(d+2); return 1;
-    case 7:
-        if(n!=2) return 0;
+    case 8: /* Begin a new band; zero inactive slots, no EEPROM write yet. */
+        if(n!=5 || !d[2] || d[2]>BAND_SEGMENT_MAX || (word(d+3)>>BAND_MAX)) return 0;
+        memset(b,0,sizeof *b); b->segment_count=d[2]; b->band_lock_conf=word(d+3);
+        band_assembly=d[1]+1u; segment_mask=0; return 1;
+    case 9: {
+        struct_band_segment *segment;
+        if(!variable(n,d,8,BAND_OUTPUT_STR_SIZE) || band_assembly!=d[1]+1u || d[2]>=BAND_SEGMENT_MAX ||
+           (d[2]<b->segment_count && (!word(d+3) || word(d+3)>word(d+5))) ||
+           !route_valid(d+8,d[7],BAND_OUTPUT_STR_SIZE)) return 0;
+        segment=b->segments+d[2]; segment->low=word(d+3); segment->high=word(d+5);
+        text_field(segment->outputs,BAND_OUTPUT_STR_SIZE,d+8,d[7]); segment->length=d[7];
+        segment_mask|=1u<<d[2]; return 1;
+    }
+    case 7: {
+        uint8_t i,required;
+        if(n!=2 || band_assembly!=d[1]+1u || !b->segment_count || b->segment_count>BAND_SEGMENT_MAX) return 0;
+        required=(1u<<b->segment_count)-1u;
+        if((segment_mask&required)!=required) return 0;
+        for(i=0;i<b->segment_count;++i)
+            if(!b->segments[i].low || b->segments[i].low>b->segments[i].high) return 0;
         b->struct_size=sizeof *b; eeprom_save_band_data(d[1]+1u,b);
         if(!eeprom_is_healthy()) return 0;
-        memset(b,0,sizeof *b); return 1;
+        saved_bands|=(uint16_t)1u<<d[1];
+        memset(b,0,sizeof *b); band_assembly=segment_mask=0; return 1;
+    }
     default: return 0;
     }
 }
@@ -164,7 +192,7 @@ static uint8_t settings(uint8_t n,const uint8_t *d)
         s->ethernet_port=word(d+13); s->ethernet_local_mode=d[15]; runtime_settings.ethernet_local_mode=d[15]; return 1;
     case 7:
         if(n!=1) return 0;
-        s->struct_size=sizeof *s; eeprom_save_settings_structure(s); return eeprom_is_healthy();
+        s->struct_size=sizeof *s; eeprom_save_settings_structure(s); saved_globals|=2; return eeprom_is_healthy();
     case 6:
         if(n!=3 && n!=4) return 0;
         if(n==4 && (!d[3] || d[3]>CONFIG_METER_BAR_SAMPLES_MAX)) return 0;
@@ -177,6 +205,13 @@ static uint8_t settings(uint8_t n,const uint8_t *d)
         for(i=0;i<CONFIG_METER_SCALE_BANDS;++i) scales[i]=word(d+1+2*i);
         eeprom_save_meter_scales(scales); return eeprom_is_healthy();
     }
+    case 10: /* One band's meter settings; 11 bands no longer fit one 50-byte packet. */
+        if(n!=7 || d[1]>=BAND_MAX) return 0;
+        s->powermeter_address[d[1]]=d[2]; s->powermeter_vswr_limit[d[1]]=word(d+3);
+        s->powermeter_ref_power_limit[d[1]]=word(d+5); return 1;
+    case 11:
+        if(n!=5) return 0;
+        s->powermeter_update_rate_text=word(d+1); s->powermeter_update_rate_bargraph=word(d+3); return 1;
     case 9:
         if(n!=2 || d[1]>1) return 0;
         eeprom_save_txrx_enabled(d[1]); return eeprom_is_healthy();
@@ -192,7 +227,19 @@ uint8_t configuration_apply(uint8_t command,uint8_t length,const uint8_t *data)
         rotator_repeats=0; return 0;
     }
     rotator_repeats=0;
-    if(command==0x12) { if(length) return 0; eeprom_create_table(); eeprom_read_table(); return eeprom_is_healthy(); }
+    if(command==0x12) {
+        const uint16_t all_bands=((uint16_t)1u<<BAND_MAX)-1u;
+        if(!data || !length || data[0]!=CONFIG_READ_VERSION) return 0;
+        if(length==2 && data[1]==1) {
+            if(!upload_active || saved_bands!=all_bands || saved_antennas!=all_bands ||
+               saved_globals!=15 || !eeprom_is_healthy()) return 0;
+            /* A reset during an incomplete upload must return to setup. */
+            eeprom_write_startup_byte(0x06); upload_active=0; return 1;
+        }
+        if(length!=1) return 0;
+        configuration_reset(); eeprom_write_startup_byte(0);
+        eeprom_create_table(); eeprom_read_table(); upload_active=eeprom_is_healthy(); return upload_active;
+    }
     if(!length || !data) return 0;
     switch(command) {
     case 0x11: return antenna(length,data);
@@ -205,7 +252,7 @@ uint8_t configuration_apply(uint8_t command,uint8_t length,const uint8_t *data)
             if(length!=2 || data[1]>1) return 0;
             eeprom_save_radio_poll_policy(data[1]); return eeprom_is_healthy();
         }
-        if(data[0]==1 && length==1) { r->struct_size=sizeof *r; eeprom_save_radio_settings_structure(r); return eeprom_is_healthy(); }
+        if(data[0]==1 && length==1) { r->struct_size=sizeof *r; eeprom_save_radio_settings_structure(r); saved_globals|=4; return eeprom_is_healthy(); }
         /* Legacy Qt sends ten bytes although only nine are initialized.
          * Zero stop bits historically selects the hardware's one-stop-bit mode. */
         if(data[0]!=2 || (length!=9 && length!=10) || data[1]>RADIO_MODEL_MAX || data[2]>RADIO_INTERFACE_BCD || data[3]>1 || data[4]>RADIO_SERIAL_BAUDRATE_57600 || data[5]>2) return 0;
@@ -214,7 +261,7 @@ uint8_t configuration_apply(uint8_t command,uint8_t length,const uint8_t *data)
     case 0x18: {
         struct_ptt *p=sequencer_get_ptt_ptr();
         struct_ptt_sequencer *target;
-        if(data[0]==1 && length==1) { p->struct_size=sizeof *p; eeprom_save_ptt_data(p); return eeprom_is_healthy(); }
+        if(data[0]==1 && length==1) { p->struct_size=sizeof *p; eeprom_save_ptt_data(p); saved_globals|=8; return eeprom_is_healthy(); }
         if(length!=10 || data[0]<2 || data[0]>4 || data[8]>7) return 0;
         target=data[0]==2 ? &p->footswitch : (data[0]==3 ? &p->computer : &p->radio_sense);
         memcpy(target,data+1,sizeof *target);

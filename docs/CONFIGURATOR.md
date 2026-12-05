@@ -50,20 +50,24 @@ While the amplifier reports mains OFF, only its power-on action is sent; segment
 standby/reset, band and terminal commands to it are blocked. The selected antenna
 is included with each explicit segment command while mains is ON.
 
-Readback supports versions 1, 2 (meter display settings), 3 (radio TX polling
-policy), 4 (per-band meter scales) and 5 (TX/RX enable policy). Sending settings with this Configurator
-requires front-panel 2.0.7 or later. An unsupported extension command
-stops the upload before station records are sent. The motherboard does not handle
-configuration readback and does not need updating for it. The WMV bus protocol
-and legacy configuration write commands are unchanged. Older Configurators can
-still write legacy settings, preserving extensions they do not write, but need
-updating to read the latest extensions.
+Readback supports versions 1–6. Layout 6 adds 60 m, 6 m, one to five segments
+per band, and the 60 m RX band route. In **TX Antennas**, select the band and set
+**Segments in use** to 1–5. Frequency limits and relay outputs share one table;
+inactive rows retain their values. See [Bands and segments](BANDS_AND_SEGMENTS.md).
+
+Sending settings requires the matching **2.1.0-dev / layout 6** front-panel
+firmware. A read-only capability check rejects older firmware before any writes.
+A full configuration upload is required after the firmware upgrade. Older INIs
+and older box readbacks can still be imported into this Configurator. The
+motherboard and driver bus commands are unchanged; those boards do not need
+updating for this feature. Older Configurators must not program layout 6.
 
 The box never stored desktop-only rotator names or stack-editor labels. Readback
 reconstructs rotators from their address, subaddress, starting heading and travel;
 their generated names are editable. Unreferenced rotators cannot be recovered.
-Runtime preferences such as backlight/last selected antenna are outside the
-Configurator's settings model and are not exported or overwritten by this flow.
+Runtime preferences such as backlight are outside the Configurator's export
+model. Ordinary uploads preserve them; replacing an older or damaged EEPROM
+layout resets them to defaults.
 
 Invalid output routes are rejected before any programming commands are queued.
 Structurally readable old INI files with invalid routes open for correction.
@@ -72,8 +76,9 @@ older radio-4 file. The examples themselves are not modified or bundled.
 
 A cancelled, disconnected or failed write may have saved earlier records.
 Reconnect and resend the complete configuration before operating the box. The
-legacy EEPROM layout has no second configuration bank for whole-device atomic
-commit. NACK, damaged replies and timeout stop the transfer; writes are not
+EEPROM layout has no second configuration bank for whole-device atomic
+commit. An upload clears the ready marker until all required records have been
+saved; an incomplete upload returns to setup after restart. NACK, damaged replies and timeout stop the transfer; writes are not
 automatically retried.
 
 ## Transfer timing
@@ -83,12 +88,11 @@ and called blocking `FlushFileBuffers` after every Windows serial write. The new
 transport uses asynchronous Qt notifications, with no added delay between ACK and
 the next command. It retains stop-and-wait ordering for old firmware compatibility.
 
-The three current example files generate 314–361 commands, including 24 explicit
-save/table commands. Other commands assemble values in RAM. Including ACKs, their
-raw serial traffic takes about 0.41–0.51 seconds at 115200 baud/8N1, before EEPROM,
-USB adapter, driver, scheduling and other processing delays. These are calculated
-wire times, not measured hardware upload times. Hundreds of round trips can
-therefore matter even though EEPROM is saved in blocks.
+The earlier nine-band example uploads generated 314–361 commands. Layout 6
+adds records for two bands and sends all five segment slots, including inactive
+ones, so their settings survive box readback. Most commands assemble values in
+RAM; explicit saves write each record. Hundreds of serial round trips, USB adapter
+latency and EEPROM writes can therefore contribute to transfer time.
 
 Record saves compare data with EEPROM one 64-byte page segment at a time. An
 identical segment is skipped; a changed segment writes from its first changed
@@ -96,8 +100,8 @@ byte through its last changed byte. Page boundaries and surrounding records are
 preserved. The firmware polls for write completion before returning success.
 Read or write failures stop the save. This reduces write cycles on repeat uploads
 and small edits; comparison reads add overhead for completely different data.
-I2C remains at its existing 100 kHz rate. No EEPROM layout or bus timing change
-is needed. The comparison buffer is 64 bytes on the stack, with no added static
+I2C remains at its existing 100 kHz rate. Page comparison itself does not change
+bus timing; the separate band expansion uses layout 6. The comparison buffer is 64 bytes on the stack, with no added static
 RAM. The Configurator reports elapsed read/write time for hardware comparisons.
 
 ## Power-meter display timing
@@ -157,19 +161,16 @@ The reflected bar retains its existing one-third full scale. Filled bars and
 peak markers use the selected scale; numeric power, calibration, peak capture,
 SWR and reflected-power protection remain unchanged.
 
-Each value is saved as `Settings/PowerMeterFullScale[0]` through `[8]`. Older INIs
-and older firmware readbacks default to From power meter. Box readback populates
-these controls and normal Save writes them to the INI. Sending uses command
-`0x15` with subcommand `0x08` and nine big-endian 16-bit watt values (19-byte
-payload). It is sent with the other extension settings before station records,
-so older firmware can reject an unsupported option early.
+Each value is saved as `Settings/PowerMeterFullScale[0]` through `[10]`. Older INIs
+and firmware readbacks default missing bands to From power meter. Sending uses
+`0x15` with subcommand `0x08` and eleven big-endian 16-bit watt values (23-byte
+payload), following the read-only layout compatibility check.
 
 The front panel caches only the active band's scale (two bytes of static RAM).
-The 23-byte extension occupies unused addresses 8288–8310 inside the existing
-radio-settings slot: size LE16=23, record version=1, nine LE16 watt values, CRC16
-BE over the first 21 bytes. Existing table entries/records retain their sizes
-and addresses; no forced configuration is required. An absent/invalid extension
-uses From power meter without writing defaults. I2C failures still fault.
+The 27-byte extension occupies addresses 8184–8210: size LE16=27, record
+version=1, eleven LE16 watt values, CRC16 BE over the first 25 bytes. An absent
+or invalid extension uses From power meter without writing defaults. I2C
+failures still fault. The legacy 23-byte record is decoded on old-box readback.
 
 ## TX/RX mode availability
 
@@ -181,26 +182,23 @@ The Controller greys out TX/RX when the box reports it disabled. Separate RX
 antenna selections 1–12 and RX ANT remain available. Existing PTT/interlock
 requirements still apply when the option is enabled.
 
-The new setup command is `0x15`, payload `[0x09, enabled]`, where enabled is 0 or
-1. It is the first extension sent after creating the EEPROM table; older firmware
-rejects it before any station records are sent. Update the front panel to 2.0.7
-before using this Configurator to upload settings. Normal setup exit/restart
-applies the new policy.
+The setup command is `0x15`, payload `[0x09, enabled]`, where enabled is 0 or 1.
+It is sent after the layout check and table creation. Normal setup exit/restart
+applies the policy.
 
-The six-byte EEPROM record uses unused addresses 8282–8287: size LE16=6,
-record version=1, enabled (0/1), CRC16 BE over the first four bytes. Missing or
-damaged records preserve the previous enabled behavior without writing EEPROM;
-an I2C failure still faults. Legacy records and table addresses are unchanged,
-and forced configuration is not required. Readback exports the effective value.
+The six-byte EEPROM record uses addresses 8217–8222: size LE16=6, record
+version=1, enabled (0/1), CRC16 BE over the first four bytes. Missing or damaged
+records preserve the previous enabled behavior without writing EEPROM; an I2C
+failure still faults. Readback exports the effective value.
 
-## Readback protocol, versions 1–5
+## Readback protocol, versions 1–6
 
 This is the dedicated serial setup protocol, **not WMV bus traffic**. Framing is
 unchanged: `FE FE command length8 payload FD`. Binary payloads may contain FE/FD.
 
 | Command | Request payload | Successful reply payload |
 | --- | --- | --- |
-| `0x20` READ_INFO | Empty | Version=5, chunk=32, bands=9, RX=12, TX=4, record kinds=12; twelve big-endian 16-bit sizes; CRC16. Versions 1/2/3/4 have eight/nine/ten/eleven kinds. |
+| `0x20` READ_INFO | Empty | Version=6, chunk=32, bands=11, RX=12, TX=4, record kinds=12; twelve big-endian 16-bit sizes; CRC16. Versions 1/2/3/4 have eight/nine/ten/eleven kinds. |
 | `0x21` READ_RECORD | Kind8, index8, offset16 big-endian, count8 | Echo of five request bytes, requested record bytes, CRC16 |
 
 Both replies use the request command. Errors use the existing `0xFB` NACK. CRC is
@@ -210,20 +208,22 @@ byte first. The largest reply payload is 39 bytes and its frame is 44 bytes.
 
 | Kind | Record | Size | Index |
 | --- | --- | ---: | --- |
-| 1 | Device settings | 120 | 0 |
-| 2 | RX antennas | 346 | 0 |
+| 1 | Device settings | 112 (legacy 120) | 0 |
+| 2 | RX antennas | 357 (legacy 346) | 0 |
 | 3 | Radio interface | 11 | 0 |
 | 4 | PTT sequencers | 27 | 0 |
-| 5 | Band antennas | 258 | Band 0–8 |
-| 6 | Band limits/routes/locks | 44 | Band 0–8 |
-| 7 | Vertical array submenu | 123 | Band * 4 + antenna, 0–35 |
-| 8 | Stack submenu | 129 | Band * 4 + antenna, 0–35 |
+| 5 | Band antennas | 258 | Band 0–10 |
+| 6 | Band limits/routes/locks | 105 (legacy 44) | Band 0–10 |
+| 7 | Vertical array submenu | 123 | Band * 4 + antenna, 0–43 |
+| 8 | Stack submenu | 129 | Band * 4 + antenna, 0–43 |
 | 9 | Meter display settings (readback version 2) | 8 | 0 |
 | 10 | Radio TX polling policy (readback version 3) | 6 | 0 |
-| 11 | Per-band meter scales (readback version 4) | 23 | 0 |
+| 11 | Per-band meter scales (readback version 4) | 27 (legacy 23) | 0 |
 | 12 | TX/RX enable policy (readback version 5) | 6 | 0 |
 
-The record bytes use the existing packed AVR layout: little-endian 16-bit words.
+Versions 1–5 have nine bands and submenu indexes 0–35. READ_INFO reports
+capabilities even with an invalid EEPROM layout; actual record reads still fail
+on invalid storage. The record bytes use the versioned packed AVR layout: little-endian 16-bit words.
 Each starts with its stored 16-bit structure size. Firmware assertions check
 sizes and field offsets under the actual AVR ABI. An ABI change requires a new
 readback version; the desktop rejects unknown versions/layouts. Requests must
@@ -231,23 +231,21 @@ stay inside a record and use 1–32 bytes. Inactive/wrong-type submenu slots and
 damaged EEPROM table pointers cannot be read as valid records. Readback neither
 writes EEPROM nor loads these records into the live antenna/relay state.
 
-The new eight-byte record occupies EEPROM addresses 9720–9727, the unused gap
-between legacy device settings and runtime settings. Existing records keep their
-sizes and addresses. Its bytes are: size LE16=8, record version=2, text hold in
+The eight-byte meter record occupies EEPROM addresses 8176–8183, immediately
+after the device settings. Its bytes are: size LE16=8, record version=2, text hold in
 100 ms units, marker hold in 100 ms units, averaging samples (1–16), CRC16 BE over
 the first six bytes. The earlier record version 1 has reserved=0 in byte 5 and
 means one sample. Both meter record versions are accepted in readback envelopes
-2–4; no existing record is reinterpreted. An absent/invalid
+2–6; its internal version remains independent of the overall layout. An absent/invalid
 extension uses one-second holds and one sample; readback exports those
 effective defaults. An I2C failure still latches the normal storage fault and
 fails readback. The firmware does not write defaults merely by booting or reading.
 
-The six-byte radio policy record uses addresses 8314–8319, at the end of the
-original radio-settings slot and before PTT settings. Its bytes are size LE16=6,
+The six-byte radio policy record uses addresses 8211–8216. Its bytes are size LE16=6,
 record version=1, no-poll-during-TX (0 or 1), and CRC16 BE over the first four
 bytes. An absent or damaged record defaults to 1 without writing EEPROM; readback
 exports that effective value. An I2C failure still fails readback and inhibits
-operation. AVR assertions ensure the record cannot overlap legacy structures.
+operation. AVR assertions ensure the record cannot overlap other structures.
 
 ## Build and validation
 

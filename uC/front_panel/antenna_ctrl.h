@@ -40,9 +40,9 @@ typedef struct {
 	//! RX antenna output str
   char output_str[RX_ANT_MAX_COUNT][RX_ANTENNA_OUTPUT_STR_LENGTH];
 	//! The length of the band output data
-	unsigned char band_output_length[4];
+	unsigned char band_output_length[RX_BAND_COUNT];
 	//! Band output str
-	char band_output_str[4][RX_ANTENNA_BAND_OUTPUT_STR_LENGTH];
+	char band_output_str[RX_BAND_COUNT][RX_ANTENNA_BAND_OUTPUT_STR_LENGTH];
 } struct_rx_antennas;
 
 //! Structure of an antenna

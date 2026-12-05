@@ -2,6 +2,7 @@
 #define __SETTINGS_CLASS_H__
 
 #include <qsettings.h>
+#include "main.h"
 
 #include "commclass.h"
 
@@ -27,9 +28,9 @@ class SettingsClass {
 		float getPowerMeterVSWRAlarm(unsigned char band);
 		void setPowerMeterRefPower(unsigned char band, unsigned int power);
 		unsigned int getPowerMeterRefPower(unsigned char band);
-        unsigned int getPowerMeterFullScale(unsigned char band) const { return band<9 ? powerMeterFullScale[band] : 0; }
+        unsigned int getPowerMeterFullScale(unsigned char band) const { return band<BAND_MAX ? powerMeterFullScale[band] : 0; }
         void setPowerMeterFullScale(unsigned char band,unsigned int watts) {
-            if(band<9) powerMeterFullScale[band]=watts;
+            if(band<BAND_MAX) powerMeterFullScale[band]=watts;
             else if(band==99) for(auto &value:powerMeterFullScale) value=watts;
         }
 		void setPowerMeterUpdateRateText(unsigned int rate);
@@ -75,10 +76,10 @@ class SettingsClass {
 		int networkAddress;
 		bool deviceIsMaster;
 		int nrOfDevices;
-		unsigned char powerMeterAddress[9];
-		float powerMeterVSWRAlarmValue[9];
-		unsigned int powerMeterRefPowerValue[9];
-        unsigned int powerMeterFullScale[9]={}; // Zero: meter-reported range.
+		unsigned char powerMeterAddress[BAND_MAX];
+		float powerMeterVSWRAlarmValue[BAND_MAX];
+		unsigned int powerMeterRefPowerValue[BAND_MAX];
+        unsigned int powerMeterFullScale[BAND_MAX]={}; // Zero: meter-reported range.
 		unsigned int powerMeterUpdateRateText;
 		unsigned int powerMeterUpdateRateBargraph;
 		unsigned int powerMeterTextHold=1000, powerMeterMarkerHold=1000;

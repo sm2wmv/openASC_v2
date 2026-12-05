@@ -26,65 +26,30 @@
 #include "main.h"
 #include "../global.h"
 
-//! Struct of band data
+/* Only the selected band's routes live in RAM. Frequencies are in kHz. */
 typedef struct {
-	//! The size of this structure
-	unsigned int struct_size;
-	//! The low limit of the lower portion of the band
-	unsigned int low_portion_low_limit;
-	//! The high limit of the lower portion of the band
-	unsigned int low_portion_high_limit;
-	//! The low limit of the higher portion of the band
-	unsigned int high_portion_low_limit;
-	//! The high limit of the higher portion of the band
-	unsigned int high_portion_high_limit;
-	//! The length of the high output str
-	unsigned char band_high_output_str_length;
-	//! The length of the low output str
-	unsigned char band_low_output_str_length;
-	//! These outputs are activated when you enter the high area of a band
-	unsigned char band_high_output_str[BAND_OUTPUT_STR_SIZE];
-	//! These outputs are activated when you enter the low area of a band
-	unsigned char band_low_output_str[BAND_OUTPUT_STR_SIZE];
-  //! Band lock configuration
-  unsigned int band_lock_conf;
+    uint16_t low, high;
+    uint8_t length;
+    uint8_t outputs[BAND_OUTPUT_STR_SIZE];
+} struct_band_segment;
+typedef struct {
+    uint16_t struct_size, band_lock_conf;
+    uint8_t segment_count;
+    struct_band_segment segments[BAND_SEGMENT_MAX];
 } struct_band;
-
-//! Struct of the band limits
-typedef struct{
-	//! The low limit of the lower portion of the band
-	unsigned int low_portion_low_limit;
-	//! The high limit of the lower portion of the band
-	unsigned int low_portion_high_limit;
-	//! The low limit of the higher portion of the band
-	unsigned int high_portion_low_limit;
-	//! The high limit of the higher portion of the band
-	unsigned int high_portion_high_limit;
-} struct_band_limits;
-
-//! The band limits, an array with size 9
-extern struct_band_limits band_limits[9];
-
-unsigned char band_ctrl_check_address_in_use(unsigned char addr);
-
+typedef struct { uint16_t low, high; } struct_band_limits;
+extern struct_band_limits band_limits[BAND_MAX];
+unsigned char band_ctrl_segment_count(void);
+unsigned char band_ctrl_frequency_segment(unsigned char band,unsigned int frequency);
+unsigned int band_ctrl_low_limit(unsigned char band);
+unsigned int band_ctrl_high_limit(unsigned char band);
+unsigned char band_ctrl_check_address_in_use(unsigned char address);
 void band_ctrl_load_band_limits(void);
-
 void band_ctrl_load_band(unsigned char band);
-
-unsigned int band_ctrl_get_low_portion_low(unsigned char band);
-unsigned int band_ctrl_get_low_portion_high(unsigned char band);
-unsigned int band_ctrl_get_high_portion_low(unsigned char band);
-unsigned int band_ctrl_get_high_portion_high(unsigned char band);
-unsigned char *band_ctrl_get_high_output_str(void);
-unsigned char *band_ctrl_get_low_output_str(void);
-
 void band_ctrl_deactivate_all(void);
-
 unsigned int band_ctrl_get_lock_conf(void);
-
-void band_ctrl_change_band_portion(unsigned char band_portion);
+void band_ctrl_change_band_portion(unsigned char portion);
 void band_ctrl_change_band(unsigned char band);
 void band_ctrl_sync_radio(void);
-struct_band* band_ctrl_get_band_ptr(void);
-
+struct_band *band_ctrl_get_band_ptr(void);
 #endif

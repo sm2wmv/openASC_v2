@@ -52,7 +52,12 @@ void event_internal_comm_parse_message(struct_comm_interface_msg message)
         if (message.length==1) event_handler_process_ps2(message.data[0]);
         break;
     case INT_COMM_GET_BAND_BCD_STATUS:
-        if (message.length==1) radio_set_current_band((uint8_t)message.data[0]<=BAND_MAX ? (uint8_t)message.data[0] : BAND_UNDEFINED);
+        if (message.length==1) {
+            uint8_t raw=(uint8_t)message.data[0];
+            /* Yaesu BCD 0xA denotes 50 MHz, not our appended 60 m bus ID.
+             * 60 m has no distinct code on many radios; use CAT or Manual. */
+            radio_set_current_band(raw<=BAND_LEGACY_COUNT ? raw : raw==10 ? BAND_6M : BAND_UNDEFINED);
+        }
         break;
     case INT_COMM_PC_CONNECT_TO_ADDR:
         if (message.length==1) ascii_destination=message.data[0];

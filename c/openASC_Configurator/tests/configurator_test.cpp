@@ -25,10 +25,10 @@ static QByteArray withCrc(QByteArray b) {
     b+=char(crc>>8); b+=char(crc); return b;
 }
 static void putWord(QByteArray &b,int i,int value) { b[i]=char(value); b[i+1]=char(value>>8); }
-static ConfigRecords fixture() {
+static ConfigRecords fixture(int version=CONFIG_READ_VERSION) {
     ConfigRecords records;
     auto add=[&](int kind,int index=0)->QByteArray& {
-        auto &b=records[(kind<<8)|index]; b=QByteArray(config_read_size(kind),0); putWord(b,0,b.size()); return b;
+        auto &b=records[(kind<<8)|index]; b=QByteArray(config_read_size_version(kind,5),0); putWord(b,0,b.size()); return b;
     };
     auto &s=add(CONFIG_RECORD_SETTINGS);
     auto &meter=add(CONFIG_RECORD_METER);
@@ -37,7 +37,9 @@ static ConfigRecords fixture() {
     config_radio_policy_encode(reinterpret_cast<uint8_t*>(policy.data()),0);
     auto &scaleRecord=add(CONFIG_RECORD_METER_SCALES);
     const uint16_t scales[9]={0,3000,0,0,0,0,10000,0,65535};
-    config_meter_scales_encode(reinterpret_cast<uint8_t*>(scaleRecord.data()),scales);
+    scaleRecord[2]=1;
+    for(int i=0;i<9;++i) putWord(scaleRecord,3+2*i,scales[i]);
+    scaleRecord=withCrc(scaleRecord.left(21));
     auto &txrx=add(CONFIG_RECORD_TXRX_POLICY);
     config_txrx_policy_encode(reinterpret_cast<uint8_t*>(txrx.data()),0);
     s[2]=7; s[3]=32; s[4]=1;
@@ -77,6 +79,34 @@ static ConfigRecords fixture() {
         }
         for(int j=0;j<15;++j) { a[64+j]=4; a.replace(79+10*j,4,QByteArray::fromHex("0102ff00")); }
     }
+    if(version>=6) {
+        const auto oldRX=records[CONFIG_RECORD_RX<<8];
+        auto rx=oldRX.left(306); rx.append(char(0)); rx+=oldRX.mid(306); rx+=QByteArray(10,0);
+        putWord(rx,0,357); records[CONFIG_RECORD_RX<<8]=rx;
+        const auto old=records[CONFIG_RECORD_SETTINGS<<8];
+        QByteArray expanded(112,0); putWord(expanded,0,112); expanded.replace(2,24,old.mid(2,24));
+        for(int i=0;i<BAND_MAX;++i) {
+            expanded[26+i]=char(20+i); putWord(expanded,37+2*i,157+13*i); putWord(expanded,59+2*i,2000+31*i);
+        }
+        expanded.replace(81,31,old.mid(71,31)); records[CONFIG_RECORD_SETTINGS<<8]=expanded;
+        auto &meterScales=records[CONFIG_RECORD_METER_SCALES<<8];
+        meterScales.resize(CONFIG_METER_SCALE_RECORD_SIZE); putWord(meterScales,0,CONFIG_METER_SCALE_RECORD_SIZE);
+        putWord(meterScales,21,3000); putWord(meterScales,23,10000); meterScales=withCrc(meterScales.left(25));
+        for(int i=0;i<BAND_MAX;++i) {
+            QByteArray record(105,0); putWord(record,0,105); putWord(record,2,1<<i); record[4]=i<9 ? 2 : 1;
+            if(i<9) {
+                const auto old=records[(CONFIG_RECORD_BAND<<8)|i];
+                record.replace(5,4,old.mid(2,4)); record.replace(25,4,old.mid(6,4));
+                record[9]=old[11]; record.replace(10,15,old.mid(27,15));
+                record[29]=old[10]; record.replace(30,15,old.mid(12,15));
+            } else {
+                putWord(record,5,i==9 ? 5300 : 50000); putWord(record,7,i==9 ? 5500 : 54000);
+                auto antenna=records[CONFIG_RECORD_ANTENNA<<8]; antenna[2]=antenna[3]=antenna[4]=antenna[5]=0;
+                records[(CONFIG_RECORD_ANTENNA<<8)|i]=antenna;
+            }
+            records[(CONFIG_RECORD_BAND<<8)|i]=record;
+        }
+    }
     return records;
 }
 class FakeBox : public QIODevice {
@@ -106,8 +136,8 @@ protected:
             (oldMeter && cmd==CTRL_SET_DEVICE_SETTINGS && quint8(sent[4])==CTRL_SET_POWERMETER_DISPLAY)) response=COMPUTER_COMM_NACK;
         else if(cmd==CONFIG_READ_INFO) {
             const int v=legacy ? 1 : version,kinds=v==1 ? 8 : v==2 ? 9 : v==3 ? 10 : v==4 ? 11 : CONFIG_RECORD_COUNT;
-            response=cmd; payload=QByteArray::fromHex("0020090c0400"); payload[0]=char(v); payload[5]=char(kinds);
-            for(int i=1;i<=kinds;++i) { payload+=char(config_read_size(i)>>8); payload+=char(config_read_size(i)); }
+            response=cmd; payload=QByteArray::fromHex("0020090c0400"); payload[0]=char(v); payload[2]=char(v<6 ? 9 : BAND_MAX); payload[5]=char(kinds);
+            for(int i=1;i<=kinds;++i) { payload+=char(config_read_size_version(i,v)>>8); payload+=char(config_read_size_version(i,v)); }
             payload=withCrc(payload);
         } else if(cmd==CONFIG_READ_RECORD) {
             response=cmd; payload=sent.mid(4,5);
@@ -156,7 +186,7 @@ private slots:
         for(bool checked:{false,true}) {
             window.checkBoxTXRXEnabled->setChecked(checked);
             QCOMPARE(window.settingsClass.getTXRXEnabled(),checked);
-            QCOMPARE(messages(window)[1],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("09")+char(checked)));
+            QCOMPARE(messages(window)[2],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("09")+char(checked)));
             window.comboBoxBand->setCurrentIndex(6); // This is a box policy, not a per-band option.
             QCOMPARE(window.checkBoxTXRXEnabled->isChecked(),checked);
             window.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error));
@@ -187,16 +217,77 @@ private slots:
         QVERIFY(read.start()); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),1,10000);
         window.applyDocument(read.document()); QVERIFY(!window.checkBoxTXRXEnabled->isChecked());
         window.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error));
-        QCOMPARE(messages(loaded)[1],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("0900")));
+        QCOMPARE(messages(loaded)[2],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("0900")));
         FakeBox oldBox; oldBox.oldTXRX=true; CommClass oldPort(&oldBox); QSignalSpy errors(&oldPort,&CommClass::failed);
         ConfigDocument().send(oldPort); QTRY_COMPARE(errors.count(),1);
-        QCOMPARE(oldBox.writes.size(),2); QVERIFY(oldPort.errorString().contains("TX/RX enable"));
+        QCOMPARE(oldBox.writes.size(),3); QVERIFY(oldPort.errorString().contains("TX/RX enable"));
         QVERIFY(oldPort.errorString().contains("Station records have not been sent"));
         window.tabWidgetSettings->setCurrentWidget(window.tabTXAntennas); window.show();
         QCoreApplication::processEvents(); QVERIFY(window.checkBoxTXRXEnabled->isVisible());
         QVERIFY(window.checkBoxTXRXEnabled->width()>=window.checkBoxTXRXEnabled->sizeHint().width());
         const QString path=QCoreApplication::applicationDirPath()+"/screenshots"; QDir().mkpath(path);
         QVERIFY(window.grab().save(path+"/txrx-option.png"));
+    }
+    void fiveSegmentsAnd60mRX() {
+        FakeBox box;
+        auto &band=box.records[(CONFIG_RECORD_BAND<<8)|(BAND_6M-1)];
+        band[4]=5;
+        for(int i=0;i<5;++i) {
+            const int pos=5+20*i;
+            putWord(band,pos,50000+800*i); putWord(band,pos+2,50800+800*i);
+            band[pos+4]=5; band.replace(pos+5,5,QByteArray::fromHex("020304ff05")); band[pos+7]=char(4+i);
+        }
+        auto &rx=box.records[CONFIG_RECORD_RX<<8]; rx[306]=4; rx.replace(347,4,QByteArray::fromHex("0203ff05"));
+        CommClass port(&box); SettingsReadback read(port); QSignalSpy complete(&read,&SettingsReadback::completed);
+        QVERIFY(read.start()); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),1,10000);
+        MainWindowImpl window; window.applyDocument(read.document());
+        window.tabWidgetSettings->setCurrentWidget(window.tabTXAntennas);
+        window.comboBoxBand->setCurrentIndex(BAND_6M-1);
+        QVERIFY(window.tabTXAntennas->isAncestorOf(window.tableBandSegments));
+        QCOMPARE(window.comboBoxBand->count(),BAND_MAX);
+        QCOMPARE(window.comboBoxBand->currentText(),QString("6m"));
+        QCOMPARE(window.spinBoxSegmentCount->value(),5);
+        QCOMPARE(window.lineEditRXAntennaOutputStr60M->text(),QString("2,3@5"));
+        QCOMPARE(window.settingsClass.getPowerMeterFullScale(BAND_6M-1),10000u);
+        for(int count=1;count<=5;++count) {
+            window.spinBoxSegmentCount->setValue(count);
+            QCOMPARE(window.bandData[BAND_6M-1].getSegmentCount(),count);
+            for(int i=0;i<5;++i) {
+                QCOMPARE(window.tableBandSegments->cellWidget(i,0)->isEnabled(),i<count);
+                QCOMPARE(window.tableBandSegments->cellWidget(i,2)->isEnabled(),i<count);
+                QCOMPARE(window.bandData[BAND_6M-1].getSegmentOutputs(i),QString("2,3,%1@5").arg(4+i));
+            }
+            QString error; QVERIFY2(window.validate(error),qPrintable(error));
+            exportFrames(QString("segments-%1").arg(count),messages(window));
+        }
+        window.findChild<QLineEdit*>("segment5Outputs")->setText("2,3,9@5");
+        window.comboBoxBand->setCurrentIndex(BAND_60M-1);
+        QCOMPARE(window.spinBoxSegmentCount->value(),1); // Counts are per band.
+        window.lineEditRXAntennaOutputStr60M->setText("4@5");
+        window.comboBoxBand->setCurrentIndex(BAND_6M-1);
+        QCOMPARE(window.findChild<QLineEdit*>("segment5Outputs")->text(),QString("2,3,9@5"));
+        QTemporaryDir directory; QSettings ini(directory.filePath("segments.ini"),QSettings::IniFormat); QString error;
+        window.spinBoxSegmentCount->setValue(1); window.save(ini); ConfigDocument loaded;
+        QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),messages(window));
+        QCOMPARE(loaded.bandData[BAND_6M-1].getSegmentOutputs(4),QString("2,3,9@5"));
+        QCOMPARE(loaded.rxAntennas.getBandOutputString(4),QString("4@5"));
+        window.spinBoxSegmentCount->setValue(5); window.show(); QCoreApplication::processEvents();
+        const auto preview=window.grab();
+        QVERIFY(window.tableBandSegments->cellWidget(4,2)->isVisible());
+        QVERIFY(window.tableBandSegments->cellWidget(4,2)->geometry().bottom()<window.tableBandSegments->viewport()->height());
+        QDir().mkpath(QCoreApplication::applicationDirPath()+"/screenshots");
+        QVERIFY(preview.save(QCoreApplication::applicationDirPath()+"/screenshots/five-segments.png"));
+        window.tabWidgetSettings->setCurrentWidget(window.tabRXAntennas);
+        QVERIFY(window.grab().save(QCoreApplication::applicationDirPath()+"/screenshots/rx-60m.png"));
+        // All older readback layouts and original firmware with no readback must
+        // be rejected before even the EEPROM-table creation command is sent.
+        for(int version=0;version<CONFIG_READ_VERSION;++version) {
+            FakeBox old; old.version=version; old.unsupported=!version;
+            CommClass oldPort(&old); QSignalSpy failures(&oldPort,&CommClass::failed);
+            loaded.send(oldPort); QTRY_COMPARE(failures.count(),1);
+            QCOMPARE(old.writes.size(),1); QCOMPARE(old.writes.first(),frame(CONFIG_READ_INFO,{}));
+            QVERIFY(oldPort.errorString().contains("No settings have been written"));
+        }
     }
     void radioTXPollingPolicy() {
         MainWindowImpl window; QString error;
@@ -207,7 +298,7 @@ private slots:
         for(bool checked:{false,true}) {
             window.checkBoxRadioNoPollDuringTX->setChecked(checked);
             QCOMPARE(window.radioInterface.getNoPollDuringTX(),checked);
-            QCOMPARE(messages(window)[3],frame(CTRL_SET_RADIO_SETTINGS,QByteArray::fromHex("03")+char(checked)));
+            QCOMPARE(messages(window)[4],frame(CTRL_SET_RADIO_SETTINGS,QByteArray::fromHex("03")+char(checked)));
             window.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error));
             QCOMPARE(loaded.radioInterface.getNoPollDuringTX(),checked);
             QCOMPARE(messages(loaded),messages(window));
@@ -228,7 +319,7 @@ private slots:
             QVERIFY(loaded.radioInterface.getNoPollDuringTX());
         }
         for(int version=1;version<=CONFIG_READ_VERSION;++version) {
-            FakeBox box; box.version=version; CommClass port(&box); SettingsReadback read(port);
+            FakeBox box; box.version=version; box.records=fixture(version); CommClass port(&box); SettingsReadback read(port);
             QSignalSpy complete(&read,&SettingsReadback::completed);
             QVERIFY(read.start()); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),1,10000);
             auto document=read.document(); QCOMPARE(document.radioInterface.getNoPollDuringTX(),version<3);
@@ -245,7 +336,7 @@ private slots:
         }
         FakeBox oldBox; oldBox.oldPolicy=true; CommClass oldPort(&oldBox); QSignalSpy errors(&oldPort,&CommClass::failed);
         ConfigDocument().send(oldPort); QTRY_COMPARE(errors.count(),1);
-        QCOMPARE(oldBox.writes.size(),4); QVERIFY(oldPort.errorString().contains("radio TX polling"));
+        QCOMPARE(oldBox.writes.size(),5); QVERIFY(oldPort.errorString().contains("radio TX polling"));
         QVERIFY(oldPort.errorString().contains("Station records have not been sent"));
     }
     void saveFilesWithoutCreatingDestinationDirectories() {
@@ -385,7 +476,7 @@ private slots:
         QCOMPARE(d.settingsClass.getPowerMeterTextHold(),500u); QCOMPARE(d.settingsClass.getPowerMeterMarkerHold(),1000u);
         QCOMPARE(d.settingsClass.getPowerMeterBarSamples(),4u);
         exportFrames("all-fields",messages(d));
-        MainWindowImpl window; window.comboBoxBand->setCurrentIndex(5); window.comboBoxBandLimitBand->setCurrentIndex(3);
+        MainWindowImpl window; window.comboBoxBand->setCurrentIndex(5);
         window.checkBoxPowerMeterAllBands->setChecked(true);
         d.preferredPort="COM5"; window.applyDocument(d);
         QCOMPARE(window.spinBoxPowerMeterTextHold->value(),500); QCOMPARE(window.spinBoxPowerMeterMarkerHold->value(),1000);
@@ -394,7 +485,7 @@ private slots:
         QCOMPARE(window.lineEditRXAntennaOutputs2->text(),QString("1@0"));
         QCOMPARE(window.comboBoxRadioType->currentIndex(),5); QCOMPARE(window.comboBoxRadioMode->currentIndex(),2);
         QCOMPARE(window.sliderPollInterval->value(),255); QCOMPARE(window.comboBoxRadioStopbits->currentIndex(),1);
-        QCOMPARE(window.lineEditBandLimitLowSegLowLimit->text(),QString::number(10800));
+        QCOMPARE(window.findChild<QSpinBox*>("segment1Low")->value(),16800);
         QCOMPARE(window.comboBoxAntennaRotator4->currentIndex(),4);
         QVERIFY(window.checkBoxSubMenuEnabledAnt1->isChecked()); QVERIFY(window.checkBoxSubMenuEnabledAnt4->isChecked());
         QCOMPARE(messages(window),messages(d));
@@ -454,7 +545,7 @@ private slots:
         QCOMPARE(w.settingsClass.getPowerMeterUpdateRateBargraph(),50u);
         w.spinBoxPowerMeterTextHold->setValue(500); w.spinBoxPowerMeterMarkerHold->setValue(700);
         QCOMPARE(w.settingsClass.getPowerMeterTextHold(),500u); QCOMPARE(w.settingsClass.getPowerMeterMarkerHold(),700u);
-        QCOMPARE(messages(w)[4],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("06050701")));
+        QCOMPARE(messages(w)[5],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("06050701")));
         QTemporaryDir directory; QSettings ini(directory.filePath("meter.ini"),QSettings::IniFormat); w.save(ini);
         ConfigDocument loaded; QString error; QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),messages(w));
         ini.remove("Settings/PowerMeterTextHoldMs"); ini.remove("Settings/PowerMeterMarkerHoldMs");
@@ -464,14 +555,14 @@ private slots:
             ini.setValue("Settings/PowerMeterTextHoldMs",bad); QVERIFY(!loaded.load(ini,error));
         }
         w.settingsClass.setPowerMeterTextHold(555); QVERIFY(!w.validate(error)); QVERIFY(messages(w).isEmpty());
-        FakeBox legacyBox; legacyBox.legacy=true; CommClass legacyPort(&legacyBox); SettingsReadback read(legacyPort);
+        FakeBox legacyBox; legacyBox.legacy=true; legacyBox.records=fixture(1); CommClass legacyPort(&legacyBox); SettingsReadback read(legacyPort);
         QSignalSpy completed(&read,&SettingsReadback::completed); QVERIFY(read.start());
         QTRY_COMPARE_WITH_TIMEOUT(completed.count(),1,10000);
         auto legacy=read.document(); QCOMPARE(legacy.settingsClass.getPowerMeterTextHold(),0u); QCOMPARE(legacy.settingsClass.getPowerMeterMarkerHold(),0u);
         QCOMPARE(legacy.settingsClass.getPowerMeterBarSamples(),1u);
         FakeBox oldBox; oldBox.oldMeter=true; CommClass oldPort(&oldBox); QSignalSpy errors(&oldPort,&CommClass::failed);
         ConfigDocument().send(oldPort); QTRY_COMPARE(errors.count(),1);
-        QCOMPARE(oldBox.writes.size(),5); QVERIFY(oldPort.errorString().contains("peak-hold"));
+        QCOMPARE(oldBox.writes.size(),6); QVERIFY(oldPort.errorString().contains("peak-hold"));
     }
     void barAveragingSettings() {
         MainWindowImpl w;
@@ -482,7 +573,7 @@ private slots:
         ConfigDocument loaded; QString error;
         for(int samples=1;samples<=16;++samples) {
             w.spinBoxPowerMeterBarSamples->setValue(samples); QCOMPARE(w.settingsClass.getPowerMeterBarSamples(),unsigned(samples));
-            QCOMPARE(messages(w)[4],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("060a0a")+char(samples)));
+            QCOMPARE(messages(w)[5],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("060a0a")+char(samples)));
             w.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),messages(w));
         }
         ini.remove("Settings/PowerMeterBarSamples");
@@ -517,8 +608,8 @@ private slots:
         w.comboBoxPowerMeterBand->setCurrentIndex(6); w.spinBoxPowerMeterFullScale->setValue(10000);
         w.comboBoxPowerMeterBand->setCurrentIndex(1); QCOMPARE(w.spinBoxPowerMeterFullScale->value(),3000);
         QCOMPARE(w.settingsClass.getPowerMeterFullScale(6),10000u);
-        QByteArray payload(19,0); payload[0]=8; payload[3]=0x0b; payload[4]=char(0xb8); payload[13]=0x27; payload[14]=0x10;
-        QCOMPARE(messages(w)[2],frame(CTRL_SET_DEVICE_SETTINGS,payload));
+        QByteArray payload(1+2*BAND_MAX,0); payload[0]=8; payload[3]=0x0b; payload[4]=char(0xb8); payload[13]=0x27; payload[14]=0x10;
+        QCOMPARE(messages(w)[3],frame(CTRL_SET_DEVICE_SETTINGS,payload));
         QTemporaryDir directory; QSettings ini(directory.filePath("scales.ini"),QSettings::IniFormat);
         w.save(ini); ConfigDocument loaded; QVERIFY2(loaded.load(ini,error),qPrintable(error));
         QCOMPARE(messages(loaded),messages(w));
@@ -532,9 +623,9 @@ private slots:
         ini.remove("Settings/PowerMeterFullScale[1]"); QVERIFY(loaded.load(ini,error));
         QCOMPARE(loaded.settingsClass.getPowerMeterFullScale(1),0u); // Existing INIs use meter range.
         w.checkBoxPowerMeterAllBands->click(); w.spinBoxPowerMeterFullScale->setValue(65535);
-        for(int i=0;i<9;++i) QCOMPARE(w.settingsClass.getPowerMeterFullScale(i),65535u);
+        for(int i=0;i<BAND_MAX;++i) QCOMPARE(w.settingsClass.getPowerMeterFullScale(i),65535u);
         w.spinBoxPowerMeterFullScale->setValue(0);
-        for(int i=0;i<9;++i) QCOMPARE(w.settingsClass.getPowerMeterFullScale(i),0u);
+        for(int i=0;i<BAND_MAX;++i) QCOMPARE(w.settingsClass.getPowerMeterFullScale(i),0u);
         w.settingsClass.setPowerMeterFullScale(1,65536); QVERIFY(!w.validate(error)); QVERIFY(messages(w).isEmpty());
         for(int badPart:{0,2,5,21}) {
             auto records=fixture(); records[CONFIG_RECORD_METER_SCALES<<8][badPart]^=1;
@@ -547,7 +638,7 @@ private slots:
         reopened.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),messages(reopened));
         FakeBox oldBox; oldBox.oldScales=true; CommClass oldPort(&oldBox); QSignalSpy errors(&oldPort,&CommClass::failed);
         ConfigDocument().send(oldPort); QTRY_COMPARE(errors.count(),1);
-        QCOMPARE(oldBox.writes.size(),3); QVERIFY(oldPort.errorString().contains("per-band power-meter scales"));
+        QCOMPARE(oldBox.writes.size(),4); QVERIFY(oldPort.errorString().contains("per-band power-meter scales"));
         QVERIFY(oldPort.errorString().contains("Station records have not been sent"));
         reopened.show();
         const QString path=QCoreApplication::applicationDirPath()+"/screenshots"; QDir().mkpath(path);
@@ -609,7 +700,7 @@ private slots:
         MainWindowImpl w; const auto original=messages(w); QVERIFY(!w.loadFromFile({},error)); QVERIFY(!w.saveToFile({},error)); QCOMPARE(messages(w),original);
     }
     void stationExamples() {
-        QDir examples(QStringLiteral(OPENASC_ROOT "/conf_examples"));
+        QDir examples(qEnvironmentVariable("OPENASC_TEST_EXAMPLES",QStringLiteral(OPENASC_ROOT "/conf_examples")));
         const auto files=examples.entryList({"*.ini"},QDir::Files);
         if(files.isEmpty()) QSKIP("User station examples are optional local test inputs.");
         QTemporaryDir tmp; MainWindowImpl window; FakeBox box; CommClass port(&box); QSignalSpy done(&port,&CommClass::eventReceieved);

@@ -23,6 +23,8 @@ void led_set_band(unsigned char band)
     uint8_t before_a=PORTA,before_j=PORTJ;
     if(band>=BAND_160M && band<=BAND_12M) PORTA|=1u<<(8u-band);
     else if(band==BAND_10M) PORTJ|=1u<<7;
+    else if(band==BAND_60M) PORTA|=(1u<<6)|(1u<<5);
+    else if(band==BAND_6M) { PORTA|=1u; PORTJ|=1u<<7; }
     if(PORTA!=before_a || PORTJ!=before_j) dirty=1;
 }
 void led_set_band_none(void)

@@ -1,5 +1,6 @@
 #ifndef SETTINGSDIALOG_H
 #define SETTINGSDIALOG_H
+#include "../../../uC/band_plan.h"
 
 #include <QDialog>
 
@@ -113,8 +114,8 @@ private:
   int activityTimerTimeoutLimit;
   bool showMousePointer;
 
-  unsigned char cPickupAddr[9]{};
-  unsigned char cPickupType[9]{};
+  unsigned char cPickupAddr[BAND_MAX]{};
+  unsigned char cPickupType[BAND_MAX]{};
   bool powerMeterAllBands;
 
   QString bandInfoBoxName[6];

@@ -50,12 +50,14 @@ int main(void)
     frame(3,0); computer_interface_parse_data(); assert(output[2]==3 && output[3]==strlen(VERSION));
     assert(!memcmp(output+4,VERSION,strlen(VERSION))); out_count=0;
     frame(CONFIG_READ_INFO,0); computer_interface_parse_data();
-    assert(output[2]==CONFIG_READ_INFO && output[3]==32 && output[4]==5 && output[5]==32);
+    assert(output[2]==CONFIG_READ_INFO && output[3]==32 && output[4]==CONFIG_READ_VERSION && output[5]==32);
     assert(output[9]==12 && output[26]==0 && output[27]==8 && output[28]==0 && output[29]==6);
-    assert(output[30]==0 && output[31]==23);
+    assert(output[30]==0 && output[31]==CONFIG_METER_SCALE_RECORD_SIZE);
     assert(output[32]==0 && output[33]==6);
     assert(config_read_crc(output+4,30)==((unsigned)output[34]<<8|output[35])); out_count=0;
-    healthy=0; frame(CONFIG_READ_INFO,0); computer_interface_parse_data(); reply(0xfb); healthy=1;
+    healthy=0; frame(CONFIG_READ_INFO,0); computer_interface_parse_data();
+    assert(output[2]==CONFIG_READ_INFO && output[4]==CONFIG_READ_VERSION);
+    out_count=0; healthy=1; /* A blank/old layout can still advertise capabilities. */
     frame(CONFIG_READ_RECORD,5);
     memcpy(input+in_head-6,(uint8_t[]){CONFIG_RECORD_RX,0,0,255,32},5);
     computer_interface_parse_data();

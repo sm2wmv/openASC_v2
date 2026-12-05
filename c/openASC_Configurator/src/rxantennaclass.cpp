@@ -62,6 +62,7 @@ void RXAntennaClass::writeSettings(QSettings& settings) {
 	settings.setValue("BandOutputStr2",bandOutputStr[1]);
 	settings.setValue("BandOutputStr3",bandOutputStr[2]);
 	settings.setValue("BandOutputStr4",bandOutputStr[3]);
+    settings.setValue("BandOutputStr5",bandOutputStr[4]);
 	
 	settings.endGroup();
 }
@@ -99,6 +100,7 @@ void RXAntennaClass::loadSettings(QSettings& settings) {
 	bandOutputStr[1] = settings.value("BandOutputStr2").toString();
 	bandOutputStr[2] = settings.value("BandOutputStr3").toString();
 	bandOutputStr[3] = settings.value("BandOutputStr4").toString();
+    bandOutputStr[4] = settings.value("BandOutputStr5").toString();
 	
 	settings.endGroup();
 }
@@ -131,7 +133,7 @@ void RXAntennaClass::sendSettings(CommClass& serialPort) {
 		serialPort.addTXMessage(CTRL_SET_RX_ANT_DATA,3+tx_buff[2],tx_buff);	
 	}
 	
-	for (int i=0;i<4;i++) {
+	for (int i=0;i<RX_BAND_COUNT;i++) {
 		QByteArray temp = strConvertToOutputStr(bandOutputStr[i]);
 		int len = temp.size();
 		temp.insert(0,CTRL_SET_RX_ANT_DATA_BAND_OUT_STR);

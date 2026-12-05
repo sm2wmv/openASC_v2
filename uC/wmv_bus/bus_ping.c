@@ -1,3 +1,4 @@
+#include "../band_plan.h"
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "bus.h"
 #include "bus_ping.h"
@@ -91,7 +92,7 @@ uint8_t bus_ping_band_conflict(uint8_t own,uint16_t bands)
                 address=p->addr; band=p->data[1];
             }
         }
-        if(address && band>=1 && band<=9 && (bands&((uint16_t)1u<<(band-1u)))) return address;
+        if(address && band>=1 && band<=BAND_MAX && (bands&((uint16_t)1u<<(band-1u)))) return address;
     }
     return 0;
 }

@@ -1,3 +1,4 @@
+unsigned char band_ctrl_segment_count(void) { return 2; }
 #include "front_panel/application.h"
 #include "front_panel/main.h"
 #include "front_panel/runtime.h"
@@ -39,7 +40,8 @@ static unsigned int visible_view=DISPLAY_HANDLER_VIEW_ANTENNAS;
 unsigned char antenna_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
 unsigned char band_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
 void event_handler_process_ps2(unsigned char code) { (void)code; }
-void radio_set_current_band(unsigned char band) { (void)band; }
+static unsigned char decoded_bcd_band;
+void radio_set_current_band(unsigned char band) { decoded_bcd_band=band; }
 unsigned char antenna_ctrl_get_rotator_addr(unsigned char index) { return index+4; }
 unsigned char antenna_ctrl_get_rotator_sub_addr(unsigned char index) { (void)index; return 0; }
 unsigned int antenna_ctrl_get_direction(unsigned char index) { return headings[index]; }
@@ -53,7 +55,7 @@ void powermeter_update_values(unsigned int f,unsigned int r,unsigned int v,unsig
 unsigned char internal_comm_add_tx_message(unsigned char c,unsigned char n,char *d) { (void)c;(void)n;(void)d; return 1; }
 unsigned char ih_poll_ext_devices(void) { return 255; }
 int8_t event_queue_add(EVENT_MESSAGE event) { (void)event; return 1; }
-unsigned int eeprom_get_band_lock_conf(unsigned char band) { assert(band>=1 && band<=9); return lock_mask; }
+unsigned int eeprom_get_band_lock_conf(unsigned char band) { assert(band>=1 && band<=BAND_MAX); return lock_mask; }
 void shutdown_request(void) {}
 void led_set_tx_ant(unsigned char index,enum enum_led_state state)
 { assert(index>=1 && index<=4); if(state==LED_STATE_ON) tx_leds|=1u<<(index-1u); else tx_leds&=~(1u<<(index-1u)); }
@@ -69,7 +71,7 @@ uint8_t bus_tx_available(void) { return 0; }
 void main_update_mainbox_list(unsigned char address) { (void)address; }
 bus_result bus_add_tx_message(uint8_t f,uint8_t t,uint8_t flags,uint8_t c,uint8_t n,const uint8_t *d)
 { (void)f;(void)t;(void)flags;(void)c;(void)n;(void)d; return WMV_OK; }
-void band_ctrl_change_band(unsigned char band) { assert(band<=9); ++band_changes; status.selected_band=band; }
+void band_ctrl_change_band(unsigned char band) { assert(band<=BAND_MAX); ++band_changes; status.selected_band=band; }
 void eeprom_read_table(void) {}
 void radio_interface_load_eeprom(void) {}
 void antenna_ctrl_rx_ant_read_eeprom(void) {}
@@ -124,6 +126,14 @@ int main(void)
     BUS_MESSAGE message={0};
     uint8_t i,ping_data[4]={1,5,0,0};
     bus_ping_init();
+    {
+        struct_comm_interface_msg bcd={0};
+        bcd.cmd=INT_COMM_GET_BAND_BCD_STATUS; bcd.length=1;
+        for(i=0;i<16;++i) {
+            bcd.data[0]=i; event_internal_comm_parse_message(bcd);
+            assert(decoded_bcd_band==(i<=9 ? i : i==10 ? BAND_6M : BAND_UNDEFINED));
+        }
+    }
     status.selected_band=5; status.new_band=3; status.current_band_portion=BAND_HIGH;
     status.selected_ant=0x22;
     main_set_new_band(5);

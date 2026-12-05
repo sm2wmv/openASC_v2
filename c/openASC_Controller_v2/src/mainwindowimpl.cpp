@@ -18,18 +18,8 @@
 //! Band changes are done automatically
 #define BAND_CHANGE_MODE_AUTO			1
 
-#define BAND_UNDEFINED	0
-#define BAND_160M				1
-#define BAND_80M				2
-#define BAND_40M				3
-#define BAND_30M				4
-#define BAND_20M				5
-#define BAND_17M				6
-#define BAND_15M				7
-#define BAND_12M				8
-#define BAND_10M				9
-#define BAND_MAX				BAND_10M
-#define BAND_AUTO_INDEX 10
+#include "../../../uC/band_plan.h"
+#define BAND_AUTO_INDEX (BAND_MAX+1)
 
 #define PIXMAP_BLANK QCoreApplication::applicationDirPath()+"/leds/led_blank_15x15.png"
 #define PIXMAP_RED_ON QCoreApplication::applicationDirPath()+"/leds/led_red_on_15x15.png"
@@ -64,8 +54,9 @@ QString MainWindowImpl::getBandName(int bandIndex) {
 			break;
 		case 8: bandName = "12m";
 			break;
-		case 9: bandName = "10m";
-			break;
+		case 9: bandName = "10m"; break;
+        case BAND_60M: bandName="60m"; break;
+        case BAND_6M: bandName="6m"; break;
 	}
 
 	return(bandName);
@@ -264,7 +255,7 @@ void MainWindowImpl::actionConnectTriggered() {
     timerActivity->start();
   }
 
-  if (currBand != 0)
+  if (currBand > 0 && currBand <= BAND_MAX)
     rotatorWindow->loadBand(currBand);
 
   if (settingsDialog->getPowerMeterEnabled()) {
@@ -419,7 +410,7 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
         if (busClient->messageInRXQueue()) {
             const BUS_MESSAGE message = busClient->getMessageInRXQueue();
             const int band = currBand - 1;
-            if (band >= 0 && band < 9 && message.cmd == BUS_CMD_POWERMETER_STATUS &&
+            if (band >= 0 && band < BAND_MAX && message.cmd == BUS_CMD_POWERMETER_STATUS &&
                 message.length >= 7 && message.from_addr == settingsDialog->getPowerMeterPickupAddr(band)) {
                 const int configuredType = settingsDialog->getPowerMeterPickupType(band);
                 powerMeterWindow->setValues(configuredType ? configuredType - 1 : message.data[0],
@@ -476,7 +467,7 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
         pushButtonTXRXMode->setEnabled(txrxEnabled);
         pushButtonTXRXMode->setToolTip(txrxEnabled ? QString() : tr("TX/RX mode is disabled in this box's configuration."));
         setLEDStatus((unsigned(byte(4)) << 8) | byte(5), byte(3));
-        const int band = byte(6) <= 9 ? byte(6) : 0;
+        const int band = byte(6) <= BAND_MAX ? byte(6) : 0;
         if (currBand != band) {
             rotatorWindow->loadBand(band);
             currBand = band;
@@ -511,7 +502,7 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
         if (len < 12) return;
         for (int i = 0; i < 6; ++i) {
             currBandInfoAddr[i] = byte(3 + i);
-            currBandInfoBand[i] = byte(9 + i);
+            currBandInfoBand[i] = byte(9 + i)<=BAND_MAX ? byte(9 + i) : 0;
             currBandInfoAntComb[i] = len >= 24 ? byte(15 + i) : 0;
             currBandInfoRXAnt[i] = len >= 24 ? byte(21 + i) & 0x7f : 0;
             currBandInfoPTTState[i] = len >= 24 && (byte(21 + i) & 0x80);
@@ -556,7 +547,7 @@ void MainWindowImpl::updateAntInfo() {
 
     //qDebug() << "ANT SEL: " << myAntennaSelection;
 
-    if (currBand != 0) {
+    if (currBand > 0 && currBand <= BAND_MAX) {
         myRotatorIndexes[0] = rotatorIndexList[currBand-1][0];
         myRotatorIndexes[1] = rotatorIndexList[currBand-1][1];
         myRotatorIndexes[2] = rotatorIndexList[currBand-1][2];
@@ -573,7 +564,7 @@ void MainWindowImpl::updateAntInfo() {
         for (int radioIndex=5;radioIndex>=0;radioIndex--) {
            // qDebug() << "currBandInfoBand " << currBandInfoBand[radioIndex] << " Box Name " << translateBoxName(radioIndex);
 
-            if (currBandInfoBand[radioIndex] != 0) {
+            if (currBandInfoBand[radioIndex] > 0 && currBandInfoBand[radioIndex] <= BAND_MAX) {
                 //If any antenna is selected, go through and see if it is some rotator we have
                 if (currBandInfoAntComb[radioIndex] != 0) {
                     if (currBandInfoAntComb[radioIndex] & (1<<0)) {
@@ -886,6 +877,7 @@ void MainWindowImpl::selectRXAntenna(int index) {
 
 MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWindow ( parent, f ) {
 	setupUi(this);
+    comboBoxBand->insertItem(BAND_60M,"60m"); comboBoxBand->insertItem(BAND_6M,"6m");
 
   settingsDialog = new SettingsDialog(this);
   settingsDialog->hide();
@@ -1088,12 +1080,12 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
 
   QStringList groups = settings.childGroups();
 
-  for (int bandIndex=0;bandIndex<9;bandIndex++) {
+  for (int bandIndex=0;bandIndex<BAND_MAX;bandIndex++) {
       settings.beginGroup(getBandName(bandIndex+1));
 
       int size = settings.beginReadArray("Ant");
 
-      for (int i=0;i<size;i++) {
+      for (int i=0;i<qMin(size,4);i++) {
         settings.setArrayIndex(i);
 
         rotatorIndexList[bandIndex][i] = settings.value("RotatorIndex").toInt();

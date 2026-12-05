@@ -31,7 +31,7 @@ static const char errors[NR_OF_ERRORS][18] PROGMEM={
     "Band in use","Int comm. TX full","Int comm. RX full","Event queue full",
     "High ref power","PA Error","Rotator Error","Settings storage"
 };
-static const char bands[BAND_MAX+1][5] PROGMEM={"None","160m","80m","40m","30m","20m","17m","15m","12m","10m"};
+static const char bands[BAND_MAX+1][5] PROGMEM={"None","160m","80m","40m","30m","20m","17m","15m","12m","10m","60m","6m"};
 static uint8_t band_valid(void) { return status.selected_band && status.selected_band<=BAND_MAX; }
 static uint8_t error_count(void)
 {

@@ -30,7 +30,7 @@ void main_update_ptt_status(void) { ++ptt_updates; }
 void main_update_status_field(void) {}
 void main_set_inhibit_state(enum enum_inhibit_state state) { runtime_settings.inhibit_state=state; }
 enum enum_inhibit_state main_get_inhibit_state(void) { return runtime_settings.inhibit_state; }
-unsigned char main_band_change_ok(unsigned char band) { return band<=9; }
+unsigned char main_band_change_ok(unsigned char band) { return band<=BAND_MAX; }
 unsigned char main_set_new_band(unsigned char band) { band_ctrl_change_band(band); return status.selected_band==band; }
 void main_set_band_change_mode(unsigned char mode) { runtime_settings.band_change_mode=mode; }
 unsigned char main_get_default_band_change_mode(void) {
@@ -63,20 +63,20 @@ void ethernet_send_data(unsigned char s,unsigned char c,unsigned char n,unsigned
 void led_set_txrx(enum enum_led_state s) { (void)s; }
 void led_set_ptt(enum enum_led_ptt_state s) { (void)s; }
 void led_set_band_none(void) {}
-void led_set_band(unsigned char b) { assert(b<=9); }
+void led_set_band(unsigned char b) { assert(b<=BAND_MAX); }
 void led_set_tx_ant(unsigned char i,enum enum_led_state s) { assert(i>=1 && i<=4); (void)s; }
 void led_set_rx_ant(unsigned char i,enum enum_led_state s) { assert(i>=1 && i<=4); rx_leds[i-1]=s; }
 void led_set_rotate(enum enum_led_state s) { (void)s; }
 void led_set_submenu(enum enum_led_state s) { (void)s; }
 void led_set_rxant(enum enum_led_state s) { (void)s; }
-void eeprom_get_band_data(unsigned char b,struct_band *p) { assert(b>=1 && b<=9); *p=fixture_band; }
+void eeprom_get_band_data(unsigned char b,struct_band *p) { assert(b>=1 && b<=BAND_MAX); *p=fixture_band; }
 unsigned int eeprom_get_meter_scale(unsigned char b) { return b==1 ? 3000 : b==2 ? 10000 : 0; }
-void eeprom_get_antenna_data(struct_antenna *p,unsigned char b) { assert(b>=1 && b<=9); *p=fixture_ant; }
+void eeprom_get_antenna_data(struct_antenna *p,unsigned char b) { assert(b>=1 && b<=BAND_MAX); *p=fixture_ant; }
 void eeprom_get_rx_antenna_data(struct_rx_antennas *p) { *p=fixture_rx; }
 void eeprom_get_ant_sub_menu_array_structure(unsigned char b,unsigned char i,struct_sub_menu_array *p)
-{ assert(b>=1 && b<=9 && i<4); *p=fixture_sub; }
+{ assert(b>=1 && b<=BAND_MAX && i<4); *p=fixture_sub; }
 void eeprom_get_ant_sub_menu_stack_structure(unsigned char b,unsigned char i,struct_sub_menu_stack *p)
-{ assert(b>=1 && b<=9 && i<4); memset(p,0,sizeof *p); }
+{ assert(b>=1 && b<=BAND_MAX && i<4); memset(p,0,sizeof *p); }
 unsigned char bus_get_address(void) { return 1; }
 unsigned char bus_allowed_to_send(void) { return connected; }
 unsigned char bus_tx_available(void) { return bus_space; }
@@ -168,8 +168,9 @@ int main(void)
         memcpy(fixture_ant.antenna_comb_output_str[i],(uint8_t[]){(uint8_t)(i+1),255,2},3); }
     fixture_ant.sub_menu_type[0]=SUBMENU_VERT_ARRAY; fixture_sub.direction_count=1;
     fixture_sub.output_str_dir_length[0]=3; memcpy(fixture_sub.output_str_dir[0],(uint8_t[]){5,255,4},3);
-    fixture_band.band_high_output_str_length=15; memcpy(fixture_band.band_high_output_str,route,15);
-    fixture_band.band_low_output_str_length=3; memcpy(fixture_band.band_low_output_str,(uint8_t[]){6,255,3},3);
+    fixture_band.segment_count=2;
+    fixture_band.segments[1].length=15; memcpy(fixture_band.segments[1].outputs,route,15);
+    fixture_band.segments[0].length=3; memcpy(fixture_band.segments[0].outputs,(uint8_t[]){6,255,3},3);
     fixture_rx.name_length[11]=6; memcpy(fixture_rx.name[11],"LastRX",6);
     fixture_rx.output_length[11]=3; memcpy(fixture_rx.output_str[11],(uint8_t[]){7,255,0},3);
     antenna_ctrl_set_antenna_data(&fixture_ant); antenna_ctrl_set_rx_antenna_data(&fixture_rx);
@@ -221,9 +222,9 @@ int main(void)
     assert(status.selected_band==1 && status.selected_ant==1);
     {
         struct_band *live=band_ctrl_get_band_ptr();
-        uint8_t low_length=live->band_low_output_str_length,high_length=live->band_high_output_str_length;
+        uint8_t low_length=live->segments[0].length,high_length=live->segments[1].length;
         unsigned before;
-        live->band_low_output_str_length=live->band_high_output_str_length=0;
+        live->segments[0].length=live->segments[1].length=0;
         band_ctrl_change_band_portion(BAND_LOW); drain();
         radio_interface=RADIO_INTERFACE_CAT_MON; radio_portion=BAND_UNDEFINED;
         n=sent_count; before=ptt_updates; band_ctrl_sync_radio();
@@ -233,7 +234,7 @@ int main(void)
         /* Even a valid low/high transition must refresh policy without cycling identical routes. */
         radio_portion=BAND_HIGH; before=ptt_updates; band_ctrl_sync_radio();
         assert(status.current_band_portion==BAND_HIGH && sent_count==n && ptt_updates==before+1);
-        live->band_low_output_str_length=low_length; live->band_high_output_str_length=high_length;
+        live->segments[0].length=low_length; live->segments[1].length=high_length;
         radio_portion=BAND_LOW; band_ctrl_sync_radio(); drain();
     }
     /* No TX selection while outputs still active, even if a fault changed the inhibit reason. */
@@ -307,6 +308,46 @@ int main(void)
     assert(!rotator_stops_pending() && sent_count==n+2 && sent[n+1].to_addr==8 && sent[n+1].data[0]==2);
     assert(sent[n+1].cmd==BUS_CMD_ROTATOR_STOP && !antenna_ctrl_rotate(0,700));
     assert(!antenna_ctrl_rotate(255,500));
+    /* All five frequency segments, exact boundaries, gaps and malformed counts.
+     * The same route engine is used for CAT and manual segment selections. */
+    clear(); memset(&fixture_ant,0,sizeof fixture_ant); memset(&fixture_band,0,sizeof fixture_band);
+    fixture_ant.default_antenna=255; fixture_band.segment_count=5;
+    for(i=0;i<5;++i) {
+        struct_band_segment *s=fixture_band.segments+i;
+        s->low=50000+100*i; s->high=50100+100*i; s->length=5;
+        memcpy(s->outputs,(uint8_t[]){2,3,(uint8_t)(4+i),255,5},5);
+    }
+    runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
+    radio_interface=RADIO_INTERFACE_CAT_POLL; radio_band=BAND_6M; radio_portion=3;
+    band_ctrl_change_band(BAND_6M); drain();
+    assert(status.selected_band==BAND_6M && status.current_band_portion==3);
+    assert(sent_count==1 && sent[0].cmd==0x18 && sent[0].data[2]==6); /* No temporary segment 1. */
+    for(i=0;i<5;++i) {
+        assert(band_ctrl_frequency_segment(BAND_6M,50000+100*i)==i+1);
+        assert(band_ctrl_frequency_segment(BAND_6M,50099+100*i)==i+1);
+    }
+    assert(band_ctrl_frequency_segment(BAND_6M,50500)==5);
+    assert(!band_ctrl_frequency_segment(BAND_6M,49999) && !band_ctrl_frequency_segment(BAND_6M,50501));
+    transmitting=1; radio_portion=4; n=sent_count; band_ctrl_sync_radio();
+    assert(status.current_band_portion==3 && sent_count==n);
+    transmitting=0; band_ctrl_sync_radio(); drain();
+    assert(status.current_band_portion==4 && sent_count==n+2);
+    assert(sent[n].cmd==0x17 && sent[n].length==1 && sent[n].data[0]==6);
+    assert(sent[n+1].cmd==0x18 && sent[n+1].length==1 && sent[n+1].data[0]==7);
+    band_ctrl_get_band_ptr()->segments[1].low=50120;
+    assert(!band_ctrl_frequency_segment(BAND_6M,50110));
+    fixture_band.segment_count=1; fixture_band.segments[0].low=5300; fixture_band.segments[0].high=5500;
+    radio_band=BAND_60M; radio_portion=1; band_ctrl_change_band(BAND_60M); drain();
+    assert(band_ctrl_segment_count()==1 && band_ctrl_frequency_segment(BAND_60M,5300)==1 &&
+        band_ctrl_frequency_segment(BAND_60M,5500)==1 && !band_ctrl_frequency_segment(BAND_60M,5501));
+    band_ctrl_get_band_ptr()->segment_count=255;
+    assert(!band_ctrl_segment_count() && !band_ctrl_frequency_segment(BAND_60M,5350));
+    fixture_rx.band_output_length[4]=3;
+    memcpy(fixture_rx.band_output_str[4],(uint8_t[]){9,255,5},3); antenna_ctrl_rx_ant_read_eeprom();
+    transmitting=1; n=sent_count; antenna_ctrl_send_rx_ant_band_data_to_bus(BAND_60M); drain();
+    assert(sent_count==n+1 && sent[n].cmd==0x1e && sent[n].data[0]==9);
+    assert(!output_routes_critical_busy()); /* Independent RX route never inhibits PTT. */
+    transmitting=0;
     puts("Routing integration: queue backpressure/coalescing, five destinations, empty routes, TX/RX ownership, menu retention, sparse RX slots and PTT release guards passed");
     return 0;
 }

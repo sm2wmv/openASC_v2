@@ -49,10 +49,12 @@ unsigned char internal_comm_add_tx_message(unsigned char c,unsigned char n,char 
 void eeprom_get_radio_settings_structure(struct_radio_settings *p) { memset(p,0,sizeof *p); }
 unsigned char eeprom_get_radio_poll_policy(void) { return saved_policy; }
 uint32_t event_queue_time(void) { return now; }
-unsigned int band_ctrl_get_low_portion_low(unsigned char band) { return band==1 ? 1800 : 0; }
-unsigned int band_ctrl_get_low_portion_high(unsigned char band) { return band==1 ? 1900 : 0; }
-unsigned int band_ctrl_get_high_portion_low(unsigned char band) { return band==1 ? 1900 : 0; }
-unsigned int band_ctrl_get_high_portion_high(unsigned char band) { return band==1 ? 2000 : 0; }
+unsigned int band_ctrl_low_limit(unsigned char band) { return band==1 ? 1800 : band==BAND_60M ? 5300 : band==BAND_6M ? 50000 : 0; }
+unsigned int band_ctrl_high_limit(unsigned char band) { return band==1 ? 2000 : band==BAND_60M ? 5500 : band==BAND_6M ? 54000 : 0; }
+unsigned char band_ctrl_frequency_segment(unsigned char band,unsigned int frequency) {
+    if(band!=1 || frequency<1800 || frequency>2000) return 0;
+    return frequency<1900 ? 1 : 2;
+}
 
 static void watchdog_tests(void)
 {
@@ -131,6 +133,9 @@ int main(void)
     unsigned model;
     struct_radio_settings *settings=radio_settings_get_ptr();
     char info[80];
+    assert(radio_freq_to_band(5300)==BAND_60M && radio_freq_to_band(5500)==BAND_60M);
+    assert(radio_freq_to_band(50000)==BAND_6M && radio_freq_to_band(54000)==BAND_6M);
+    assert(!radio_freq_to_band(0) && !radio_freq_to_band(5501) && !radio_freq_to_band(54001));
     status.selected_band=1; runtime_settings.radio_ptt_output=1;
     powermeter_init(100,50);
     runtime_settings.powermeter_address=5;

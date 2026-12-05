@@ -1,18 +1,19 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Setup readback v5. This is separate from the unchanged WMV bus protocol.
- * Record bytes use the legacy AVR EEPROM layout (packed, LE 16-bit words).
+ * Setup readback v6. This is separate from the unchanged WMV bus protocol.
+ * Record bytes use the versioned AVR EEPROM layout (packed, LE 16-bit words).
  * Changes to this layout require a new version, not reinterpretation of v1.
  */
 #ifndef OPENASC_CONFIG_READBACK_H
 #define OPENASC_CONFIG_READBACK_H
 #include <stdint.h>
+#include "band_plan.h"
 #define CONFIG_READ_INFO 0x20
 #define CONFIG_READ_RECORD 0x21
-#define CONFIG_READ_VERSION 5
+#define CONFIG_READ_VERSION 6
 #define CONFIG_TXRX_POLICY_RECORD_SIZE 6u
 #define CONFIG_TXRX_ENABLED_DEFAULT 1u
-#define CONFIG_METER_SCALE_BANDS 9u
-#define CONFIG_METER_SCALE_RECORD_SIZE 23u
+#define CONFIG_METER_SCALE_BANDS BAND_MAX
+#define CONFIG_METER_SCALE_RECORD_SIZE (5u+2u*CONFIG_METER_SCALE_BANDS)
 #define CONFIG_RADIO_POLICY_RECORD_SIZE 6u
 #define CONFIG_RADIO_NO_POLL_TX_DEFAULT 1u
 #define CONFIG_METER_HOLD_STEP_MS 100u
@@ -32,31 +33,33 @@ enum {
 /* Info: version, max chunk, bands, RX slots, TX slots, record kinds, then
  * BE16 record lengths and a BE16 CRC. V1 has eight kinds; v2 adds the meter
  * record; v3 adds the radio polling policy; v4 adds per-band meter scales;
- * v5 adds the box-wide TX/RX enable policy.
- * Existing records stay unchanged.
+ * v5 adds the box-wide TX/RX enable policy; v6 extends to eleven bands,
+ * five segments and a fifth RX band route. See config_read_size_version().
  * Read request: kind, index,
  * offset BE16, count. Reply echoes the request, followed by bytes and CRC.
  * CRC-16/CCITT-FALSE covers all reply payload bytes except the CRC itself.
- * Global record index=0, band index=0..8, submenu index=band*4+antenna.
+ * Global record index=0, band index=0..bands-1, submenu index=band*4+antenna.
  */
-static inline uint16_t config_read_size(uint8_t kind)
+static inline uint16_t config_read_size_version(uint8_t kind,uint8_t version)
 {
     switch(kind) {
-    case CONFIG_RECORD_SETTINGS: return 120;
-    case CONFIG_RECORD_RX: return 346;
+    case CONFIG_RECORD_SETTINGS: return version<6 ? 120 : 112;
+    case CONFIG_RECORD_RX: return version<6 ? 346 : 357;
     case CONFIG_RECORD_RADIO: return 11;
     case CONFIG_RECORD_PTT: return 27;
     case CONFIG_RECORD_ANTENNA: return 258;
-    case CONFIG_RECORD_BAND: return 44;
+    case CONFIG_RECORD_BAND: return version<6 ? 44 : 105;
     case CONFIG_RECORD_ARRAY: return 123;
     case CONFIG_RECORD_STACK: return 129;
     case CONFIG_RECORD_METER: return CONFIG_METER_RECORD_SIZE;
     case CONFIG_RECORD_RADIO_POLICY: return CONFIG_RADIO_POLICY_RECORD_SIZE;
-    case CONFIG_RECORD_METER_SCALES: return CONFIG_METER_SCALE_RECORD_SIZE;
+    case CONFIG_RECORD_METER_SCALES: return version<6 ? 23 : CONFIG_METER_SCALE_RECORD_SIZE;
     case CONFIG_RECORD_TXRX_POLICY: return CONFIG_TXRX_POLICY_RECORD_SIZE;
     default: return 0;
     }
 }
+static inline uint16_t config_read_size(uint8_t kind)
+{ return config_read_size_version(kind,CONFIG_READ_VERSION); }
 static inline uint16_t config_read_crc(const uint8_t *data,uint8_t count)
 {
     uint16_t crc=0xffff;
@@ -67,10 +70,10 @@ static inline uint16_t config_read_crc(const uint8_t *data,uint8_t count)
     }
     return crc;
 }
-/* Separate extension in the unused eight bytes after the legacy settings.
+/* Separate extension stored after the settings record.
  * LE size, version, text hold / marker hold (100 ms units), bar samples, BE CRC.
  * Meter record v1 reserved byte 5 as zero (no averaging); v2 uses 1..16.
- * This record has its own version; the original eight record layouts stay fixed. */
+ * This record has its own version, independent of the overall EEPROM layout. */
 static inline void config_meter_encode(uint8_t *data,uint8_t text,uint8_t marker,uint8_t samples)
 {
     uint16_t crc;
@@ -100,7 +103,7 @@ static inline uint8_t config_radio_policy_valid(const uint8_t *data)
     return data[0]==CONFIG_RADIO_POLICY_RECORD_SIZE && !data[1] && data[2]==1 && data[3]<=1 &&
         config_read_crc(data,4)==(((uint16_t)data[4]<<8)|data[5]);
 }
-/* LE size, version, nine LE16 forward full scales in watts, BE CRC.
+/* LE size, version, per-band LE16 forward full scales in watts, BE CRC.
  * Zero selects the meter's reported range; reflected bars keep their 3:1 scale. */
 static inline void config_meter_scales_encode(uint8_t *data,const uint16_t *scales)
 {
@@ -111,15 +114,16 @@ static inline void config_meter_scales_encode(uint8_t *data,const uint16_t *scal
         uint16_t value=scales ? scales[i] : 0;
         data[3+2*i]=value&255; data[4+2*i]=value>>8;
     }
-    crc=config_read_crc(data,21); data[21]=crc>>8; data[22]=crc&255;
+    crc=config_read_crc(data,CONFIG_METER_SCALE_RECORD_SIZE-2); data[CONFIG_METER_SCALE_RECORD_SIZE-2]=crc>>8; data[CONFIG_METER_SCALE_RECORD_SIZE-1]=crc&255;
 }
 static inline uint8_t config_meter_scales_valid(const uint8_t *data)
 {
-    return data[0]==CONFIG_METER_SCALE_RECORD_SIZE && !data[1] && data[2]==1 &&
-        config_read_crc(data,21)==(((uint16_t)data[21]<<8)|data[22]);
+    uint8_t size=data[0];
+    return (size==23 || size==CONFIG_METER_SCALE_RECORD_SIZE) && !data[1] && data[2]==1 &&
+        config_read_crc(data,size-2)==(((uint16_t)data[size-2]<<8)|data[size-1]);
 }
 static inline uint16_t config_meter_scale_value(const uint8_t *data,uint8_t band)
-{ return band<CONFIG_METER_SCALE_BANDS ? (uint16_t)data[3+2*band]|((uint16_t)data[4+2*band]<<8) : 0; }
+{ return band<(data[0]-5u)/2u ? (uint16_t)data[3+2*band]|((uint16_t)data[4+2*band]<<8) : 0; }
 /* LE size, version, TX/RX mode enabled (0/1), BE CRC. Older boxes allowed it. */
 static inline void config_txrx_policy_encode(uint8_t *data,uint8_t enabled)
 {
