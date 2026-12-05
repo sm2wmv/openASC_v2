@@ -115,6 +115,33 @@ static void peak_holds(void)
     powermeter_update_values(100,10,110,PICKUP_TYPE_150W);
     powermeter_set_active(1); assert(!powermeter_get_text_power(0));
 }
+static void custom_scales(void)
+{
+    powermeter_init(100,50); powermeter_set_full_scale(3000);
+    powermeter_set_bar_samples(2); now=100;
+    powermeter_update_values(3000,1000,250,PICKUP_TYPE_1000W);
+    assert(powermeter_get_bar_percent(0)==100 && powermeter_get_bar_percent(1)==100);
+    ++now; powermeter_update_values(1500,100,120,PICKUP_TYPE_1000W);
+    assert(powermeter_get_bar_percent(0)==75 && powermeter_get_bar_percent(1)==55);
+    assert(powermeter_get_peak_percent(0)==100 && powermeter_get_text_power(0)==3000);
+    assert(powermeter_get_fwd_power()==1500 && powermeter_get_ref_power()==100 && powermeter_get_vswr()==120);
+    powermeter_set_full_scale(10000);
+    assert(!powermeter_get_bar_percent(0) && !powermeter_get_text_power(0));
+    powermeter_update_values(5000,1000,180,PICKUP_TYPE_150W);
+    assert(powermeter_get_bar_percent(0)==50 && powermeter_get_bar_percent(1)==30);
+    assert(powermeter_get_peak_percent(0)==50);
+    powermeter_set_active(1); assert(!powermeter_get_bar_percent(0));
+    powermeter_update_values(5000,1000,180,255); /* Custom scale also handles an unknown pickup range. */
+    assert(powermeter_get_bar_percent(0)==50);
+    powermeter_set_full_scale(65535); powermeter_set_bar_samples(16);
+    for(now=0;now<16;++now) powermeter_update_values(65535,65535,65535,0);
+    assert(powermeter_get_bar_percent(0)==100 && powermeter_get_bar_percent(1)==100);
+    powermeter_set_full_scale(1); powermeter_update_values(65535,65535,65535,0);
+    assert(powermeter_get_bar_percent(0)==100 && powermeter_get_peak_percent(1)==100);
+    powermeter_set_full_scale(0); powermeter_update_values(500,100,140,PICKUP_TYPE_1000W);
+    assert(powermeter_get_bar_percent(0)==50 && powermeter_get_bar_percent(1)==30);
+    powermeter_update_values(100,10,140,255); assert(!powermeter_get_bar_percent(0));
+}
 int main(void)
 {
     const unsigned ranges[]={150,1000,1500,2000,3000,5000,10000,15000};
@@ -134,6 +161,7 @@ int main(void)
     powermeter_set_active(0); assert(!powermeter_is_active() && repaints==2);
     peak_holds();
     bar_averages();
+    custom_scales();
     puts("Power meter: 1–16-sample rolling averages, startup/overflow/wrap, raw peaks/protection, independent holds, expiry without new samples, zero/max hold, clock wrap, source/PTT resets and all pickup ranges passed");
     return 0;
 }

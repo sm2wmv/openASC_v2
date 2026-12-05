@@ -171,6 +171,12 @@ static uint8_t settings(uint8_t n,const uint8_t *d)
         /* The earlier peak-hold command has no averaging byte. */
         eeprom_save_meter_settings(d[1],d[2],n==4 ? d[3] : CONFIG_METER_BAR_SAMPLES_DEFAULT);
         return eeprom_is_healthy();
+    case 8: {
+        uint16_t scales[CONFIG_METER_SCALE_BANDS];
+        if(n!=1+2*CONFIG_METER_SCALE_BANDS) return 0;
+        for(i=0;i<CONFIG_METER_SCALE_BANDS;++i) scales[i]=word(d+1+2*i);
+        eeprom_save_meter_scales(scales); return eeprom_is_healthy();
+    }
     default: return 0;
     }
 }

@@ -206,6 +206,7 @@ void MainWindowImpl::loadInitialGUIValues() {
     comboBoxPowerMeterBand->setCurrentIndex(0);
 	spinBoxPowerMeterAddress->setValue(settingsClass.getPowerMeterAddress(0));
 	spinBoxPowerMeterRefPower->setValue(settingsClass.getPowerMeterRefPower(0));
+    spinBoxPowerMeterFullScale->setValue(settingsClass.getPowerMeterFullScale(0));
 
 	doubleSpinBoxPowerMeterSWR->setValue(settingsClass.getPowerMeterVSWRAlarm(0));
 	spinBoxPowerMeterUpdateRateText->setValue(settingsClass.getPowerMeterUpdateRateText());
@@ -1482,6 +1483,7 @@ void MainWindowImpl::checkBoxPowerMeterAllBandsClicked(bool state) {
 		settingsClass.setPowerMeterAddress(99,spinBoxPowerMeterAddress->value());
 		settingsClass.setPowerMeterVSWRAlarm(99,doubleSpinBoxPowerMeterSWR->value());
 		settingsClass.setPowerMeterRefPower(99,spinBoxPowerMeterRefPower->value());
+        settingsClass.setPowerMeterFullScale(99,spinBoxPowerMeterFullScale->value());
 	}
 }
 
@@ -1491,6 +1493,7 @@ void MainWindowImpl::comboBoxPowerMeterBandChanged(int index) {
 	spinBoxPowerMeterAddress->setValue(settingsClass.getPowerMeterAddress(index));
 	doubleSpinBoxPowerMeterSWR->setValue(settingsClass.getPowerMeterVSWRAlarm(index));
 	spinBoxPowerMeterRefPower->setValue(settingsClass.getPowerMeterRefPower(index));
+    spinBoxPowerMeterFullScale->setValue(settingsClass.getPowerMeterFullScale(index));
 }
 
 void MainWindowImpl::groupBoxAmplifierControlClicked(bool state) {
@@ -1759,6 +1762,9 @@ void MainWindowImpl::setupConnections() {
     connect(spinBoxPowerMeterTextHold,qOverload<int>(&QSpinBox::valueChanged),this,[this](int ms) { settingsClass.setPowerMeterTextHold(ms); });
     connect(spinBoxPowerMeterMarkerHold,qOverload<int>(&QSpinBox::valueChanged),this,[this](int ms) { settingsClass.setPowerMeterMarkerHold(ms); });
     connect(spinBoxPowerMeterBarSamples,qOverload<int>(&QSpinBox::valueChanged),this,[this](int samples) { settingsClass.setPowerMeterBarSamples(samples); });
+    connect(spinBoxPowerMeterFullScale,qOverload<int>(&QSpinBox::valueChanged),this,[this](int watts) {
+        settingsClass.setPowerMeterFullScale(checkBoxPowerMeterAllBands->isChecked() ? 99 : comboBoxPowerMeterBand->currentIndex(),watts);
+    });
 
 	connect(radioButtonPTTInterlockNone, SIGNAL(clicked(bool)), this, SLOT(radioButtonPTTInterlockNoneClicked(bool)));
 	connect(radioButtonPTTInterlockInput1, SIGNAL(clicked(bool)), this, SLOT(radioButtonPTTInterlockInput1Clicked(bool)));

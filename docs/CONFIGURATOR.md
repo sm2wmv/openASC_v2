@@ -34,9 +34,9 @@ While the amplifier reports mains OFF, only its power-on action is sent; segment
 standby/reset, band and terminal commands to it are blocked. The selected antenna
 is included with each explicit segment command while mains is ON.
 
-Readback supports versions 1, 2 (meter display settings) and 3 (radio TX polling
-policy). Sending settings with this Configurator requires front-panel firmware
-with the TX polling option, peak holds and bar averaging. An unsupported extension command
+Readback supports versions 1, 2 (meter display settings), 3 (radio TX polling
+policy) and 4 (per-band meter scales). Sending settings with this Configurator
+requires front-panel 2.0.3 or later. An unsupported extension command
 stops the upload before station records are sent. The motherboard does not handle
 configuration readback and does not need updating for it. The WMV bus protocol
 and legacy configuration write commands are unchanged. Older Configurators can
@@ -126,19 +126,43 @@ relay/band changes during TX or suppresses logger traffic. INI files use
 checked. The firmware's missing-radio allowance restarts after TX under either
 policy. See [CAT timeout and monitoring behavior](RADIO_CAT.md#missing-radio-timeout).
 
-The Configurator sends the new command `0x14` payload `03 <0-or-1>` immediately
-after creating the EEPROM table, ahead of meter and station records. Unsupported
+The Configurator sends command `0x14` payload `03 <0-or-1>` after the per-band
+scale extension, ahead of meter timing and station records. Unsupported
 firmware NACKs with a clear upgrade message before station records are written.
 The existing nine-byte radio-settings command remains unchanged.
 
-## Readback protocol, versions 1, 2 and 3
+## Per-band bargraph full scale
+
+On the first tab, select the band in PowerMeter and set **Bar full scale**.
+Zero is shown as **From power meter** and uses the pickup's reported range.
+Enter 1–65535 watts for a custom forward scale, for example 3000 W on one band
+and 10000 W on another. **All bands** applies the displayed value to every band.
+The reflected bar retains its existing one-third full scale. Filled bars and
+peak markers use the selected scale; numeric power, calibration, peak capture,
+SWR and reflected-power protection remain unchanged.
+
+Each value is saved as `Settings/PowerMeterFullScale[0]` through `[8]`. Older INIs
+and older firmware readbacks default to From power meter. Box readback populates
+these controls and normal Save writes them to the INI. Sending uses command
+`0x15` with subcommand `0x08` and nine big-endian 16-bit watt values (19-byte
+payload). It is sent immediately after creating the EEPROM table, before other
+settings, so older firmware can reject it without receiving station records.
+
+The front panel caches only the active band's scale (two bytes of static RAM).
+The 23-byte extension occupies unused addresses 8288–8310 inside the existing
+radio-settings slot: size LE16=23, record version=1, nine LE16 watt values, CRC16
+BE over the first 21 bytes. Existing table entries/records retain their sizes
+and addresses; no forced configuration is required. An absent/invalid extension
+uses From power meter without writing defaults. I2C failures still fault.
+
+## Readback protocol, versions 1–4
 
 This is the dedicated serial setup protocol, **not WMV bus traffic**. Framing is
 unchanged: `FE FE command length8 payload FD`. Binary payloads may contain FE/FD.
 
 | Command | Request payload | Successful reply payload |
 | --- | --- | --- |
-| `0x20` READ_INFO | Empty | Version=3, chunk=32, bands=9, RX=12, TX=4, record kinds=10; ten big-endian 16-bit sizes; CRC16. Versions 1/2 have eight/nine kinds. |
+| `0x20` READ_INFO | Empty | Version=4, chunk=32, bands=9, RX=12, TX=4, record kinds=11; eleven big-endian 16-bit sizes; CRC16. Versions 1/2/3 have eight/nine/ten kinds. |
 | `0x21` READ_RECORD | Kind8, index8, offset16 big-endian, count8 | Echo of five request bytes, requested record bytes, CRC16 |
 
 Both replies use the request command. Errors use the existing `0xFB` NACK. CRC is
@@ -158,6 +182,7 @@ byte first. The largest reply payload is 39 bytes and its frame is 44 bytes.
 | 8 | Stack submenu | 129 | Band * 4 + antenna, 0–35 |
 | 9 | Meter display settings (readback version 2) | 8 | 0 |
 | 10 | Radio TX polling policy (readback version 3) | 6 | 0 |
+| 11 | Per-band meter scales (readback version 4) | 23 | 0 |
 
 The record bytes use the existing packed AVR layout: little-endian 16-bit words.
 Each starts with its stored 16-bit structure size. Firmware assertions check
@@ -173,7 +198,7 @@ sizes and addresses. Its bytes are: size LE16=8, record version=2, text hold in
 100 ms units, marker hold in 100 ms units, averaging samples (1–16), CRC16 BE over
 the first six bytes. The earlier record version 1 has reserved=0 in byte 5 and
 means one sample. Both meter record versions are accepted in readback envelopes
-2 and 3; no existing record is reinterpreted. An absent/invalid
+2–4; no existing record is reinterpreted. An absent/invalid
 extension uses one-second holds and one sample; readback exports those
 effective defaults. An I2C failure still latches the normal storage fault and
 fails readback. The firmware does not write defaults merely by booting or reading.

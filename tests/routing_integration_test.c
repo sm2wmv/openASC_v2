@@ -63,6 +63,7 @@ void led_set_rotate(enum enum_led_state s) { (void)s; }
 void led_set_submenu(enum enum_led_state s) { (void)s; }
 void led_set_rxant(enum enum_led_state s) { (void)s; }
 void eeprom_get_band_data(unsigned char b,struct_band *p) { assert(b>=1 && b<=9); *p=fixture_band; }
+unsigned int eeprom_get_meter_scale(unsigned char b) { return b==1 ? 3000 : b==2 ? 10000 : 0; }
 void eeprom_get_antenna_data(struct_antenna *p,unsigned char b) { assert(b>=1 && b<=9); *p=fixture_ant; }
 void eeprom_get_rx_antenna_data(struct_rx_antennas *p) { *p=fixture_rx; }
 void eeprom_get_ant_sub_menu_array_structure(unsigned char b,unsigned char i,struct_sub_menu_array *p)
@@ -106,9 +107,9 @@ int main(void)
     for(i=0;i<5;++i) output_routes_poll();
     assert(sent_count==2 && sent[0].cmd==0x22 && sent[1].cmd==0x23);
     internal_pending=0; now+=1000; output_routes_poll(); assert(sent_count==2);
-    bus_pending=0; now=UINT32_MAX-100u; output_routes_poll(); assert(sent_count==2);
+    bus_pending=0; now=UINT32_MAX-2u; output_routes_poll(); assert(sent_count==2);
     output_route_set(ROUTE_ANT,(uint8_t[]){5,255,4},3);
-    now+=CRITICAL_CMD_CHANGE_TAIL_TIME-1u; output_routes_poll(); assert(sent_count==2);
+    now+=4; output_routes_poll(); assert(sent_count==2); /* Five ms after ACKs, across clock wrap. */
     ++now; output_routes_poll(); assert(sent_count==3 && sent[2].to_addr==4 && sent[2].data[0]==5);
     drain(); assert(sent_count==4 && sent[3].to_addr==0);
     clear();
@@ -163,6 +164,12 @@ int main(void)
     band_ctrl_change_band(1); drain();
     assert(!powermeter_get_fwd_power() && !powermeter_get_ref_power() && !powermeter_get_vswr());
     assert(!powermeter_bar_percent(1000,0) && powermeter_get_text_update_rate()==100);
+    powermeter_update_values(1500,100,120,PICKUP_TYPE_1000W);
+    assert(powermeter_get_bar_percent(0)==50); /* Band 1's scale, not the pickup's 1000 W. */
+    band_ctrl_load_band(2); assert(!powermeter_get_bar_percent(0));
+    powermeter_update_values(1500,100,120,PICKUP_TYPE_1000W);
+    assert(powermeter_get_bar_percent(0)==15);
+    band_ctrl_load_band(1);
     assert(status.selected_band==1 && status.selected_ant==1 && (status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE)));
     assert(antenna_ctrl_check_address_in_use(4) && band_ctrl_check_address_in_use(3));
     runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO; radio_interface=RADIO_INTERFACE_CAT_MON;

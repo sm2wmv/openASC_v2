@@ -65,6 +65,8 @@ typedef struct {
 
 void powermeter_update_values(unsigned int fwd_pwr, unsigned int ref_pwr, unsigned int vswr, unsigned char type);
 void powermeter_init(unsigned int text_update_rate, unsigned int bargraph_update_rate);
+/* Display only: zero follows the pickup range; nonzero is forward full scale in W. */
+void powermeter_set_full_scale(unsigned int watts);
 /* Separate display holds in 100 ms units; zero disables that hold. */
 void powermeter_set_peak_hold(unsigned char text,unsigned char marker);
 unsigned int powermeter_get_text_power(unsigned char reflected);

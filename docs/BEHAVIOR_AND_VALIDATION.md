@@ -259,8 +259,9 @@ Startup recovery retains the existing discovery interval, then sends one reliabl
 owner-specific `0x21` clear to the motherboard and each discovered output driver.
 Route destinations are also registered directly, so a dropped PING does not skip
 their cleanup. All configured PTT sources must be released before recovery sends
-commands. Both links must finish their critical commands, followed by 200 ms
-settling, before any desired route is applied. The final normal PTT holdoff remains.
+commands. Both links must finish their critical commands, followed by a 5 ms
+relay-release interval, before any desired route is applied. The final normal
+200 ms PTT holdoff remains separate.
 CAT/manual band selection works as before; no new remembered-band EEPROM fields
 or automatic re-key are introduced.
 
@@ -323,7 +324,7 @@ The route worker sends at most one command per call and waits for transport
 space. Changed groups release old destinations before activating new ones;
 rapid changes retain ownership of already queued outputs so those can be cleared.
 All changed transmit-path groups' clears must be acknowledged on both independent links, followed
-by the existing 200 ms settling interval, before replacements activate. The final
+by a separate 5 ms relay-release interval, before replacements activate. The final
 200 ms PTT holdoff is retained. Failed transmit-path delivery remains latched even after
 the displayed error is cleared. TX/RX mode setup uses acknowledged legacy `0x25`
 PTT mapping before mode enable, so a dropped PING cannot silently lose the mapping.
@@ -336,6 +337,21 @@ are separate: they can switch during TX and do not enter the PTT holdoff or rela
 settling delay. Clear/set commands still use reliable FIFO delivery. TX/RX antenna
 combinations share the transmit antenna bank and remain protected. Integration
 tests exercise actual antenna/band/submenu code, including original drivers.
+
+Front-panel 2.0.3 separates `RELAY_RELEASE_DELAY_MS` (5 ms after acknowledged
+clears, including startup recovery) from `CRITICAL_CMD_CHANGE_TAIL_TIME` (200 ms
+after activation/ACK completion before allowing PTT). Normal antenna changes
+therefore remove 195 ms of deliberate waiting. Tests check the 4/5 ms boundary
+across clock wrap, delayed/lost ACKs on either link and the unchanged 199/200 ms
+PTT boundary. These are software timing tests, not measurements of physical relays.
+
+Per-band power-meter full scales use a separate CRC-protected EEPROM extension.
+Zero follows the pickup range; 1–65535 W overrides the forward scale and preserves
+the reflected bar's 3:1 ratio. Band changes load only that band's value, including
+returning to automatic range on no-band. Meter resets on source/PTT changes retain
+the configured scale; changing it clears old samples/holds. Raw powers, peak text
+and protection limits remain independent. Tests cover 3 kW/10 kW bands, automatic
+fallback, invalid pickup type, averaging/peak scaling and integer overflow limits.
 
 Front-panel 2.0.2 removes the automatic amplifier `0x43` antenna notification on
 band/default-antenna and antenna changes. Tuning is sent only by the explicit

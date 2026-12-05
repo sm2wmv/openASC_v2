@@ -154,7 +154,7 @@ static void recovery_poll(void)
         recovery_phase=REC_CLEAR; return;
     }
     if(recovery_phase==REC_CLEAR) {
-        recovery_due=now+CRITICAL_CMD_CHANGE_TAIL_TIME; recovery_phase=REC_SETTLE;
+        recovery_due=now+RELAY_RELEASE_DELAY_MS; recovery_phase=REC_SETTLE;
     }
     if((int32_t)(now-recovery_due)>=0) recovery_phase=REC_IDLE;
 }
@@ -230,13 +230,14 @@ void output_routes_poll(void)
     }
     /* The internal UART and WMV bus run independently. Queue order alone
      * cannot prevent a new relay closing before an old relay on the other
-     * link releases. Wait for both links and the existing relay settling time. */
+     * link releases. Wait for both links, then the separate relay release time;
+     * the 200 ms post-activation PTT holdoff is handled by application.c. */
     if(release_wait) {
         uint32_t now=event_queue_time();
         if(bus_check_critical_cmd_state() || internal_comm_check_critical_cmd_state()) {
             release_wait=1; return;
         }
-        if(release_wait==1) { release_wait=2; release_deadline=now+CRITICAL_CMD_CHANGE_TAIL_TIME; }
+        if(release_wait==1) { release_wait=2; release_deadline=now+RELAY_RELEASE_DELAY_MS; }
         if((int32_t)(now-release_deadline)<0) return;
         release_wait=0;
     }
