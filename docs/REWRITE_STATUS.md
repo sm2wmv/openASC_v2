@@ -36,12 +36,12 @@ WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
 | Image | Original flash | Current flash | Original static RAM | Current static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 86,046 | 5,814 | 5,821 |
+| Front panel | 73,416 | 86,072 | 5,814 | 5,821 |
 | Motherboard | 7,496 | 6,516 | 1,926 | 1,865 |
 | Driver unit v2 | Not measured | 10,446 | Not measured | 917 |
 
 Front-panel static RAM is 5,821 bytes (2,371 bytes remain for stack/runtime use);
-flash is 12,630 bytes above the original with the integrated CAT profiles,
+flash is 12,656 bytes above the original with the integrated CAT profiles,
 peak holds, bar averaging, setup support and input/display fixes. Startup
 recovery/restart added 92 bytes of static RAM, including two address bitmaps and
 the restart display text. Partial display updates and the associated state add
@@ -56,6 +56,7 @@ The 2.0.2 receive-switching/amplifier-policy fixes and first-failure bus diagnos
 add 1,358 bytes of flash and six bytes of static RAM over the 2.0.1 test build.
 The 2.0.3 scale extension adds 992 bytes of flash and two bytes of static RAM;
 the nine-band scale table stays in EEPROM and only the active value is cached.
+The 2.0.4 amplifier power-off label adds 26 bytes of flash and no static RAM.
 The linked image no longer contains
 malloc/free; fixed UART rings replace the old
 radio/configurator allocation. RAM values exclude the stack, so the current RAM
