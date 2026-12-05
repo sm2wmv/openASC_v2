@@ -8,6 +8,7 @@
 #include <QStatusBar>
 #include <QStyleFactory>
 #include <QPainter>
+#include <QAbstractItemView>
 #include "mainwindowimpl.h"
 #include "commands.h"
 #include "../../../uC/ext_events.h"
@@ -328,6 +329,27 @@ private slots:
             expected.append(char(1)); expected.append(char(choice.value)); expected.append(char(0xfd));
             QTRY_COMPARE(peer->bytesAvailable(),qint64(expected.size()));
             QCOMPARE(peer->readAll(),expected); QVERIFY(!window.TCPComm->transmitMsg());
+        }
+        // Exercise real popup input while status arrives from the box. The
+        // operator must be able to leave Auto, including for the active band.
+        for(const int band : {1,2,BAND_60M,BAND_6M}) {
+            report(1,1);
+            QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+            window.comboBoxBand->showPopup();
+            report(1,1);
+            QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+            auto *view=window.comboBoxBand->view();
+            const QModelIndex item=window.comboBoxBand->model()->index(band,0);
+            view->scrollTo(item);
+            QTest::mouseClick(view->viewport(),Qt::LeftButton,Qt::NoModifier,view->visualRect(item).center());
+            window.timerPollStatusUpdate();
+            QByteArray expected(2,char(0xfe)); expected.append(char(REMOTE_COMMAND_SET_NEW_BAND));
+            expected.append(char(1)); expected.append(char(band)); expected.append(char(0xfd));
+            QTRY_COMPARE(peer->bytesAvailable(),qint64(expected.size()));
+            QCOMPARE(peer->readAll(),expected); QVERIFY(!window.TCPComm->transmitMsg());
+            report(band,0);
+            QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+            QCOMPARE(window.comboBoxBand->currentIndex(),band);
         }
         // A PTT-rejected manual selection is corrected by the returned status,
         // even though the box's actual band did not change.

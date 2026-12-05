@@ -48,7 +48,9 @@ struct_setting* main_get_settings_ptr(void) {
 }
 
 void main_set_band_change_mode(unsigned char mode) {
-  if(mode>BAND_CHANGE_MODE_AUTO || mode==runtime_settings.band_change_mode) return;
+  if(mode>BAND_CHANGE_MODE_AUTO) return;
+  if(mode==BAND_CHANGE_MODE_MANUAL) band_ctrl_reset_radio_tracking();
+  if(mode==runtime_settings.band_change_mode) return;
   runtime_settings.band_change_mode = mode;
   if(mode==BAND_CHANGE_MODE_AUTO) main_flags|=1u<<FLAG_POLL_RADIO;
   set_knob_function(KNOB_FUNCTION_AUTO);

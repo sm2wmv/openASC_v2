@@ -6,6 +6,9 @@
 #include "front_panel/led_control.h"
 #include "front_panel/powermeter.h"
 #include "front_panel/rotator_commands.h"
+#include "front_panel/remote_control.h"
+#include "front_panel/remote_stream.h"
+#include "remote_commands.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,6 +23,7 @@ static BUS_MESSAGE sent[400];
 static unsigned sent_count,errors,critical_updates,ptt_updates;
 static uint8_t transmitting,bus_space=1,internal_full,connected=1,radio_offline;
 static uint8_t bus_pending,internal_pending;
+static uint8_t remote_status[7],setup,band_rejected;
 static uint32_t now;
 uint32_t event_queue_time(void) { return now; }
 unsigned char bus_check_critical_cmd_state(void) { return bus_pending; }
@@ -30,9 +34,20 @@ void main_update_ptt_status(void) { ++ptt_updates; }
 void main_update_status_field(void) {}
 void main_set_inhibit_state(enum enum_inhibit_state state) { runtime_settings.inhibit_state=state; }
 enum enum_inhibit_state main_get_inhibit_state(void) { return runtime_settings.inhibit_state; }
-unsigned char main_band_change_ok(unsigned char band) { return band<=BAND_MAX; }
-unsigned char main_set_new_band(unsigned char band) { band_ctrl_change_band(band); return status.selected_band==band; }
-void main_set_band_change_mode(unsigned char mode) { runtime_settings.band_change_mode=mode; }
+unsigned char main_band_change_ok(unsigned char band) { return band<=BAND_MAX && (!band || !band_rejected); }
+unsigned char main_set_new_band(unsigned char band) {
+    if(band>BAND_MAX || transmitting || setup || (status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return 0;
+    if(!band) main_set_band_change_mode(main_get_default_band_change_mode());
+    status.new_band=band;
+    if(band==status.selected_band) return 1;
+    status.current_band_portion=BAND_LOW;
+    band_ctrl_change_band(band);
+    return status.selected_band==band;
+}
+void main_set_band_change_mode(unsigned char mode) {
+    if(mode==BAND_CHANGE_MODE_MANUAL) band_ctrl_reset_radio_tracking();
+    runtime_settings.band_change_mode=mode;
+}
 unsigned char main_get_default_band_change_mode(void) {
     return radio_interface==RADIO_INTERFACE_MANUAL ? BAND_CHANGE_MODE_MANUAL : BAND_CHANGE_MODE_AUTO;
 }
@@ -47,6 +62,14 @@ void set_knob_function(unsigned char function) { status.knob_function=function; 
 void set_tx_ant_leds(void) {}
 void send_ping(void) {}
 void clear_screensaver_timer(void) {}
+unsigned char computer_interface_is_active(void) { return setup; }
+void event_process_task(unsigned char task) { (void)task; }
+unsigned char ext_key_get_assignment(unsigned char key) { (void)key; return 0; }
+void forceHardReset(void) { assert(0); }
+unsigned char led_get_ptt_status(void) { return 0; }
+unsigned int led_get_status(void) { return 0; }
+unsigned char led_status_changed(void) { return 0; }
+void led_status_clear(void) {}
 void event_reset_rotators(void) {}
 void display_handler_repaint(void) {}
 void display_handler_new_view_powermeter(void) {}
@@ -59,7 +82,10 @@ unsigned char radio_get_band_portion(void) { return radio_portion; }
 unsigned char radio_get_current_band(void) { return radio_band; }
 unsigned char radio_is_offline(void) { return radio_offline; }
 unsigned char ethernet_is_active(void) { return 0; }
-void ethernet_send_data(unsigned char s,unsigned char c,unsigned char n,unsigned char *p) { (void)s;(void)c;(void)n;(void)p; }
+void ethernet_send_data(unsigned char s,unsigned char c,unsigned char n,unsigned char *p) {
+    (void)s;
+    if(c==REMOTE_COMMAND_STATUS) { assert(n==sizeof remote_status); memcpy(remote_status,p,n); }
+}
 void led_set_txrx(enum enum_led_state s) { (void)s; }
 void led_set_ptt(enum enum_led_ptt_state s) { (void)s; }
 void led_set_band_none(void) {}
@@ -100,6 +126,62 @@ static void drain(void)
     assert(n<200);
 }
 static void clear(void) { uint8_t i; for(i=0;i<ROUTE_COUNT;++i) output_route_clear(i); drain(); sent_count=0; }
+static void remote_command(uint8_t command,uint8_t value)
+{
+    remote_stream stream={0};
+    const uint8_t frame[]={0xfe,0xfe,command,1,value,0xfd};
+    unsigned i,complete=0;
+    for(i=0;i<sizeof frame;++i) if(remote_stream_byte(&stream,frame[i],now)) {
+        ++complete;
+        remote_control_parse_command(stream.command,stream.length,(char*)stream.data);
+    }
+    assert(complete==1);
+}
+static void remote_band_selection(void)
+{
+    unsigned i,n;
+    const uint8_t interfaces[]={RADIO_INTERFACE_BCD,RADIO_INTERFACE_CAT_POLL};
+    for(i=0;i<sizeof interfaces;++i) {
+        clear(); status.function_status=0; status.selected_band=0;
+        radio_interface=interfaces[i]; radio_band=1; radio_portion=BAND_UNDEFINED; radio_offline=0;
+        runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
+        remote_command(REMOTE_COMMAND_SET_NEW_BAND,2); drain();
+        assert(status.selected_band==2 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
+        assert(status.current_band_portion==BAND_LOW && output_route_uses(ROUTE_BAND,3));
+        assert(remote_status[3]==2 && remote_status[4]==BAND_CHANGE_MODE_MANUAL);
+        n=sent_count; band_ctrl_sync_radio(); drain();
+        assert(status.selected_band==2 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL && sent_count==n);
+        remote_command(REMOTE_COMMAND_SET_NEW_BAND,2); drain(); assert(sent_count==n);
+        /* An existing off indication is not a new radio power-off event. */
+        radio_offline=1; radio_band=0;
+        remote_command(REMOTE_COMMAND_SET_NEW_BAND,3); drain();
+        n=sent_count; band_ctrl_sync_radio(); drain();
+        assert(status.selected_band==3 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL && sent_count==n);
+        /* Once the radio returns, its next shutdown releases ownership, but
+         * only after every TX output has dropped. */
+        radio_offline=0; radio_band=1; band_ctrl_sync_radio(); drain(); assert(status.selected_band==3);
+        radio_offline=1; radio_band=0; transmitting=1;
+        band_ctrl_sync_radio(); output_routes_poll(); assert(status.selected_band==3 && sent_count==n);
+        transmitting=0; band_ctrl_sync_radio(); drain();
+        assert(!status.selected_band && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+        radio_offline=0; radio_band=1; radio_portion=BAND_LOW; band_ctrl_sync_radio(); drain();
+        assert(status.selected_band==1);
+        transmitting=1; n=sent_count; remote_command(REMOTE_COMMAND_SET_NEW_BAND,2); output_routes_poll();
+        assert(status.selected_band==1 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && sent_count==n);
+        transmitting=0; band_rejected=1; remote_command(REMOTE_COMMAND_SET_NEW_BAND,2); drain();
+        assert(status.selected_band==1 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && sent_count==n);
+        band_rejected=0;
+        remote_command(REMOTE_COMMAND_SET_NEW_BAND,BAND_60M); drain();
+        assert(status.selected_band==BAND_60M && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
+        remote_command(REMOTE_COMMAND_SET_NEW_BAND,BAND_6M); drain();
+        assert(status.selected_band==BAND_6M && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
+        remote_command(REMOTE_COMMAND_SET_BAND_MODE,BAND_CHANGE_MODE_AUTO); band_ctrl_sync_radio(); drain();
+        assert(status.selected_band==1 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+        remote_command(REMOTE_COMMAND_SET_NEW_BAND,2); drain();
+        remote_command(REMOTE_COMMAND_SET_NEW_BAND,0); drain();
+        assert(!status.selected_band && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+    }
+}
 int main(void)
 {
     uint8_t route[]={1,255,2,2,255,3,3,255,0,4,255,4,5,255,5};
@@ -348,6 +430,11 @@ int main(void)
     assert(sent_count==n+1 && sent[n].cmd==0x1e && sent[n].data[0]==9);
     assert(!output_routes_critical_busy()); /* Independent RX route never inhibits PTT. */
     transmitting=0;
-    puts("Routing integration: queue backpressure/coalescing, five destinations, empty routes, TX/RX ownership, menu retention, sparse RX slots and PTT release guards passed");
+    /* Restore the fixture used by the remote command/poll integration checks. */
+    fixture_band.segment_count=2;
+    fixture_band.segments[0].length=3;
+    memcpy(fixture_band.segments[0].outputs,(uint8_t[]){1,255,3},3);
+    remote_band_selection();
+    puts("Routing integration: queue backpressure/coalescing, five destinations, empty routes, TX/RX ownership, menu retention, sparse RX slots, remote manual bands and PTT release guards passed");
     return 0;
 }

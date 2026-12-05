@@ -20,13 +20,16 @@ unsigned char main_get_txrx_enabled(void) { return txrx_enabled; }
 static uint16_t leds;
 static unsigned status_packets;
 static uint8_t band_rejected,default_mode=BAND_CHANGE_MODE_AUTO;
+static uint8_t mode_when_band_applied;
 void clear_screensaver_timer(void) { ++wakes; }
 void event_process_task(unsigned char task) { last_task=task; ++tasks; }
 unsigned char ext_key_get_assignment(unsigned char key) { assert(key<21); return key==0 ? EXT_CTRL_ROTATE_STOP : key+10; }
 unsigned char radio_get_ptt_status(void) { return transmitting; }
+unsigned char main_band_change_ok(unsigned char band) { return !band || !band_rejected; }
 unsigned char main_set_new_band(unsigned char band) {
     assert(band<=BAND_MAX);
     if(transmitting || band_rejected) return 0;
+    mode_when_band_applied=runtime_settings.band_change_mode;
     status.selected_band=band;
     if(!band) runtime_settings.band_change_mode=default_mode;
     return 1;
@@ -95,6 +98,7 @@ static void band_control(void)
     runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
     remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value);
     assert(status.selected_band==3 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
+    assert(mode_when_band_applied==BAND_CHANGE_MODE_MANUAL);
     assert(status_packet[3]==3 && status_packet[4]==BAND_CHANGE_MODE_MANUAL);
     value=1; remote_control_parse_command(REMOTE_COMMAND_SET_BAND_MODE,1,&value);
     assert(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && status.selected_band==3);

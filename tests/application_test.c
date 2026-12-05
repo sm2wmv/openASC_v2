@@ -35,6 +35,8 @@ static struct_runtime_settings saved_runtime;
 static unsigned int headings[4];
 static unsigned char rotator_flags[4];
 static unsigned redraws,band_changes;
+static unsigned radio_tracking_resets;
+void band_ctrl_reset_radio_tracking(void) { ++radio_tracking_resets; }
 static uint8_t menu_position,tx_leds;
 static unsigned int visible_view=DISPLAY_HANDLER_VIEW_ANTENNAS;
 unsigned char antenna_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
@@ -148,6 +150,13 @@ int main(void)
     radio_interface=RADIO_INTERFACE_MANUAL; runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
     ptt_outputs=4; assert(!main_set_new_band(0) && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
     ptt_outputs=0;
+    {
+        unsigned before=radio_tracking_resets;
+        main_set_band_change_mode(BAND_CHANGE_MODE_MANUAL);
+        main_set_band_change_mode(BAND_CHANGE_MODE_MANUAL);
+        assert(radio_tracking_resets==before+2); /* Re-selection refreshes the baseline too. */
+        main_set_band_change_mode(255); assert(radio_tracking_resets==before+2);
+    }
     status.selected_band=5; status.current_band_portion=BAND_LOW; status.selected_ant=1;
     status.function_status=(1u<<FUNC_STATUS_ROTATE)|(1u<<FUNC_STATUS_SELECT_ANT_ROTATE);
     status.knob_function=KNOB_FUNCTION_SET_HEADING; status.antenna_to_rotate=0; tx_leds=15;
