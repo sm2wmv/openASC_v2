@@ -8,3 +8,4 @@
 *.lss
 *.d
 __pycache__/
+/station.json

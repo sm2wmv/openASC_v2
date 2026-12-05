@@ -39,7 +39,8 @@ def describe(command, data, source):
         summary = f"{fields['Device type']} presence"
         if data[0] == 1 and need(5):
             fields.update({"PTT input (1-based; 0=none)": data[1], "Band ID": data[2],
-                           "TX antenna selection": data[3], "RX antenna selection": data[4] & 127,
+                           "Antenna selection byte": data[3], "TX antenna selection": data[3] & 15,
+                           "RX antenna combination": data[3] >> 4, "RX antenna selection": data[4] & 127,
                            "PTT": "On" if data[4] & 128 else "Off"})
             summary += f" · band {data[2]} · PTT {fields['PTT'].lower()}"
     elif command == 3 and need(2):

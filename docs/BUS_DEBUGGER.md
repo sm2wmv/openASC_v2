@@ -194,6 +194,60 @@ record and refuses to overwrite an existing file. There is no automatic file
 rotation; a disk error stops capture and is shown in the interface/stderr.
 The serial reader reconnects every two seconds after a USB disconnection.
 
+## Live station overview
+
+Open **`http://PI_ADDRESS:8765/station`**, or select **Station overview** in the
+bus inspector. The overview shows each radio's band, reported PTT, transmit
+antenna combination, separate receive combination and receive antenna input.
+It also shows rotator headings and last targets, forward/reflected power, SWR,
+and amplifier status where those messages are present on the bus.
+
+Headings and power come from received status packets. The monitor never polls
+or commands equipment. Values without updates for 30 seconds are marked stale;
+capture disconnection also marks them stale. Configured equipment that has not
+reported is marked **Not seen**, with no invented zero readings. SWR is blank
+when no forward power is present. A stopped rotator's target is labelled
+**Last target**, since firmware can retain a previous target. PTT is the state
+reported by the main box, not proof that RF is being transmitted.
+
+The latest station state survives traffic-buffer eviction but resets when the
+service restarts. Replay ages use the recorded timeline; the page explicitly
+labels replay and demo data. Every bus address links back to filtered traffic.
+
+### Antenna names and equipment mappings
+
+Without configuration, radios, rotators and power meters appear as they are
+observed, with generic names. To associate antenna names, rotators and power
+meters with particular radios, import local Configurator INIs:
+
+```sh
+python3 tools/import_station_config.py radio1.ini radio2.ini radio3.ini radio4.ini --controller-settings settings.ini --rotator-settings rotator_settings.ini --output station.json
+```
+
+The two Controller files are optional. `settings.ini` supplies radio display
+names. `rotator_settings.ini` adds beam width, fixed bearing and array details
+only when band and antenna name match. Its older tower index numbers are **not**
+used to select rotator bus addresses: the current radio INIs supply those.
+Array direction selection and CAT frequency are not inferred from PING packets.
+Global Controller pickup settings are not treated as radio-to-meter wiring.
+
+The importer creates a new file and refuses to overwrite an existing one.
+The default configuration location is `station.json` at the installation root,
+next to `tools/`. Alternatively pass `--station-config /path/to/station.json`.
+After changing it, restart the monitor. For an existing Pi service:
+
+```sh
+scp station.json pi@PI_ADDRESS:openasc-bus-debugger/station.json
+ssh pi@PI_ADDRESS sudo systemctl restart openasc-bus-debugger
+```
+
+Keep the station JSON and original INIs private. The root `station.json` is
+git-ignored and excluded from debugger packages; code-only deployments preserve
+the Pi's copy. `tools/bus_monitor/demo_station.json` is a synthetic schema example
+used by `--demo`. JSON keys identify decimal bus addresses; rotators/amplifiers
+use `address:subaddress`. Radio band IDs 1–9 are 160/80/40/30/20/17/15/12/10m;
+each band's antenna list has up to four slots corresponding to selection bits.
+
 ## Read-only API for debugging and tools
 
 The same HTTP service can be inspected without driving the browser:
@@ -201,6 +255,7 @@ The same HTTP service can be inspected without driving the browser:
 | Endpoint | Returns |
 | --- | --- |
 | `GET /api/status` | Source state/errors, lifetime counters, retention, observed devices |
+| `GET /api/station` | Latest radios, rotators, power meters and amplifiers, with names and freshness |
 | `GET /api/records?after=0&limit=500` | Records, next cursor, history gaps and whether more remain |
 | `GET /api/export?source=3&status=corrupt` | Filtered retained records as downloadable JSONL |
 | `GET /api/commands` | Command names and descriptions |
@@ -213,6 +268,14 @@ No endpoint transmits or changes hardware state. A saved trace can be replayed
 on the development computer and reduced to a regression test in
 `tests/test_bus_debugger.py`.
 
+Station entries include `timestamp`, `age_seconds`, and `freshness` (`current`,
+`stale`, `offline`, `unseen`). Main-box PING provides band and antenna masks;
+`0x66` provides rotator status, `0x67` rotator errors, `0x70` RF measurements,
+and `0x46` amplifier responses. Requests, corrupted frames and unsupported
+status layouts cannot replace good readings. Heartbeats do not refresh the age
+of other measurements. `ignored_telemetry` counts unsupported status payloads;
+the corresponding raw records remain available in the inspector.
+
 ## Capture limits and protocol details
 
 The framing and additive checksum follow `uC/wmv_bus/protocol.c` and
@@ -224,6 +287,11 @@ SUM = (FROM + TO + FLAGS + COMMAND + LENGTH + sum(DATA)) modulo 256
 ```
 
 FE/FD within payloads are normal data. USB read boundaries do not split frames.
+**Unframed bytes** are bytes received outside a recognizable frame candidate.
+A small amount can occur when capture starts halfway through a message; a
+continuous stream may indicate lost data, noise, or incompatible serial output.
+It does not alone identify a bad sender. A recognized but incomplete frame is
+reported separately as corrupted. Unframed records retain the original bytes.
 Malformed packets and noise are kept instead of discarded. Oversize candidates
 are consumed through their declared end, so embedded bytes are not silently
 promoted to independent frames. A corrupted length can therefore hide following
@@ -250,7 +318,7 @@ the adapter stays receive-only. See the [pySerial API documentation](https://pys
 ## Development checks
 
 ```sh
-python3 -m unittest discover -s tests -p test_bus_debugger.py -v
+python3 -m unittest discover -s tests -p 'test_bus*.py' -v
 ```
 
 The suite checks arbitrary USB fragmentation, embedded delimiters, corrupted

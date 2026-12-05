@@ -38,7 +38,7 @@ $packageDirectory = Join-Path $repoRoot 'build/bus-debugger'
 $archivePath = Join-Path $packageDirectory 'openasc-bus-debugger.tar.gz'
 New-Item -ItemType Directory -Force -Path $packageDirectory | Out-Null
 Get-Command tar -ErrorAction Stop | Out-Null
-& tar -czf $archivePath '--exclude=__pycache__' -C $repoRoot tools/bus_debugger.py tools/install_bus_debugger_service.py tools/bus_monitor docs/BUS_DEBUGGER.md docs/WMV_PROTOCOL.md
+& tar -czf $archivePath '--exclude=__pycache__' -C $repoRoot tools/bus_debugger.py tools/install_bus_debugger_service.py tools/import_station_config.py tools/bus_monitor docs/BUS_DEBUGGER.md docs/WMV_PROTOCOL.md
 if ($LASTEXITCODE -ne 0) { throw 'Creating the debugger archive failed.' }
 Write-Host "Packaged debugger: $archivePath"
 if ($PackageOnly) { return }
