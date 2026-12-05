@@ -10,6 +10,11 @@
 #include "../../../uC/config_readback.h"
 #include "../../../uC/front_panel/radio_interface.h"
 #include <cstring>
+#include <QScopeGuard>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <aclapi.h>
+#endif
 
 static QByteArray frame(int command,const QByteArray &payload={}) {
     QByteArray b=QByteArray::fromHex("fefe"); b+=char(command); b+=char(payload.size()); b+=payload; b+=char(0xfd); return b;
@@ -179,6 +184,55 @@ private slots:
         ConfigDocument().send(oldPort); QTRY_COMPARE(errors.count(),1);
         QCOMPARE(oldBox.writes.size(),3); QVERIFY(oldPort.errorString().contains("radio TX polling"));
         QVERIFY(oldPort.errorString().contains("Station records have not been sent"));
+    }
+    void saveFilesWithoutCreatingDestinationDirectories() {
+        QTemporaryDir directory; QVERIFY(directory.isValid());
+#ifdef Q_OS_WIN
+        // Model a share that allows file writes but rejects temporary directories.
+        auto nativePath=QDir::toNativeSeparators(directory.path()).toStdWString();
+        PSECURITY_DESCRIPTOR descriptor=nullptr; PACL original=nullptr,restricted=nullptr;
+        QCOMPARE(GetNamedSecurityInfoW(nativePath.data(),SE_FILE_OBJECT,DACL_SECURITY_INFORMATION,
+            nullptr,nullptr,&original,nullptr,&descriptor),DWORD(ERROR_SUCCESS));
+        const auto freeDescriptor=qScopeGuard([&] { LocalFree(descriptor); });
+        SID_IDENTIFIER_AUTHORITY authority=SECURITY_WORLD_SID_AUTHORITY; PSID everyone=nullptr;
+        QVERIFY(AllocateAndInitializeSid(&authority,1,SECURITY_WORLD_RID,0,0,0,0,0,0,0,&everyone));
+        const auto freeSid=qScopeGuard([&] { FreeSid(everyone); });
+        EXPLICIT_ACCESS_W access{};
+        access.grfAccessPermissions=FILE_ADD_SUBDIRECTORY; access.grfAccessMode=DENY_ACCESS;
+        access.grfInheritance=NO_INHERITANCE; access.Trustee.TrusteeForm=TRUSTEE_IS_SID;
+        access.Trustee.TrusteeType=TRUSTEE_IS_WELL_KNOWN_GROUP;
+        access.Trustee.ptstrName=static_cast<LPWSTR>(everyone);
+        QCOMPARE(SetEntriesInAclW(1,&access,original,&restricted),DWORD(ERROR_SUCCESS));
+        const auto freeAcl=qScopeGuard([&] { LocalFree(restricted); });
+        const auto restoreAcl=qScopeGuard([&] {
+            SetNamedSecurityInfoW(nativePath.data(),SE_FILE_OBJECT,DACL_SECURITY_INFORMATION,
+                                 nullptr,nullptr,original,nullptr);
+        });
+        QCOMPARE(SetNamedSecurityInfoW(nativePath.data(),SE_FILE_OBJECT,DACL_SECURITY_INFORMATION,
+            nullptr,nullptr,restricted,nullptr),DWORD(ERROR_SUCCESS));
+        QTemporaryDir rejected(directory.filePath("forbidden-XXXXXX"));
+        QVERIFY(!rejected.isValid()); // The old save path fails here before touching the INI.
+#endif
+        QString error; ConfigDocument document;
+        QVERIFY2(ConfigDocument::decode(fixture(),document,error),qPrintable(error));
+        MainWindowImpl window; window.applyDocument(document);
+        const auto path=directory.filePath(QString::fromUtf8("radio settings å.ini"));
+        QVERIFY2(window.saveToFile(path,error),qPrintable(error));
+        window.spinBoxPowerMeterFullScale->setValue(4321);
+        QVERIFY2(window.saveToFile(path,error),qPrintable(error)); // Replace, not just Save As.
+        MainWindowImpl loaded; QVERIFY2(loaded.loadFromFile(path,error),qPrintable(error));
+        QCOMPARE(loaded.spinBoxPowerMeterFullScale->value(),4321);
+#ifdef Q_OS_WIN
+        QFile saved(path); QVERIFY(saved.open(QIODevice::ReadOnly));
+        const auto before=saved.readAll(); saved.close();
+        const auto permissions=saved.permissions();
+        const auto restorePermissions=qScopeGuard([&] { QFile::setPermissions(path,permissions); });
+        QVERIFY(QFile::setPermissions(path,QFile::ReadOwner|QFile::ReadUser|QFile::ReadGroup|QFile::ReadOther));
+        window.spinBoxPowerMeterFullScale->setValue(9999);
+        QVERIFY(!window.saveToFile(path,error));
+        QVERIFY(error.contains(QDir::toNativeSeparators(path)));
+        QVERIFY(saved.open(QIODevice::ReadOnly)); QCOMPARE(saved.readAll(),before); saved.close();
+#endif
     }
     void catProfilesRoundTrip() {
         QTemporaryDir directory; MainWindowImpl window; QString error;

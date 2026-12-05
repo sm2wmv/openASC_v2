@@ -544,8 +544,11 @@ bool MainWindowImpl::saveToFile(const QString &path,QString &error) {
     if(path.isEmpty()) return false;
     collectGUIValues();
     if(!validate(error)) return false;
-    QTemporaryDir temporary(QFileInfo(path).absolutePath()+"/.openasc-save-XXXXXX");
-    if(!temporary.isValid()) { error=temporary.errorString(); return false; }
+    // Serialize locally: QTemporaryDir requests an explicit owner on Windows,
+    // which a network share may reject even when ordinary file writes work.
+    // QSaveFile below still stages the final replacement beside the destination.
+    QTemporaryDir temporary;
+    if(!temporary.isValid()) { error=tr("Could not create a temporary folder: %1").arg(temporary.errorString()); return false; }
     const QString tempPath=temporary.filePath("settings.ini");
     {
         QSettings settings(tempPath,QSettings::IniFormat);
@@ -553,10 +556,13 @@ bool MainWindowImpl::saveToFile(const QString &path,QString &error) {
         if(settings.status()!=QSettings::NoError) { error="Could not serialize the configuration."; return false; }
     }
     QFile source(tempPath);
-    QSaveFile target(path);
-    if(!source.open(QIODevice::ReadOnly) || !target.open(QIODevice::WriteOnly)) { error="Could not open the settings file for saving."; return false; }
+    if(!source.open(QIODevice::ReadOnly)) { error=tr("Could not read the temporary settings file: %1").arg(source.errorString()); return false; }
     const auto data=source.readAll();
-    if(target.write(data)!=data.size() || !target.commit()) { error=target.errorString(); return false; }
+    if(source.error()!=QFileDevice::NoError) { error=tr("Could not read the temporary settings file: %1").arg(source.errorString()); return false; }
+    QSaveFile target(path);
+    if(!target.open(QIODevice::WriteOnly) || target.write(data)!=data.size() || !target.commit()) {
+        error=tr("Could not save %1: %2").arg(QDir::toNativeSeparators(path),target.errorString()); return false;
+    }
     configFile=path; return true;
 }
 void MainWindowImpl::actionSaveTriggered() {

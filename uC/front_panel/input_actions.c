@@ -15,6 +15,9 @@
 #include "led_control.h"
 #include "menu.h"
 #include "display_handler.h"
+#include "computer_interface.h"
+#include "shutdown.h"
+#include "../event_queue.h"
 extern unsigned int main_flags;
 static struct { uint8_t address, sub_address; } aux_rotator[2];
 static uint8_t aux_release_pending;
@@ -42,7 +45,7 @@ static void amp_command(uint8_t command,uint8_t band,uint8_t segment,uint8_t ant
 }
 void event_process_task(unsigned char task)
 {
-    if((status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)) && task!=EXT_CTRL_ROTATE_STOP) return;
+    if((computer_interface_is_active() || (status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) && task!=EXT_CTRL_ROTATE_STOP) return;
     clear_screensaver_timer();
     if(task>=EXT_CTRL_SEL_RX_ANT1 && task<=EXT_CTRL_SEL_RX_ANT12) { event_set_rx_antenna(task); return; }
     if(task>=EXT_CTRL_SET_ARRAY_DIR1 && task<=EXT_CTRL_SET_ARRAY_DIR8) {
@@ -179,11 +182,20 @@ void event_poll_buttons(void)
     /* Four consecutive 10 ms samples per bit; one bouncing button does not
      * delay an unrelated press. Keep external PTT inputs free of this delay. */
     static uint16_t counter0=UINT16_MAX,counter1=UINT16_MAX;
+    static uint8_t setup_hold;
+    static uint32_t setup_started;
+    const uint16_t setup_buttons=(1u<<FLAG_BUTTON_ROTATE_BIT)|(1u<<FLAG_BUTTON_SUBMENU_BIT);
     uint16_t raw=(uint16_t)ih_poll_buttons(), changed=raw^status.buttons_last_state,pressed;
     counter0=~(counter0&changed); counter1=counter0^(counter1&changed);
     changed&=counter0&counter1;
     status.buttons_current_state=status.buttons_last_state^changed;
     pressed=changed&status.buttons_current_state;
+    if((status.buttons_current_state&setup_buttons)==setup_buttons &&
+       !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) {
+        if(!setup_hold) { setup_hold=1; setup_started=event_queue_time(); clear_screensaver_timer(); }
+        if((uint32_t)(event_queue_time()-setup_started)>=3000u) setup_request();
+        pressed=0; /* The chord does not activate either button or another action. */
+    } else setup_hold=0;
     if(pressed&(1u<<FLAG_BUTTON1_TX_BIT)) event_tx_button1_pressed();
     if(pressed&(1u<<FLAG_BUTTON2_TX_BIT)) event_tx_button2_pressed();
     if(pressed&(1u<<FLAG_BUTTON3_TX_BIT)) event_tx_button3_pressed();

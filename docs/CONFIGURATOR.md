@@ -5,9 +5,18 @@ It can load INI files, program successive boxes without restarting, and read a
 box's stored configuration into the GUI. File > Save then saves those values to
 an INI file. It does not flash firmware.
 
+INI serialization uses the computer's temporary directory, followed by an atomic
+replacement in the chosen destination folder. This avoids requesting ownership of
+a temporary directory on a Windows network share. A failed save keeps the existing
+INI intact and reports the destination and file error.
+
 ## Use
 
-1. Put the openASC front panel in configuration mode and connect its serial cable.
+1. On front-panel 2.0.5 or later, hold **Rotate + Sub** together for three seconds
+   to enter configuration mode without a power cycle. Release PTT if prompted.
+   The box selects no band, clears its routes and waits for acknowledgements
+   before showing **Setup in progress**. Connect its configuration serial cable.
+   Holding Sub during power-on remains available, including for an offline bus.
 2. Select the serial device on the first tab. Refresh scans again; manual paths
    are supported. Choose Device > Connect.
 3. Use File > Open to load an existing INI, or Device > Read settings from box
@@ -17,6 +26,13 @@ an INI file. It does not flash firmware.
    box. Neither reading nor saving a file automatically programs it.
 5. After a successful transfer, repeat as needed, or disconnect and select another
    box. Device > Exit conf mode sends the normal reset command and waits for ACK.
+
+Live setup keeps PTT inhibited and rejects band/antenna/CAT control while settings
+are being changed. Bus synchronization and the usual no-band PINGs continue if
+the bus was running, including when this box is master. Exit conf mode still
+performs a controlled restart to load the new settings; the shortcut removes
+the need to restart merely to **enter** configuration mode. A failed relay
+delivery does not time out into setup; the physical power button remains usable.
 
 The chosen serial port is stored under `Configurator/SerialPort`. Loading a file
 preselects that port if present; a missing port remains visible as a manual entry.

@@ -18,6 +18,8 @@ uint8_t usart_receive(uint8_t *byte);
 uint8_t usart1_write(const uint8_t *data,uint8_t length);
 uint8_t usart1_tx_free(void);
 uint8_t usart1_tx_idle(void);
+/* Stop CAT forwarding only after both physical transmitters have drained. */
+uint8_t usart_begin_setup(void);
 /* Adds whole read requests only at a quiet PC/radio command boundary.
  * ASCII IF/FA/FB/FT/OI reads have private replies; outstanding logger reads
  * take priority. AI is read once before injecting polls, never set. With

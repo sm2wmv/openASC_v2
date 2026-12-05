@@ -28,16 +28,28 @@
 #include "remote_control.h"
 #include "ethernet.h"
 #include "shutdown.h"
+#include "usart.h"
 #include "../delay.h"
 #include "../i2c.h"
 #include "../event_queue.h"
 #include "../internal_comm.h"
 #include "../wmv_bus/bus.h"
 extern unsigned int main_flags;
-static uint8_t online;
+static uint8_t online,bus_started;
 static uint32_t online_at;
 void main_set_device_online(unsigned char value) { online=value!=0; }
 void forceHardReset(void) { restart_request(); }
+unsigned char main_enter_setup_now(void)
+{
+    if(!usart_begin_setup()) return 0;
+    computer_interface_activate_setup(); computer_interface_init(); init_usart_computer();
+    status.function_status&=~(1u<<FUNC_STATUS_MENU_ACTIVE);
+    menu_reset(); main_flags&=~((1u<<FLAG_POLL_RADIO)|(1u<<FLAG_POLL_BUTTONS));
+    display_handler_disable_screensaver();
+    display_handler_set_backlight(runtime_settings.lcd_backlight_value);
+    display_handler_new_view(DISPLAY_HANDLER_VIEW_CONFIG_SPLASH);
+    return 1;
+}
 void main_restart_now(void) {
   cli(); // disable interrupts 
   wdt_enable(WDTO_15MS); // enable watchdog 
@@ -70,6 +82,7 @@ static void poll_inputs(void)
 {
     int movement;
     if(main_flags&(1u<<FLAG_POLL_BUTTONS)) { main_flags&=~(1u<<FLAG_POLL_BUTTONS); event_poll_buttons(); }
+    if(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)) return;
     movement=rotary_encoder_poll();
     if(movement>0) event_pulse_sensor_up(); else if(movement<0) event_pulse_sensor_down();
     if(main_flags&(1u<<FLAG_BLINK_BAND_LED)) {
@@ -112,10 +125,11 @@ static void poll_normal(void)
             main_flags&=~(1u<<FLAG_POLL_RADIO); band_ctrl_sync_radio(); radio_poll_status();
         }
         poll_inputs();
-        if(bus_allowed_to_send() && runtime.counter_ping_interval>=BUS_DEVICE_STATUS_MESSAGE_INTERVAL) {
-            send_ping(); runtime.counter_ping_interval=0;
-        }
         if(ethernet_is_active() && led_status_changed()) remote_control_send_status();
+    }
+    if((online || setup_requested()) && bus_allowed_to_send() &&
+       runtime.counter_ping_interval>=BUS_DEVICE_STATUS_MESSAGE_INTERVAL) {
+        send_ping(); runtime.counter_ping_interval=0;
     }
     ethernet_process(); glcd_mirror_poll();
     if(runtime.display_due) { runtime.display_due=0; display_handler_tick(); }
@@ -158,6 +172,7 @@ int main(void)
         online_at=event_queue_time()+3000u+19u*settings->network_address;
         output_routes_startup(online_at);
         init_timer_2();
+        bus_started=1;
     }
     event_check_ptt_inputs();
     led_set_ptt(LED_STATE_PTT_INHIBIT);
@@ -171,6 +186,15 @@ int main(void)
         sequencer_poll(); shutdown_poll();
         internal_comm_poll_rx_queue(); internal_comm_poll_tx_queue();
         if(computer_interface_is_active()) {
+            if(bus_started) {
+                BUS_MESSAGE message;
+                if(bus_check_rx_status(&message)) event_bus_parse_message(message);
+                bus_check_tx_status(); event_check_pings();
+                if(bus_allowed_to_send() && runtime.counter_ping_interval>=BUS_DEVICE_STATUS_MESSAGE_INTERVAL) {
+                    send_ping(); runtime.counter_ping_interval=0;
+                }
+                ethernet_process(); glcd_mirror_poll();
+            }
             if(!(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) {
                 computer_interface_send_data(); computer_interface_parse_data();
             }

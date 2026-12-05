@@ -19,11 +19,13 @@
 #include "../wmv_bus/bus_commands.h"
 extern unsigned int main_flags;
 enum { INACTIVE, RELEASE_PTT, DRAIN_ROUTES, ANNOUNCE, POWER_OFF, DONE };
+enum { REQUEST_POWER_OFF, REQUEST_RESTART, REQUEST_SETUP };
 static uint8_t phase,restarting;
 static uint32_t minimum, deadline;
 static uint8_t expired(uint32_t now,uint32_t due) { return (int32_t)(now-due)>=0; }
 static void request(uint8_t restart)
 {
+    if(restart==REQUEST_SETUP && computer_interface_is_active()) return;
     if(phase) {
         /* A failed recovery may hold restart indefinitely. Keep the physical
          * power button's existing bounded shutdown available in that state. */
@@ -46,12 +48,14 @@ static void request(uint8_t restart)
     sequencer_lock_all();
     minimum=event_queue_time()+(restart ? 0u : 3000u);
     phase=RELEASE_PTT;
-    display_handler_new_view(DISPLAY_HANDLER_VIEW_SHUTDOWN);
+    display_handler_new_view(restart==REQUEST_SETUP ? DISPLAY_HANDLER_VIEW_CONFIG_SPLASH : DISPLAY_HANDLER_VIEW_SHUTDOWN);
     display_handler_repaint();
 }
 void shutdown_request(void) { request(0); }
 void restart_request(void) { request(1); }
-unsigned char restart_requested(void) { return restarting; }
+unsigned char restart_requested(void) { return restarting==REQUEST_RESTART; }
+void setup_request(void) { request(REQUEST_SETUP); }
+unsigned char setup_requested(void) { return restarting==REQUEST_SETUP; }
 void shutdown_poll(void)
 {
     uint32_t now=event_queue_time();
@@ -65,7 +69,7 @@ void shutdown_poll(void)
         deadline=now+10000u;
         if(computer_interface_is_active()) phase=POWER_OFF;
         else {
-            if(!restarting) band_ctrl_change_band(BAND_UNDEFINED);
+            if(restarting!=REQUEST_RESTART) band_ctrl_change_band(BAND_UNDEFINED);
             phase=DRAIN_ROUTES;
         }
         break;
@@ -73,12 +77,16 @@ void shutdown_poll(void)
         if(!expired(now,minimum)) return;
         if((restarting || !expired(now,deadline)) &&
            (output_routes_busy() || rotator_stops_pending() || status.curr_critical_cmd_state)) return;
-        if(restarting) { phase=POWER_OFF; break; }
+        if(restarting==REQUEST_RESTART) { phase=POWER_OFF; break; }
         /* A disconnected driver must not prevent the power button working
          * forever. Give cleanup ten seconds after PTT has fully released. */
         phase=ANNOUNCE;
         break;
     case ANNOUNCE:
+        if(restarting==REQUEST_SETUP) {
+            if(bus_allowed_to_send() && bus_tx_available()) { send_ping(); phase=POWER_OFF; }
+            break;
+        }
         if(bus_allowed_to_send() && bus_tx_available() &&
            bus_add_tx_message(bus_get_address(),BUS_BROADCAST_ADDR,0,BUS_CMD_SHUTTING_DOWN,0,0)==WMV_OK)
             phase=POWER_OFF;
@@ -91,7 +99,14 @@ void shutdown_poll(void)
             if(!computer_interface_is_active() &&
                (!bus_tx_idle() || bus_check_critical_cmd_state() || rotator_stops_pending() ||
                 output_routes_busy() || status.curr_critical_cmd_state)) return;
-            phase=DONE; main_restart_now(); return;
+            if(restarting==REQUEST_SETUP) {
+                if(main_enter_setup_now()) {
+                    phase=INACTIVE; restarting=0;
+                    status.function_status&=~(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS);
+                    main_update_ptt_status();
+                }
+            } else { phase=DONE; main_restart_now(); }
+            return;
         }
         if(!computer_interface_is_active() && !expired(now,deadline) && (!bus_tx_idle() || rotator_stops_pending())) return;
         if(internal_comm_is_tx_queue_full()) return;

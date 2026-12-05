@@ -76,6 +76,7 @@ void antenna_ctrl_rx_ant_read_eeprom(void) {}
 void eeprom_get_runtime_settings(struct_runtime_settings *data) { *data=saved_runtime; }
 void eeprom_get_settings_structure(struct_setting *data) { *data=saved_settings; }
 void computer_interface_activate_setup(void) { setup=1; }
+unsigned char computer_interface_is_active(void) { return setup; }
 unsigned char radio_interface_get_interface(void) { return RADIO_INTERFACE_MANUAL; }
 unsigned char radio_interface_get_model(void) { return radio_model; }
 unsigned char radio_get_cat_enabled(void) { return 0; }
@@ -255,6 +256,13 @@ int main(void)
     message.data[1]=1; event_bus_parse_message(message); assert(!sequencer_inputs_held());
     config.ptt_input=0; sequencer_load_eeprom();
     sequencer_footsw_pressed(); sequencer_computer_rts_activated(); assert(!sequencer_inputs_held());
-    puts("Application/PTT integration: antenna and band guards, legacy amplifier status, ACK settling, reflected-power lock, held-input suppression and peer conflicts passed");
+    setup=1; status.function_status=0; status.selected_band=5; status.selected_ant=1;
+    i=band_changes; main_set_new_band(6); assert(band_changes==i && status.selected_band==5);
+    check(INHIBIT_NOT_OK_TO_SEND);
+    config.ptt_input=1; sequencer_load_eeprom();
+    message.cmd=BUS_CMD_SET_PTT_STATUS; message.from_addr=8; message.length=2;
+    message.data[0]=bus_get_address(); message.data[1]=1;
+    event_bus_parse_message(message); assert(!sequencer_inputs_held() && !ptt_outputs);
+    puts("Application/PTT integration: antenna and band guards, legacy amplifier status, ACK settling, reflected-power lock, held-input suppression, setup lockout and peer conflicts passed");
     return 0;
 }

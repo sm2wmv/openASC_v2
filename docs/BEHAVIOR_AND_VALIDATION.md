@@ -144,6 +144,17 @@ when power is on. The dedicated power and detailed operational-status fields
 retain their separate meanings. This display selection adds no bus polling and
 does not change amplifier commands or PTT interlocks.
 
+Holding the debounced Rotate and Sub buttons together for three seconds requests
+live setup. An interrupted hold starts over; the chord suppresses ordinary button
+actions. The controlled transition inhibits PTT, observes held inputs and full
+release tails, cancels uncommitted knob choices, clears the band/antenna routes,
+and waits for route acknowledgements, rotator stops and both links to drain.
+It broadcasts the no-band state before switching the configuration UART; pending
+CAT bytes finish first and subsequent setup bytes cannot reach the radio.
+Setup retains normal bus synchronization and PING timing, rejects remote/keypad
+actions and keeps PTT inhibited. Exit uses the existing controlled restart to
+apply new EEPROM settings. Missing relay delivery never bypasses the entry guard.
+
 Presence uses 25 slots for arbitrary valid addresses 1..254, rather than treating
 the slot count as a maximum address. Candidate-band and ongoing interlocks inspect
 all tracked radios, independently of the six-entry display list. Mainbox PINGs

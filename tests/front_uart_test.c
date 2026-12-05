@@ -314,6 +314,16 @@ int main(void)
     for(i=0;i<64;++i) pc((uint8_t)i);
     assert(usart_take_faults()==4); /* Full ring is never overwritten. */
     for(i=0;i<63;++i) { USART3_UDRE_vect(); assert(UDR3==i); }
-    puts("Front UART: interrupt-only bridge/TX, ring wrap/full, receive loss, whole polls, command boundaries and physical completion passed");
+    usart_set_cat_mode(1,RADIO_MODEL_FT2000); usart1_init(7,1); usart3_init(7,1);
+    pc('F'); pc('A'); pc(';'); assert(!usart_begin_setup());
+    drain(); UCSR3A=0; assert(!usart_begin_setup());
+    UCSR3A=1u<<TXC3; UCSR1A=1u<<TXC1; assert(usart_begin_setup());
+    assert(!usart_receive(&b)); pc(0xfe); assert(usart_receive(&b)==1 && b==0xfe);
+    assert(!(UCSR3B&(1u<<UDRIE3)));
+    radio('F'); assert(!(UCSR1B&(1u<<UDRIE1)) && !usart_receive(&b));
+    usart_set_cat_mode(1,RADIO_MODEL_FT2000); pc('F'); drain();
+    UCSR1A=1u<<TXC1; UCSR3A=1u<<TXC3; assert(!usart_begin_setup());
+    quiet(); assert(usart_begin_setup());
+    puts("Front UART: interrupt-only bridge/TX, ring wrap/full, receive loss, whole polls, command boundaries, setup handover and physical completion passed");
     return 0;
 }

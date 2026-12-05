@@ -177,6 +177,19 @@ void usart_1ms_tick(void)
         if(civ_cat()) own_reads=0;
     }
 }
+uint8_t usart_begin_setup(void)
+{
+    uint8_t ready=0;
+    OPENASC_ATOMIC {
+        if(tx1_head==tx1_tail && tx3_head==tx3_tail &&
+           (!tx1_started || (UCSR1A&(1u<<TXC1))) &&
+           (!tx3_started || (UCSR3A&(1u<<TXC3))) &&
+           (!bridge || !pc_open || pc_idle>=100)) {
+            usart_set_cat_mode(0,0); ready=1;
+        }
+    }
+    return ready;
+}
 uint8_t usart_receive(uint8_t *byte)
 {
     uint8_t result=0;
