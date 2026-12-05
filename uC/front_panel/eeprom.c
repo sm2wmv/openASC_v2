@@ -12,6 +12,8 @@ static unsigned char storage_fault;
 static unsigned char cached_lock_band;
 static unsigned int cached_lock_conf;
 #define METER_SETTINGS_ADDRESS 9720u
+/* Six unused bytes immediately before the independent meter-scales record. */
+#define TXRX_POLICY_ADDRESS 8282u
 /* Spare radio-slot bytes, before the independent polling-policy extension. */
 #define METER_SCALES_ADDRESS 8288u
 /* Last six bytes of the legacy 128-byte radio settings slot. */
@@ -32,6 +34,22 @@ static void write_record(unsigned int address, const void *data, unsigned int si
     if (!data || eeprom_m24_update_block(address, size, data)) storage_fault = 1;
 }
 static unsigned char valid_band(unsigned char band) { return band >= 1 && band <= BAND_MAX; }
+static void txrx_policy_record(unsigned char *data)
+{
+    read_record(TXRX_POLICY_ADDRESS,data,CONFIG_TXRX_POLICY_RECORD_SIZE);
+    if(!config_txrx_policy_valid(data)) config_txrx_policy_encode(data,CONFIG_TXRX_ENABLED_DEFAULT);
+}
+unsigned char eeprom_get_txrx_enabled(void)
+{
+    unsigned char data[CONFIG_TXRX_POLICY_RECORD_SIZE];
+    txrx_policy_record(data); return data[3];
+}
+void eeprom_save_txrx_enabled(unsigned char enabled)
+{
+    unsigned char data[CONFIG_TXRX_POLICY_RECORD_SIZE];
+    config_txrx_policy_encode(data,enabled);
+    write_record(TXRX_POLICY_ADDRESS,data,sizeof data);
+}
 static void meter_scales_record(unsigned char *data)
 {
     read_record(METER_SCALES_ADDRESS,data,CONFIG_METER_SCALE_RECORD_SIZE);
@@ -195,6 +213,8 @@ typedef char meter_extension_fits[METER_SETTINGS_ADDRESS==9600u+sizeof(struct_se
     METER_SETTINGS_ADDRESS+CONFIG_METER_RECORD_SIZE==9728u ? 1 : -1];
 typedef char readback_rx_size[sizeof(struct_rx_antennas)==346 ? 1 : -1];
 typedef char readback_radio_size[sizeof(struct_radio_settings)==11 ? 1 : -1];
+typedef char txrx_policy_fits[TXRX_POLICY_ADDRESS>=8192u+sizeof(struct_radio_settings) &&
+    TXRX_POLICY_ADDRESS+CONFIG_TXRX_POLICY_RECORD_SIZE<=METER_SCALES_ADDRESS ? 1 : -1];
 typedef char meter_scales_fit[METER_SCALES_ADDRESS>=8192u+sizeof(struct_radio_settings) &&
     METER_SCALES_ADDRESS+CONFIG_METER_SCALE_RECORD_SIZE<=RADIO_POLICY_ADDRESS ? 1 : -1];
 typedef char radio_policy_fits[RADIO_POLICY_ADDRESS>=8192u+sizeof(struct_radio_settings) &&
@@ -280,6 +300,13 @@ unsigned char eeprom_read_config_chunk(unsigned char kind,unsigned char index,
        offset>=size || count>size-offset) return 0;
     if(kind<=CONFIG_RECORD_PTT && index) return 0;
     switch(kind) {
+    case CONFIG_RECORD_TXRX_POLICY: {
+        unsigned char record[CONFIG_TXRX_POLICY_RECORD_SIZE];
+        if(index) return 0;
+        txrx_policy_record(record);
+        if(storage_fault) return 0;
+        memcpy(data,record+offset,count); return 1;
+    }
     case CONFIG_RECORD_METER_SCALES: {
         unsigned char record[CONFIG_METER_SCALE_RECORD_SIZE];
         if(index) return 0;

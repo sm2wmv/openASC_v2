@@ -2,6 +2,7 @@
 #include <QtTest>
 #include <QTemporaryDir>
 #include <QBuffer>
+#include <QFontDatabase>
 #include "configdocument.h"
 #include "mainwindowimpl.h"
 #include "submenuimpl.h"
@@ -37,6 +38,8 @@ static ConfigRecords fixture() {
     auto &scaleRecord=add(CONFIG_RECORD_METER_SCALES);
     const uint16_t scales[9]={0,3000,0,0,0,0,10000,0,65535};
     config_meter_scales_encode(reinterpret_cast<uint8_t*>(scaleRecord.data()),scales);
+    auto &txrx=add(CONFIG_RECORD_TXRX_POLICY);
+    config_txrx_policy_encode(reinterpret_cast<uint8_t*>(txrx.data()),0);
     s[2]=7; s[3]=32; s[4]=1;
     for(int i=0;i<21;++i) s[5+i]=char(i);
     for(int i=0;i<9;++i) { s[26+i]=char(20+i); putWord(s,35+2*i,157+13*i); putWord(s,53+2*i,2000+31*i); }
@@ -81,7 +84,7 @@ public:
     ConfigRecords records=fixture();
     QList<QByteArray> writes;
     QByteArray incoming;
-    bool unsupported=false, corrupt=false, silent=false, reject=false, wrongOffset=false,legacy=false,oldMeter=false,oldPolicy=false,oldScales=false;
+    bool unsupported=false, corrupt=false, silent=false, reject=false, wrongOffset=false,legacy=false,oldMeter=false,oldPolicy=false,oldScales=false,oldTXRX=false;
     int version=CONFIG_READ_VERSION;
     FakeBox() { open(QIODevice::ReadWrite|QIODevice::Unbuffered); }
     bool isSequential() const override { return true; }
@@ -97,11 +100,12 @@ protected:
         if(silent) return n;
         QByteArray payload; int response=COMPUTER_COMM_ACK; const int cmd=quint8(sent[2]);
         if(reject || (unsupported && cmd==CONFIG_READ_INFO) ||
+            (oldTXRX && cmd==CTRL_SET_DEVICE_SETTINGS && quint8(sent[4])==CTRL_SET_TXRX_POLICY) ||
             (oldScales && cmd==CTRL_SET_DEVICE_SETTINGS && quint8(sent[4])==CTRL_SET_POWERMETER_SCALES) ||
             (oldPolicy && cmd==CTRL_SET_RADIO_SETTINGS && quint8(sent[4])==CTRL_SET_RADIO_POLL_POLICY) ||
             (oldMeter && cmd==CTRL_SET_DEVICE_SETTINGS && quint8(sent[4])==CTRL_SET_POWERMETER_DISPLAY)) response=COMPUTER_COMM_NACK;
         else if(cmd==CONFIG_READ_INFO) {
-            const int v=legacy ? 1 : version,kinds=v==1 ? 8 : v==2 ? 9 : v==3 ? 10 : CONFIG_RECORD_COUNT;
+            const int v=legacy ? 1 : version,kinds=v==1 ? 8 : v==2 ? 9 : v==3 ? 10 : v==4 ? 11 : CONFIG_RECORD_COUNT;
             response=cmd; payload=QByteArray::fromHex("0020090c0400"); payload[0]=char(v); payload[5]=char(kinds);
             for(int i=1;i<=kinds;++i) { payload+=char(config_read_size(i)>>8); payload+=char(config_read_size(i)); }
             payload=withCrc(payload);
@@ -136,6 +140,64 @@ static void exportFrames(const QString &name,const QList<QByteArray> &frames) {
 class ConfiguratorTest : public QObject {
     Q_OBJECT
 private slots:
+    void initTestCase() {
+#ifdef Q_OS_WIN
+        // Qt's offscreen platform does not discover Windows fonts itself.
+        const int font=QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/segoeui.ttf");
+        if(font>=0) QApplication::setFont(QFont(QFontDatabase::applicationFontFamilies(font).first(),9));
+#endif
+    }
+    void txrxEnablePolicy() {
+        MainWindowImpl window; QString error;
+        QVERIFY(window.checkBoxTXRXEnabled->isChecked());
+        QVERIFY(window.tabTXAntennas->isAncestorOf(window.checkBoxTXRXEnabled));
+        QTemporaryDir directory; QSettings ini(directory.filePath("txrx.ini"),QSettings::IniFormat);
+        ConfigDocument loaded;
+        for(bool checked:{false,true}) {
+            window.checkBoxTXRXEnabled->setChecked(checked);
+            QCOMPARE(window.settingsClass.getTXRXEnabled(),checked);
+            QCOMPARE(messages(window)[1],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("09")+char(checked)));
+            window.comboBoxBand->setCurrentIndex(6); // This is a box policy, not a per-band option.
+            QCOMPARE(window.checkBoxTXRXEnabled->isChecked(),checked);
+            window.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error));
+            QCOMPARE(loaded.settingsClass.getTXRXEnabled(),checked);
+            MainWindowImpl reopened; reopened.applyDocument(loaded);
+            QCOMPARE(reopened.checkBoxTXRXEnabled->isChecked(),checked);
+            QCOMPARE(messages(reopened),messages(window));
+        }
+        ini.remove("Settings/TXRXEnabled"); loaded.settingsClass.setTXRXEnabled(false);
+        QVERIFY(loaded.load(ini,error)); QVERIFY(loaded.settingsClass.getTXRXEnabled());
+        for(const auto &value:{"true"," TRUE ","1","false"," FALSE "," 0 "}) {
+            ini.setValue("Settings/TXRXEnabled",value); QVERIFY(loaded.load(ini,error));
+            const auto normalized=QString(value).trimmed().toLower();
+            QCOMPARE(loaded.settingsClass.getTXRXEnabled(),normalized=="true" || normalized=="1");
+        }
+        for(const auto &value:{"2","-1","invalid",""}) {
+            ini.setValue("Settings/TXRXEnabled",value); QVERIFY(!loaded.load(ini,error));
+            QVERIFY(!loaded.settingsClass.getTXRXEnabled()); // A failed load preserves the GUI document.
+        }
+        for(int mode=0;mode<3;++mode) {
+            auto records=fixture(); auto &bad=records[CONFIG_RECORD_TXRX_POLICY<<8];
+            if(mode==0) bad[3]^=1;
+            else { bad[mode==1 ? 2 : 3]=2; bad=withCrc(bad.left(4)); }
+            QVERIFY(!ConfigDocument::decode(records,loaded,error));
+        }
+        FakeBox box; CommClass port(&box); SettingsReadback read(port);
+        QSignalSpy complete(&read,&SettingsReadback::completed);
+        QVERIFY(read.start()); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),1,10000);
+        window.applyDocument(read.document()); QVERIFY(!window.checkBoxTXRXEnabled->isChecked());
+        window.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error));
+        QCOMPARE(messages(loaded)[1],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("0900")));
+        FakeBox oldBox; oldBox.oldTXRX=true; CommClass oldPort(&oldBox); QSignalSpy errors(&oldPort,&CommClass::failed);
+        ConfigDocument().send(oldPort); QTRY_COMPARE(errors.count(),1);
+        QCOMPARE(oldBox.writes.size(),2); QVERIFY(oldPort.errorString().contains("TX/RX enable"));
+        QVERIFY(oldPort.errorString().contains("Station records have not been sent"));
+        window.tabWidgetSettings->setCurrentWidget(window.tabTXAntennas); window.show();
+        QCoreApplication::processEvents(); QVERIFY(window.checkBoxTXRXEnabled->isVisible());
+        QVERIFY(window.checkBoxTXRXEnabled->width()>=window.checkBoxTXRXEnabled->sizeHint().width());
+        const QString path=QCoreApplication::applicationDirPath()+"/screenshots"; QDir().mkpath(path);
+        QVERIFY(window.grab().save(path+"/txrx-option.png"));
+    }
     void radioTXPollingPolicy() {
         MainWindowImpl window; QString error;
         QVERIFY(window.checkBoxRadioNoPollDuringTX->isChecked());
@@ -145,7 +207,7 @@ private slots:
         for(bool checked:{false,true}) {
             window.checkBoxRadioNoPollDuringTX->setChecked(checked);
             QCOMPARE(window.radioInterface.getNoPollDuringTX(),checked);
-            QCOMPARE(messages(window)[2],frame(CTRL_SET_RADIO_SETTINGS,QByteArray::fromHex("03")+char(checked)));
+            QCOMPARE(messages(window)[3],frame(CTRL_SET_RADIO_SETTINGS,QByteArray::fromHex("03")+char(checked)));
             window.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error));
             QCOMPARE(loaded.radioInterface.getNoPollDuringTX(),checked);
             QCOMPARE(messages(loaded),messages(window));
@@ -170,6 +232,7 @@ private slots:
             QSignalSpy complete(&read,&SettingsReadback::completed);
             QVERIFY(read.start()); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),1,10000);
             auto document=read.document(); QCOMPARE(document.radioInterface.getNoPollDuringTX(),version<3);
+            QCOMPARE(document.settingsClass.getTXRXEnabled(),version<5);
             QCOMPARE(document.settingsClass.getPowerMeterFullScale(1),version<4 ? 0u : 3000u);
             QCOMPARE(document.settingsClass.getPowerMeterFullScale(6),version<4 ? 0u : 10000u);
             window.applyDocument(document); QCOMPARE(window.checkBoxRadioNoPollDuringTX->isChecked(),version<3);
@@ -182,7 +245,7 @@ private slots:
         }
         FakeBox oldBox; oldBox.oldPolicy=true; CommClass oldPort(&oldBox); QSignalSpy errors(&oldPort,&CommClass::failed);
         ConfigDocument().send(oldPort); QTRY_COMPARE(errors.count(),1);
-        QCOMPARE(oldBox.writes.size(),3); QVERIFY(oldPort.errorString().contains("radio TX polling"));
+        QCOMPARE(oldBox.writes.size(),4); QVERIFY(oldPort.errorString().contains("radio TX polling"));
         QVERIFY(oldPort.errorString().contains("Station records have not been sent"));
     }
     void saveFilesWithoutCreatingDestinationDirectories() {
@@ -391,7 +454,7 @@ private slots:
         QCOMPARE(w.settingsClass.getPowerMeterUpdateRateBargraph(),50u);
         w.spinBoxPowerMeterTextHold->setValue(500); w.spinBoxPowerMeterMarkerHold->setValue(700);
         QCOMPARE(w.settingsClass.getPowerMeterTextHold(),500u); QCOMPARE(w.settingsClass.getPowerMeterMarkerHold(),700u);
-        QCOMPARE(messages(w)[3],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("06050701")));
+        QCOMPARE(messages(w)[4],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("06050701")));
         QTemporaryDir directory; QSettings ini(directory.filePath("meter.ini"),QSettings::IniFormat); w.save(ini);
         ConfigDocument loaded; QString error; QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),messages(w));
         ini.remove("Settings/PowerMeterTextHoldMs"); ini.remove("Settings/PowerMeterMarkerHoldMs");
@@ -408,7 +471,7 @@ private slots:
         QCOMPARE(legacy.settingsClass.getPowerMeterBarSamples(),1u);
         FakeBox oldBox; oldBox.oldMeter=true; CommClass oldPort(&oldBox); QSignalSpy errors(&oldPort,&CommClass::failed);
         ConfigDocument().send(oldPort); QTRY_COMPARE(errors.count(),1);
-        QCOMPARE(oldBox.writes.size(),4); QVERIFY(oldPort.errorString().contains("peak-hold"));
+        QCOMPARE(oldBox.writes.size(),5); QVERIFY(oldPort.errorString().contains("peak-hold"));
     }
     void barAveragingSettings() {
         MainWindowImpl w;
@@ -419,7 +482,7 @@ private slots:
         ConfigDocument loaded; QString error;
         for(int samples=1;samples<=16;++samples) {
             w.spinBoxPowerMeterBarSamples->setValue(samples); QCOMPARE(w.settingsClass.getPowerMeterBarSamples(),unsigned(samples));
-            QCOMPARE(messages(w)[3],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("060a0a")+char(samples)));
+            QCOMPARE(messages(w)[4],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("060a0a")+char(samples)));
             w.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),messages(w));
         }
         ini.remove("Settings/PowerMeterBarSamples");
@@ -455,7 +518,7 @@ private slots:
         w.comboBoxPowerMeterBand->setCurrentIndex(1); QCOMPARE(w.spinBoxPowerMeterFullScale->value(),3000);
         QCOMPARE(w.settingsClass.getPowerMeterFullScale(6),10000u);
         QByteArray payload(19,0); payload[0]=8; payload[3]=0x0b; payload[4]=char(0xb8); payload[13]=0x27; payload[14]=0x10;
-        QCOMPARE(messages(w)[1],frame(CTRL_SET_DEVICE_SETTINGS,payload));
+        QCOMPARE(messages(w)[2],frame(CTRL_SET_DEVICE_SETTINGS,payload));
         QTemporaryDir directory; QSettings ini(directory.filePath("scales.ini"),QSettings::IniFormat);
         w.save(ini); ConfigDocument loaded; QVERIFY2(loaded.load(ini,error),qPrintable(error));
         QCOMPARE(messages(loaded),messages(w));
@@ -484,7 +547,7 @@ private slots:
         reopened.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),messages(reopened));
         FakeBox oldBox; oldBox.oldScales=true; CommClass oldPort(&oldBox); QSignalSpy errors(&oldPort,&CommClass::failed);
         ConfigDocument().send(oldPort); QTRY_COMPARE(errors.count(),1);
-        QCOMPARE(oldBox.writes.size(),2); QVERIFY(oldPort.errorString().contains("per-band power-meter scales"));
+        QCOMPARE(oldBox.writes.size(),3); QVERIFY(oldPort.errorString().contains("per-band power-meter scales"));
         QVERIFY(oldPort.errorString().contains("Station records have not been sent"));
         reopened.show();
         const QString path=QCoreApplication::applicationDirPath()+"/screenshots"; QDir().mkpath(path);

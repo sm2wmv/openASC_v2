@@ -1439,6 +1439,19 @@
              </property>
             </spacer>
            </item>
+           <item row="0" column="2">
+            <widget class="QCheckBox" name="checkBoxTXRXEnabled">
+             <property name="toolTip">
+              <string>Allow TX/RX mode on this box, on all bands, using the panel, keypad or Controller. Separate RX antenna selections (1–12) are unaffected.</string>
+             </property>
+             <property name="text">
+              <string>Enable TX/RX mode</string>
+             </property>
+             <property name="checked">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
           </layout>
          </item>
          <item>

@@ -17,13 +17,13 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Motherboard application, relays, power latch, PS/2 | Rewritten; controller, decoder and interrupt-adapter tests include damaged frames, overflow, release recovery and deferred scan-enable |
 | Qt Controller v2 | Network and receive dispatcher rewritten; asynchronous DNS, cancellation, errors, preserved inactivity timer; Rotate, TX/RX and RX A1-A4 click handlers connected; Qt 6.5 release build and socket/UI tests pass |
 | Qt Configurator | Qt 6 SerialPort transport; repeat uploads, port discovery/persistence, INI validation and box → GUI → INI readback; Qt tests and firmware packet interoperability pass |
-| Setup readback and EEPROM updates | Version 4 adds a 23-byte per-band meter-scale record; v1–3 readback and legacy records remain supported; CRC, round-trip and storage/error tests pass |
+| Setup readback and EEPROM updates | Version 5 adds a six-byte TX/RX enable record; v1–4 readback and legacy records remain supported; CRC, round-trip and storage/error tests pass |
 | Antenna/band output routing | TX-path clears require both links' ACKs and 5 ms release time; final PTT holdoff remains 200 ms; dedicated RX changes remain ordered without PTT inhibition; lost TX-path delivery latches inhibit |
 | Driver unit v2 | Validated output commands, 32-bit masks, owner-specific TX/RX cleanup, simultaneous PTT edges and critical ACKs deferred until PTT permits application; ATmega128 USART1 adapter and host tests pass |
-| Setup/configurator dispatcher and radio/CAT | Integrated TX profiles for MP/MKV/2000/FTDX101/K3/TS-590/Icom, private reply ownership, configurable TX polling pause and ten-window missing-radio timeout; real UART/parser, route guards and backpressure tested |
+| Setup/configurator dispatcher and radio/CAT | Integrated TX profiles for MP/MKV/2000/FTDX101/K3/TS-590/Icom, private reply ownership, configurable TX polling pause and ten-window missing-radio timeout; manual Controller bands retain radio-off monitoring; real UART/parser, route guards and backpressure tested |
 | Main menu | Rewritten; bounded rendering/editors, error paging with bus destination/command/reason, no-band/transmit guards and prompt refresh after the final PTT tail tested |
 | Application policy and bus events | Separated from board startup; actual sequencer/error/dispatcher integration tests include legacy amplifier packets and independent rotator faults |
-| Local/remote inputs, LEDs, station discovery | Shared validated actions; one-press RX ANT disable after direct selection; chooser buttons/LEDs follow focus; unchanged selections preserve routes; restart STOP, debounce and live peer interlocks tested |
+| Local/remote inputs, LEDs, station discovery | Shared validated actions; Configurator TX/RX enable policy applies to panel/keypad/remote; one-press RX ANT disable after direct selection; chooser buttons/LEDs follow focus; unchanged selections preserve routes; restart STOP, debounce and live peer interlocks tested |
 | Quadrature encoder | Interrupt capture with a 32-event, four-byte direction FIFO; bounded foreground batches before button actions; half-step direction/response, bounce, reversals, startup and overflow tested |
 | Rotator commands and AUX releases | Bounded stop retry queue retains physical destinations; AUX releases survive selection changes; failed starts remain visible and are not replayed; shutdown waits for pending stops |
 | Shutdown | Dedicated state machine waits for PTT release, relay cleanup and bus completion; offline deadline and configuration-mode tests pass |
@@ -34,19 +34,18 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 
 WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
-The latest measurement below is from `e597c52`, before the subsequent RX
-toggle/status/map source fixes. Final AVR/application builds and packages are
-deferred at the operator's request; the RX status cache adds three source-level
-bytes, but current linked-image totals have not yet been measured.
+Front-panel 2.0.7 includes the band-mode, RX status and TX/RX policy changes.
+The full host regression suite, AVR build and desktop Qt tests pass.
+Motherboard and driver images are unchanged from the previous test bundle.
 
 | Image | Original flash | Last measured flash | Original static RAM | Last measured static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 86,976 | 5,814 | 5,837 |
+| Front panel | 73,416 | 87,732 | 5,814 | 5,843 |
 | Motherboard | 7,496 | 6,516 | 1,926 | 1,865 |
 | Driver unit v2 | Not measured | 10,446 | Not measured | 917 |
 
-The measured front-panel static RAM was 5,837 bytes (2,355 bytes remain for stack/runtime use);
-flash was 13,560 bytes above the original with the integrated CAT profiles,
+The measured front-panel static RAM was 5,843 bytes (2,349 bytes remain for stack/runtime use);
+flash was 14,316 bytes above the original with the integrated CAT profiles,
 peak holds, bar averaging, setup support and input/display fixes. Startup
 recovery/restart added 92 bytes of static RAM, including two address bitmaps and
 the restart display text. Partial display updates and the associated state add

@@ -15,14 +15,23 @@ struct_runtime_settings runtime_settings;
 static unsigned sent,resets,wakes,movements,tasks;
 static uint8_t transmitting,destination,rotator,last_task;
 static uint16_t heading;
-static uint8_t status_dirty,ptt_led,status_packet[6];
+static uint8_t status_dirty,ptt_led,status_packet[7],txrx_enabled=1;
+unsigned char main_get_txrx_enabled(void) { return txrx_enabled; }
 static uint16_t leds;
 static unsigned status_packets;
+static uint8_t band_rejected,default_mode=BAND_CHANGE_MODE_AUTO;
 void clear_screensaver_timer(void) { ++wakes; }
 void event_process_task(unsigned char task) { last_task=task; ++tasks; }
 unsigned char ext_key_get_assignment(unsigned char key) { assert(key<21); return key==0 ? EXT_CTRL_ROTATE_STOP : key+10; }
 unsigned char radio_get_ptt_status(void) { return transmitting; }
-void main_set_new_band(unsigned char band) { assert(band<=9); status.selected_band=band; }
+unsigned char main_set_new_band(unsigned char band) {
+    assert(band<=9);
+    if(transmitting || band_rejected) return 0;
+    status.selected_band=band;
+    if(!band) runtime_settings.band_change_mode=default_mode;
+    return 1;
+}
+void main_set_band_change_mode(unsigned char mode) { assert(mode<=1); runtime_settings.band_change_mode=mode; }
 void forceHardReset(void) { ++resets; }
 uint8_t bus_get_address(void) { return 1; }
 bus_result bus_add_tx_message(uint8_t from,uint8_t to,uint8_t flags,uint8_t command,uint8_t n,const uint8_t *data)
@@ -55,7 +64,7 @@ static void status_updates(void)
     runtime_settings.ethernet_local_mode=1; leds=0x2000; ptt_led=2;
     remote_control_reset_connection(); assert(remote_control_status_changed());
     remote_control_send_status(); assert(!remote_control_status_changed());
-    assert(!memcmp(status_packet,(uint8_t[]){2,0x20,0,1,0,1},6));
+    assert(!memcmp(status_packet,(uint8_t[]){2,0x20,0,1,0,1,1},7));
     for(i=0;i<sizeof selections;++i) {
         before=status_packets;
         status.selected_rx_antenna=selections[i];
@@ -71,10 +80,44 @@ static void status_updates(void)
     status.selected_band=9; assert(remote_control_status_changed());
     remote_control_send_status(); assert(status_packet[3]==9 && !remote_control_status_changed());
     status_dirty=1; leds=0x3456; ptt_led=1; assert(remote_control_status_changed());
-    remote_control_send_status(); assert(!memcmp(status_packet,(uint8_t[]){1,0x34,0x56,9,1,0},6));
+    remote_control_send_status(); assert(!memcmp(status_packet,(uint8_t[]){1,0x34,0x56,9,1,0,1},7));
+    txrx_enabled=0; assert(remote_control_status_changed());
+    remote_control_send_status(); assert(!status_packet[6] && !remote_control_status_changed());
     assert(!remote_control_status_changed());
     remote_control_reset_connection(); assert(remote_control_status_changed());
     remote_control_send_status(); assert(!remote_control_status_changed());
+}
+static void band_control(void)
+{
+    char value=3;
+    unsigned before;
+    transmitting=setup=0; status.function_status=0;
+    runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
+    remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value);
+    assert(status.selected_band==3 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
+    assert(status_packet[3]==3 && status_packet[4]==BAND_CHANGE_MODE_MANUAL);
+    value=1; remote_control_parse_command(REMOTE_COMMAND_SET_BAND_MODE,1,&value);
+    assert(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && status.selected_band==3);
+    before=wakes; value=2;
+    remote_control_parse_command(REMOTE_COMMAND_SET_BAND_MODE,1,&value);
+    remote_control_parse_command(REMOTE_COMMAND_SET_BAND_MODE,0,0);
+    remote_control_parse_command(REMOTE_COMMAND_SET_BAND_MODE,1,0);
+    value=10; remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value);
+    assert(wakes==before && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+    transmitting=1; value=0; remote_control_parse_command(REMOTE_COMMAND_SET_BAND_MODE,1,&value);
+    value=4; remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value);
+    assert(status.selected_band==3 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+    transmitting=0; band_rejected=1; remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value);
+    assert(status.selected_band==3 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+    band_rejected=0; value=0; runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
+    remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value);
+    assert(!status.selected_band && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+    runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
+    remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value); /* None already selected. */
+    assert(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+    default_mode=BAND_CHANGE_MODE_MANUAL;
+    remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value);
+    assert(runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
 }
 int main(void)
 {
@@ -131,7 +174,7 @@ int main(void)
     remote_control_parse_command(REMOTE_COMMAND_BUTTON_EVENT,1,&data); assert(tasks==before+1);
     remote_control_parse_command(REMOTE_COMMAND_FORCE_RESET,0,0); assert(resets==2);
     transmitting=1; remote_control_parse_command(REMOTE_COMMAND_FORCE_RESET,0,0); assert(resets==2);
-    status_updates();
+    band_control(); status_updates();
     puts("Remote dispatcher: session destination reset, direct-command wake, unsigned headings, malformed inputs and PTT/shutdown guards passed");
     return 0;
 }

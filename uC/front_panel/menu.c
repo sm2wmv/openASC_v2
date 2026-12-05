@@ -194,7 +194,7 @@ static void press(void)
         editing=0;
         switch(position) {
         case MENU_POS_BAND_MODE:
-            runtime_settings.band_change_mode=choice ? BAND_CHANGE_MODE_AUTO : BAND_CHANGE_MODE_MANUAL; set_knob_function(KNOB_FUNCTION_AUTO); break;
+            main_set_band_change_mode(choice ? BAND_CHANGE_MODE_AUTO : BAND_CHANGE_MODE_MANUAL); set_knob_function(KNOB_FUNCTION_AUTO); break;
         case MENU_POS_RADIO_PTT: runtime_settings.radio_ptt_output=!choice; main_update_status_field(); break;
         case MENU_POS_AMP_PTT: runtime_settings.amplifier_ptt_output=!choice; main_update_status_field(); break;
         case MENU_POS_MISC: forceHardReset(); break;

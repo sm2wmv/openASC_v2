@@ -139,8 +139,10 @@ typedef struct {
 typedef struct {
 	//! The radios current frequency
 	unsigned int current_freq;
-	//! The radios new frequency
-	unsigned int new_freq;	
+	//! A valid observation exists; separate from initial/unavailable band zero.
+	unsigned char band_known;
+	//! Polled CAT has exhausted its missing-frequency allowance.
+	unsigned char communication_lost;
 	//! The radios current band
 	unsigned char current_band;
 } struct_radio_status;
@@ -153,6 +155,7 @@ void radio_interface_init(void);
 	
 unsigned int radio_get_current_freq ( void );
 unsigned char radio_get_current_band(void);
+unsigned char radio_is_offline(void);
 void radio_set_current_band(unsigned char band);
 
 void radio_ptt(unsigned char status);

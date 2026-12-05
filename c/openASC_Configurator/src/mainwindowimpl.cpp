@@ -144,6 +144,7 @@ void MainWindowImpl::reloadAllRotatorProperties() {
 
 void MainWindowImpl::loadInitialGUIValues() {
     RefreshGuard refreshing(this);
+    checkBoxTXRXEnabled->setChecked(settingsClass.getTXRXEnabled());
 	lineEditBandLimitHighSegHighLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitHighSegHighLimit()));
 	lineEditBandLimitHighSegLowLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitHighSegLowLimit()));
 	lineEditBandLimitLowSegHighLimit->setText(QString::number(bandData[comboBoxBandLimitBand->currentIndex()].getBandLimitLowSegHighLimit()));
@@ -1602,6 +1603,7 @@ void MainWindowImpl::setupConnections() {
 	connect(spinBoxCIVAddress, SIGNAL(valueChanged(int)), this, SLOT(spinBoxCIVAddressValueChanged(int)));
 	connect(sliderPollInterval, SIGNAL(valueChanged(int)), this, SLOT(sliderPollIntervalChanged(int)));
     connect(checkBoxRadioNoPollDuringTX,&QCheckBox::toggled,this,[this](bool checked) { radioInterface.setNoPollDuringTX(checked); });
+    connect(checkBoxTXRXEnabled,&QCheckBox::toggled,this,[this](bool checked) { settingsClass.setTXRXEnabled(checked); });
 	connect(groupBoxCAT, SIGNAL(clicked(bool)), this, SLOT(groupBoxCATClicked(bool)));
 	connect(comboBoxRadioSenseInput, SIGNAL(currentIndexChanged(int)), this, SLOT(comboBoxRadioSenseInputCurrentIndexChanged(int)));
 	/* RADIO INTERFACE END */

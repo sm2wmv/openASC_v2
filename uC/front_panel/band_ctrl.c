@@ -43,6 +43,7 @@ void band_ctrl_change_band(unsigned char band)
     if(band>BAND_MAX || radio_get_ptt_status()) return;
     main_set_inhibit_state(INHIBIT_NOT_OK_TO_SEND); led_set_ptt(LED_STATE_PTT_INHIBIT);
     if(!main_band_change_ok(band)) { if(band) main_set_new_band(BAND_UNDEFINED); return; }
+    if(!band) main_set_band_change_mode(main_get_default_band_change_mode());
     /* Clear the old ownership before loading the new configuration. The route
      * worker releases changed groups before it activates any replacement. */
     main_flags&=~((1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE)|
@@ -90,7 +91,13 @@ void band_ctrl_load_band_limits(void)
 void band_ctrl_sync_radio(void)
 {
     uint8_t band,portion,interface;
-    if(runtime_settings.band_change_mode!=BAND_CHANGE_MODE_AUTO || radio_get_ptt_status()) return;
+    if(radio_get_ptt_status()) return;
+    if(runtime_settings.band_change_mode!=BAND_CHANGE_MODE_AUTO) {
+        /* Manual holds the chosen band, but a confirmed radio-off indication
+         * still releases ownership through the ordinary guarded route path. */
+        if(radio_is_offline() && status.selected_band) main_set_new_band(BAND_UNDEFINED);
+        return;
+    }
     band=radio_get_current_band();
     if(band>BAND_MAX) band=BAND_UNDEFINED;
     if(band!=status.selected_band) {

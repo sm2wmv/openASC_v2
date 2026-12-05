@@ -51,7 +51,7 @@ void display_handler_repaint(void) {}
 void display_handler_prev_view(void) {}
 void display_handler_new_view(unsigned int view) { (void)view; }
 void main_update_critical_list(void) { ++critical; }
-void main_set_new_band(unsigned char band) { assert(band<=9); if(!transmitting) status.selected_band=band; }
+unsigned char main_set_new_band(unsigned char band) { assert(band<=9); if(transmitting) return 0; status.selected_band=band; return 1; }
 void set_knob_function(unsigned char function) { status.knob_function=function; }
 void set_tx_ant_leds(void) {}
 unsigned char main_get_aux_button(unsigned char index) { assert(index==1 || index==2); return aux; }

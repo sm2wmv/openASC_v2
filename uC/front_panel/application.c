@@ -25,6 +25,8 @@ struct_status status;
 struct_runtime_settings runtime_settings;
 unsigned int main_flags;
 static struct_setting settings;
+static unsigned char txrx_enabled=1;
+unsigned char main_get_txrx_enabled(void) { return txrx_enabled; }
 
 void clear_screensaver_timer(void) {
 	runtime.counter_screensaver_timeout = 0;
@@ -46,7 +48,15 @@ struct_setting* main_get_settings_ptr(void) {
 }
 
 void main_set_band_change_mode(unsigned char mode) {
-	runtime_settings.band_change_mode = mode;
+  if(mode>BAND_CHANGE_MODE_AUTO || mode==runtime_settings.band_change_mode) return;
+  runtime_settings.band_change_mode = mode;
+  if(mode==BAND_CHANGE_MODE_AUTO) main_flags|=1u<<FLAG_POLL_RADIO;
+  set_knob_function(KNOB_FUNCTION_AUTO);
+  display_handler_repaint();
+}
+
+unsigned char main_get_default_band_change_mode(void) {
+  return radio_interface_get_interface()==RADIO_INTERFACE_MANUAL ? BAND_CHANGE_MODE_MANUAL : BAND_CHANGE_MODE_AUTO;
 }
 
 unsigned char main_get_amp_func_flags(void) {
@@ -73,17 +83,19 @@ unsigned char main_get_status_field_index(void) {
   return(settings.status_field_index);
 }
 
-void main_set_new_band(unsigned char band) {
-  if (band > BAND_MAX || computer_interface_is_active() || radio_get_ptt_status() || (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return;
+unsigned char main_set_new_band(unsigned char band) {
+  if (band > BAND_MAX || computer_interface_is_active() || radio_get_ptt_status() || (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return 0;
+  if(!band) main_set_band_change_mode(main_get_default_band_change_mode());
   status.new_band = band;
   /* Selecting the active band only cancels a preview. Reloading it would
    * discard antenna/editor choices and reset the high/low portion. */
-  if (band == status.selected_band) return;
+  if (band == status.selected_band) return 1;
   
   status.current_band_portion = BAND_LOW;
 	band_ctrl_change_band(band);
 					
 	send_ping();
+  return status.selected_band==band;
 }
 
 void event_add_message(void (*func)(void), unsigned int offset, unsigned char id) {
@@ -401,6 +413,7 @@ void application_load_settings(void)
     radio_interface_load_eeprom(); antenna_ctrl_rx_ant_read_eeprom();
     eeprom_get_runtime_settings(&runtime_settings);
     eeprom_get_settings_structure(&settings); sequencer_load_eeprom();
+    txrx_enabled=eeprom_get_txrx_enabled();
     ptt=sequencer_get_ptt_ptr();
     /* Old record-size fields were not consistently initialized, so validate
      * values without imposing a new EEPROM format/signature. */
@@ -422,7 +435,7 @@ void application_load_settings(void)
     runtime_settings.ethernet_local_mode=settings.ethernet_local_mode==1;
     runtime_settings.inhibit_state=INHIBIT_NOT_OK_TO_SEND;
     for(i=0;i<BAND_MAX;++i) if(runtime_settings.antenna_disabled[i]>15) runtime_settings.antenna_disabled[i]=0;
-    runtime_settings.band_change_mode=radio_interface_get_interface()==RADIO_INTERFACE_MANUAL ? BAND_CHANGE_MODE_MANUAL : BAND_CHANGE_MODE_AUTO;
+    runtime_settings.band_change_mode=main_get_default_band_change_mode();
 }
 void application_check_protection(void)
 {

@@ -28,7 +28,8 @@ unsigned char error_handler_get_state(unsigned char type) { assert(type<16); ret
 unsigned char error_handler_clear_all(void) { faults=0; return 0; }
 unsigned char bus_get_address(void) { return 25; }
 uint8_t bus_get_failure(wmv_failure *out) { *out=failure; return failure.reason!=0; }
-void main_set_new_band(unsigned char band) { assert(!band); ++band_changes; }
+unsigned char main_set_new_band(unsigned char band) { assert(!band); ++band_changes; return 1; }
+void main_set_band_change_mode(unsigned char mode) { assert(mode<=1); runtime_settings.band_change_mode=mode; }
 void main_update_ptt_status(void) { ++ptt_updates; }
 void main_update_status_field(void) {}
 void set_knob_function(unsigned char function) { (void)function; }

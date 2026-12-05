@@ -45,7 +45,7 @@
 #define FLAG_REMOTE_CONTROL_MODE_ACTIVE	0
 
 static unsigned char ascii_comm_dev_addr = 0;
-static unsigned char sent_status[3]; /* Band, band-control mode, RX selection. */
+static unsigned char sent_status[4]; /* Band, band-control mode, RX selection, TX/RX policy. */
 void remote_control_reset_connection(void) { ascii_comm_dev_addr=0; sent_status[0]=255; }
 
 /*! \brief Parses an ethernet remote command */
@@ -60,6 +60,7 @@ void remote_control_parse_command(unsigned char command, unsigned char length, c
     if (length != 1 || (unsigned char)data[0] >= 21) return;
     task=ext_key_get_assignment((uint8_t)data[0]); break;
   case REMOTE_COMMAND_SET_NEW_BAND: if (length != 1 || (unsigned char)data[0] > BAND_MAX) return; break;
+  case REMOTE_COMMAND_SET_BAND_MODE: if (length != 1 || (unsigned char)data[0] > BAND_CHANGE_MODE_AUTO) return; break;
   case REMOTE_COMMAND_FORCE_RESET: if (length || radio_get_ptt_status()) return; break;
   case REMOTE_COMMAND_TERMINAL_CONNECT: if (length != 1) return; break;
   case REMOTE_COMMAND_TERMINAL_DATA: if (length > BUS_MESSAGE_DATA_SIZE) return; break;
@@ -83,8 +84,13 @@ void remote_control_parse_command(unsigned char command, unsigned char length, c
       event_process_task(task);
       break;
     case REMOTE_COMMAND_SET_NEW_BAND:
-      if (length > 0)
-        main_set_new_band(data[0]);
+      if (main_set_new_band((uint8_t)data[0]) && data[0])
+        main_set_band_change_mode(BAND_CHANGE_MODE_MANUAL);
+      remote_control_send_status(); /* Also correct the GUI when a guard rejects the change. */
+      break;
+    case REMOTE_COMMAND_SET_BAND_MODE:
+      if(!radio_get_ptt_status()) main_set_band_change_mode((uint8_t)data[0]);
+      remote_control_send_status();
       break;
     case REMOTE_COMMAND_FORCE_RESET:
       forceHardReset();
@@ -143,11 +149,12 @@ unsigned char remote_control_status_changed(void) {
   /* Selecting a different RX antenna does not change the RX-enabled LED.
    * Track the other status fields too, instead of waiting for the heartbeat. */
   return led_status_changed() || sent_status[0]!=status.selected_band ||
-      sent_status[1]!=runtime_settings.band_change_mode || sent_status[2]!=status.selected_rx_antenna;
+      sent_status[1]!=runtime_settings.band_change_mode || sent_status[2]!=status.selected_rx_antenna ||
+      sent_status[3]!=main_get_txrx_enabled();
 }
 
 void remote_control_send_status(void) {
-  unsigned char var[6] = {0};
+  unsigned char var[7] = {0};
 
   var[0] = led_get_ptt_status();
   var[1] = (led_get_status() >> 8) & 0xFF;
@@ -155,11 +162,12 @@ void remote_control_send_status(void) {
   var[3] = status.selected_band;
   var[4] = runtime_settings.band_change_mode;
 	var[5] = status.selected_rx_antenna;
+    var[6] = main_get_txrx_enabled(); /* Optional status flags: bit 0 allows TX/RX mode. */
 	memcpy(sent_status,var+3,sizeof sent_status);
 	
   led_status_clear();
 
-  ethernet_send_data(0, REMOTE_COMMAND_STATUS, 6, var);
+  ethernet_send_data(0, REMOTE_COMMAND_STATUS, sizeof var, var);
 }
 
 void remote_control_send_rx_antennas(void) {

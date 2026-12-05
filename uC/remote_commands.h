@@ -43,5 +43,7 @@
 #define REMOTE_COMMAND_SET_ARRAY_DIR              0xBE
 //! Get the current band information on the bus
 #define REMOTE_COMMAND_BAND_INFO                  0xBF
+//! Set band-control mode: one byte, 0 = Manual, 1 = Auto (v2 extension).
+#define REMOTE_COMMAND_SET_BAND_MODE              0xC0
 
 #endif

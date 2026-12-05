@@ -177,6 +177,9 @@ static uint8_t settings(uint8_t n,const uint8_t *d)
         for(i=0;i<CONFIG_METER_SCALE_BANDS;++i) scales[i]=word(d+1+2*i);
         eeprom_save_meter_scales(scales); return eeprom_is_healthy();
     }
+    case 9:
+        if(n!=2 || d[1]>1) return 0;
+        eeprom_save_txrx_enabled(d[1]); return eeprom_is_healthy();
     default: return 0;
     }
 }

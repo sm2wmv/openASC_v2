@@ -270,6 +270,82 @@ private slots:
         QCOMPARE(next->bytesAvailable(), qint64(0));
         window.actionDisconnectTriggered();
     }
+    void bandModeCommands() {
+        QTemporaryDir directory; QVERIFY(directory.isValid());
+        struct RestoreDirectory {
+            QString path = QDir::currentPath();
+            ~RestoreDirectory() { QDir::setCurrent(path); }
+        } restoreDirectory;
+        QVERIFY(QDir::setCurrent(directory.path()));
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
+        {
+            QSettings settings("settings.ini", QSettings::IniFormat);
+            settings.setValue("Settings/mainWindowPosX", 0);
+            settings.setValue("Settings/networkIPAddress", "127.0.0.1");
+            settings.setValue("Settings/networkPort", server.serverPort());
+            settings.setValue("Settings/powerMeterEnabled", false);
+        }
+        MainWindowImpl window; window.show();
+        window.actionConnectTriggered();
+        QTRY_VERIFY(window.TCPComm->isConnected()); QTRY_VERIFY(server.hasPendingConnections());
+        for (auto *timer : window.findChildren<QTimer*>()) timer->stop();
+        QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        const auto report = [&](int band, int automatic, int txrx=-1) {
+            QByteArray data(3, char(0)); data.append(char(band)); data.append(char(automatic)); data.append(char(0));
+            if(txrx>=0) data.append(char(txrx));
+            peer->write(frame(REMOTE_COMMAND_STATUS, data)); peer->flush();
+        };
+        const QSize size=window.size();
+        for (const int automatic : {1,0,1}) {
+            report(1,automatic);
+            QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+            QCOMPARE(window.comboBoxBand->currentIndex(), automatic ? 10 : 1);
+            QVERIFY(window.comboBoxBand->itemText(10).contains("160m"));
+            QVERIFY(!window.TCPComm->transmitMsg()); // Received status never sends a selection back.
+            QCOMPARE(window.size(),size);
+        }
+        const struct { int index; unsigned char command,value; } choices[] = {
+            {2,REMOTE_COMMAND_SET_NEW_BAND,2},
+            {10,REMOTE_COMMAND_SET_BAND_MODE,1},
+            {0,REMOTE_COMMAND_SET_NEW_BAND,0},
+            {0,REMOTE_COMMAND_SET_NEW_BAND,0} // Re-selecting None must still restore the default.
+        };
+        for (const auto &choice : choices) {
+            window.comboBoxBand->setCurrentIndex(choice.index);
+            QVERIFY(!window.TCPComm->transmitMsg());
+            QVERIFY(QMetaObject::invokeMethod(window.comboBoxBand,"activated",Q_ARG(int,choice.index)));
+            window.timerPollStatusUpdate();
+            QByteArray expected(2,char(0xfe)); expected.append(char(choice.command));
+            expected.append(char(1)); expected.append(char(choice.value)); expected.append(char(0xfd));
+            QTRY_COMPARE(peer->bytesAvailable(),qint64(expected.size()));
+            QCOMPARE(peer->readAll(),expected); QVERIFY(!window.TCPComm->transmitMsg());
+        }
+        // A PTT-rejected manual selection is corrected by the returned status,
+        // even though the box's actual band did not change.
+        window.comboBoxBand->setCurrentIndex(2); report(1,1);
+        QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+        QCOMPARE(window.comboBoxBand->currentIndex(),10);
+        report(0,1);
+        QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+        QCOMPARE(window.comboBoxBand->currentText(),QStringLiteral("Auto (None)"));
+        for(const int txrx : {0,1,0,-1}) {
+            report(1,1,txrx);
+            QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+            QCOMPARE(window.pushButtonTXRXMode->isEnabled(),txrx!=0); // Older status packets allow it.
+            QVERIFY(window.pushButtonRXAntEnable->isEnabled());
+            QCOMPARE(window.size(),size);
+            window.pushButtonTXRXMode->click(); window.timerPollStatusUpdate();
+            if(txrx) {
+                QByteArray expected(2,char(0xfe)); expected.append(char(REMOTE_COMMAND_BUTTON_EVENT));
+                expected.append(char(1)); expected.append(char(EXT_CTRL_TOGGLE_TXRX_MODE)); expected.append(char(0xfd));
+                QTRY_COMPARE(peer->bytesAvailable(),qint64(expected.size()));
+                QCOMPARE(peer->readAll(),expected);
+            }
+            QVERIFY(!window.TCPComm->transmitMsg());
+            QCOMPARE(peer->bytesAvailable(),qint64(0));
+        }
+        window.actionDisconnectTriggered();
+    }
     void rxAntennaMapStatus() {
         QTemporaryDir directory; QVERIFY(directory.isValid());
         struct RestoreDirectory {

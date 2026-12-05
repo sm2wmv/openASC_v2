@@ -1,60 +1,93 @@
-# openASC 2.0.7: Local mode startup default and Controller buttons
+# openASC 2.0.7: band control, RX selection and per-box TX/RX mode
 
-Source changes are under test. Final firmware/application builds and packaging
-are deferred until requested by the operator.
+This test update includes front-panel firmware, Controller and Configurator
+changes. The main-window layout and 800-by-600 rotator window are unchanged.
+The 2.0.6 encoder behavior is retained. Physical testing of this release is pending.
 
-Local mode only stops the Ethernet display stream. Connections, status messages
-and remote commands, including the Controller's restart command, continue with
-their normal PTT and setup guards.
+## Band control from the Controller
 
-Every restart now restores the Local mode setting saved by the Configurator.
-Menu changes to Local mode apply to the current session only. For the contest workflow, leave
-the configured default off, enable Local mode in the panel menu during the
-contest, then use the Controller's restart command to restore display updates.
-The saved runtime copy no longer overrides the configured startup value. Other
-runtime settings keep the original behavior: power-off saves them; Restart
-reloads the last saved values without saving recent edits first. The original
-startup choices for power-meter AUTO and manual/automatic band control remain.
+Choosing a numbered band switches the box to Manual, so the next radio poll
+cannot undo that selection. Choosing Auto restores radio-controlled selection;
+the dropdown shows the actual band as, for example, `Auto (80m)`. Selecting None
+or restarting restores the startup mode configured through the radio interface
+setting: Manual for a manual interface, Auto otherwise. Re-selecting None also
+restores that default when the box is already on None.
 
-RX ANT now disables the selected receive antenna on the first press after a
-keypad or remote selection. Knob focus no longer turns that first press into a
-focus-only action. Pressing again restores the last receive antenna.
+While a manually selected band is active, configured BCD and CAT polling still
+monitor whether the radio is present. BCD None or the existing ten-window CAT
+timeout clears the selection and restores the default mode. A different live
+frequency/band does not override Manual. TX polling suppression still applies,
+and radio-off cleanup waits for all PTT outputs and tails to release. Passive CAT
+monitoring cannot reliably infer radio power-off from silence.
 
-Changed RX selections now send Ethernet status promptly even when the RX ANT LED
-stays on. The Controller map previously could wait for the five-second periodic
-status update. Unchanged state sends no extra messages, and WMV bus traffic is
-unchanged. Map clicks also send only the direct antenna-selection command; the
-redundant preceding RX toggle is removed.
+Rejected band changes return status to correct the Controller's displayed
+selection. Changing mode does not bypass the normal band/PTT/routing guards.
 
-The menu's `Release PTT to apply` prompt also refreshes when the final sequencer
-output releases. No additional knob turn is needed to clear a stale prompt, and
-the pending edit still requires confirmation.
+## TX/RX enable setting
 
-The Controller's Rotate, TX/RX and RX A1-A4 buttons now send their existing panel
-commands; those buttons previously had no click handlers. Rotate selects the
-panel's heading control, TX/RX toggles separate transmit/receive selections, and
-RX A1-A4 select the receive combination. These fixes also work with the current
-front-panel firmware. The main-window layout and 800-by-600 rotator window are
-unchanged. Socket/UI tests check all 16 main controls, repeated clicks, exact
-command bytes and that disconnected clicks are not replayed after reconnecting.
+The Configurator's **TX Antennas** section now contains **Enable TX/RX mode**.
+This is a box-wide setting for all bands. When unchecked, the firmware rejects
+entry from the panel, keypad and remote controls, and the Controller greys out
+its TX/RX button. The separate RX antennas 1–12 and RX ANT remain available.
+Existing INIs and absent EEPROM extensions default to enabled.
 
-Update the Controller for the button fixes and the front panel for the startup
-default/menu fixes. Keep the existing Configurator, motherboard and drivers.
-EEPROM layout and bus formats are unchanged, so this update does not require
-forced configuration. The 2.0.6 encoder behavior is retained.
+Save/load and box readback include this option. Its six-byte EEPROM extension
+uses previously unused space; existing tables and records do not move. Forced
+configuration is not required. Update the front panel before uploading with the
+new Configurator; unsupported firmware rejects the new option before station
+records are sent. See [Configurator protocol](CONFIGURATOR.md).
 
-The full host regression suite, AVR build and Controller Qt tests passed for
-revision `e597c52`, before the subsequent RX toggle/status/map fixes. Tests cover both Local
-mode startup defaults, opposing saved menu overrides, continued remote commands
-and status while the display is hidden, resuming display traffic and menu refresh
-after the last PTT tail. That measured image used 86,976 bytes of flash and
-5,837 bytes of static RAM. The RX status source change adds three cached bytes;
-its final AVR image and sizes have not been built/measured yet.
-Focused RX routing/status regressions and the Controller UI/high-DPI tests pass,
-including map status updates, selection clicks and the map RX button's purely
-local editing role. Only test executables were rebuilt for these checks.
+## RX selection, map controls and panel buttons
 
-On the box, check the contest workflow above with the configured default off:
-enable Local mode, verify the remote display stops updating, then restart from
-the Controller and verify display updates resume. Hardware testing of this
-release remains pending.
+RX ANT disables the selected receive antenna on the first press after a keypad
+or remote selection, regardless of knob focus. Pressing again restores the last
+receive antenna. Dedicated RX switching retains its non-PTT-locking behavior.
+
+Changed RX selections send Ethernet status promptly even when the RX ANT LED
+stays on; the map no longer waits for the five-second heartbeat. Idle state
+creates no additional status traffic. Map clicks send just the direct selection
+command, which can enable RX ANT. The map window's RX button only selects what
+map clicks edit and never sends an RX ANT toggle.
+
+The Controller's Rotate, TX/RX and RX A1–A4 buttons now send their existing panel
+commands; those controls previously lacked click handlers. Rotate selects the
+panel's heading control, TX/RX toggles separate transmit/receive combinations,
+and RX A1–A4 select the receive combination.
+
+## Local mode and menu refresh
+
+Local mode only stops the Ethernet display stream. Connections, status and
+remote commands, including Restart, continue with their normal guards. Every
+restart restores the Configurator's Local mode value; menu changes last for the
+session. For contests, configure Local mode off, enable it in the box menu, then
+restart remotely when display updates are needed again.
+
+Other runtime settings keep their original persistence: power-off saves them;
+Restart reloads the last saved values without saving recent edits first. The
+menu's `Release PTT to apply` prompt refreshes when the final sequencer output
+releases; its pending edit still requires confirmation.
+
+## Compatibility and validation
+
+The WMV and motherboard/front-panel bus formats are unchanged. Existing
+motherboard and driver firmware can still be used for testing, subject to the
+previously documented legacy-driver restart limits. No amplifier firmware is
+changed.
+
+Ethernet command `0xC0` takes one byte: 0=Manual, 1=Auto. It is additive; older
+panels ignore it. Status `0xB4` retains its first six bytes and adds an optional
+seventh byte, bit 0 = TX/RX enabled. Older clients ignore the extra byte; new
+clients default to enabled when receiving the old status length. Serial setup
+readback is version 5 with twelve record kinds; versions 1–4 remain readable.
+
+Software validation covers mode changes and rejection, BCD/CAT radio-off handling
+under Manual, TX polling policy, EEPROM default/CRC/bounds, TX/RX action guards,
+INI/upload/readback round-trips, repeat uploads, Local mode persistence, RX
+routes/status and map behavior. Qt UI checks include the preserved rotator size
+and high-DPI layout. Build results and measured sizes are recorded in
+[rewrite status](REWRITE_STATUS.md) and the test package.
+
+For hardware testing, exercise manual/Auto/None and radio power-off, verify one
+press disables a keypad-selected RX antenna, try the map's RX editing selector,
+and check TX/RX enabled/disabled after sending each setting. Verify the Local
+mode contest/restart workflow as well.

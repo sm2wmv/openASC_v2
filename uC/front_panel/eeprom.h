@@ -25,6 +25,8 @@
 #include <stdint.h>
 unsigned int eeprom_get_meter_scale(unsigned char band);
 void eeprom_save_meter_scales(const uint16_t *scales);
+unsigned char eeprom_get_txrx_enabled(void);
+void eeprom_save_txrx_enabled(unsigned char enabled);
 
 #include "board.h"
 #include "sequencer.h"

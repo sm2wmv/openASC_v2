@@ -11,6 +11,8 @@ class SettingsClass {
 		void writeSettings ( QSettings& settings );
 		void loadSettings ( QSettings& settings );
 		void sendSettings(CommClass& serialPort);
+		bool getTXRXEnabled() const { return txrxEnabled; }
+		void setTXRXEnabled(bool enabled) { txrxEnabled=enabled; }
 		
 		void setNetworkAddress(int value);
 		int getNetworkAddress();
@@ -69,6 +71,7 @@ class SettingsClass {
     bool getEthernetLocalMode();
     void setEthernetLocalMode(bool state);
 	private:
+		bool txrxEnabled=true;
 		int networkAddress;
 		bool deviceIsMaster;
 		int nrOfDevices;
