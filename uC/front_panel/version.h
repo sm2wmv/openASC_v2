@@ -16,6 +16,6 @@
 #ifndef _VERSION_H_
 #define _VERSION_H_
 
-#define VERSION "2.0.5"
+#define VERSION "2.0.6"
 
 #endif

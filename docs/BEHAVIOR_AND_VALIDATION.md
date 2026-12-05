@@ -189,6 +189,14 @@ at a resting phase. Capture starts when the normal UI becomes ready, so startup
 movement is not replayed later. Interrupts do not draw, switch antennas or edit
 menus. Both startup phases, edge bounce, partial reversals, duplicate IRQs,
 movement without foreground polling and queue wrap/overflow have host tests.
+The foreground consumes the count present at the start of each input pass, in
+arrival order, before handling a debounced button press. A fast turn therefore
+does not require a separate main-loop/display pass for every queued step, and
+pressing the knob confirms the edited heading after pending movement. Steps
+captured during processing wait for the next pass, keeping work bounded at 32
+events and preserving service time for PTT and communications. Integration tests
+cover a full burst with reversal, no trailing movement after release, order at
+a clamped band boundary, continued capture during a batch, and confirm ordering.
 
 Motherboard PS/2 start/stop/parity errors, incomplete-frame timeouts and receive overflow
 discard the damaged receive sequence and its release prefix. A later make code

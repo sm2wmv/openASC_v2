@@ -25,6 +25,8 @@
 
 /* Enable short edge-capture IRQs once the normal UI is ready. */
 void rotary_encoder_init(void);
+/* Snapshot the queued count to bound one foreground input batch. */
+unsigned char rotary_encoder_pending(void);
 /* Pop one completed half-step in arrival order; application work stays outside IRQs. */
 int rotary_encoder_poll(void);
 

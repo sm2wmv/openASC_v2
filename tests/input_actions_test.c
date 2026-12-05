@@ -5,6 +5,7 @@
 #include "front_panel/led_control.h"
 #include "front_panel/menu.h"
 #include "front_panel/display_handler.h"
+#include "front_panel/rotary_encoder.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -13,6 +14,20 @@ struct_runtime_settings runtime_settings;
 front_runtime_state runtime;
 unsigned int main_flags;
 static uint16_t buttons;
+uint8_t PINE,EICRB,EIFR,EIMSK;
+void INT6_vect(void);
+void INT7_vect(void);
+static void encoder_phase(uint8_t value)
+{
+    uint8_t changed=(PINE>>6)^value;
+    PINE=value<<6;
+    if(changed&1u) INT6_vect();
+    if(changed&2u) INT7_vect();
+}
+static void encoder_cycle(uint8_t up)
+{ encoder_phase(up ? 1 : 2); encoder_phase(0); encoder_phase(up ? 2 : 1); encoder_phase(3); }
+static uint8_t capture_during_menu;
+static unsigned last_heading;
 static uint32_t now;
 static unsigned setup_requests;
 static uint8_t setup;
@@ -54,7 +69,7 @@ void event_rxant_button_pressed(void) {}
 void antenna_ctrl_rotate_cw(void) { ++rotations; }
 void antenna_ctrl_rotate_ccw(void) { ++rotations; }
 void antenna_ctrl_rotate_stop(void) { ++stops; }
-unsigned char antenna_ctrl_rotate(unsigned char index,unsigned int heading) { assert(index<4 && heading>=300 && heading<=660); if(!accept_rotation) return 0; ++rotations; return 1; }
+unsigned char antenna_ctrl_rotate(unsigned char index,unsigned int heading) { assert(index<4 && heading>=300 && heading<=660); if(!accept_rotation) return 0; last_heading=heading; ++rotations; return 1; }
 unsigned char antenna_ctrl_get_antenna_to_rotate(void) { return last_rotator; }
 unsigned char antenna_ctrl_get_rotator_addr(unsigned char index) { return index<4 ? rotator_base+index : 0; }
 unsigned char antenna_ctrl_get_rotator_sub_addr(unsigned char index) { return index<4 ? 4+index : 0; }
@@ -81,7 +96,7 @@ unsigned int led_get_status(void) { return 0; }
 LED_MOCK(led_set_rotate) LED_MOCK(led_set_submenu) LED_MOCK(led_set_menu)
 void menu_reset(void) {}
 void menu_set_pos(unsigned char pos) { (void)pos; }
-void menu_action(unsigned char action) { assert(action<=MENU_BUTTON_PRESSED); ++menu_actions; }
+void menu_action(unsigned char action) { assert(action<=MENU_BUTTON_PRESSED); ++menu_actions; if(capture_during_menu) encoder_cycle(1); }
 int ih_poll_buttons(void) { return buttons; }
 unsigned char ih_poll_ext_devices(void) { return 0; }
 void event_parse_ext_event(unsigned int change) { (void)change; }
@@ -89,6 +104,7 @@ static void sample(uint16_t value,unsigned n) { buttons=value; while(n--) { now+
 int main(void)
 {
     unsigned i;
+    PINE=3u<<6; rotary_encoder_init();
     for(i=0;i<256;++i) event_handler_process_ps2(i);
     assert(keys==21);
     event_process_task(EXT_CTRL_TOGGLE_RX_ANT4); event_process_task(EXT_CTRL_TOGGLE_TXRX_MODE);
@@ -161,6 +177,53 @@ int main(void)
     event_process_task(EXT_CTRL_TOGGLE_RX_ANT4); assert(rx4==1);
     setup=0;
     {
+        unsigned previous;
+        /* A fast turn/reversal queued during a slow peripheral operation must
+         * finish in one input pass, with no trailing movement after release. */
+        status.function_status=1u<<FUNC_STATUS_ROTATE;
+        status.knob_function=KNOB_FUNCTION_SET_HEADING;
+        status.antenna_to_rotate=3; status.new_beamheading=500;
+        main_flags=0;
+        for(i=0;i<15;++i) encoder_cycle(1);
+        encoder_cycle(0); assert(rotary_encoder_pending()==32);
+        previous=rotations; event_poll_inputs();
+        assert(status.new_beamheading==640 && !rotary_encoder_pending() && rotations==previous);
+        for(i=0;i<40;++i) event_poll_inputs();
+        assert(status.new_beamheading==640);
+
+        /* Clamping at the band-list boundary makes direction order observable.
+         * Replacing the FIFO with a signed net count would incorrectly give 0. */
+        status.function_status=0; status.knob_function=KNOB_FUNCTION_SELECT_BAND; status.new_band=0;
+        encoder_cycle(1); encoder_cycle(0); event_poll_inputs(); assert(status.new_band==2);
+
+        /* Simulate more IRQ captures while a batch is being processed. They
+         * remain queued for the next pass instead of extending this one. */
+        status.function_status=1u<<FUNC_STATUS_MENU_ACTIVE;
+        encoder_cycle(1); previous=menu_actions; capture_during_menu=1;
+        event_poll_inputs(); capture_during_menu=0;
+        assert(menu_actions==previous+2 && rotary_encoder_pending()==4);
+        event_poll_inputs(); assert(menu_actions==previous+6 && !rotary_encoder_pending());
+
+        /* Debounce a confirm press, then capture movement immediately before
+         * its accepting sample. The rotation command must use the final value. */
+        status.function_status=1u<<FUNC_STATUS_ROTATE;
+        status.knob_function=KNOB_FUNCTION_SET_HEADING;
+        status.antenna_to_rotate=3; status.new_beamheading=500;
+        sample(0,4); sample(1u<<FLAG_BUTTON_PULSE_BIT,3);
+        for(i=0;i<3;++i) encoder_cycle(1);
+        main_flags|=1u<<FLAG_POLL_BUTTONS; previous=rotations;
+        event_poll_inputs();
+        assert(last_heading==530 && rotations==previous+1 && !rotary_encoder_pending());
+        assert(!status.antenna_to_rotate && !(main_flags&(1u<<FLAG_POLL_BUTTONS)));
+        sample(0,4);
+
+        status.knob_function=KNOB_FUNCTION_SELECT_BAND; status.new_band=5; setup=1;
+        encoder_cycle(0); event_poll_inputs(); assert(status.new_band==5 && !rotary_encoder_pending());
+        setup=0; status.function_status=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;
+        encoder_cycle(0); event_poll_inputs(); assert(status.new_band==5 && !rotary_encoder_pending());
+        status.function_status=0;
+    }
+    {
         uint16_t chord=(1u<<FLAG_BUTTON_ROTATE_BIT)|(1u<<FLAG_BUTTON_SUBMENU_BIT);
         unsigned previous=tx1;
         sample(0,4); sample(chord,4); sample(chord,200);
@@ -172,6 +235,6 @@ int main(void)
         sample(chord|1u,1); assert(setup_requests==1);
         sample(chord,400); assert(setup_requests==1);
     }
-    puts("Inputs: all keypad bytes, shared remote/local actions, heading limits, menu ownership, deferred RX selection, debounce and AUX release passed");
+    puts("Inputs: keypad/actions, heading limits, menu ownership, deferred RX, debounce, AUX release, bounded encoder bursts/reversals and confirm ordering passed");
     return 0;
 }

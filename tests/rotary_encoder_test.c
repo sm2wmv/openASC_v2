@@ -10,7 +10,7 @@ static void init(uint8_t phase)
     PINE=(phase<<6)|0x15; EICRB=0xaf; EIMSK=0x2a;
     rotary_encoder_init();
     assert(PINE==((phase<<6)|0x15) && EICRB==0x5f && EIMSK==0xea && EIFR==0xc0);
-    assert(!rotary_encoder_poll());
+    assert(!rotary_encoder_pending() && !rotary_encoder_poll());
 }
 static void phase(uint8_t value)
 {
@@ -27,7 +27,8 @@ int main(void)
     init(3);
     /* Complete movement occurs while the foreground is busy with peripherals. */
     for(i=0;i<5;++i) clockwise();
-    for(i=0;i<10;++i) assert(rotary_encoder_poll()==1);
+    assert(rotary_encoder_pending()==10);
+    for(i=0;i<10;++i) { assert(rotary_encoder_poll()==1); assert(rotary_encoder_pending()==9-i); }
     assert(!rotary_encoder_poll());
     clockwise(); counterclockwise();
     assert(rotary_encoder_poll()==1 && rotary_encoder_poll()==1);

@@ -88,6 +88,8 @@ void event_handler_process_ps2(unsigned char key_code);
 void event_pulse_sensor_up(void);
 void event_pulse_sensor_down(void);
 
+/* Consume the queued encoder batch before accepting a button action. */
+void event_poll_inputs(void);
 void event_poll_buttons(void);
 void event_poll_ext_device(void);
 void event_bus_parse_message(BUS_MESSAGE bus_message);

@@ -80,11 +80,8 @@ static void prepare_settings(void)
 }
 static void poll_inputs(void)
 {
-    int movement;
-    if(main_flags&(1u<<FLAG_POLL_BUTTONS)) { main_flags&=~(1u<<FLAG_POLL_BUTTONS); event_poll_buttons(); }
+    event_poll_inputs();
     if(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)) return;
-    movement=rotary_encoder_poll();
-    if(movement>0) event_pulse_sensor_up(); else if(movement<0) event_pulse_sensor_down();
     if(main_flags&(1u<<FLAG_BLINK_BAND_LED)) {
         main_flags&=~(1u<<FLAG_BLINK_BAND_LED);
         if(status.new_band!=status.selected_band) {

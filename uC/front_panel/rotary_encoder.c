@@ -90,6 +90,11 @@ ISR(INT7_vect, ISR_ALIASOF(INT6_vect));
 #else
 ISR(INT7_vect) { capture(); }
 #endif
+unsigned char rotary_encoder_pending(void)
+{
+    /* A byte load is atomic on AVR. New interrupts append after this snapshot. */
+    return count;
+}
 int rotary_encoder_poll(void)
 {
     int movement=0;
