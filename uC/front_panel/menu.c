@@ -47,6 +47,27 @@ static void line_P(uint8_t row,const char *text)
     char buffer[26];
     strncpy_P(buffer,text,sizeof buffer-1u); buffer[sizeof buffer-1u]=0; line(row,buffer);
 }
+static void error_text(uint8_t type,char *text,uint8_t size)
+{
+    wmv_failure failure;
+    memcpy_P(text,errors[type],sizeof errors[0]); text[sizeof errors[0]]=0;
+    if(type==ERROR_TYPE_BUS_RESEND && bus_get_failure(&failure)) {
+        if(failure.reason==WMV_FAILURE_ACK)
+            snprintf_P(text,size,PSTR("Resend A%u C%02X x%u"),
+                (unsigned)failure.address,(unsigned)failure.command,(unsigned)failure.attempts);
+        else {
+            const char *label=PSTR("Bad msg");
+            if(failure.reason==WMV_FAILURE_TX) label=PSTR("TX stall");
+            else if(failure.reason==WMV_FAILURE_FULL) label=PSTR("TX full");
+            else if(failure.reason==WMV_FAILURE_UNSYNCHRONIZED) label=PSTR("No sync");
+            strcpy_P(text,label);
+            {
+                uint8_t used=(uint8_t)strlen(text);
+                snprintf_P(text+used,size-used,PSTR(" A%u C%02X"),(unsigned)failure.address,(unsigned)failure.command);
+            }
+        }
+    }
+}
 static uint8_t current_choice(void)
 {
     switch(position) {
@@ -122,7 +143,7 @@ void menu_show(unsigned char pos)
         /* An error may clear between inputs; never leave an empty last page. */
         if(error_offset>=n) error_offset=(n-1u)/ERROR_ROWS*ERROR_ROWS;
         for(i=0,n=0;i<NR_OF_ERRORS && shown<ERROR_ROWS;++i) if(error_handler_get_state(i)) {
-            if(n++>=error_offset) { memcpy_P(text,errors[i],sizeof errors[0]); text[sizeof errors[0]]=0; line(shown++,text); }
+            if(n++>=error_offset) { error_text(i,text,sizeof text); line(shown++,text); }
         }
         snprintf_P(text,sizeof text,PSTR("P%u/%u  Push: clear"),error_offset/ERROR_ROWS+1u,(error_count()+ERROR_ROWS-1u)/ERROR_ROWS);
         line(4,text); break;

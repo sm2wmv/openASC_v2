@@ -52,7 +52,7 @@ static void antenna_button(uint8_t index,uint8_t receive)
     } else {
         status.selected_ant=(status.selected_ant&0xf0u)|mask;
         if(status.txrx_mode) antenna_ctrl_send_tx_ant_comb_to_bus(); else antenna_ctrl_send_ant_data_to_bus();
-        set_tx_ant_leds(); event_handler_amplifier_send_tx_ant();
+        set_tx_ant_leds();
     }
     display_handler_repaint(); send_ping(); main_update_ptt_status();
 }
@@ -84,7 +84,7 @@ void event_txrx_mode_pressed(void)
 }
 void event_set_rx_antenna(unsigned char selection)
 {
-    if(radio_get_ptt_status() || (selection && !antenna_ctrl_rx_exists(selection))) return;
+    if(selection && !antenna_ctrl_rx_exists(selection)) return;
     status.selected_rx_antenna=selection;
     if(selection) { status.last_rx_antenna=selection; status.function_status|=1u<<FUNC_STATUS_RXANT; }
     else {
@@ -98,7 +98,6 @@ void event_rxant_button_pressed(void)
 {
     uint8_t selection;
     clear_screensaver_timer();
-    if(radio_get_ptt_status()) return;
     if((status.function_status&(1u<<FUNC_STATUS_RXANT)) && status.knob_function==KNOB_FUNCTION_RX_ANT) {
         event_set_rx_antenna(0); set_knob_function(KNOB_FUNCTION_AUTO); return;
     }

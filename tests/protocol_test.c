@@ -68,6 +68,9 @@ static void reliability(void)
     for (i = 0; i < 700; ++i) { wmv_tick(&b); CHECK(!wmv_next_tx(&b, wire)); }
     CHECK(b.stats.exhausted == 1 && b.stats.retries == 7 && !b.tx_count);
     CHECK(b.faults & WMV_FAULT_DELIVERY);
+    CHECK(b.failure.reason==WMV_FAILURE_ACK && b.failure.address==3 && b.failure.command==0x16 && b.failure.attempts==8);
+    wmv_record_failure(&b,WMV_FAILURE_TX,4,0x18,1);
+    CHECK(b.failure.address==3 && b.failure.command==0x16); /* Keep the original failed operation. */
     b.faults=0; CHECK(wmv_critical_pending(&b)); /* Acknowledging the error cannot prove relay state. */
     sync_bus(&b); m.flags = 0; CHECK(wmv_send(&b, &m) == WMV_OK);
     CHECK(transmit(&b, wire) == 10); CHECK(b.tx_count && wmv_critical_pending(&b));
@@ -79,6 +82,20 @@ static void reliability(void)
     wmv_tx_abort(&b); b.faults=0; CHECK(wmv_critical_pending(&b));
     sync_bus(&b); m.cmd=0x80; CHECK(wmv_send(&b,&m)==WMV_OK);
     wmv_tx_abort(&b); b.faults=0; CHECK(!wmv_critical_pending(&b));
+    {
+        static const uint8_t rx[]={0x1a,0x1b,0x1c,0x1d,0x1e,0x24};
+        for(i=0;i<sizeof rx;++i) {
+            sync_bus(&b); m.cmd=rx[i]; CHECK(!b.failure.reason && !wmv_is_critical(m.cmd));
+            CHECK(wmv_send(&b,&m)==WMV_OK && !wmv_critical_pending(&b));
+        }
+        CHECK(wmv_is_critical(0x14) && wmv_is_critical(0x15) && wmv_is_critical(0x33));
+        /* A failed ACK reply belongs to its recipient, not the queued data head. */
+        sync_bus(&b); m.cmd=0x16; CHECK(wmv_send(&b,&m)==WMV_OK);
+        m.from_addr=4; m.to_addr=2; m.cmd=0x80;
+        feed(&b,wire,wmv_encode(&m,wire));
+        CHECK(transmit(&b,wire)==9 && wire[6]==WMV_ACK); wmv_tx_abort(&b);
+        CHECK(b.failure.reason==WMV_FAILURE_TX && b.failure.address==4 && b.failure.command==WMV_ACK);
+    }
 }
 static void malformed_and_queues(void)
 {
@@ -135,6 +152,7 @@ static void timing_and_sync(void)
     CHECK(wmv_init(&b, 1, 1, 25)); CHECK(wmv_next_tx(&b, wire) == 10);
     for (i = 0; i < 100; ++i) wmv_tick(&b);
     CHECK(!b.transmitting && !b.synchronized && b.stats.tx_aborts == 1);
+    CHECK(b.failure.reason==WMV_FAILURE_TX && !b.failure.address && b.failure.command==WMV_SYNC && b.failure.attempts==1);
     CHECK(wmv_init(&b, 200, 0, 0));
     i = wmv_encode(&(wmv_message){1,0,0,0,WMV_SYNC,1,{250}}, wire);
     feed(&b, wire, i);

@@ -322,22 +322,54 @@ PTT pause/poll policies, wrap, invalid frames, route release and recovery.
 The route worker sends at most one command per call and waits for transport
 space. Changed groups release old destinations before activating new ones;
 rapid changes retain ownership of already queued outputs so those can be cleared.
-All changed groups' clears must be acknowledged on both independent links, followed
+All changed transmit-path groups' clears must be acknowledged on both independent links, followed
 by the existing 200 ms settling interval, before replacements activate. The final
-200 ms PTT holdoff is retained. Failed relay delivery remains latched even after
+200 ms PTT holdoff is retained. Failed transmit-path delivery remains latched even after
 the displayed error is cleared. TX/RX mode setup uses acknowledged legacy `0x25`
 PTT mapping before mode enable, so a dropped PING cannot silently lose the mapping.
 PTT input numbers are checked at setup/startup, and unsupported local motherboard
 TX/RX combinations inhibit PTT rather than passing ACKed-but-ignored commands.
 Empty routes clear outputs. RX selection scans all twelve configured slots.
-Pending routes, deferred knob selections, acknowledgements and settling time
-inhibit PTT. Integration tests exercise actual antenna/band/submenu code.
+Pending transmit-path routes, deferred submenu selections, their acknowledgements
+and settling time inhibit PTT. Dedicated RX antennas 1..12 and RX-band outputs
+are separate: they can switch during TX and do not enter the PTT holdoff or relay
+settling delay. Clear/set commands still use reliable FIFO delivery. TX/RX antenna
+combinations share the transmit antenna bank and remain protected. Integration
+tests exercise actual antenna/band/submenu code, including original drivers.
+
+Front-panel 2.0.2 removes the automatic amplifier `0x43` antenna notification on
+band/default-antenna and antenna changes. Tuning is sent only by the explicit
+segment 1..6 actions; the old generic tune assignment is retained as an unused
+numeric value. Configured automatic band control remains gated by amplifier
+control being enabled, a valid address and reported mains ON. An enabled amplifier
+in Operate on a different band still inhibits PTT; Off/Standby does not create
+that mismatch inhibit. No amplifier firmware is changed.
+
+The common bus adapter checks the configured amplifier's reported mains state
+for every addressed application command, including remote terminal traffic. When
+mains is OFF (also the startup default), only the legacy mains-toggle/power-on
+command is permitted. Commands queued while ON are checked again before sending
+or retrying; disallowed work is cancelled between frames without a resend error.
+Already-started UART frames finish normally. Broadcast bus maintenance and
+transport ACKs remain intact. The original FinnPA `99,99` antenna notification
+sets `flag_start_tune` even though it preserves band/segment, so it cannot serve
+as an antenna-only update; selected antenna data accompanies explicit segment
+commands while ON. A true antenna-only command needs a later FinnPA change.
 
 The menu owns its input state, bounds numeric editors and paginates all sixteen
 errors. No selected band is a valid display state. Transmit-sensitive changes
 wait for PTT release. Rendering never applies a menu choice.
 The meter editor accepts AUTO or peer addresses 1..254; a no-op turn at a limit
 does not discard the current meter sample.
+
+The Errors menu identifies the first failed bus operation since initialization.
+`Resend A13 C43 x8` means destination 13 (decimal), command 0x43 (hexadecimal),
+eight transmission attempts without a successful ACK. `TX full`, `No sync`,
+`TX stall` and `Bad msg` distinguish queue rejection, synchronization loss,
+physical TX timeout and invalid requests; they also show address and command.
+The snapshot is saved before removing a queue entry and survives later traffic
+and clearing the displayed error. Restart resets it. It adds six bytes of bus
+state, no bus messages and no serial output or configuration-protocol changes.
 
 ## Driver unit v2
 

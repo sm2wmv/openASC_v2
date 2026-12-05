@@ -59,6 +59,14 @@ int main(void)
     for(i=0;i<100;++i) sl_tick(&a);
     a.faults=0; CHECK(sl_critical_pending(&a) && !a.tx_count); /* Physical abort lost a queued clear. */
     sl_init(&a,at,3,ar,3,15,100,6); CHECK(!sl_critical_pending(&a));
+    {
+        static const uint8_t rx[]={0x1a,0x1b,0x1c,0x1d,0x1e,0x24};
+        for(i=0;i<sizeof rx;++i) {
+            sl_init(&a,at,3,ar,3,15,100,6);
+            CHECK(sl_send(&a,rx[i],0,NULL) && !sl_critical_pending(&a));
+        }
+        CHECK(sl_send(&a,0x14,0,NULL) && sl_critical_pending(&a));
+    }
     puts("Internal/PC serial transport: all payload bytes/lengths, ACK/NACK, bounds and timeouts passed");
     return 0;
 }

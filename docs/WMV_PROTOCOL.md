@@ -23,6 +23,9 @@ reference. Some original comments disagree with its actual encoder and parser.
 * Legacy ACK confirms receive-queue acceptance, not successful actuation. The new
   driver delays critical ACKs until its foreground can apply the command after
   checking PTT; neither implementation measures physical relay contacts.
+* Dedicated receive-only commands 1A..1E and 24 retain their wire format and ACK
+  requests but do not participate in transmit-path PTT interlocks. RX combinations
+  14, 15 and 33 still share the transmit antenna bank and remain critical.
 * Existing application command numbers and data encodings remain unchanged.
 
 Timer2 uses the original OCR2A=30, prescaler 64. At 14.7456 MHz this is

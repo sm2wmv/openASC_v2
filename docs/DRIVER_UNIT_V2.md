@@ -41,7 +41,7 @@ the old driver can retain combinations and mode flags even after its outputs cle
   only samples in which exactly one bit changed. All old outputs are cleared
   before new ones activate; outputs common to TX and RX remain energized.
 - Foreground service samples PTT before applying received mutations. A queued
-  mutation waits while its owner or an affected output owner is transmitting.
+  transmit-path mutation waits while its owner or an affected output owner is transmitting.
   The frame remains in the receive queue; interrupts continue bus timing and
   reception. Critical ACKs wait until the command can be consumed and applied.
   Identical retries share the pending entry instead of filling the queue; reply
@@ -49,6 +49,10 @@ the old driver can retain combinations and mode flags even after its outputs cle
   cannot be mistaken for the previously checked command. Mapping changes cannot
   bypass the PTT check. Long interlocks may exhaust the sender's unchanged retry
   limit, leaving a new panel inhibited rather than reporting false success.
+- Dedicated RX antenna and RX-band commands can operate while transmitting.
+  They remain separate from RX combinations in the main TX antenna bank, which
+  retain their interlocks. A receive-only request cannot take over or open an
+  output that is currently assigned to an active transmitter's TX path.
 - Timer0 only advances time; PTT and application work run in the foreground.
   The board retains its original master-at-address-1 behavior and WMV timer2 cadence.
   Timer0 averages 1 ms using the same clock helper as the motherboard.

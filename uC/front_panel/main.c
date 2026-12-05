@@ -81,11 +81,11 @@ static void poll_inputs(void)
             main_flags|=1u<<FLAG_LAST_BAND_BLINK; led_set_band_none(); led_set_band(status.selected_band);
         }
     }
+    if(main_flags&(1u<<FLAG_PROCESS_RX_ANT_CHANGE)) {
+        antenna_ctrl_change_rx_ant(status.selected_rx_antenna);
+        main_flags&=~((1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE));
+    }
     if(!radio_get_ptt_status()) {
-        if(main_flags&(1u<<FLAG_PROCESS_RX_ANT_CHANGE)) {
-            antenna_ctrl_change_rx_ant(status.selected_rx_antenna);
-            main_flags&=~((1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE));
-        }
         if(main_flags&(1u<<FLAG_PROCESS_SUBMENU_CHANGE)) {
             sub_menu_activate_all();
             main_flags&=~((1u<<FLAG_CHANGE_SUBMENU)|(1u<<FLAG_PROCESS_SUBMENU_CHANGE));

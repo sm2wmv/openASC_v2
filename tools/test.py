@@ -25,6 +25,7 @@ if __name__ == "__main__":
     parser.add_argument("--compiler", default=os.environ.get("CC") or shutil.which("gcc") or "C:/Qt/Tools/mingw1120_64/bin/gcc.exe")
     args = parser.parse_args()
     run_suite(args.compiler, "protocol", ["uC/wmv_bus/protocol.c", "tests/protocol_test.c"])
+    run_suite(args.compiler, "bus-api", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus.c", "tests/bus_api_test.c"])
     run_suite(args.compiler, "presence", ["uC/wmv_bus/bus_ping.c", "tests/presence_test.c"])
     run_suite(args.compiler, "serial-link", ["uC/serial_link.c", "tests/serial_link_test.c"])
     run_suite(args.compiler, "serial-link-front", ["uC/serial_link.c", "tests/serial_link_test.c"], ["-DSL_PAYLOAD_MAX=15"])
@@ -39,6 +40,7 @@ if __name__ == "__main__":
     run_suite(args.compiler, "cat-stream", ["uC/front_panel/cat_stream.c", "tests/cat_stream_test.c"])
     run_suite(args.compiler, "setup-stream", ["uC/front_panel/setup_stream.c", "tests/setup_stream_test.c"])
     mock = ["-I", str(ROOT / "tests/avr_mock")]
+    run_suite(args.compiler, "amplifier-bus-policy", ["uC/wmv_bus/bus.c", "uC/wmv_bus/protocol.c", "uC/front_panel/bus_service.c", "tests/amplifier_bus_policy_test.c"], mock)
     run_suite(args.compiler, "internal-uart", ["uC/internal_comm.c", "uC/serial_link.c", "tests/internal_uart_test.c"], [*mock, "-DINTERNAL_COMM_TX_QUEUE_SIZE=3", "-DINTERNAL_COMM_RX_QUEUE_SIZE=3"])
     run_suite(args.compiler, "driver-unit", ["uC/driver_unit_v2/control.c", "uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_ping.c", "tests/driver_unit_test.c"], mock)
     run_suite(args.compiler, "switching-integration", ["uC/front_panel/output_routes.c", "uC/front_panel/route_codec.c", "uC/front_panel/ptt_engine.c", "uC/driver_unit_v2/control.c", "uC/motherboard/controller.c", "uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_ping.c", "uC/serial_link.c", "tests/switching_integration_test.c"], mock)

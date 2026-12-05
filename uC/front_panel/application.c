@@ -177,9 +177,8 @@ void main_save_settings(void) {
 void main_update_critical_list(void) {
     static uint32_t tail_deadline;
     static uint8_t settling;
-    uint8_t busy = event_check_critical_cmd_list() || output_routes_busy() ||
-        (main_flags & ((1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE)|
-                       (1u<<FLAG_CHANGE_SUBMENU)|(1u<<FLAG_PROCESS_SUBMENU_CHANGE)));
+    uint8_t busy = event_check_critical_cmd_list() || output_routes_critical_busy() ||
+        (main_flags & ((1u<<FLAG_CHANGE_SUBMENU)|(1u<<FLAG_PROCESS_SUBMENU_CHANGE)));
     if (busy) {
         status.curr_critical_cmd_state = 1;
         settling = 0;

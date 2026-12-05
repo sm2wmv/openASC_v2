@@ -58,6 +58,15 @@ int main(void)
     command(2,0x10,0,0); command(3,0x10,0,0); check(bit(2)|bit(17)|bit(4)|bit(18));
     driver_poll_ptt((1u<<6)|(1u<<4)); /* Both PTT inputs change in one sample. */
     check(bit(1)|bit(17)|bit(20)|bit(3)|bit(18)); assert(ptt_status_current==3 && PORTF==131);
+    command(2,0x1a,1,(uint8_t[]){5});
+    check(bit(1)|bit(17)|bit(20)|bit(3)|bit(18)|bit(5));
+    command(2,0x24,0,NULL); check(bit(1)|bit(17)|bit(20)|bit(3)|bit(18));
+    command(2,0x1e,1,(uint8_t[]){6}); command(2,0x1c,1,(uint8_t[]){6});
+    check(bit(1)|bit(17)|bit(20)|bit(3)|bit(18));
+    m=(BUS_MESSAGE){2,1,0,1,0x1a,1,{1}};
+    assert(!driver_message_ready(&m)); /* RX request cannot steal a live TX contact. */
+    m=(BUS_MESSAGE){2,1,0,1,0x1b,1,{17}};
+    assert(!driver_message_ready(&m)); /* Nor open a shared TX/RX combination contact. */
     m=(BUS_MESSAGE){2,1,0,1,0x16,1,{5}};
     assert(!driver_message_ready(&m)); bus_parse_message(&m); check(bit(1)|bit(17)|bit(20)|bit(3)|bit(18));
     m=(BUS_MESSAGE){4,1,0,1,BUS_CMD_SET_PTT_SETTINGS,2,{3,6}};

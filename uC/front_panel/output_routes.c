@@ -59,13 +59,14 @@ static uint8_t route_contains(uint8_t group,uint8_t address)
     return 0;
 }
 static uint8_t combo(uint8_t group) { return group==ROUTE_TX_COMB || group==ROUTE_RX_COMB; }
+static uint8_t rx_only(uint8_t group) { return group==ROUTE_RX_ANT || group==ROUTE_RX_BAND; }
 static uint8_t mode_wanted(uint8_t address)
 { return route_contains(ROUTE_TX_COMB,address) || route_contains(ROUTE_RX_COMB,address); }
 uint8_t output_route_set(uint8_t group,const uint8_t *route,uint8_t length)
 {
     route_state *s;
     uint8_t *target,valid;
-    if(group>=ROUTE_COUNT || radio_get_ptt_status()) return 0;
+    if(group>=ROUTE_COUNT || (radio_get_ptt_status() && !rx_only(group))) return 0;
     s=states+group; target=route_bytes(group);
     valid=route_valid(route,length,group==ROUTE_BAND ? 15 : 10);
     if(valid && combo(group) && length) {
@@ -80,7 +81,9 @@ uint8_t output_route_set(uint8_t group,const uint8_t *route,uint8_t length)
     invalid&=~(1u<<group);
     {
         uint8_t i;
-        for(i=0;i<length;++i) if(route[i]==255) output_routes_discovered(route[++i]);
+        for(i=0;i<length;++i) if(route[i]==255) {
+            ++i; if(!rx_only(group)) output_routes_discovered(route[i]);
+        }
     }
     if(s->length==length && (!length || !memcmp(target,route,length))) return 1;
     if(length) memcpy(target,route,length);
@@ -94,6 +97,13 @@ uint8_t output_routes_busy(void)
     uint8_t i;
     if(invalid || release_wait || recovery_busy()) return 1;
     for(i=0;i<ROUTE_COUNT;++i) if(states[i].phase!=IDLE) return 1;
+    return 0;
+}
+uint8_t output_routes_critical_busy(void)
+{
+    uint8_t i;
+    if(invalid || release_wait || recovery_busy()) return 1;
+    for(i=0;i<ROUTE_COUNT;++i) if(!rx_only(i) && states[i].phase!=IDLE) return 1;
     return 0;
 }
 uint8_t output_route_uses(uint8_t group,uint8_t address)
@@ -148,16 +158,62 @@ static void recovery_poll(void)
     }
     if((int32_t)(now-recovery_due)>=0) recovery_phase=REC_IDLE;
 }
+static uint8_t activate_route(uint8_t group)
+{
+    route_state *s=states+group;
+    uint8_t *r=route_bytes(group), *list=addresses(group), end, address, i;
+    if(s->phase==IDLE) return 0;
+    if(s->phase==MODE_MAP) {
+        uint8_t data[2]={bus_get_address(),main_get_ptt_interlock_input()-1u};
+        /* Legacy 0x25 uses a zero-based input. */
+        if(send(r[s->position-1u],BUS_CMD_SET_PTT_SETTINGS,2,data)) s->phase=MODE_ON;
+        return 1;
+    }
+    if(s->phase==MODE_ON) {
+        if(send(r[s->position-1u],BUS_CMD_DRIVER_ACTIVATE_TXRX_MODE,0,0)) s->phase=ACTIVATE;
+        return 1;
+    }
+    if(s->position==s->length) { s->phase=IDLE; return 0; }
+    for(end=s->position;r[end]!=255;++end) {} /* Entire route already validated. */
+    address=r[end+1u];
+    if(send(address,pgm_read_byte(&commands[group][0]),end-s->position,r+s->position)) {
+        for(i=0;i<s->count && list[i]!=address;++i) {}
+        if(i==s->count) list[s->count++]=address;
+        s->position=end+2u;
+        if(combo(group) && address) s->phase=MODE_MAP;
+    }
+    return 1;
+}
+static uint8_t poll_rx_routes(void)
+{
+    uint8_t group;
+    for(group=ROUTE_RX_ANT;group<=ROUTE_RX_BAND;++group) {
+        route_state *s=states+group;
+        if(invalid&(1u<<group)) continue;
+        if(s->phase==CLEAR) {
+            if(s->count) {
+                if(send(addresses(group)[s->count-1u],pgm_read_byte(&commands[group][1]),0,0)) --s->count;
+                return 1;
+            }
+            s->phase=ACTIVATE;
+        }
+        if(activate_route(group)) return 1;
+    }
+    return 0;
+}
 void output_routes_poll(void)
 {
     uint8_t group;
-    if(radio_get_ptt_status()) return;
-    recovery_poll();
+    if(!radio_get_ptt_status()) recovery_poll();
     if(recovery_busy()) return;
+    /* RX-only changes retain FIFO clear/set ordering but do not enter the
+     * transmitter's cross-link relay settling delay or block PTT. */
+    if(poll_rx_routes() || radio_get_ptt_status()) return;
     /* Release every changed group before making any new connection. Only one
      * command is queued per call; full transports leave the work pending. */
     for(group=0;group<ROUTE_COUNT;++group) {
         route_state *s=states+group;
+        if(rx_only(group)) continue;
         if(s->phase==CLEAR || s->phase==MODE_OFF) {
             if(!s->count) { s->phase=ACTIVATE; continue; }
             {
@@ -186,29 +242,6 @@ void output_routes_poll(void)
     }
     if(invalid) return;
     for(group=0;group<ROUTE_COUNT;++group) {
-        route_state *s=states+group;
-        uint8_t *r=route_bytes(group), *list=addresses(group), end, address, i;
-        if(s->phase==IDLE) continue;
-        if(s->phase==MODE_MAP) {
-            uint8_t data[2]={bus_get_address(),main_get_ptt_interlock_input()-1u};
-            /* Legacy 0x25 uses a zero-based input. ACKed ordering makes mode
-             * setup independent of whether the driver received our PING. */
-            if(send(r[s->position-1u],BUS_CMD_SET_PTT_SETTINGS,2,data)) s->phase=MODE_ON;
-            return;
-        }
-        if(s->phase==MODE_ON) {
-            if(send(r[s->position-1u],BUS_CMD_DRIVER_ACTIVATE_TXRX_MODE,0,0)) s->phase=ACTIVATE;
-            return;
-        }
-        if(s->position==s->length) { s->phase=IDLE; continue; }
-        for(end=s->position;r[end]!=255;++end) {} /* Entire route already validated. */
-        address=r[end+1u];
-        if(send(address,pgm_read_byte(&commands[group][0]),end-s->position,r+s->position)) {
-            for(i=0;i<s->count && list[i]!=address;++i) {}
-            if(i==s->count) list[s->count++]=address;
-            s->position=end+2u;
-            if(combo(group) && address) s->phase=MODE_MAP;
-        }
-        return;
+        if(!rx_only(group) && activate_route(group)) return;
     }
 }

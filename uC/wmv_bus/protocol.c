@@ -3,6 +3,7 @@
  * Fixed storage, explicit parser states, no heap, hardware, waits or callbacks.
  */
 #include "protocol.h"
+#include "../relay_commands.h"
 #include <string.h>
 enum { RX_DISCARD = 2 };
 
@@ -12,6 +13,12 @@ enum { RX_DISCARD = 2 };
 #define INC(value) do { if ((value) != UINT16_MAX) ++(value); } while (0)
 enum { TX_SYNC = 1, TX_REPLY, TX_RELIABLE, TX_UNRELIABLE };
 static void add_reply(wmv_bus *b, uint8_t peer, uint8_t command);
+void wmv_record_failure(wmv_bus *b, uint8_t reason, uint8_t address, uint8_t command, uint8_t attempts)
+{
+    if (!b || b->failure.reason) return;
+    b->failure.reason=reason; b->failure.address=address;
+    b->failure.command=command; b->failure.attempts=attempts;
+}
 
 static uint8_t next(uint8_t head, uint8_t capacity)
 {
@@ -65,6 +72,12 @@ static void drop_tx(wmv_bus *b)
     }
     b->waiting_ack = b->retry_due = b->attempts = b->wraps = 0;
 }
+uint8_t wmv_cancel_tx_head(wmv_bus *b)
+{
+    if(!b || b->transmitting || !b->tx_count) return 0;
+    drop_tx(b);
+    return 1;
+}
 static void unsynchronize(wmv_bus *b)
 {
     if (b->synchronized) {
@@ -72,7 +85,11 @@ static void unsynchronize(wmv_bus *b)
         b->faults |= WMV_FAULT_SYNC;
     }
     if (wmv_critical_pending(b)) b->critical_failed=1;
-    if (b->tx_count) b->faults |= WMV_FAULT_DELIVERY;
+    if (b->tx_count) {
+        const wmv_message *m=&b->tx[b->tx_head];
+        wmv_record_failure(b,WMV_FAILURE_UNSYNCHRONIZED,m->to_addr,m->cmd,b->attempts);
+        b->faults |= WMV_FAULT_DELIVERY;
+    }
     b->synchronized = b->slot_active = 0;
     b->tx_count = b->rx_count = b->reply_count = 0;
     b->waiting_ack = b->retry_due = b->attempts = b->wraps = 0;
@@ -268,6 +285,8 @@ uint8_t wmv_next_tx(wmv_bus *b, uint8_t out[WMV_FRAME_MAX])
     if (b->retry_due) {
         b->waiting_ack = b->retry_due = b->wraps = 0;
         if (b->attempts >= 8) {
+            if(b->tx_count) wmv_record_failure(b,WMV_FAILURE_ACK,
+                b->tx[b->tx_head].to_addr,b->tx[b->tx_head].cmd,b->attempts);
             if(b->tx_count && wmv_is_critical(b->tx[b->tx_head].cmd)) b->critical_failed=1;
             INC(b->stats.exhausted); b->faults |= WMV_FAULT_DELIVERY; drop_tx(b);
         }
@@ -295,6 +314,7 @@ uint8_t wmv_next_tx(wmv_bus *b, uint8_t out[WMV_FRAME_MAX])
     } else return 0;
     length = wmv_encode(message, out);
     if (!length) return 0;
+    b->active_address=message->to_addr; b->active_command=message->cmd;
     b->transmitting = 1; b->tx_ticks = 0; INC(b->stats.tx_frames);
     return length;
 }
@@ -308,14 +328,15 @@ void wmv_tx_complete(wmv_bus *b)
 void wmv_tx_abort(wmv_bus *b)
 {
     if (!b) return;
+    if(b->transmitting) wmv_record_failure(b,WMV_FAILURE_TX,b->active_address,b->active_command,
+        b->tx_kind==TX_RELIABLE || b->tx_kind==TX_UNRELIABLE ? b->attempts : 1u);
     INC(b->stats.tx_aborts); b->faults |= WMV_FAULT_TX;
     b->transmitting = b->tx_kind = 0;
     unsynchronize(b); reset_rx(b, 1); b->idle_ticks = 0;
 }
 uint8_t wmv_is_critical(uint8_t command)
 {
-    /* All relay mutations, including previously omitted RX and submenu 3. */
-    return command >= 0x10 && command <= 0x33 && command != 0x1f && command != 0x20;
+    return relay_command_is_critical(command);
 }
 uint8_t wmv_critical_pending(const wmv_bus *b)
 {

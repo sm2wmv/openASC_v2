@@ -58,7 +58,11 @@ void bus_message_nacked(uint8_t address, uint8_t error);
 void bus_send_ack(uint8_t address);
 void bus_send_nack(uint8_t address, uint8_t error);
 void bus_get_statistics(wmv_stats *stats);
+/* Atomic snapshot of the first bus failure since initialization. */
+uint8_t bus_get_failure(wmv_failure *failure);
 /* Application hooks run in the calling foreground context, never the bus ISR. */
 void bus_application_tx_changed(void);
 void bus_application_faults(uint8_t faults);
+/* Policy hook also runs under the ISR interrupt lock: no waits or side effects. */
+uint8_t bus_application_tx_permitted(uint8_t address, uint8_t command);
 #endif

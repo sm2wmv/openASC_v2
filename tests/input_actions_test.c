@@ -14,7 +14,7 @@ front_runtime_state runtime;
 unsigned int main_flags;
 static uint16_t buttons;
 static uint8_t transmitting,rotatable=4,last_rotator,aux=EXT_CTRL_ROTATE_CW,sub_position;
-static unsigned keys,tx1,tx2,rx4,txrx,stops,critical,menu_actions,rotations;
+static unsigned keys,tx1,tx2,rx4,txrx,stops,critical,menu_actions,rotations,amp_messages;
 static uint8_t last_data[4];
 static uint8_t rotator_base=30,stop_address,stop_sub,accept_rotation=1,accept_stop=1;
 unsigned char ext_key_get_assignment(unsigned char index) { assert(index<21); ++keys; return 0; }
@@ -24,7 +24,7 @@ unsigned char main_get_amp_ctrl_enabled(void) { return 1; }
 unsigned char main_get_amp_sub_addr(void) { return 3; }
 unsigned char main_get_current_band(void) { return 5; }
 bus_result bus_add_tx_message(uint8_t f,uint8_t t,uint8_t flags,uint8_t c,uint8_t n,const uint8_t *d)
-{ assert(f==1 && t==2 && flags==1 && c==BUS_CMD_AMPLIFIER_TUNE && n==4); memcpy(last_data,d,4); return WMV_OK; }
+{ assert(f==1 && t==2 && flags==1 && c==BUS_CMD_AMPLIFIER_TUNE && n==4); ++amp_messages; memcpy(last_data,d,4); return WMV_OK; }
 void clear_screensaver_timer(void) {}
 void display_handler_repaint(void) {}
 void display_handler_prev_view(void) {}
@@ -89,6 +89,7 @@ int main(void)
     assert(rx4==1 && txrx==1);
     status.selected_ant=3; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6);
     assert(last_data[0]==3 && last_data[1]==5 && last_data[2]==5 && last_data[3]==3);
+    assert(amp_messages==1); event_process_task(EXT_CTRL_AMPLIFIER_TUNE); assert(amp_messages==1);
     event_process_task(EXT_CTRL_TOGGLE_ROTATE_BUTTON);
     assert(status.antenna_to_rotate==3 && last_rotator==2 && status.new_beamheading==500);
     status.rotator_step_resolution=5;
@@ -114,7 +115,8 @@ int main(void)
         event_pulse_sensor_up(); assert(runtime.counter_last_pulse_event==200);
         status.function_status&=~(1u<<FUNC_STATUS_MENU_ACTIVE);
         transmitting=1; event_pulse_sensor_down();
-        assert(status.selected_rx_antenna==12 && runtime.counter_last_pulse_event==200); transmitting=0;
+        assert(status.selected_rx_antenna==2 && !runtime.counter_last_pulse_event && critical==previous+1);
+        transmitting=0; previous=critical;
         status.function_status=1u<<FUNC_STATUS_SUBMENU; status.knob_function=KNOB_FUNCTION_SET_SUBMENU;
         status.sub_menu_antenna_index=2; event_pulse_sensor_up();
         assert(sub_position==1 && !runtime.counter_last_pulse_event && critical==previous+1);

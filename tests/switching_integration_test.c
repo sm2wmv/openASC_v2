@@ -53,7 +53,7 @@ bus_result bus_add_tx_message(uint8_t from,uint8_t to,uint8_t flags,uint8_t c,ui
     }
 }
 static uint8_t busy(void)
-{ return output_routes_busy() || wmv_critical_pending(&network) || sl_critical_pending(&local); }
+{ return output_routes_critical_busy() || wmv_critical_pending(&network) || sl_critical_pending(&local); }
 static void serial_feed(serial_link *link,const uint8_t *bytes,uint8_t n)
 { uint8_t i; for(i=0;i<n;++i) sl_rx_byte(link,bytes[i]); }
 static void bus_feed(wmv_bus *link,const uint8_t *bytes,uint8_t n)

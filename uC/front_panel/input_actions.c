@@ -40,8 +40,6 @@ static void amp_command(uint8_t command,uint8_t band,uint8_t segment,uint8_t ant
     bus_add_tx_message(bus_get_address(),address,WMV_ACK_REQUEST,command,
                        command==BUS_CMD_AMPLIFIER_TUNE ? 4 : 1,data);
 }
-void event_handler_amplifier_send_tx_ant(void)
-{ amp_command(BUS_CMD_AMPLIFIER_TUNE,99,99,status.selected_ant&15u); }
 void event_process_task(unsigned char task)
 {
     if((status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)) && task!=EXT_CTRL_ROTATE_STOP) return;
@@ -74,7 +72,8 @@ void event_process_task(unsigned char task)
     case EXT_CTRL_AMPLIFIER_TOGGLE_ON_OFF: amp_command(BUS_CMD_AMPLIFIER_TOGGLE_MAINS_STATUS,0,0,0); break;
     case EXT_CTRL_AMPLIFIER_TOGGLE_STANDBY: amp_command(BUS_CMD_AMPLIFIER_TOGGLE_OPERATE_STBY_STATUS,0,0,0); break;
     case EXT_CTRL_AMPLIFIER_RESET: amp_command(BUS_CMD_AMPLIFIER_RESET,0,0,0); break;
-    case EXT_CTRL_AMPLIFIER_TUNE: amp_command(BUS_CMD_AMPLIFIER_TUNE,main_get_current_band(),0,status.selected_ant&15u); break;
+    /* Retain the legacy assignment value, but require an explicit segment. */
+    case EXT_CTRL_AMPLIFIER_TUNE: break;
     case EXT_CTRL_TOGGLE_ROTATE_BUTTON: event_rotate_button_pressed(); break;
     case EXT_CTRL_TOGGLE_SUBMENU_BUTTON: event_sub_button_pressed(); break;
     case EXT_CTRL_TOGGLE_MENU_BUTTON: event_menu_button_pressed(); break;
@@ -107,7 +106,7 @@ static void knob(uint8_t up)
     if(status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE)) { menu_action(up ? MENU_SCROLL_UP : MENU_SCROLL_DOWN); return; }
     switch(status.knob_function) {
     case KNOB_FUNCTION_RX_ANT:
-        if(!radio_get_ptt_status() && (status.function_status&(1u<<FUNC_STATUS_RXANT))) {
+        if(status.function_status&(1u<<FUNC_STATUS_RXANT)) {
             uint8_t next=antenna_ctrl_next_rx(status.selected_rx_antenna,up);
             if(next==status.selected_rx_antenna) break;
             status.selected_rx_antenna=next;

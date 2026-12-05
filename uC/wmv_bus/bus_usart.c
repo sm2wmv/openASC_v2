@@ -58,7 +58,7 @@ void bus_port_poll(void)
         UART_B = UART_ENABLE;
     }
     if (length) return;
-    length = wmv_next_tx(&bus_instance, frame);
+    length = bus_next_tx(frame);
     if (length) {
         position = 0;
         UART_A = (1U << 6);

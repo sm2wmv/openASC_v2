@@ -63,7 +63,7 @@ static void step(void)
 static void drain(void)
 {
     unsigned limit=5000;
-    while((output_routes_busy() || wmv_critical_pending(&panel)) && --limit) step();
+    while((output_routes_busy() || panel.tx_count) && --limit) step();
     assert(limit && !panel.tx_count);
 }
 static void select_output(uint8_t group,uint8_t output,uint8_t address)
@@ -99,6 +99,14 @@ int main(void)
     before=commands;
     for(output=0;output<100;++output) { output_routes_discovered(3); step(); }
     assert(commands==before && legacy_driver_outputs()==1 && startup_clears==1);
+    select_output(ROUTE_RX_ANT,20,3);
+    assert(legacy_driver_outputs()==(1u|(UINT32_C(1)<<19)) && !output_routes_critical_busy());
+    {
+        uint32_t started=now;
+        select_output(ROUTE_RX_ANT,19,3);
+        assert(now-started<CRITICAL_CMD_CHANGE_TAIL_TIME && legacy_driver_outputs()==(1u|(UINT32_C(1)<<18)));
+    }
+    output_route_clear(ROUTE_RX_ANT); drain(); assert(legacy_driver_outputs()==1);
     transmitting=0; output_route_clear(ROUTE_ANT); drain();
     /* Current acknowledged 0x25 setup works with the original receiver even
      * without a preceding panel PING. Single-input PTT edges use old handlers. */

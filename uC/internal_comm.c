@@ -3,6 +3,7 @@
 #include <avr/interrupt.h>
 #include "atomic.h"
 #include "internal_comm.h"
+#include "relay_commands.h"
 static serial_link link;
 static sl_message tx[INTERNAL_COMM_TX_QUEUE_SIZE], rx[INTERNAL_COMM_RX_QUEUE_SIZE];
 static void (*receive_callback)(struct_comm_interface_msg);
@@ -29,7 +30,7 @@ unsigned char internal_comm_add_tx_message(unsigned char command, unsigned char 
     uint8_t accepted;
     OPENASC_ATOMIC {
         accepted = sl_send(&link,command,length,data);
-        if (!accepted && command >= 0x10 && command <= 0x33) critical_failure = 1;
+        if (!accepted && relay_command_is_critical(command)) critical_failure = 1;
     }
     return accepted;
 }

@@ -1,8 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "../wmv_bus/bus.h"
+#include "../wmv_bus/bus_commands.h"
 #include "main.h"
 #include "errors.h"
 #include "../internal_comm.h"
+uint8_t bus_application_tx_permitted(uint8_t address,uint8_t command)
+{
+    /* The legacy mains toggle is the power-on request while mains is OFF.
+     * Apply this to all callers, including the remote terminal. */
+    return !address || !main_get_amp_ctrl_enabled() || address!=main_get_amp_addr() ||
+        (status.amp_flags&(1u<<AMP_STATUS_MAINS)) || command==BUS_CMD_AMPLIFIER_TOGGLE_MAINS_STATUS;
+}
 void bus_application_tx_changed(void) { main_update_critical_list(); }
 void bus_application_faults(uint8_t faults)
 {

@@ -51,7 +51,7 @@ void MainWindowImpl::listExtButtonFunctionsLoad() {
 		listExtButtonFunctions << "Set Stack comb 1" << "Set Stack comb 2" << "Set Stack comb 3" << "Set Stack comb 4" << "Set Stack comb 5" << "Set Stack comb 6";
 
 
-                listExtButtonFunctions << "Amp toggle ON/OFF" << "Amp toggle standby" << "Amp tune" << "Amp reset";
+                listExtButtonFunctions << "Amp toggle ON/OFF" << "Amp toggle standby" << "Unused (choose amp segment)" << "Amp reset";
 
 		listExtButtonFunctions << "Rotate last antenna CW" << "Rotate last antenna CCW" << "Rotator stop";
 

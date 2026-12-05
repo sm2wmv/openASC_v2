@@ -66,7 +66,8 @@ void band_ctrl_change_band(unsigned char band)
         antenna_ctrl_select_default_ant(); sub_menu_activate_all();
     }
     set_knob_function(KNOB_FUNCTION_AUTO);
-    if((main_get_amp_func_flags()&(1u<<AMP_AUTO_BAND_CTRL_ENABLED)) && (status.amp_flags&(1u<<AMP_STATUS_MAINS))) {
+    if(main_get_amp_ctrl_enabled() && main_get_amp_addr() &&
+       (main_get_amp_func_flags()&(1u<<AMP_AUTO_BAND_CTRL_ENABLED)) && (status.amp_flags&(1u<<AMP_STATUS_MAINS))) {
         uint8_t data[3]={0,0,0}; data[0]=main_get_amp_sub_addr(); data[1]=band;
         bus_add_tx_message(bus_get_address(),main_get_amp_addr(),WMV_ACK_REQUEST,BUS_CMD_AMPLIFIER_BAND_CHANGE,3,data);
     }

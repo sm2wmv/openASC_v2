@@ -2,6 +2,7 @@
 #include "front_panel/main.h"
 #include "front_panel/errors.h"
 #include "front_panel/powermeter.h"
+#include "wmv_bus/bus.h"
 #include <assert.h>
 #include <stdio.h>
 uint32_t event_queue_time(void) { return 0; }
@@ -11,6 +12,7 @@ struct_runtime_settings runtime_settings;
 static unsigned count,redraws,resets,band_changes,ptt_updates;
 static uint8_t transmitting;
 static uint16_t faults;
+static wmv_failure failure;
 static char drawn[6][26];
 void glcd_clear(void) { count=0; memset(drawn,0,sizeof drawn); }
 void glcd_text(unsigned char x,unsigned char y,unsigned char f,char *s,unsigned char n)
@@ -25,6 +27,7 @@ unsigned char radio_get_ptt_status(void) { return transmitting; }
 unsigned char error_handler_get_state(unsigned char type) { assert(type<16); return !!(faults&(1u<<type)); }
 unsigned char error_handler_clear_all(void) { faults=0; return 0; }
 unsigned char bus_get_address(void) { return 25; }
+uint8_t bus_get_failure(wmv_failure *out) { *out=failure; return failure.reason!=0; }
 void main_set_new_band(unsigned char band) { assert(!band); ++band_changes; }
 void main_update_ptt_status(void) { ++ptt_updates; }
 void main_update_status_field(void) {}
@@ -68,6 +71,12 @@ int main(void)
     assert(runtime_settings.powermeter_address==254 && powermeter_get_fwd_power()==150);
     faults=0xffff; menu_set_pos(MENU_POS_SHOW_ERRORS); show();
     assert(!strcmp(drawn[1],"Bus resend") && !strcmp(drawn[5],"P1/4  Push: clear"));
+    failure=(wmv_failure){WMV_FAILURE_ACK,254,0x16,8}; show();
+    assert(!strcmp(drawn[1],"Resend A254 C16 x8"));
+    failure.reason=WMV_FAILURE_TX; show(); assert(!strcmp(drawn[1],"TX stall A254 C16"));
+    failure.reason=WMV_FAILURE_FULL; show(); assert(!strcmp(drawn[1],"TX full A254 C16"));
+    failure.reason=WMV_FAILURE_UNSYNCHRONIZED; show(); assert(!strcmp(drawn[1],"No sync A254 C16"));
+    failure.reason=WMV_FAILURE_INVALID; show(); assert(!strcmp(drawn[1],"Bad msg A254 C16"));
     menu_action(MENU_SCROLL_UP); show(); assert(!strcmp(drawn[1],"Int. comm resend"));
     menu_action(MENU_SCROLL_UP); show(); assert(!strcmp(drawn[1],"Band in use"));
     menu_action(MENU_SCROLL_UP); show(); assert(!strcmp(drawn[4],"Settings storage"));
