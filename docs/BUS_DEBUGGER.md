@@ -1,0 +1,227 @@
+# Passive openASC bus debugger
+
+Run the monitor on a Raspberry Pi connected to the bus adapter's USB serial
+port. Open its interface from a browser on the Pi or another computer. Python
+3.9+ is sufficient; only live serial capture needs the `pyserial` dependency.
+The interface has no external assets, build step or cloud service.
+
+It uses the **openASC_v2 WMV protocol: raw binary, 57600 baud, 8N1**. It does not
+expect newline-delimited text or ASCII hexadecimal strings. The monitor never
+writes serial data, requests ACKs, sends SYNC, or joins the bus time slots.
+
+## Install and run on the Pi
+
+From the repository root, or the directory extracted from the portable package:
+
+```sh
+sudo apt-get install python3 python3-venv
+python3 -m venv .venv
+.venv/bin/python -m pip install -r tools/bus_monitor/requirements.txt
+.venv/bin/python tools/bus_debugger.py --list-ports
+.venv/bin/python tools/bus_debugger.py --port /dev/ttyUSB0 --host 0.0.0.0
+```
+
+Open `http://<pi-hostname-or-IP>:8765` on your computer. Replace `/dev/ttyUSB0`
+with the actual port. A stable `/dev/serial/by-id/...` path is preferable when
+several USB devices are attached. Stop the monitor with Ctrl+C.
+
+If the port reports permission denied, add your Pi login to `dialout`, then
+log out and back in:
+
+```sh
+sudo usermod -a -G dialout "$USER"
+```
+
+The default bind address is `127.0.0.1`; `--host 0.0.0.0` permits access from your
+LAN. The read-only HTTP interface has no authentication and is intended for a
+trusted local network. For access through SSH instead, leave the default bind
+address, run `ssh -L 8765:127.0.0.1:8765 user@pi-hostname` on your computer and
+open `http://127.0.0.1:8765` there. Use `--http-port` if that port is occupied.
+
+Windows capture also works: install the same requirement with your Python
+interpreter and use `--port COM3` (or the detected port name).
+
+## Copy directly from a Windows computer
+
+The deployment script needs Windows OpenSSH (`ssh`, `scp`), `tar`, and an
+SSH-enabled Pi. It copies only the debugger and its guide, creates a virtual
+environment on the Pi, and installs pyserial. No local Python installation is
+needed. Your normal SSH key/password and host-key verification are used.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/deploy_bus_debugger.ps1 -Target mike@raspberrypi.local
+```
+
+To install and start it in the foreground over SSH:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/deploy_bus_debugger.ps1 -Target mike@raspberrypi.local -Start -SerialPort /dev/ttyUSB0
+```
+
+Use your actual Pi login and hostname. The default destination is
+`~/openasc-bus-debugger`; override with `-Destination relative/path`. Use
+`-SshPort` or `-HttpPort` for non-default ports. Re-running updates the debugger
+files; restart an already running monitor to load the update. The script does
+not flash firmware, alter bus settings, install a service, or use sudo.
+
+`-PackageOnly` makes a `.tar.gz` under `build/bus-debugger/` without contacting
+a Pi. `python tools/package_bus_debugger.py` produces a portable ZIP there too.
+Extract either archive, then follow the installation commands above.
+
+## Try it without hardware
+
+```sh
+python3 tools/bus_debugger.py --demo
+```
+
+Open `http://127.0.0.1:8765`. The demo includes presence announcements, relay
+commands, ACK/NACK, rotator and power data, a bad checksum, an unknown command,
+unframed bytes and a payload warning. It never opens a serial port.
+
+## Filtering and inspection
+
+* **Address** matches either source or destination. **Exclude addresses** hides
+  either endpoint. Source and destination filters further narrow results.
+  Accepts decimal/hex lists and ranges, e.g. `3,5-8,0x10`. Destination `0` is
+  broadcast. All active filters are combined.
+* Filter by command, corrupted frames, warnings, unframed bytes, NACKs, unknown
+  commands or valid frames. Hide routine SYNC/PING traffic with one checkbox.
+* Search command names, descriptions, decoded fields, diagnostics and raw hex.
+* Select a message for its checksum calculation, addresses, flags, payload
+  fields and original bytes. Decoded values from corrupt frames are tentative.
+* Pause freezes the view while capture and recording continue. Clear view hides
+  current history without deleting it. Changing filters searches retained
+  history again. Observed devices come only from wire-valid traffic; their
+  last-seen timestamps do not establish that they are still online.
+
+All 59 commands in `uC/wmv_bus/bus_commands.h` have a name and description in
+the command reference. Detailed payload decoding covers main-box PING/PTT,
+driver output lists and PTT mapping, amplifier status, rotator headings and
+flags, power meter values, ASCII fragments, SYNC and ACK/NACK. Unconfirmed
+device-specific formats stay raw; an unknown command is not itself corruption.
+
+An intact NACK reports a peer error; it is not a corrupt frame. Payload/flag
+warnings are separate from transport corruption because different firmware
+versions can interpret payloads differently. An ACK is not proof of physical
+relay actuation. There is no transaction ID, so retries and late ACKs cannot be
+reliably paired into transactions.
+
+## Record, export and replay
+
+The default memory buffer holds the latest 5,000 records. The browser shows
+the latest 500 matches, with explicit counts of evicted history. Set
+`--capacity` to change retention. These are capture records, including unframed
+byte runs; they are not all valid packets.
+
+For a complete session, record to a **new** file. Recording is independent of
+display filters and includes raw bytes, UTC receive timestamps and diagnostics:
+
+```sh
+.venv/bin/python tools/bus_debugger.py --port /dev/ttyUSB0 --host 0.0.0.0 --record session.jsonl
+python3 tools/bus_debugger.py --replay session.jsonl
+python3 tools/bus_debugger.py --replay session.jsonl --speed 1
+```
+
+Replay defaults to as fast as possible; `--speed 1` follows the recorded host
+timestamps. The web interface remains available after replay finishes. The
+**Save filtered capture** button downloads the matching records currently in
+the memory buffer. Files can be shared for investigating a rewrite failure.
+
+Raw `.bin` captures also replay. Their frame timestamps are assigned during
+import because a raw byte file has no timing metadata.
+
+```sh
+python3 tools/bus_debugger.py --replay capture.bin
+```
+
+For SSH/terminal use, `--headless` prints matching records as JSON lines:
+
+```sh
+.venv/bin/python tools/bus_debugger.py --port /dev/ttyUSB0 --headless --address 3 --hide-routine
+python3 tools/bus_debugger.py --replay session.jsonl --headless --status corrupt
+```
+
+The CLI filter options affect terminal output. Browser filters are per viewer.
+Use `--duration 3600` for a one-hour capture. Recording is flushed after each
+record and refuses to overwrite an existing file. There is no automatic file
+rotation; a disk error stops capture and is shown in the interface/stderr.
+The serial reader reconnects every two seconds after a USB disconnection.
+
+## Read-only API for debugging and tools
+
+The same HTTP service can be inspected without driving the browser:
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/status` | Source state/errors, lifetime counters, retention, observed devices |
+| `GET /api/records?after=0&limit=500` | Records, next cursor, history gaps and whether more remain |
+| `GET /api/export?source=3&status=corrupt` | Filtered retained records as downloadable JSONL |
+| `GET /api/commands` | Command names and descriptions |
+
+Record/export filters are `address`, `exclude`, `source`, `destination`,
+`command`, `status`, `hide_routine=1` and `search`. Poll using the returned
+`cursor` as `after`, including when there are no matches. `missed` means records
+were evicted from the memory buffer, not proof of packet loss on the bus.
+No endpoint transmits or changes hardware state. A saved trace can be replayed
+on the development computer and reduced to a regression test in
+`tests/test_bus_debugger.py`.
+
+## Capture limits and protocol details
+
+The framing and additive checksum follow `uC/wmv_bus/protocol.c` and
+[the WMV wire contract](WMV_PROTOCOL.md):
+
+```text
+FE FE FROM TO SUM FLAGS COMMAND LENGTH DATA[0..15] FD
+SUM = (FROM + TO + FLAGS + COMMAND + LENGTH + sum(DATA)) modulo 256
+```
+
+FE/FD within payloads are normal data. USB read boundaries do not split frames.
+Malformed packets and noise are kept instead of discarded. Oversize candidates
+are consumed through their declared end, so embedded bytes are not silently
+promoted to independent frames. A corrupted length can therefore hide following
+frames inside one corrupt candidate; recovery from arbitrary corruption is
+inherently ambiguous without wire timing. All captured bytes are retained.
+
+An unfinished candidate is reported after 0.5 seconds of host idle time or at
+capture end. Set `--idle-timeout` for unusually slow adapters, or `0` to disable.
+This timeout is deliberately different from the firmware's five timer ticks:
+USB buffering and OS scheduling cannot reproduce that wire timing.
+
+Timestamps describe receipt by the host, not arrival at the UART. The monitor
+cannot measure physical slot timing, prove that all bus bytes were captured,
+detect every collision, or recover parity/framing error flags that an adapter
+does not expose. It detects checksum, byte/framing and known-layout problems
+in the data actually received. A logic analyzer is still needed for electrical
+or precise timing investigations.
+
+RTS/DTR are requested inactive before opening the port; software and hardware
+flow control are disabled. OS drivers may briefly change modem control lines
+when opening a port; if those lines control your adapter's transmitter, verify
+the adapter stays receive-only. See the [pySerial API documentation](https://pyserial.readthedocs.io/en/latest/pyserial_api.html#serial.Serial.open).
+
+## Development checks
+
+```sh
+python3 -m unittest discover -s tests -p test_bus_debugger.py -v
+```
+
+The suite checks arbitrary USB fragmentation, embedded delimiters, corrupted
+and oversized frames, byte preservation, command catalog consistency, payload
+decoding, filtering, bounded retention, recording/replay, HTTP endpoints and
+receive-only serial settings. With a C compiler available (`CC` can select it),
+it also checks 4,096 frames generated by the production firmware's encoder:
+all 16 payload lengths and all 256 repeated byte values. No device is flashed.
+
+Optional browser checks use Playwright and a local Chromium/Edge installation:
+
+```sh
+OPENASC_TEST_PYTHON=python3 node tests/bus_debugger_browser.cjs
+```
+
+Set `PLAYWRIGHT_CHANNEL=msedge` for installed Edge, and `NODE_PATH` if Playwright
+is installed outside the normal module search path. The browser test starts
+and stops its own demo server and writes previews under `build/bus-debugger/`.
+
+Software validation does not replace testing with the actual USB adapter and
+Raspberry Pi. License: GPL-3.0-or-later, consistent with the WMV source.
