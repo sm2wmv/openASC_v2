@@ -57,7 +57,7 @@ unsigned int band_ctrl_get_high_portion_high(unsigned char band) { return band==
 static void watchdog_tests(void)
 {
     struct_radio_settings *settings=radio_settings_get_ptr();
-    unsigned i,mode;
+    unsigned i,mode,band_mode;
     const uint32_t timeout=RADIO_POLL_RESPONSE_MS*RADIO_POLL_MISSED_LIMIT;
     settings->radio_model=RADIO_MODEL_KENWOOD; settings->cat_enabled=1;
     settings->interface_type=RADIO_INTERFACE_CAT_POLL; settings->poll_interval=100;
@@ -83,8 +83,10 @@ static void watchdog_tests(void)
     incoming="IF00001850000;"; radio_process_tasks();
     for(i=0;i<10;++i) { now+=RADIO_POLL_RESPONSE_MS; radio_poll_status(); radio_process_tasks(); }
     assert(!radio_get_current_band() && main_flags); main_flags=0; poll_result=1;
-    /* Both TX policies pause the watchdog; the disabled policy permits polls. */
-    for(mode=0;mode<=1;++mode) {
+    /* Both TX policies pause the watchdog in Auto and Manual; the disabled
+     * policy permits read-only polls but cannot release a band during TX. */
+    for(band_mode=0;band_mode<=1;++band_mode) for(mode=0;mode<=1;++mode) {
+        runtime_settings.band_change_mode=band_mode;
         radio_interface_set_no_poll_tx(mode); assert(radio_interface_get_no_poll_tx()==mode);
         radio_interface_init(); radio_poll_status(); incoming="IF00001850000;"; radio_process_tasks();
         now+=timeout-1; radio_process_tasks();
@@ -108,9 +110,15 @@ static void watchdog_tests(void)
         if(mode==2) runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
         if(mode==3) settings->cat_enabled=0;
         if(mode==4) monitoring=1;
-        now+=100000; radio_process_tasks(); assert(radio_get_current_band()==1 && !main_flags);
+        now+=100000; radio_process_tasks();
+        if(mode==2) { assert(!radio_get_current_band() && radio_is_offline() && main_flags); main_flags=0; }
+        else assert(radio_get_current_band()==1 && !main_flags);
     }
     monitoring=0; runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
+    settings->interface_type=RADIO_INTERFACE_BCD; radio_interface_init(); assert(!radio_is_offline());
+    radio_set_current_band(0); assert(radio_is_offline()); /* Fresh BCD None, not the initial unknown zero. */
+    radio_set_current_band(1); assert(!radio_is_offline());
+    radio_set_current_band(255); assert(!radio_is_offline()); /* Invalid observations cannot replace a live band. */
     /* Allowing CAT polls in TX does not permit BCD requests during TX. */
     radio_interface_set_no_poll_tx(0); settings->interface_type=RADIO_INTERFACE_BCD;
     radio_tx_active(); assert(!radio_poll_allowed() && radio_poll_status()); radio_tx_deactive();

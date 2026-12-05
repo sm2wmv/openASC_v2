@@ -1,5 +1,6 @@
 #include "front_panel/runtime.h"
 #include "front_panel/main.h"
+#include "front_panel/radio_interface.h"
 #include "front_panel/display_handler.h"
 #include "front_panel/led_control.h"
 #include "event_queue.h"
@@ -11,6 +12,7 @@ unsigned int main_flags;
 uint8_t OCR0A=229;
 static uint8_t setup,sleeping,transmitting,interval=10;
 static uint8_t allow_tx_poll;
+static uint8_t radio_interface=RADIO_INTERFACE_MANUAL;
 static unsigned enables,serial_ticks,ping_ticks,led_updates;
 unsigned char computer_interface_is_active(void) { return setup; }
 unsigned char display_handler_screensaver_mode(void) { return sleeping; }
@@ -19,6 +21,7 @@ void display_handler_set_backlight(unsigned char level) { assert(level==DISPLAY_
 unsigned char radio_get_ptt_status(void) { return transmitting; }
 unsigned char radio_poll_allowed(void) { return !transmitting || allow_tx_poll; }
 unsigned char radio_interface_get_poll_interval(void) { return interval; }
+unsigned char radio_interface_get_interface(void) { return radio_interface; }
 unsigned char antenna_ctrl_get_rotatable(void) { return 5; }
 void led_set_tx_ant(unsigned char index,enum enum_led_state value) { assert(index==1 || index==3); assert(value<=LED_STATE_OFF); ++led_updates; }
 void bus_ping_advance(uint16_t ticks) { ping_ticks+=ticks; }
@@ -75,6 +78,13 @@ int main(void)
             }
         }
     }
+    runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL; interval=100;
+    for(i=0;i<=RADIO_INTERFACE_BCD;++i) {
+        radio_interface=(uint8_t)i; runtime.counter_poll_radio=0; main_flags=0;
+        front_runtime_advance(1000);
+        assert(!!(main_flags&(1u<<FLAG_POLL_RADIO))==(i==RADIO_INTERFACE_BCD || i==RADIO_INTERFACE_CAT_POLL));
+    }
+    runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
     status.function_status=(1u<<FUNC_STATUS_ROTATE)|(1u<<FUNC_STATUS_SELECT_ANT_ROTATE);
     status.knob_function=KNOB_FUNCTION_RX_ANT; front_runtime_advance(500); assert(!led_updates);
     status.knob_function=KNOB_FUNCTION_SET_HEADING; front_runtime_advance(500); assert(led_updates==2);

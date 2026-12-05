@@ -19,6 +19,8 @@ static unsigned saves, healthy=1, routes, creates;
 static struct_antenna saved_ant;
 static unsigned char text_hold,marker_hold,bar_samples;
 static unsigned char no_poll_tx;
+static unsigned char txrx_enabled;
+void eeprom_save_txrx_enabled(unsigned char value) { txrx_enabled=value; ++saves; }
 static uint16_t meter_scales[9];
 void eeprom_save_meter_scales(const uint16_t *values) { memcpy(meter_scales,values,sizeof meter_scales); ++saves; }
 void eeprom_save_radio_poll_policy(unsigned char value) { no_poll_tx=value; ++saves; }
@@ -156,6 +158,10 @@ int main(int argc,char **argv)
     d[0]=8; memset(d+1,0,18); d[3]=0x0b; d[4]=0xb8; d[13]=0x27; d[14]=0x10; d[17]=d[18]=255;
     accept(0x15,d,19); assert(!meter_scales[0] && meter_scales[1]==3000 && meter_scales[6]==10000 && meter_scales[8]==65535);
     for(i=0;i<50;++i) if(i!=19) reject(0x15,(uint8_t)i,d);
+    ACCEPT(0x15,9,0); assert(!txrx_enabled);
+    ACCEPT(0x15,9,1); assert(txrx_enabled);
+    for(i=2;i<256;++i) reject(0x15,2,(uint8_t[]){9,(uint8_t)i});
+    reject(0x15,1,(uint8_t[]){9}); reject(0x15,3,(uint8_t[]){9,0,0});
     ACCEPT(0x15,3,0,1,25,4,0x34,0x12,3,0); assert(live.settings.amp_func_conf==0x1234);
     for(i=8;i<256;++i) reject(0x15,9,(uint8_t[]){3,(uint8_t)i,1,25,4,0x34,0x12,3,0});
     d[0]=4; accept(0x15,d,25); assert(live.settings.aux_led_func==24);

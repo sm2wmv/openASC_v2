@@ -18,7 +18,7 @@ static struct_rx_antennas fixture_rx;
 static struct_sub_menu_array fixture_sub;
 static BUS_MESSAGE sent[400];
 static unsigned sent_count,errors,critical_updates,ptt_updates;
-static uint8_t transmitting,bus_space=1,internal_full,connected=1;
+static uint8_t transmitting,bus_space=1,internal_full,connected=1,radio_offline;
 static uint8_t bus_pending,internal_pending;
 static uint32_t now;
 uint32_t event_queue_time(void) { return now; }
@@ -31,12 +31,18 @@ void main_update_status_field(void) {}
 void main_set_inhibit_state(enum enum_inhibit_state state) { runtime_settings.inhibit_state=state; }
 enum enum_inhibit_state main_get_inhibit_state(void) { return runtime_settings.inhibit_state; }
 unsigned char main_band_change_ok(unsigned char band) { return band<=9; }
-void main_set_new_band(unsigned char band) { band_ctrl_change_band(band); }
+unsigned char main_set_new_band(unsigned char band) { band_ctrl_change_band(band); return status.selected_band==band; }
+void main_set_band_change_mode(unsigned char mode) { runtime_settings.band_change_mode=mode; }
+unsigned char main_get_default_band_change_mode(void) {
+    return radio_interface==RADIO_INTERFACE_MANUAL ? BAND_CHANGE_MODE_MANUAL : BAND_CHANGE_MODE_AUTO;
+}
 unsigned char main_get_amp_func_flags(void) { return 0; }
 unsigned char main_get_amp_ctrl_enabled(void) { return 0; }
 unsigned char main_get_amp_sub_addr(void) { return 0; }
 unsigned char main_get_amp_addr(void) { return 0; }
 uint8_t main_get_ptt_interlock_input(void) { return 1; }
+static uint8_t txrx_enabled=1;
+uint8_t main_get_txrx_enabled(void) { return txrx_enabled; }
 void set_knob_function(unsigned char function) { status.knob_function=function; }
 void set_tx_ant_leds(void) {}
 void send_ping(void) {}
@@ -51,6 +57,7 @@ unsigned char sequencer_inputs_held(void) { return 0; }
 unsigned char radio_interface_get_interface(void) { return radio_interface; }
 unsigned char radio_get_band_portion(void) { return radio_portion; }
 unsigned char radio_get_current_band(void) { return radio_band; }
+unsigned char radio_is_offline(void) { return radio_offline; }
 unsigned char ethernet_is_active(void) { return 0; }
 void ethernet_send_data(unsigned char s,unsigned char c,unsigned char n,unsigned char *p) { (void)s;(void)c;(void)n;(void)p; }
 void led_set_txrx(enum enum_led_state s) { (void)s; }
@@ -189,6 +196,17 @@ int main(void)
     assert(status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE));
     radio_band=1; radio_portion=BAND_LOW; band_ctrl_sync_radio(); drain();
     assert(status.selected_band==1 && status.selected_ant==1 && output_route_uses(ROUTE_BAND,3));
+    /* A manual override ignores a live radio's band, but not a confirmed
+     * radio-off indication. Releasing it must still wait for every PTT tail. */
+    runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL; radio_band=2; n=sent_count;
+    band_ctrl_sync_radio(); output_routes_poll(); assert(status.selected_band==1 && sent_count==n);
+    radio_offline=1; radio_band=0; transmitting=1;
+    band_ctrl_sync_radio(); output_routes_poll(); assert(status.selected_band==1 && sent_count==n);
+    transmitting=0; band_ctrl_sync_radio(); drain();
+    assert(!status.selected_band && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+    assert(!output_route_uses(ROUTE_BAND,3) && !antenna_ctrl_check_address_in_use(4));
+    radio_offline=0; radio_band=1; band_ctrl_sync_radio(); drain();
+    assert(status.selected_band==1 && status.selected_ant==1);
     {
         struct_band *live=band_ctrl_get_band_ptr();
         uint8_t low_length=live->band_low_output_str_length,high_length=live->band_high_output_str_length;
@@ -249,10 +267,17 @@ int main(void)
             transmitting=0;
         }
     }
+    txrx_enabled=0; n=sent_count;
+    event_txrx_mode_pressed(); drain(); assert(!status.txrx_mode && status.selected_ant==1 && sent_count==n);
+    /* A disabled TX/RX policy does not disable the independent receive antennas. */
+    event_set_rx_antenna(12); drain(); assert(status.selected_rx_antenna==12);
+    event_rxant_button_pressed(); drain(); assert(!status.selected_rx_antenna);
+    txrx_enabled=1;
     event_txrx_mode_pressed(); drain(); assert(status.txrx_mode && status.selected_ant==0x11);
     event_rx_button1_pressed(); drain(); assert(status.selected_ant==1); /* Zero RX mask never indexes route 15. */
     event_tx_button1_pressed(); drain(); assert(status.selected_ant==0); /* Zero TX mask clears old output. */
-    event_txrx_mode_pressed(); drain();
+    txrx_enabled=0; event_txrx_mode_pressed(); drain(); assert(!status.txrx_mode);
+    txrx_enabled=1;
     band_ctrl_change_band_portion(BAND_HIGH); drain();
     n=sent_count; band_ctrl_change_band(0); drain(); assert(sent_count>n && status.selected_band==0);
     assert(!antenna_ctrl_check_address_in_use(4) && !band_ctrl_check_address_in_use(3));

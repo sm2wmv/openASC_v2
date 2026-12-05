@@ -22,7 +22,7 @@ void SettingsReadback::receive(quint8 command,const QByteArray &payload) {
     }
     if(command==CONFIG_READ_INFO) {
         const int version=quint8(payload[0]);
-        const int kinds=version==1 ? 8 : version==2 ? 9 : version==3 ? 10 : CONFIG_RECORD_COUNT;
+        const int kinds=version==1 ? 8 : version==2 ? 9 : version==3 ? 10 : version==4 ? 11 : CONFIG_RECORD_COUNT;
         bool valid=payload.size()==8+2*kinds && (version>=1 && version<=CONFIG_READ_VERSION) && quint8(payload[1])==CONFIG_READ_CHUNK &&
             quint8(payload[2])==9 && quint8(payload[3])==12 && quint8(payload[4])==4 && quint8(payload[5])==kinds;
         if(valid) for(int i=1;i<=kinds;++i) valid=valid && (((quint8(payload[4+2*i])<<8)|quint8(payload[5+2*i]))==config_read_size(i));
@@ -31,6 +31,7 @@ void SettingsReadback::receive(quint8 command,const QByteArray &payload) {
         if(version>=2) pending.append(CONFIG_RECORD_METER<<8);
         if(version>=3) pending.append(CONFIG_RECORD_RADIO_POLICY<<8);
         if(version>=4) pending.append(CONFIG_RECORD_METER_SCALES<<8);
+        if(version>=5) pending.append(CONFIG_RECORD_TXRX_POLICY<<8);
         for(int i=0;i<9;++i) { pending.append((CONFIG_RECORD_BAND<<8)|i); pending.append((CONFIG_RECORD_ANTENNA<<8)|i); }
     } else if(command==CONFIG_READ_RECORD) {
         if(request.size()!=5 || payload.size()!=7+quint8(request[4]) || payload.left(5)!=request || pending.isEmpty()) {

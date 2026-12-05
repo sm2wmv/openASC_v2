@@ -32,6 +32,10 @@ bool ConfigDocument::load(QSettings &s,QString &error) {
     // silently wrap large/negative values. Array sizes never control C arrays.
     const QRegularExpression byteKeys("(radio(Type|Mode|Baudrate|Stopbits|CIVAddress|PollInterval|SenseInput)|.*(PreDelay|PostDelay)|.*Address.*|.*Addr.*|.*SubAddr.*|.*Count|.*Index|.*Func|buttonFunctionArray|nrOfDevices|PTTInterlockInput|StatusFieldIndex)$");
     for(const auto &key:s.allKeys()) {
+        if(key=="Settings/TXRXEnabled" &&
+            !QStringList{"true","false","0","1"}.contains(s.value(key).toString().trimmed().toLower())) {
+            error="Enable TX/RX mode must be true or false: "+key; return false;
+        }
         if(key.startsWith("Settings/PowerMeterFullScale[")) {
             bool ok; const qlonglong n=s.value(key).toString().toLongLong(&ok);
             if(!ok || n<0 || n>65535) { error="Power-meter full scale must be 0 (from meter) or 1–65535 W: "+key; return false; }
@@ -130,6 +134,9 @@ void ConfigDocument::send(CommClass &port) {
     port.addTXMessage(CTRL_CREATE_EEPROM_TABLE,0,nullptr);
     // Send extensions before station records, so older firmware can reject
     // an unsupported option without a partly updated station configuration.
+    const unsigned char txrx[]={CTRL_SET_TXRX_POLICY,
+        static_cast<unsigned char>(settingsClass.getTXRXEnabled())};
+    port.addTXMessage(CTRL_SET_DEVICE_SETTINGS,sizeof txrx,txrx);
     unsigned char scales[1+2*CONFIG_METER_SCALE_BANDS]={CTRL_SET_POWERMETER_SCALES};
     for(int i=0;i<9;++i) {
         const auto value=settingsClass.getPowerMeterFullScale(i);
@@ -177,6 +184,11 @@ bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,
     };
     const auto settings=record(CONFIG_RECORD_SETTINGS);
     auto &s=d.settingsClass;
+    if(records.contains(CONFIG_RECORD_TXRX_POLICY<<8)) {
+        const auto policy=record(CONFIG_RECORD_TXRX_POLICY);
+        if(!config_txrx_policy_valid(reinterpret_cast<const uint8_t*>(policy.constData()))) valid=false;
+        s.setTXRXEnabled(byte(policy,3)!=0);
+    } // Older boxes always allowed TX/RX mode; keep that default.
     s.setNetworkAddress(byte(settings,2)); s.setNumberOfDevices(byte(settings,3)); s.setDeviceIsMaster(byte(settings,4)!=0);
     for(int i=0;i<21;++i) { d.extInput.setCurrSelectedButton(i); d.extInput.setButtonFunction(byte(settings,5+i)); }
     d.extInput.setCurrSelectedButton(10);

@@ -29,7 +29,7 @@ static uint8_t active_polling(void)
 {
     return radio_settings.cat_enabled==1 && radio_settings.interface_type==RADIO_INTERFACE_CAT_POLL &&
         radio_settings.radio_model<=RADIO_MODEL_MAX && radio_settings.radio_model!=RADIO_MODEL_FT1000 &&
-        runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && !usart_cat_monitoring();
+        !usart_cat_monitoring();
 }
 static void poll_watchdog(uint32_t now)
 {
@@ -42,7 +42,8 @@ static void poll_watchdog(uint32_t now)
     if(poll_watch_active && (uint32_t)(now-poll_last_response)>=(uint32_t)window*RADIO_POLL_MISSED_LIMIT) {
         poll_watch_active=0;
         radio_communicaton_timeout();
-        /* Use the normal AUTO band-change path, including route release,
+        radio_status.communication_lost=1;
+        /* Use the normal band-change path, including route release,
          * inhibit, acknowledgements and PTT guards. No direct relay writes. */
         main_flags|=1u<<FLAG_POLL_RADIO;
     }
@@ -54,6 +55,7 @@ void radio_interface_init(void)
     cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr);
     poll_watch_active=0;
     radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
+    radio_status.band_known=radio_status.communication_lost=0;
     usart_set_cat_mode(radio_settings.cat_enabled==1,radio_settings.radio_model);
     if(radio_settings.cat_enabled==1 && radio_settings.baudrate<=RADIO_SERIAL_BAUDRATE_57600) {
         uint16_t divider=pgm_read_word(divisors+radio_settings.baudrate);
@@ -73,6 +75,7 @@ void radio_process_tasks(void)
         if(use_cat && cat_stream_byte(&decoder,byte,event_queue_time(),&freq)) {
             radio_status.current_freq=freq;
             radio_status.current_band=radio_freq_to_band(freq);
+            radio_status.band_known=1; radio_status.communication_lost=0;
             /* An unchanged but valid frequency is still a live radio. Noise,
              * partial replies and unrelated CAT commands do not refresh this. */
             if(cat_stream_take_response(&decoder)) poll_last_response=event_queue_time();
@@ -86,7 +89,14 @@ void radio_process_tasks(void)
 }
 unsigned int radio_get_current_freq(void) { return radio_status.current_freq; }
 unsigned char radio_get_current_band(void) { return radio_status.current_band; }
-void radio_set_current_band(unsigned char band) { if(band<=BAND_MAX) radio_status.current_band=band; }
+void radio_set_current_band(unsigned char band) {
+    if(band<=BAND_MAX) { radio_status.current_band=band; radio_status.band_known=1; }
+}
+unsigned char radio_is_offline(void) {
+    if(radio_settings.interface_type==RADIO_INTERFACE_BCD)
+        return radio_status.band_known && !radio_status.current_band;
+    return radio_settings.interface_type==RADIO_INTERFACE_CAT_POLL && radio_status.communication_lost;
+}
 unsigned char radio_get_band_portion(void)
 {
     uint8_t band=radio_status.current_band;
@@ -148,6 +158,7 @@ void radio_communicaton_timeout(void)
 {
     cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr);
     radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
+    radio_status.band_known=0;
 }
 void radio_interface_load_eeprom(void)
 {

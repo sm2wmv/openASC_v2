@@ -68,6 +68,9 @@ void event_txrx_mode_pressed(void)
 {
     uint8_t i;
     clear_screensaver_timer();
+    /* All physical, keypad and Ethernet controls share this entry point.
+     * Permit leaving an already active mode, even if its policy is disabled. */
+    if(!main_get_txrx_enabled() && !status.txrx_mode) return;
     if(radio_get_ptt_status() || !main_get_ptt_interlock_input() || !status.selected_band || status.selected_band>BAND_MAX) return;
     status.txrx_mode=!status.txrx_mode;
     if(status.txrx_mode) {

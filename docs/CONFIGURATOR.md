@@ -51,8 +51,8 @@ standby/reset, band and terminal commands to it are blocked. The selected antenn
 is included with each explicit segment command while mains is ON.
 
 Readback supports versions 1, 2 (meter display settings), 3 (radio TX polling
-policy) and 4 (per-band meter scales). Sending settings with this Configurator
-requires front-panel 2.0.3 or later. An unsupported extension command
+policy), 4 (per-band meter scales) and 5 (TX/RX enable policy). Sending settings with this Configurator
+requires front-panel 2.0.7 or later. An unsupported extension command
 stops the upload before station records are sent. The motherboard does not handle
 configuration readback and does not need updating for it. The WMV bus protocol
 and legacy configuration write commands are unchanged. Older Configurators can
@@ -161,8 +161,8 @@ Each value is saved as `Settings/PowerMeterFullScale[0]` through `[8]`. Older IN
 and older firmware readbacks default to From power meter. Box readback populates
 these controls and normal Save writes them to the INI. Sending uses command
 `0x15` with subcommand `0x08` and nine big-endian 16-bit watt values (19-byte
-payload). It is sent immediately after creating the EEPROM table, before other
-settings, so older firmware can reject it without receiving station records.
+payload). It is sent with the other extension settings before station records,
+so older firmware can reject an unsupported option early.
 
 The front panel caches only the active band's scale (two bytes of static RAM).
 The 23-byte extension occupies unused addresses 8288–8310 inside the existing
@@ -171,14 +171,36 @@ BE over the first 21 bytes. Existing table entries/records retain their sizes
 and addresses; no forced configuration is required. An absent/invalid extension
 uses From power meter without writing defaults. I2C failures still fault.
 
-## Readback protocol, versions 1–4
+## TX/RX mode availability
+
+The **TX Antennas** tab has an **Enable TX/RX mode** checkbox. It applies to the
+whole box on every band and is saved as `Settings/TXRXEnabled`. Old files and
+older firmware readbacks default to enabled. Disabling it prevents the physical
+button, assigned keypad buttons and remote commands from entering TX/RX mode.
+The Controller greys out TX/RX when the box reports it disabled. Separate RX
+antenna selections 1–12 and RX ANT remain available. Existing PTT/interlock
+requirements still apply when the option is enabled.
+
+The new setup command is `0x15`, payload `[0x09, enabled]`, where enabled is 0 or
+1. It is the first extension sent after creating the EEPROM table; older firmware
+rejects it before any station records are sent. Update the front panel to 2.0.7
+before using this Configurator to upload settings. Normal setup exit/restart
+applies the new policy.
+
+The six-byte EEPROM record uses unused addresses 8282–8287: size LE16=6,
+record version=1, enabled (0/1), CRC16 BE over the first four bytes. Missing or
+damaged records preserve the previous enabled behavior without writing EEPROM;
+an I2C failure still faults. Legacy records and table addresses are unchanged,
+and forced configuration is not required. Readback exports the effective value.
+
+## Readback protocol, versions 1–5
 
 This is the dedicated serial setup protocol, **not WMV bus traffic**. Framing is
 unchanged: `FE FE command length8 payload FD`. Binary payloads may contain FE/FD.
 
 | Command | Request payload | Successful reply payload |
 | --- | --- | --- |
-| `0x20` READ_INFO | Empty | Version=4, chunk=32, bands=9, RX=12, TX=4, record kinds=11; eleven big-endian 16-bit sizes; CRC16. Versions 1/2/3 have eight/nine/ten kinds. |
+| `0x20` READ_INFO | Empty | Version=5, chunk=32, bands=9, RX=12, TX=4, record kinds=12; twelve big-endian 16-bit sizes; CRC16. Versions 1/2/3/4 have eight/nine/ten/eleven kinds. |
 | `0x21` READ_RECORD | Kind8, index8, offset16 big-endian, count8 | Echo of five request bytes, requested record bytes, CRC16 |
 
 Both replies use the request command. Errors use the existing `0xFB` NACK. CRC is
@@ -199,6 +221,7 @@ byte first. The largest reply payload is 39 bytes and its frame is 44 bytes.
 | 9 | Meter display settings (readback version 2) | 8 | 0 |
 | 10 | Radio TX polling policy (readback version 3) | 6 | 0 |
 | 11 | Per-band meter scales (readback version 4) | 23 | 0 |
+| 12 | TX/RX enable policy (readback version 5) | 6 | 0 |
 
 The record bytes use the existing packed AVR layout: little-endian 16-bit words.
 Each starts with its stored 16-bit structure size. Firmware assertions check

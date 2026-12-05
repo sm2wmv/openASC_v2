@@ -28,7 +28,7 @@ static uint8_t healthy=1,flags=1,allowed=1,route_busy,wire_busy,ptt_outputs,idle
 static uint16_t vswr,reflected,lock_mask;
 static enum enum_led_ptt_state ptt_led;
 static struct_ptt config;
-static uint8_t setup,radio_model;
+static uint8_t setup,radio_model,radio_interface=RADIO_INTERFACE_MANUAL;
 static struct_setting saved_settings;
 static struct_runtime_settings saved_runtime;
 static unsigned int headings[4];
@@ -75,9 +75,11 @@ void radio_interface_load_eeprom(void) {}
 void antenna_ctrl_rx_ant_read_eeprom(void) {}
 void eeprom_get_runtime_settings(struct_runtime_settings *data) { *data=saved_runtime; }
 void eeprom_get_settings_structure(struct_setting *data) { *data=saved_settings; }
+static unsigned char saved_txrx_enabled=1;
+unsigned char eeprom_get_txrx_enabled(void) { return saved_txrx_enabled; }
 void computer_interface_activate_setup(void) { setup=1; }
 unsigned char computer_interface_is_active(void) { return setup; }
-unsigned char radio_interface_get_interface(void) { return RADIO_INTERFACE_MANUAL; }
+unsigned char radio_interface_get_interface(void) { return radio_interface; }
 unsigned char radio_interface_get_model(void) { return radio_model; }
 unsigned char radio_get_cat_enabled(void) { return 0; }
 unsigned char radio_interface_get_baudrate(void) { return 0; }
@@ -128,6 +130,14 @@ int main(void)
     assert(!band_changes && status.new_band==5 && status.current_band_portion==BAND_HIGH && status.selected_ant==0x22);
     main_set_new_band(6); assert(band_changes==1 && status.selected_band==6 && status.current_band_portion==BAND_LOW);
     ptt_outputs=1; main_set_new_band(7); assert(band_changes==1 && status.selected_band==6); ptt_outputs=0;
+    runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
+    assert(main_set_new_band(0) && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
+    radio_interface=RADIO_INTERFACE_BCD; runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
+    assert(main_set_new_band(0) && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO); /* Already None also restores the default. */
+    assert(main_flags&(1u<<FLAG_POLL_RADIO));
+    radio_interface=RADIO_INTERFACE_MANUAL; runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
+    ptt_outputs=4; assert(!main_set_new_band(0) && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+    ptt_outputs=0;
     status.selected_band=5; status.current_band_portion=BAND_LOW; status.selected_ant=1;
     status.function_status=(1u<<FUNC_STATUS_ROTATE)|(1u<<FUNC_STATUS_SELECT_ANT_ROTATE);
     status.knob_function=KNOB_FUNCTION_SET_HEADING; status.antenna_to_rotate=0; tx_leds=15;
@@ -239,11 +249,13 @@ int main(void)
      * default. Other settings reload the last runtime record, as before. */
     for(i=0;i<2;++i) {
         saved_settings.ethernet_local_mode=i;
+        saved_txrx_enabled=i;
         saved_runtime.ethernet_local_mode=!i;
         saved_runtime.lcd_backlight_value=25+i;
         saved_runtime.radio_ptt_output=i; saved_runtime.amplifier_ptt_output=!i;
         saved_runtime.antenna_disabled[0]=1; saved_runtime.antenna_disabled[8]=2;
         application_load_settings(); assert(!setup && main_get_ethernet_local_mode()==i);
+        assert(main_get_txrx_enabled()==i);
         runtime_settings.ethernet_local_mode=!i; runtime_settings.lcd_backlight_value=90;
         runtime_settings.radio_ptt_output=!i; runtime_settings.amplifier_ptt_output=i;
         runtime_settings.antenna_disabled[0]=15; runtime_settings.antenna_disabled[8]=15;
@@ -264,6 +276,10 @@ int main(void)
     }
     saved_settings.ethernet_local_mode=255; application_load_settings(); assert(!main_get_ethernet_local_mode());
     saved_settings.ethernet_local_mode=0;
+    radio_interface=RADIO_INTERFACE_BCD; saved_runtime.band_change_mode=BAND_CHANGE_MODE_MANUAL;
+    application_load_settings(); assert(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+    radio_interface=RADIO_INTERFACE_MANUAL; saved_runtime.band_change_mode=BAND_CHANGE_MODE_AUTO;
+    application_load_settings(); assert(runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
     saved_settings.network_address=255; application_load_settings(); assert(setup);
     setup=0; saved_settings.network_address=1; config.footswitch.active=255; application_load_settings(); assert(setup);
     setup=0; config.footswitch.active=0; saved_settings.ptt_interlock_input=8;

@@ -49,8 +49,9 @@ it does not add USB host support. Set matching baud rate and stop bits at all
 three devices, enable CAT, and choose the matching radio profile.
 
 - **CAT-poll** observes logger replies and also reads frequency information
-  during quiet intervals. The existing poll interval and AUTO band-change
-  setting govern polling. The Configurator's **Don't poll radio during TX** is
+  during quiet intervals. The configured poll interval applies in both Auto and
+  Manual; Manual keeps radio-presence monitoring without following frequency
+  changes. The Configurator's **Don't poll radio during TX** is
   checked by default. Unchecking it permits read-only polls while openASC's PTT
   flags are set. Band/antenna changes still wait for PTT release. Already queued
   serial bytes and logger traffic continue to drain under either setting.
@@ -66,23 +67,28 @@ before conversion to the existing unsigned 16-bit kHz value.
 
 ### Missing-radio timeout
 
-In AUTO with CAT-poll enabled, ten unanswered response windows clear the observed
-frequency and request band `None` through normal band synchronization. This
+With CAT-poll enabled, ten unanswered response windows clear the observed
+frequency and request band `None` through normal band synchronization, including
+when a Controller selection has put band control in Manual. This
 releases routes using the existing inhibit, PTT guards, ACKs and relay settling.
 The threshold is `RADIO_POLL_MISSED_LIMIT` (10). A window is the greater of the
 configured poll interval and `RADIO_POLL_RESPONSE_MS` (2,000 ms), so the default
 timeout is 20 seconds from a complete valid response, or from the first polling
 opportunity before any response. With the slowest 2,550 ms interval it is 25.5
 seconds. Poll scheduling itself keeps the configured interval; this adds no
-serial requests or WMV heartbeat traffic.
+extra requests within each polling interval or WMV heartbeat traffic. Manual
+band control now keeps the same polling cadence for radio-presence detection.
 
 An unchanged valid frequency counts as a response. TX profiles require a refresh
 of every field needed for the selected TX VFO, including selector and offset;
 selector-only replies cannot indefinitely keep an old frequency alive. Noise,
 partial frames and unrelated replies do not restart the allowance. PTT restarts
-the full allowance after release, under either TX polling policy. Manual band
-selection, BCD, CAT-mon, disabled CAT and the ASCII auto-info monitoring fallback
+the full allowance after release, under either TX polling policy. BCD, CAT-mon,
+disabled CAT and the ASCII auto-info monitoring fallback
 are excluded: a passive radio can legitimately be silent at an unchanged frequency.
+BCD instead uses a fresh band-None indication to clear a manual selection.
+Radio-off/None restores the configured startup band-control mode, while normal
+live frequency changes leave a manual selection intact.
 
 Windows count unanswered polling opportunities even if UART ownership prevents
 another physical request. Timeout never clears that ownership to force a retry;

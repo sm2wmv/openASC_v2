@@ -38,6 +38,7 @@ SettingsClass::SettingsClass() {
 
 void SettingsClass::writeSettings(QSettings& settings) {
 	settings.beginGroup("Settings");
+    settings.setValue("TXRXEnabled",txrxEnabled);
     for(int i=0;i<9;++i) settings.setValue(QString("PowerMeterFullScale[%1]").arg(i),powerMeterFullScale[i]);
 
 	settings.setValue("networkAddress",networkAddress);
@@ -108,6 +109,8 @@ void SettingsClass::writeSettings(QSettings& settings) {
 
 void SettingsClass::loadSettings(QSettings& settings) {
 	settings.beginGroup("Settings");
+    const auto txrx=settings.value("TXRXEnabled",true).toString().trimmed().toLower();
+    txrxEnabled=txrx!="false" && txrx!="0";
     for(int i=0;i<9;++i) powerMeterFullScale[i]=settings.value(QString("PowerMeterFullScale[%1]").arg(i),0).toUInt();
 
 	networkAddress = settings.value("networkAddress",networkAddress).toInt();

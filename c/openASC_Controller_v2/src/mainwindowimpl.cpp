@@ -2,6 +2,7 @@
 #include <qsettings.h>
 #include <qfiledialog.h>
 #include <QVBoxLayout>
+#include <QSignalBlocker>
 
 #include "mainwindowimpl.h"
 #include "tcpclass.h"
@@ -28,6 +29,7 @@
 #define BAND_12M				8
 #define BAND_10M				9
 #define BAND_MAX				BAND_10M
+#define BAND_AUTO_INDEX 10
 
 #define PIXMAP_BLANK QCoreApplication::applicationDirPath()+"/leds/led_blank_15x15.png"
 #define PIXMAP_RED_ON QCoreApplication::applicationDirPath()+"/leds/led_red_on_15x15.png"
@@ -262,8 +264,8 @@ void MainWindowImpl::actionConnectTriggered() {
     timerActivity->start();
   }
 
-  if (comboBoxBand->currentIndex() != 0)
-    rotatorWindow->loadBand(comboBoxBand->currentIndex());
+  if (currBand != 0)
+    rotatorWindow->loadBand(currBand);
 
   if (settingsDialog->getPowerMeterEnabled()) {
     busClient->initClient(14, settingsDialog->getPowerMeterNetworkIPAddress(),settingsDialog->getPowerMeterNetworkPort());
@@ -274,11 +276,11 @@ void MainWindowImpl::actionConnectTriggered() {
 }
 
 void MainWindowImpl::comboBoxBandIndexChanged(int index) {
-	if (index < 10) {
-		if (TCPComm->isConnected()) {
-			TCPComm->addTXMessage(REMOTE_COMMAND_SET_NEW_BAND,comboBoxBand->currentIndex());
-		}
-	}
+    if (!TCPComm->isConnected()) return;
+    if (index >= 0 && index <= BAND_MAX)
+        TCPComm->addTXMessage(REMOTE_COMMAND_SET_NEW_BAND, static_cast<unsigned char>(index));
+    else if (index == BAND_AUTO_INDEX)
+        TCPComm->addTXMessage(REMOTE_COMMAND_SET_BAND_MODE, BAND_CHANGE_MODE_AUTO);
 }
 
 void MainWindowImpl::timerPollStatusUpdate(void) {
@@ -416,7 +418,7 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
         busClient->receiveMsg();
         if (busClient->messageInRXQueue()) {
             const BUS_MESSAGE message = busClient->getMessageInRXQueue();
-            const int band = comboBoxBand->currentIndex() - 1;
+            const int band = currBand - 1;
             if (band >= 0 && band < 9 && message.cmd == BUS_CMD_POWERMETER_STATUS &&
                 message.length >= 7 && message.from_addr == settingsDialog->getPowerMeterPickupAddr(band)) {
                 const int configuredType = settingsDialog->getPowerMeterPickupType(band);
@@ -470,14 +472,19 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
     }
     case REMOTE_COMMAND_STATUS: {
         if (len < 5) return;
+        const bool txrxEnabled=len<7 || (byte(9)&1);
+        pushButtonTXRXMode->setEnabled(txrxEnabled);
+        pushButtonTXRXMode->setToolTip(txrxEnabled ? QString() : tr("TX/RX mode is disabled in this box's configuration."));
         setLEDStatus((unsigned(byte(4)) << 8) | byte(5), byte(3));
         const int band = byte(6) <= 9 ? byte(6) : 0;
         if (currBand != band) {
-            comboBoxBand->blockSignals(true);
-            comboBoxBand->setCurrentIndex(band);
-            comboBoxBand->blockSignals(false);
             rotatorWindow->loadBand(band);
             currBand = band;
+        }
+        {
+            const QSignalBlocker blocker(comboBoxBand);
+            comboBoxBand->setItemText(BAND_AUTO_INDEX, tr("Auto (%1)").arg(getBandName(band)));
+            comboBoxBand->setCurrentIndex(byte(7)==BAND_CHANGE_MODE_AUTO ? BAND_AUTO_INDEX : band);
         }
         if (len >= 6) {
             currRXAntenna = byte(8) <= 12 ? byte(8) : 0;
@@ -950,7 +957,9 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
   connect(actionKeypad, SIGNAL(triggered()), this, SLOT(actionKeypadTriggered()));
   connect(actionPowerMeter, SIGNAL(triggered()), this, SLOT(actionPowerMeterTriggered()));
 
-	connect(comboBoxBand, SIGNAL(currentIndexChanged(int)), this, SLOT(comboBoxBandIndexChanged(int)));
+    // User activation also fires when selecting the already displayed band or
+    // None; status-driven updates must never send a command back to the panel.
+    connect(comboBoxBand, QOverload<int>::of(&QComboBox::activated), this, &MainWindowImpl::comboBoxBandIndexChanged);
 
 	connect(pushButtonTX1, SIGNAL(clicked()), this, SLOT(pushButtonTX1Clicked()));
 	connect(pushButtonTX2, SIGNAL(clicked()), this, SLOT(pushButtonTX2Clicked()));

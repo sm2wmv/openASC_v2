@@ -74,8 +74,10 @@ so the SEND timeout can recover a quiet connection whose client disappeared.
 Changed RX selection, selected band and manual/automatic band-control mode also
 trigger the normal status sender, independently of LED transitions. Previously,
 switching between enabled RX antennas could wait for that five-second heartbeat.
-Three cached bytes track the last sent values; unchanged polls send nothing.
-The packet format, heartbeat interval and WMV traffic are unchanged.
+Four cached bytes track the last sent band, mode, RX selection and TX/RX policy;
+unchanged polls send nothing. Status appends one optional flags byte (bit 0 =
+TX/RX enabled); old six-byte reports imply enabled. The heartbeat interval and
+WMV traffic are unchanged.
 
 Local mode only suppresses transmission of the LCD framebuffer. Ethernet stays
 connected and remote commands (including restart), status and other data continue
@@ -110,6 +112,18 @@ The main-window layout and fixed 800-by-600 rotator window are unchanged.
 Map selection sends one direct RX-antenna command, which already enables RX in
 the firmware. It no longer sends a preceding toggle based on possibly stale
 status, avoiding a temporary disable/re-enable during rapid selections.
+The map window's RX button only selects the local map editing mode; neither
+enabling nor disabling it sends an RX ANT command.
+
+A Controller band selection sets Manual only if the panel accepts the requested
+band. Auto uses the additive Ethernet `0xC0` command (one byte, 0=Manual/1=Auto).
+Each valid band request receives status, including PTT-rejected or unchanged band
+requests, so the GUI reflects the box. Selecting None or restarting restores the
+configured interface's startup mode. BCD/CAT polling continues in Manual to
+detect radio-off without following live band changes. BCD None or the existing
+CAT timeout releases the manual selection through the normal guarded path;
+held PTT/tails defer the release. Passive CAT monitoring has no reliable radio-off
+timeout. The configured TX polling policy is retained.
 
 Ethernet, internal serial and WMV decoders discard oversized payloads through
 their declared end, rather than searching rejected payload bytes for a new
@@ -248,6 +262,11 @@ Local and remote controls share validated actions, including delayed RX/submenu
 selection and heading limits. Deferred submenu commits apply every antenna's
 selected position, so changing focus during the knob delay cannot lose a pending
 selection. Unchanged routes do not generate redundant relay commands.
+The Configurator's TX Antennas tab supplies a box-wide TX/RX enable policy. A
+six-byte CRC-protected EEPROM extension preserves the legacy record layout and
+defaults to enabled for old settings. The shared TX/RX action rejects entry when
+disabled, covering panel, keypad and Ethernet controls. Dedicated RX antenna
+selections remain available. The Controller reflects this policy in its button.
 Only a changed RX/submenu selection resets its deferred-commit timer. Menu scrolling,
 heading edits, band previews, TX-blocked turns and turns with no available next
 choice cannot postpone an already pending change or create a spurious PTT inhibit.

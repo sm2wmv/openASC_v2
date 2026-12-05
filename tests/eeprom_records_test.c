@@ -35,6 +35,29 @@ int main(void)
     eeprom_get_runtime_settings(&runtime); assert(runtime.lcd_backlight_value==65);
     {
         unsigned char record[6],part[6];
+        const unsigned int extension=8282;
+        before=writes;
+        assert(eeprom_get_txrx_enabled()==1);
+        memset(memory+extension,255,6); assert(eeprom_get_txrx_enabled()==1 && writes==before);
+        memory[extension-1]=0x8c; memory[extension+6]=0xc8;
+        eeprom_save_txrx_enabled(0); assert(eeprom_get_txrx_enabled()==0);
+        assert(eeprom_read_config_chunk(CONFIG_RECORD_TXRX_POLICY,0,0,6,record));
+        assert(config_txrx_policy_valid(record) && record[3]==0);
+        for(i=0;i<6;++i) {
+            assert(eeprom_read_config_chunk(CONFIG_RECORD_TXRX_POLICY,0,i,1,part) && part[0]==record[i]);
+            memory[extension+i]^=1; assert(eeprom_get_txrx_enabled()==1); memory[extension+i]^=1;
+        }
+        assert(memory[extension-1]==0x8c && memory[extension+6]==0xc8);
+        assert(!eeprom_read_config_chunk(CONFIG_RECORD_TXRX_POLICY,1,0,1,part));
+        assert(!eeprom_read_config_chunk(CONFIG_RECORD_TXRX_POLICY,0,5,2,part));
+        config_txrx_policy_encode(record,2); assert(!config_txrx_policy_valid(record));
+        memcpy(memory+extension,record,6); assert(eeprom_get_txrx_enabled()==1);
+        eeprom_save_txrx_enabled(1); assert(eeprom_get_txrx_enabled()==1);
+        unavailable=1; assert(!eeprom_read_config_chunk(CONFIG_RECORD_TXRX_POLICY,0,0,6,part));
+        assert(!eeprom_is_healthy()); unavailable=0; eeprom_read_table();
+    }
+    {
+        unsigned char record[6],part[6];
         const unsigned int extension=8314;
         before=writes;
         assert(eeprom_get_radio_poll_policy()==1); /* Absent extension preserves the old TX behaviour. */

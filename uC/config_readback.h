@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Setup readback v4. This is separate from the unchanged WMV bus protocol.
+ * Setup readback v5. This is separate from the unchanged WMV bus protocol.
  * Record bytes use the legacy AVR EEPROM layout (packed, LE 16-bit words).
  * Changes to this layout require a new version, not reinterpretation of v1.
  */
@@ -8,7 +8,9 @@
 #include <stdint.h>
 #define CONFIG_READ_INFO 0x20
 #define CONFIG_READ_RECORD 0x21
-#define CONFIG_READ_VERSION 4
+#define CONFIG_READ_VERSION 5
+#define CONFIG_TXRX_POLICY_RECORD_SIZE 6u
+#define CONFIG_TXRX_ENABLED_DEFAULT 1u
 #define CONFIG_METER_SCALE_BANDS 9u
 #define CONFIG_METER_SCALE_RECORD_SIZE 23u
 #define CONFIG_RADIO_POLICY_RECORD_SIZE 6u
@@ -25,11 +27,12 @@ enum {
     CONFIG_RECORD_SETTINGS=1, CONFIG_RECORD_RX, CONFIG_RECORD_RADIO,
     CONFIG_RECORD_PTT, CONFIG_RECORD_ANTENNA, CONFIG_RECORD_BAND,
     CONFIG_RECORD_ARRAY, CONFIG_RECORD_STACK, CONFIG_RECORD_METER,
-    CONFIG_RECORD_RADIO_POLICY, CONFIG_RECORD_METER_SCALES, CONFIG_RECORD_COUNT=11
+    CONFIG_RECORD_RADIO_POLICY, CONFIG_RECORD_METER_SCALES, CONFIG_RECORD_TXRX_POLICY, CONFIG_RECORD_COUNT=12
 };
 /* Info: version, max chunk, bands, RX slots, TX slots, record kinds, then
  * BE16 record lengths and a BE16 CRC. V1 has eight kinds; v2 adds the meter
- * record; v3 adds the radio polling policy; v4 adds per-band meter scales.
+ * record; v3 adds the radio polling policy; v4 adds per-band meter scales;
+ * v5 adds the box-wide TX/RX enable policy.
  * Existing records stay unchanged.
  * Read request: kind, index,
  * offset BE16, count. Reply echoes the request, followed by bytes and CRC.
@@ -50,6 +53,7 @@ static inline uint16_t config_read_size(uint8_t kind)
     case CONFIG_RECORD_METER: return CONFIG_METER_RECORD_SIZE;
     case CONFIG_RECORD_RADIO_POLICY: return CONFIG_RADIO_POLICY_RECORD_SIZE;
     case CONFIG_RECORD_METER_SCALES: return CONFIG_METER_SCALE_RECORD_SIZE;
+    case CONFIG_RECORD_TXRX_POLICY: return CONFIG_TXRX_POLICY_RECORD_SIZE;
     default: return 0;
     }
 }
@@ -116,4 +120,16 @@ static inline uint8_t config_meter_scales_valid(const uint8_t *data)
 }
 static inline uint16_t config_meter_scale_value(const uint8_t *data,uint8_t band)
 { return band<CONFIG_METER_SCALE_BANDS ? (uint16_t)data[3+2*band]|((uint16_t)data[4+2*band]<<8) : 0; }
+/* LE size, version, TX/RX mode enabled (0/1), BE CRC. Older boxes allowed it. */
+static inline void config_txrx_policy_encode(uint8_t *data,uint8_t enabled)
+{
+    uint16_t crc;
+    data[0]=CONFIG_TXRX_POLICY_RECORD_SIZE; data[1]=0; data[2]=1; data[3]=enabled;
+    crc=config_read_crc(data,4); data[4]=crc>>8; data[5]=crc&255;
+}
+static inline uint8_t config_txrx_policy_valid(const uint8_t *data)
+{
+    return data[0]==CONFIG_TXRX_POLICY_RECORD_SIZE && !data[1] && data[2]==1 && data[3]<=1 &&
+        config_read_crc(data,4)==(((uint16_t)data[4]<<8)|data[5]);
+}
 #endif
