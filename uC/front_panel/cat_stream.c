@@ -201,6 +201,7 @@ static uint8_t binary_byte(cat_stream *s,uint8_t byte,uint32_t now,uint16_t *res
 uint8_t cat_stream_byte(cat_stream *s,uint8_t byte,uint32_t now,uint16_t *result)
 {
     uint8_t complete,previous;
+    s->frame_length=0;
     if(s->model==RADIO_MODEL_FT1000MP || s->model==RADIO_MODEL_FT1000MKV) return binary_byte(s,byte,now,result);
     if((uint32_t)(now-s->last_byte)>100u) { s->count=0; s->invalid=0; s->previous=0; }
     s->last_byte=now;
@@ -213,6 +214,7 @@ uint8_t cat_stream_byte(cat_stream *s,uint8_t byte,uint32_t now,uint16_t *result
         if(!s->count && byte!=0xfe) return 0;
     }
     if(byte==(s->model==0 || (s->model>=RADIO_MODEL_FT2000 && s->model<=RADIO_MODEL_TS590) ? ';' : 0xfd)) {
+        if(!s->invalid && s->count<=sizeof s->prefix) s->frame_length=(uint8_t)s->count;
         complete=frequency(s,result); s->count=0; s->invalid=0; return complete;
     }
     if(s->count<sizeof s->prefix) s->prefix[s->count]=byte;

@@ -53,6 +53,10 @@ class RadioInterfaceClass
 		unsigned char getSenseInput();
 		bool getNoPollDuringTX() const { return radioNoPollDuringTX; }
 		void setNoPollDuringTX(bool value) { radioNoPollDuringTX=value; }
+        int getRXPreamp() const { return radioRXPreamp; }
+        void setRXPreamp(int value) { radioRXPreamp=value; }
+        int getCATConnection() const { return radioCATConnection; }
+        void setCATConnection(int value) { radioCATConnection=value; }
 	private:
 	
 	protected:
@@ -65,6 +69,8 @@ class RadioInterfaceClass
 		unsigned char radioCATEnabled;
 		unsigned char radioSenseInput;
 		bool radioNoPollDuringTX=true;
+        int radioRXPreamp=0;
+        int radioCATConnection=0;
 };
 
 #endif

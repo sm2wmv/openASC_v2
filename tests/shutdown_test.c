@@ -1,3 +1,4 @@
+#include <stdint.h>
 #include "front_panel/shutdown.h"
 #include "front_panel/main.h"
 #include "front_panel/ptt_engine.h"
@@ -23,6 +24,8 @@ static uint8_t serial_idle=1,delivery_failed;
 static unsigned resets;
 static unsigned setup_entries,setup_pings;
 static uint8_t cat_ready;
+static uint8_t preamp_busy;
+static unsigned preamp_releases;
 unsigned char main_enter_setup_now(void) {
     assert(!engine.outputs && !engine.held && !status.selected_band && !busy && !stop_pending && idle && serial_idle && !delivery_failed);
     if(!cat_ready) return 0;
@@ -72,6 +75,19 @@ int main(int argc,char **argv)
     config.ptt_input=1;
     config.footswitch=(struct_ptt_sequencer){0,255,0,100,0,150,1,7};
     ptt_engine_input(&engine,PTT_ACTIVE_FOOTSWITCH,1); ptt_engine_poll(&engine,&config,1,now);
+    if(argc>1 && !strncmp(argv[1],"preamp-",7)) {
+        const uint8_t give_up=!strcmp(argv[1],"preamp-timeout");
+        preamp_busy=1; busy=0; full=0; restart_request();
+        assert(preamp_releases==1);
+        advance(3000); assert(!resets); /* A held physical PTT still wins. */
+        ptt_engine_input(&engine,PTT_ACTIVE_FOOTSWITCH,0); advance(0); advance(0);
+        advance(9999); assert(!resets);
+        if(!give_up) { preamp_busy=0; advance(0); }
+        else advance(1);
+        assert(resets==1 && !off);
+        puts("Controlled restart waits for preamp restoration, bounded after TX release");
+        return 0;
+    }
     if(argc>1 && !strncmp(argv[1],"live-setup",10)) {
         status.selected_band=status.new_band=5;
         main_flags=(1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE)|
@@ -150,3 +166,6 @@ int main(int argc,char **argv)
     puts("Shutdown: full PTT tail, wrap, route/ACK settling, offline deadline, queue pressure and idempotence passed");
     return 0;
 }
+/* No preamp transaction in the unrelated relay/shutdown fixtures. */
+unsigned char cat_preamp_busy(void) { return preamp_busy; }
+void cat_preamp_release(uint32_t now) { (void)now; ++preamp_releases; }

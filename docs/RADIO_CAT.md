@@ -43,6 +43,13 @@ support remains deferred.
 
 ## Connection and modes
 
+Front-panel 2.1.2 adds **USB via PC bridge** as an alternative CAT source. It
+connects the existing front-panel USB/configuration port to microHAM Router's
+2nd CAT port through a separate background utility. No motherboard update or
+added RS232 interface is needed. See [USB CAT bridge](USB_CAT_BRIDGE.md).
+
+With **Radio connector** selected (the default):
+
 Connect the logger through openASC's PC-side CAT port (USART1), with the radio
 on its radio-side port (USART3). This requires the existing serial interface;
 it does not add USB host support. Set matching baud rate and stop bits at all
@@ -55,9 +62,56 @@ three devices, enable CAT, and choose the matching radio profile.
   checked by default. Unchecking it permits read-only polls while openASC's PTT
   flags are set. Band/antenna changes still wait for PTT release. Already queued
   serial bytes and logger traffic continue to drain under either setting.
-- **CAT-mon** sends no commands. It needs the necessary frequency, TX selection
+- **CAT-mon** sends no frequency polls. It needs the necessary frequency, TX selection
   and offset information in the traffic it observes. In particular, an RX-only
   frequency response cannot establish the other VFO's split TX frequency.
+  An explicitly enabled RX preamp option still sends its bounded control/read
+  transactions in this mode.
+
+## MAIN preamp with RX ANT
+
+In **RX Antennas**, select Disabled (default), IPO / Preamp off, AMP 1 or AMP 2.
+This requires CAT enabled and the **FTDX101D / FTDX101MP** or **Elecraft K3**
+profile. It applies only to MAIN / VFO A, irrespective of split TX selection.
+Enabling RX ANT first reads the radio's MAIN frequency and preamp setting,
+remembers the original, then applies the requested setting. Disabling RX ANT
+restores the original. Selecting another external RX antenna while RX ANT stays
+enabled does not replace the remembered original with the override.
+
+FTDX101 uses `PA0;` and `PA00;` / `PA01;` / `PA02;`; it never sends SUB `PA1…`.
+K3 uses `PA;` and `PA0;` / `PA1;` / `PA2;`, never `PA$…`. AMP 2 falls back to
+AMP 1 on K3 low bands. On 12/10/6 m it reads `OM;` and uses AMP 2 only if the
+radio reports the required LNA capability. The K3's own `AR;` RX antenna path
+is read, not changed, because its preamp memories depend on that path.
+
+BCD band decoding can be used with CAT enabled for this preamp function. BCD
+continues to supply the band and is polled even while a preamp transaction is
+pending. MAIN CAT reads never overwrite its band or turn CAT silence into a BCD
+radio-off indication. CAT-based segment selection alongside BCD is separate
+future work; the current BCD path does not automatically track CAT segments.
+
+Original settings are kept in RAM per MAIN band and K3 RX path. A MAIN band/path
+check precedes every write; restoration is sent only after that check confirms
+the band and path belonging to the saved value.
+The normal case restores immediately. During TX it waits for release; a saved
+setting on another band waits until that MAIN band is revisited. Out-of-band,
+malformed or missing replies cause no guessed write. Transactions have an
+eight-second overall allowance and two-second reply limits, with no retry loop
+that continuously fights manual changes. They read back writes for confirmation.
+Frequency polling yields to a pending transaction and then resumes.
+
+The inline connection tracks logger requests and preserves auto-info settings;
+it never writes `AI`, `K2` or `K3` mode commands. Auto-info replies have no request
+IDs and remain visible to the logger. USB mode relies on Router for client
+sharing and does not change the radio's auto-info setting either.
+
+Controlled setup/restart/shutdown requests restoration while CAT remains
+available, bounded by the shutdown deadline after TX release. Unexpected reset
+or loss of the radio/PC during restoration cannot guarantee restoration; no
+original setting is written to EEPROM at runtime. Hardware validation remains
+pending. Radio command details come from the official
+[Yaesu CAT manual](https://www.yaesu.com/Files/4CB893D7-1018-01AF-FA97E9E9AD48B50C/FTDX101MP_D_CAT_OM_ENG_2308-L.pdf)
+and [Elecraft programmer reference G5](https://ftp.elecraft.com/KX2/Manuals%20Downloads/K3S%26K3%26KX3%26KX2%20Pgmrs%20Ref%2C%20G5.pdf).
 
 FT-2000 and FTDX101 use `FT` for MAIN/SUB TX selection and `IF`/`OI` for the
 two VFOs and their TX clarifiers. `FA`/`FB` subsequently update the corresponding base

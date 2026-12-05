@@ -1,0 +1,95 @@
+# USB CAT bridge
+
+`openASC_CAT_Bridge` is a separate background application, independent of the
+Configurator and Controller. It connects two existing PC serial ports:
+
+```text
+openASC front-panel USB COM port ↔ openASC CAT Bridge ↔ Router 2nd CAT COM port
+                                                              ↕
+logger ↔ Router primary CAT COM port ↔ microHAM MK2R+ ↔ radio
+```
+
+Router sees openASC as a second CAT client and handles sharing with the logger.
+The utility does not create virtual COM ports, interpret CAT, or replace Router.
+Create/assign the 2nd CAT port in Router itself. This is the documented use of
+Router's software CAT splitter; both clients must use matching serial settings.
+See the [MK2R+ manual, CAT & 2nd CAT](https://www.microham.com/Downloads/MK2R_English_Manual.pdf),
+printed page 29. Forward autoinformation is not required for openASC CAT-poll.
+
+## First setup
+
+1. Use front-panel **2.1.2-dev or later** and its matching Configurator.
+   No motherboard/driver firmware update or hardware modification is needed.
+2. In the Configurator, enable **CAT interface**, choose the radio model and
+   **CAT connection: USB via PC bridge**. Select **CAT-poll** for band decoding.
+   Set baud rate and stop bits to match the radio and Router. Send the settings.
+3. Exit setup mode and disconnect the Configurator's serial connection.
+4. Start `openASC_CAT_Bridge.exe`. Select the **same USB COM port normally used
+   to configure the front panel**, and Router's **2nd CAT** virtual COM port for
+   that radio. The motherboard's other USB serial channel is not used.
+5. Match baud rate and stop bits. Data format is 8 bits, no parity and no flow
+   control. Select **Save and start**. Close the window to leave the utility
+   running in the notification area; **Exit** in its tray menu stops it.
+6. To start automatically, check **Start in the background when I sign in** and
+   save. Keep the executable and Qt runtime files in a stable folder. Windows
+   startup is per user; this is a tray application, not a pre-login service.
+   The Linux source supports desktop-session autostart as well.
+
+Only launch one bridge instance. Starting it again opens the existing settings
+window. It retries unavailable/busy/disconnected ports every two seconds, so
+Router and the box can start later. It does not show repeated error dialogs.
+Both Router and the bridge must remain running for USB CAT to work.
+
+## Configure the box later
+
+While CAT is still connected, hold **Rotate + Sub** for three seconds and let
+the box enter **Setup in progress**. This gives any active preamp override its
+normal controlled-restoration opportunity. Then choose **Pause for configuration**
+in the bridge's tray menu: both COM ports are closed and released. Connect the
+Configurator as usual, read/write settings and exit configuration mode. Disconnect
+the Configurator, then choose **Resume** in the bridge menu. The bridge window
+does not need to remain open during normal operation.
+
+The USB UART switches to the existing setup protocol/baud rate only in setup
+mode. Sharing this port between two simultaneously open applications is not
+supported. Pausing the bridge is not a request to change bands or radio settings.
+
+## Behavior and limitations
+
+- The radio connector remains the default CAT source for older INIs/EEPROMs.
+  In USB mode it is inactive; the USB data stream is observed as radio replies
+  and is never echoed back to Router or forwarded onto the radio connector.
+- USB CAT-poll keeps polling even if the logger has enabled radio auto-info.
+  Router already isolates clients, so the inline bridge's passive AI fallback
+  is unnecessary. The existing no-poll-during-TX and missing-radio policies
+  still apply. Incomplete ASCII replies are discarded at the normal gap timeout;
+  unanswered requests can expire so polling recovers when the PC reconnects.
+- The utility forwards raw bytes, with no newline conversions, generated CAT
+  commands or DTR/RTS forwarding. Both serial control outputs are set inactive.
+  It does not key the radio or add any WMV bus messages.
+- Buffers are bounded. A failure closes both ports and discards queued bytes;
+  it never replays old queued commands after reconnection. Stop/pause releases
+  both ports. Long unframed MP/MKV binary replies still require box CAT
+  reinitialization after framing loss; see [RADIO_CAT.md](RADIO_CAT.md).
+- The current utility supports one box/Router-port pair. Linux source is
+  supported, but Windows is the tested desktop target and microHAM Router
+  availability is platform dependent. Real MK2R+/radio testing is still needed.
+
+## Build and tests
+
+Use the same Qt 6 toolchain as the Configurator, including Widgets, SerialPort,
+Network and Test. If SerialPort was built separately, set `Qt6SerialPort_DIR`.
+
+```sh
+cmake -S c/openASC_CAT_bridge -B build/cat-bridge -DCMAKE_BUILD_TYPE=Release
+cmake --build build/cat-bridge
+ctest --test-dir build/cat-bridge --output-on-failure
+```
+
+Tests cover binary/ASCII byte preservation in both directions, partial writes,
+backpressure, bounded queues, disconnect/pause without command replay, invalid
+port choices, missing-port retry state and the settings window. Windows login
+registration is only changed by **Save and start**, not by automated tests.
+Bridge preferences are separate from station INI files, in per-user
+`openASC/CAT Bridge.ini`. Windows autostart uses the current user's Run key;
+Linux uses `~/.config/autostart/openasc-cat-bridge.desktop` (or `XDG_CONFIG_HOME`).

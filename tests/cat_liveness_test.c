@@ -3,6 +3,8 @@
 #include "front_panel/radio_interface.h"
 #include "front_panel/usart.h"
 #include "front_panel/main.h"
+#include "front_panel/cat_preamp.h"
+#include "internal_comm_commands.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -17,6 +19,7 @@ void USART1_UDRE_vect(void); void USART3_UDRE_vect(void);
 static uint32_t now;
 static char radio_wire[512],pc_wire[512];
 static unsigned radio_size,pc_size;
+static unsigned bcd_requests;
 uint32_t event_queue_time(void) { return now; }
 void main_update_ptt_status(void) {}
 void main_update_critical_list(void) {}
@@ -24,9 +27,14 @@ unsigned char main_get_powermeter_address(unsigned char band) { (void)band; retu
 void display_handler_repaint(void) {}
 void display_handler_new_view_powermeter(void) {}
 unsigned char internal_comm_add_tx_message(unsigned char c,unsigned char n,char *data)
-{ (void)c; (void)n; (void)data; return 1; }
-void eeprom_get_radio_settings_structure(struct_radio_settings *p) { memset(p,0,sizeof *p); }
+{ if(c==INT_COMM_GET_BAND_BCD_STATUS) ++bcd_requests; (void)n; (void)data; return 1; }
+void eeprom_get_radio_settings_structure(struct_radio_settings *p) {
+    memset(p,0,sizeof *p); p->radio_model=RADIO_MODEL_FTDX101; p->interface_type=RADIO_INTERFACE_BCD;
+    p->cat_enabled=1; p->baudrate=RADIO_SERIAL_BAUDRATE_9600; p->stopbits=1; p->poll_interval=100;
+}
 unsigned char eeprom_get_radio_poll_policy(void) { return 1; }
+unsigned char eeprom_get_rx_preamp(void) { return 3; }
+unsigned char eeprom_get_cat_usb(void) { return 1; }
 unsigned int band_ctrl_low_limit(unsigned char band) { return band==1 ? 1800 : 0; }
 unsigned int band_ctrl_high_limit(unsigned char band) { return band==1 ? 2000 : 0; }
 unsigned char band_ctrl_frequency_segment(unsigned char band,unsigned int frequency) {
@@ -63,6 +71,31 @@ static void start(unsigned char model,const char *auto_info)
     advance(100); assert(radio_poll_status()); drain(); assert(!strcmp(radio_wire,"AI;"));
     from_radio(auto_info); assert(!pc_size); clear_wires(); advance(100);
     assert(!radio_poll_status()); drain();
+}
+static void bcd_exchange(const char *command,const char *reply)
+{
+    advance(110); drain();
+    if(strcmp(pc_wire,command) || radio_size) fprintf(stderr,"BCD expected <%s> USB <%s> radio <%s>\n",command,pc_wire,radio_wire);
+    assert(!strcmp(pc_wire,command) && !radio_size); clear_wires();
+    if(cat_preamp_busy()) { unsigned before=bcd_requests; assert(!radio_poll_status() && bcd_requests==before+1); }
+    from_pc(reply); radio_process_tasks(); drain();
+    assert(!pc_size && !radio_size && radio_get_current_band()==2 && !radio_is_offline());
+}
+static void bcd_preamp_test(void)
+{
+    radio_interface_load_eeprom(); radio_interface_init(); clear_wires(); main_flags=0;
+    radio_set_current_band(2); status.selected_rx_antenna=1;
+    bcd_exchange("FA;","FA001850000;"); bcd_exchange("PA0;","PA01;");
+    bcd_exchange("FA;","FA001850000;"); bcd_exchange("PA02;PA0;","PA02;");
+    assert(!cat_preamp_busy() && radio_get_current_band()==2);
+    status.selected_rx_antenna=0;
+    bcd_exchange("FA;","FA001850000;"); bcd_exchange("PA0;","PA02;");
+    bcd_exchange("FA;","FA001850000;"); bcd_exchange("PA01;PA0;","PA01;");
+    // Neither CAT silence nor UART corruption is evidence of a BCD band change.
+    advance(60000); assert(radio_get_current_band()==2 && !main_flags);
+    UCSR1A=1u<<FE1; UDR1='F'; USART1_RX_vect(); radio_process_tasks();
+    assert(radio_get_current_band()==2 && !radio_is_offline() && !main_flags);
+    radio_set_current_band(0); assert(radio_is_offline());
 }
 int main(void)
 {
@@ -109,5 +142,7 @@ int main(void)
     radio_tx_deactive(); advance(19999); assert(radio_get_current_band()==1);
     advance(1); assert(!radio_get_current_band() && main_flags);
     puts("CAT liveness: real UART/decoder, quiet AI monitor, retained late-reply ownership, fresh TX state and TX polling policy passed");
+    bcd_preamp_test();
+    puts("BCD + USB CAT preamp: band retained, BCD polls continue during transactions, MAIN restore and CAT-loss isolation passed");
     return 0;
 }

@@ -22,6 +22,8 @@ void eeprom_write_startup_byte(unsigned char value) { startup_byte=value; }
 static struct_antenna saved_ant;
 static unsigned char text_hold,marker_hold,bar_samples;
 static unsigned char no_poll_tx;
+static unsigned char rx_preamp,cat_usb;
+void eeprom_save_cat_options(unsigned char value,unsigned char usb) { rx_preamp=value; cat_usb=usb; ++saves; }
 static unsigned char txrx_enabled;
 void eeprom_save_txrx_enabled(unsigned char value) { txrx_enabled=value; ++saves; }
 static uint16_t meter_scales[BAND_MAX];
@@ -181,14 +183,14 @@ int main(int argc,char **argv)
     assert(live.ptt.ptt_input==73 && live.ptt.footswitch.antennas_post_delay==7 && live.ptt.computer.active==3);
     for(n=0;n<50;++n) { d[0]=2; reject(0x15,n,d); }
     healthy=0; assert(!configuration_apply(0x15,1,(uint8_t[]){7})); healthy=1;
-    assert(configuration_apply(0x12,1,(uint8_t[]){6}) && creates==2);
+    assert(configuration_apply(0x12,1,(uint8_t[]){CONFIG_READ_VERSION}) && creates==2);
     assert(!configuration_apply(0x12,1,d) && !configuration_apply(0x11,1,0));
     assert(route_decode((uint8_t[]){1,12,255,0,3,255,25},7,10,route,&routes) && routes==2);
     assert(!route_decode((uint8_t[]){1,12,255,0,3,255},6,10,route,&routes) && routes==2);
     assert(route_decode(0,0,10,route,&routes) && routes==2);
     /* The layout must be acknowledged before any older firmware can be written. */
     reject(0x12,0,0); reject(0x12,1,(uint8_t[]){5});
-    reject(0x12,2,(uint8_t[]){6,1}); assert(!startup_byte);
+    reject(0x12,2,(uint8_t[]){CONFIG_READ_VERSION,1}); assert(!startup_byte);
     ACCEPT(0x16,8,BAND_6M-1,5,4,0);
     reject(0x16,2,(uint8_t[]){7,BAND_6M-1}); /* Incomplete band cannot be saved. */
     for(i=0;i<5;++i) {
@@ -202,7 +204,12 @@ int main(int argc,char **argv)
     reject(0x16,5,(uint8_t[]){8,0,6,0,1});
     ACCEPT(0x15,10,BAND_6M-1,25,0,150,0x27,0x10);
     assert(live.settings.powermeter_address[BAND_6M-1]==25 && live.settings.powermeter_ref_power_limit[BAND_6M-1]==10000);
-    reject(0x12,2,(uint8_t[]){6,1}); assert(!startup_byte); /* One saved band is not a complete upload. */
+    reject(0x12,2,(uint8_t[]){CONFIG_READ_VERSION,1}); assert(!startup_byte); /* One saved band is not a complete upload. */
     puts("Configuration: legacy write fixtures, bounded fields, invalid writes unchanged, EEPROM failure, submenu union and route validation passed");
+    ACCEPT(0x14,4,3,1); assert(rx_preamp==3 && cat_usb==1);
+    reject(0x14,2,(uint8_t[]){4,3});
+    reject(0x14,3,(uint8_t[]){4,4,0}); reject(0x14,3,(uint8_t[]){4,0,2});
+    assert(rx_preamp==3 && cat_usb==1);
+    ACCEPT(0x14,4,0,0); assert(!rx_preamp && !cat_usb);
     return 0;
 }

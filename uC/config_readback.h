@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Setup readback v6. This is separate from the unchanged WMV bus protocol.
+ * Setup readback v7. This is separate from the unchanged WMV bus protocol.
  * Record bytes use the versioned AVR EEPROM layout (packed, LE 16-bit words).
  * Changes to this layout require a new version, not reinterpretation of v1.
  */
@@ -9,7 +9,10 @@
 #include "band_plan.h"
 #define CONFIG_READ_INFO 0x20
 #define CONFIG_READ_RECORD 0x21
-#define CONFIG_READ_VERSION 6
+#define CONFIG_READ_VERSION 7
+#define CONFIG_CAT_OPTIONS_RECORD_SIZE 6u
+/* 0 disabled, 1 IPO/off, 2 AMP1, 3 AMP2 (K3 falls back to AMP1). */
+#define CONFIG_RX_PREAMP_MAX 3u
 #define CONFIG_TXRX_POLICY_RECORD_SIZE 6u
 #define CONFIG_TXRX_ENABLED_DEFAULT 1u
 #define CONFIG_METER_SCALE_BANDS BAND_MAX
@@ -28,13 +31,15 @@ enum {
     CONFIG_RECORD_SETTINGS=1, CONFIG_RECORD_RX, CONFIG_RECORD_RADIO,
     CONFIG_RECORD_PTT, CONFIG_RECORD_ANTENNA, CONFIG_RECORD_BAND,
     CONFIG_RECORD_ARRAY, CONFIG_RECORD_STACK, CONFIG_RECORD_METER,
-    CONFIG_RECORD_RADIO_POLICY, CONFIG_RECORD_METER_SCALES, CONFIG_RECORD_TXRX_POLICY, CONFIG_RECORD_COUNT=12
+    CONFIG_RECORD_RADIO_POLICY, CONFIG_RECORD_METER_SCALES, CONFIG_RECORD_TXRX_POLICY,
+    CONFIG_RECORD_CAT_OPTIONS, CONFIG_RECORD_COUNT=13
 };
 /* Info: version, max chunk, bands, RX slots, TX slots, record kinds, then
  * BE16 record lengths and a BE16 CRC. V1 has eight kinds; v2 adds the meter
  * record; v3 adds the radio polling policy; v4 adds per-band meter scales;
  * v5 adds the box-wide TX/RX enable policy; v6 extends to eleven bands,
- * five segments and a fifth RX band route. See config_read_size_version().
+ * five segments and a fifth RX band route; v7 adds MAIN RX preamp and USB CAT
+ * in unused extension space without moving layout-6 records.
  * Read request: kind, index,
  * offset BE16, count. Reply echoes the request, followed by bytes and CRC.
  * CRC-16/CCITT-FALSE covers all reply payload bytes except the CRC itself.
@@ -55,6 +60,7 @@ static inline uint16_t config_read_size_version(uint8_t kind,uint8_t version)
     case CONFIG_RECORD_RADIO_POLICY: return CONFIG_RADIO_POLICY_RECORD_SIZE;
     case CONFIG_RECORD_METER_SCALES: return version<6 ? 23 : CONFIG_METER_SCALE_RECORD_SIZE;
     case CONFIG_RECORD_TXRX_POLICY: return CONFIG_TXRX_POLICY_RECORD_SIZE;
+    case CONFIG_RECORD_CAT_OPTIONS: return CONFIG_CAT_OPTIONS_RECORD_SIZE;
     default: return 0;
     }
 }
@@ -134,6 +140,19 @@ static inline void config_txrx_policy_encode(uint8_t *data,uint8_t enabled)
 static inline uint8_t config_txrx_policy_valid(const uint8_t *data)
 {
     return data[0]==CONFIG_TXRX_POLICY_RECORD_SIZE && !data[1] && data[2]==1 && data[3]<=1 &&
+        config_read_crc(data,4)==(((uint16_t)data[4]<<8)|data[5]);
+}
+/* Low two bits: MAIN preamp override. Bit 2: CAT on front-panel USB instead
+ * of the radio connector. Both default to zero on older EEPROMs. */
+static inline void config_cat_options_encode(uint8_t *data,uint8_t mode,uint8_t usb)
+{
+    uint16_t crc;
+    data[0]=CONFIG_CAT_OPTIONS_RECORD_SIZE; data[1]=0; data[2]=1; data[3]=mode|(usb<<2);
+    crc=config_read_crc(data,4); data[4]=crc>>8; data[5]=crc&255;
+}
+static inline uint8_t config_cat_options_valid(const uint8_t *data)
+{
+    return data[0]==CONFIG_CAT_OPTIONS_RECORD_SIZE && !data[1] && data[2]==1 && data[3]<=7 &&
         config_read_crc(data,4)==(((uint16_t)data[4]<<8)|data[5]);
 }
 #endif

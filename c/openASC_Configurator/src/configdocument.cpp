@@ -32,6 +32,14 @@ bool ConfigDocument::load(QSettings &s,QString &error) {
     // silently wrap large/negative values. Array sizes never control C arrays.
     const QRegularExpression byteKeys("(radio(Type|Mode|Baudrate|Stopbits|CIVAddress|PollInterval|SenseInput)|.*(PreDelay|PostDelay)|.*Address.*|.*Addr.*|.*SubAddr.*|.*Count|.*Index|.*Func|buttonFunctionArray|nrOfDevices|PTTInterlockInput|StatusFieldIndex)$");
     for(const auto &key:s.allKeys()) {
+        if(key=="RadioInterface/radioRXPreamp") {
+            bool ok; const int value=s.value(key).toString().toInt(&ok);
+            if(!ok || value<0 || value>static_cast<int>(CONFIG_RX_PREAMP_MAX)) { error="RX preamp must be Disabled, IPO/off, AMP 1 or AMP 2."; return false; }
+        }
+        if(key=="RadioInterface/radioCATConnection") {
+            bool ok=false; const int value=s.value(key).toString().toInt(&ok);
+            if(!ok || value<0 || value>1) { error="CAT connection must be the radio connector or USB via a PC bridge."; return false; }
+        }
         if(key=="Settings/TXRXEnabled" &&
             !QStringList{"true","false","0","1"}.contains(s.value(key).toString().trimmed().toLower())) {
             error="Enable TX/RX mode must be true or false: "+key; return false;
@@ -135,6 +143,11 @@ bool ConfigDocument::validate(QString &error) {
     for(unsigned int hold:{settingsClass.getPowerMeterTextHold(),settingsClass.getPowerMeterMarkerHold()})
         if(hold>25500 || hold%100) return fail("Peak hold must be 0–25500 ms in steps of 100 ms (0 disables hold).");
     if(radioInterface.getRadioType()>RADIO_MODEL_MAX || radioInterface.getRadioMode()>3 || radioInterface.getBaudrate()>8 || radioInterface.getStopbits()>2 || radioInterface.getSenseInput()>2) return fail("Invalid radio interface settings.");
+    if(radioInterface.getRXPreamp()<0 || radioInterface.getRXPreamp()>static_cast<int>(CONFIG_RX_PREAMP_MAX)) return fail("Invalid RX preamp setting.");
+    if(radioInterface.getCATConnection()<0 || radioInterface.getCATConnection()>1) return fail("Invalid CAT connection.");
+    if(radioInterface.getRXPreamp() && (!radioInterface.getCATEnabled() ||
+        (radioInterface.getRadioType()!=RADIO_MODEL_FTDX101 && radioInterface.getRadioType()!=RADIO_MODEL_ELECRAFT_K3)))
+        return fail("Automatic RX preamp control requires CAT enabled and the FTDX101D/MP or Elecraft K3 radio profile.");
     error.clear(); return true;
 }
 void ConfigDocument::send(CommClass &port) {
@@ -158,6 +171,9 @@ void ConfigDocument::send(CommClass &port) {
     const unsigned char policy[]={CTRL_SET_RADIO_POLL_POLICY,
         static_cast<unsigned char>(radioInterface.getNoPollDuringTX())};
     port.addTXMessage(CTRL_SET_RADIO_SETTINGS,sizeof policy,policy);
+    const unsigned char preamp[]={CTRL_SET_CAT_OPTIONS,static_cast<unsigned char>(radioInterface.getRXPreamp()),
+        static_cast<unsigned char>(radioInterface.getCATConnection())};
+    port.addTXMessage(CTRL_SET_RADIO_SETTINGS,sizeof preamp,preamp);
     const unsigned char meter[]={CTRL_SET_POWERMETER_DISPLAY,
         static_cast<unsigned char>(settingsClass.getPowerMeterTextHold()/CONFIG_METER_HOLD_STEP_MS),
         static_cast<unsigned char>(settingsClass.getPowerMeterMarkerHold()/CONFIG_METER_HOLD_STEP_MS),
@@ -240,6 +256,12 @@ bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,
     s.setEthernetEnabled(true);
     const auto radio=record(CONFIG_RECORD_RADIO);
     auto &r=d.radioInterface;
+    if(records.contains(CONFIG_RECORD_CAT_OPTIONS<<8)) {
+        const auto preamp=record(CONFIG_RECORD_CAT_OPTIONS);
+        if(!config_cat_options_valid(reinterpret_cast<const uint8_t*>(preamp.constData()))) valid=false;
+        r.setRXPreamp(byte(preamp,3)&3);
+        r.setCATConnection((byte(preamp,3)>>2)&1);
+    }
     r.setRadioType(byte(radio,2)); r.setRadioMode(byte(radio,3)); r.setBaudrate(byte(radio,4));
     r.setStopbits(byte(radio,5)==0 ? 1 : byte(radio,5)); r.setCIVAddress(byte(radio,6)); r.setSenseInput(byte(radio,8));
     r.setPollInterval(byte(radio,9)); r.setCATEnable(byte(radio,10)!=0);
