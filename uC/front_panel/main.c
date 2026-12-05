@@ -122,7 +122,7 @@ static void poll_normal(void)
             main_flags&=~(1u<<FLAG_POLL_RADIO); band_ctrl_sync_radio(); radio_poll_status();
         }
         poll_inputs();
-        if(ethernet_is_active() && led_status_changed()) remote_control_send_status();
+        if(ethernet_is_active() && remote_control_status_changed()) remote_control_send_status();
     }
     if((online || setup_requested()) && bus_allowed_to_send() &&
        runtime.counter_ping_interval>=BUS_DEVICE_STATUS_MESSAGE_INTERVAL) {

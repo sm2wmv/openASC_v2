@@ -98,8 +98,10 @@ void event_rxant_button_pressed(void)
 {
     uint8_t selection;
     clear_screensaver_timer();
-    if((status.function_status&(1u<<FUNC_STATUS_RXANT)) && status.knob_function==KNOB_FUNCTION_RX_ANT) {
-        event_set_rx_antenna(0); set_knob_function(KNOB_FUNCTION_AUTO); return;
+    /* A keypad/remote selection enables RX without taking knob focus. The
+     * button still toggles it off on the first press, from any editor. */
+    if(status.function_status&(1u<<FUNC_STATUS_RXANT)) {
+        event_set_rx_antenna(0); return;
     }
     selection=antenna_ctrl_rx_exists(status.last_rx_antenna) ? status.last_rx_antenna : antenna_ctrl_next_rx(0,1);
     event_set_rx_antenna(selection);

@@ -45,7 +45,8 @@
 #define FLAG_REMOTE_CONTROL_MODE_ACTIVE	0
 
 static unsigned char ascii_comm_dev_addr = 0;
-void remote_control_reset_connection(void) { ascii_comm_dev_addr=0; }
+static unsigned char sent_status[3]; /* Band, band-control mode, RX selection. */
+void remote_control_reset_connection(void) { ascii_comm_dev_addr=0; sent_status[0]=255; }
 
 /*! \brief Parses an ethernet remote command */
 void remote_control_parse_command(unsigned char command, unsigned char length, char *data) {
@@ -138,6 +139,13 @@ void remote_control_parse_command(unsigned char command, unsigned char length, c
   }
 }
 
+unsigned char remote_control_status_changed(void) {
+  /* Selecting a different RX antenna does not change the RX-enabled LED.
+   * Track the other status fields too, instead of waiting for the heartbeat. */
+  return led_status_changed() || sent_status[0]!=status.selected_band ||
+      sent_status[1]!=runtime_settings.band_change_mode || sent_status[2]!=status.selected_rx_antenna;
+}
+
 void remote_control_send_status(void) {
   unsigned char var[6] = {0};
 
@@ -147,6 +155,7 @@ void remote_control_send_status(void) {
   var[3] = status.selected_band;
   var[4] = runtime_settings.band_change_mode;
 	var[5] = status.selected_rx_antenna;
+	memcpy(sent_status,var+3,sizeof sent_status);
 	
   led_status_clear();
 

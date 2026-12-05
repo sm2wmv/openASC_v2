@@ -121,7 +121,6 @@ public slots:
   void pushButtonSubClicked();
   void quitProgram(void);
   void selectRXAntenna(int index);
-  void enableRXAntenna(void);
 };
 #endif
 
