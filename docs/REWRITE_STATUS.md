@@ -18,10 +18,10 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Qt Controller v2 | Network and receive dispatcher rewritten; asynchronous DNS, cancellation, errors, preserved inactivity timer; Qt 6.5 release build and socket/UI tests pass |
 | Qt Configurator | Qt 6 SerialPort transport; repeat uploads, port discovery/persistence, INI validation and box → GUI → INI readback; Qt tests and firmware packet interoperability pass |
 | Setup readback and EEPROM updates | Version 3 adds a six-byte TX polling policy record alongside the eight-byte meter extension; v1/v2 readback and legacy records remain supported; CRC, round-trip and storage/error tests pass |
-| Antenna/band output routing | Both links must acknowledge clears before a 200 ms release interval and new activation; TX/RX input mapping is acknowledged; lost relay delivery latches inhibit |
+| Antenna/band output routing | TX-path clears require both links' ACKs and 200 ms settling; dedicated RX changes remain ordered without PTT inhibition; TX/RX input mapping is acknowledged; lost TX-path delivery latches inhibit |
 | Driver unit v2 | Validated output commands, 32-bit masks, owner-specific TX/RX cleanup, simultaneous PTT edges and critical ACKs deferred until PTT permits application; ATmega128 USART1 adapter and host tests pass |
 | Setup/configurator dispatcher and radio/CAT | Integrated TX profiles for MP/MKV/2000/FTDX101/K3/TS-590/Icom, private reply ownership, configurable TX polling pause and ten-window missing-radio timeout; real UART/parser, route guards and backpressure tested |
-| Main menu | Rewritten; bounded rendering/editors, error paging, no-band and transmit guards tested |
+| Main menu | Rewritten; bounded rendering/editors, error paging with bus destination/command/reason, no-band and transmit guards tested |
 | Application policy and bus events | Separated from board startup; actual sequencer/error/dispatcher integration tests include legacy amplifier packets and independent rotator faults |
 | Local/remote inputs, LEDs, station discovery | Shared validated actions; chooser buttons/LEDs follow focus; unchanged band requests preserve selections; only changed knob choices defer routes; restart STOP, independent debounce and live peer interlocks tested |
 | Quadrature encoder | Interrupt capture with a 32-event, four-byte direction FIFO; original half-step direction/response retained; bounce, reversals, startup and overflow tested |
@@ -36,12 +36,12 @@ WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
 | Image | Original flash | Current flash | Original static RAM | Current static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 83,696 | 5,814 | 5,813 |
-| Motherboard | 7,496 | 6,468 | 1,926 | 1,865 |
-| Driver unit v2 | Not measured | 9,610 | Not measured | 911 |
+| Front panel | 73,416 | 85,054 | 5,814 | 5,819 |
+| Motherboard | 7,496 | 6,516 | 1,926 | 1,865 |
+| Driver unit v2 | Not measured | 10,446 | Not measured | 917 |
 
-Front-panel static RAM is 5,813 bytes (2,379 bytes remain for stack/runtime use);
-flash is 10,280 bytes above the original with the integrated CAT profiles,
+Front-panel static RAM is 5,819 bytes (2,373 bytes remain for stack/runtime use);
+flash is 11,638 bytes above the original with the integrated CAT profiles,
 peak holds, bar averaging, setup support and input/display fixes. Startup
 recovery/restart added 92 bytes of static RAM, including two address bitmaps and
 the restart display text. Partial display updates and the associated state add
@@ -52,6 +52,8 @@ marker positions add another 28 bytes; averaging adds 75 bytes for two histories
 running sums and indices. The focus/background-redraw fixes add no static RAM.
 The CAT merge, TX polling option and missing-radio timeout together add 382 bytes
 relative to the preceding 75,282-byte flash / 5,431-byte RAM front-panel build.
+The 2.0.2 receive-switching/amplifier-policy fixes and first-failure bus diagnostics
+add 1,358 bytes of flash and six bytes of static RAM over the 2.0.1 test build.
 The linked image no longer contains
 malloc/free; fixed UART rings replace the old
 radio/configurator allocation. RAM values exclude the stack, so the current RAM

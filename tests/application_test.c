@@ -83,6 +83,7 @@ unsigned char radio_interface_get_baudrate(void) { return 0; }
 unsigned char radio_interface_get_stopbits(void) { return 1; }
 uint32_t event_queue_time(void) { return now; }
 uint8_t output_routes_busy(void) { return route_busy; }
+uint8_t output_routes_critical_busy(void) { return route_busy; }
 void output_routes_discovered(uint8_t address) { assert(address && address<255); }
 unsigned char internal_comm_check_critical_cmd_state(void) { return wire_busy; }
 uint8_t bus_check_critical_cmd_state(void) { return 0; }
@@ -142,6 +143,12 @@ int main(void)
     message.data[1]=(1u<<AMP_STATUS_MAINS)|(1u<<AMP_STATUS_OPR_STBY);
     message.data[2]=AMP_OP_STATUS_READY; message.data[3]=5;
     event_bus_parse_message(message); assert(!status.amp_antenna_known); check(INHIBIT_OK_TO_SEND);
+    message.data[3]=2; event_bus_parse_message(message); check(INHIBIT_NOT_OK_TO_SEND);
+    message.data[1]=1u<<AMP_STATUS_MAINS; event_bus_parse_message(message); check(INHIBIT_OK_TO_SEND); /* Standby. */
+    message.data[1]=0; event_bus_parse_message(message); check(INHIBIT_OK_TO_SEND); /* Off. */
+    message.data[1]=(1u<<AMP_STATUS_MAINS)|(1u<<AMP_STATUS_OPR_STBY);
+    event_bus_parse_message(message); check(INHIBIT_NOT_OK_TO_SEND);
+    message.data[3]=5; event_bus_parse_message(message); check(INHIBIT_OK_TO_SEND);
     { unsigned before=redraws; event_bus_parse_message(message); assert(redraws==before); }
     message.length=6; message.data[5]=2;
     event_bus_parse_message(message); assert(status.amp_antenna_known); check(INHIBIT_NOT_OK_TO_SEND);
@@ -176,7 +183,9 @@ int main(void)
     route_busy=0; wire_busy=1; main_update_critical_list(); assert(status.curr_critical_cmd_state);
     wire_busy=0; main_update_critical_list(); now+=199; main_update_critical_list(); assert(status.curr_critical_cmd_state);
     ++now; main_update_critical_list(); check(INHIBIT_OK_TO_SEND);
-    main_flags=1u<<FLAG_CHANGE_RX_ANT; main_update_critical_list(); check(INHIBIT_NOT_OK_TO_SEND);
+    main_flags=(1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE);
+    main_update_critical_list(); check(INHIBIT_OK_TO_SEND);
+    main_flags=1u<<FLAG_CHANGE_SUBMENU; main_update_critical_list(); check(INHIBIT_NOT_OK_TO_SEND);
     main_flags=0; main_update_critical_list(); now+=200; main_update_critical_list(); check(INHIBIT_OK_TO_SEND);
     config.ptt_input=1u<<PTT_INPUT_FOOTSWITCH; config.footswitch=(struct_ptt_sequencer){0,20,0,10,0,5,1,7};
     sequencer_load_eeprom(); assert(idle_inhibit==1);

@@ -7,6 +7,7 @@
 #include "main.h"
 #include "../wmv_bus/bus_commands.h"
 #include "../wmv_bus/bus_ping.h"
+#include "../relay_commands.h"
 driver_status_struct driver_status;
 uint8_t ptt_status_current,ptt_polarity;
 static uint32_t bit(uint8_t index) { return UINT32_C(1)<<index; }
@@ -97,7 +98,7 @@ static uint8_t valid(const BUS_MESSAGE *m)
     } else if(m->cmd==BUS_CMD_PING)
         return m->length && (m->data[0]!=DEVICE_ID_MAINBOX || (m->length>=2 && m->data[1]<=DRIVER_INPUTS));
     else if(m->cmd==BUS_CMD_SET_PTT_SETTINGS) return m->length==2 && m->data[0]<255 && m->data[1]<DRIVER_INPUTS;
-    else if(wmv_is_critical(m->cmd) || m->cmd==BUS_CMD_SHUTTING_DOWN) return !m->length;
+    else if(wmv_is_critical(m->cmd) || relay_command_is_rx_only(m->cmd) || m->cmd==BUS_CMD_SHUTTING_DOWN) return !m->length;
     return 1;
 }
 uint8_t driver_message_ready(const BUS_MESSAGE *m)
@@ -106,6 +107,22 @@ uint8_t driver_message_ready(const BUS_MESSAGE *m)
     if(!valid(m)) return 1; /* Consume malformed messages without touching state. */
     if(m->cmd==BUS_CMD_SET_PTT_SETTINGS)
         return !active(m->data[0]) && !(ptt_status_current&(1u<<m->data[1]));
+    if(relay_command_is_rx_only(m->cmd)) {
+        /* RX-only contacts may move during TX. A misconfigured RX request must
+         * still not change a contact currently assigned to a live TX path. */
+        for(i=0;i<DRIVER_OUTPUTS;++i) {
+            uint8_t j,touched=0;
+            if(individual(m->cmd)) {
+                for(j=0;j<m->length;++j) if(m->data[j]==i+1u) touched=1;
+            } else touched=driver_status.driver_output_owner[i]==m->from_addr &&
+                driver_status.driver_output_type[i]==(m->cmd==0x24 ? 0x1a : 0x1e);
+            if(touched && ((wmv_is_critical(driver_status.driver_output_type[i]) &&
+                    active(driver_status.driver_output_owner[i])) ||
+                    active(driver_status.driver_output_owner_tx_comb[i]) ||
+                    active(driver_status.driver_output_owner_rx_comb[i]))) return 0;
+        }
+        return 1;
+    }
     if(wmv_is_critical(m->cmd) || m->cmd==BUS_CMD_SHUTTING_DOWN) {
         if(active(m->from_addr)) return 0;
         if(individual(m->cmd)) for(i=0;i<m->length;++i) {

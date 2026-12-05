@@ -19,6 +19,7 @@
 #endif
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "AVR adapter line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 wmv_bus bus_instance;
+uint8_t bus_next_tx(uint8_t frame[WMV_FRAME_MAX]) { return wmv_next_tx(&bus_instance,frame); }
 uint8_t UCSR2A, UCSR2B, UCSR2C, UDR2, UBRR2H, UBRR2L, TCNT2, TIFR2;
 void USART2_RX_vect(void);
 void USART2_UDRE_vect(void);

@@ -17,9 +17,10 @@ void populateSerialPorts(QComboBox *combo,QList<SerialPortChoice> choices) {
     combo->clear(); combo->setEditable(true); combo->setInsertPolicy(QComboBox::NoInsert);
     combo->lineEdit()->setPlaceholderText(QObject::tr("Select a port or enter its path"));
     for(const auto &port:choices) {
-        const QString label=port.description.isEmpty() ? port.name : port.name+" — "+port.description;
-        combo->addItem(label,port.location);
-        combo->setItemData(combo->count()-1,port.location,Qt::ToolTipRole);
+        combo->addItem(port.name,port.location);
+        const QString description=port.description.trimmed();
+        const QString tooltip=description.isEmpty() ? port.location : description+"\n"+port.location;
+        combo->setItemData(combo->count()-1,tooltip,Qt::ToolTipRole);
     }
     int index=combo->findData(selected);
     if(index<0) for(int i=0;i<choices.size();++i) if(choices[i].name.compare(selected,Qt::CaseInsensitive)==0) { index=i; break; }

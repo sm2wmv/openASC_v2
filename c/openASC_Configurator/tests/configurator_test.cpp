@@ -428,7 +428,8 @@ private slots:
         QComboBox combo; populateSerialPorts(&combo,{{"COM5","\\\\.\\COM5","USB adapter"},{"COM11","\\\\.\\COM11","Second adapter"}});
         combo.setCurrentIndex(-1); combo.setEditText("COM5");
         populateSerialPorts(&combo,{{"COM5","\\\\.\\COM5","USB adapter"}});
-        QCOMPARE(selectedSerialPort(&combo),QString("\\\\.\\COM5")); QVERIFY(combo.currentText().contains("USB adapter"));
+        QCOMPARE(selectedSerialPort(&combo),QString("\\\\.\\COM5")); QCOMPARE(combo.currentText(),QString("COM5"));
+        QCOMPARE(combo.itemData(combo.currentIndex(),Qt::ToolTipRole).toString(),QString("USB adapter\n\\\\.\\COM5"));
         combo.setEditText("/dev/ttyUSB0"); populateSerialPorts(&combo,{{"ttyUSB0","/dev/ttyUSB0","USB serial"}});
         QCOMPARE(combo.currentIndex(),0); QCOMPARE(selectedSerialPort(&combo),QString("/dev/ttyUSB0"));
         populateSerialPorts(&combo,{}); QCOMPARE(selectedSerialPort(&combo),QString("/dev/ttyUSB0"));

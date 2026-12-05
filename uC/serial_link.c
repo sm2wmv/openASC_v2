@@ -3,12 +3,13 @@
  * One outstanding reliable command. ACK/NACK carry no payload or sequence ID.
  */
 #include "serial_link.h"
+#include "relay_commands.h"
 #include <string.h>
 enum { RX_DISCARD = 2 };
 static uint8_t slot(uint8_t head, uint8_t count, uint8_t capacity)
 { return (uint8_t)(((unsigned)head + count) % capacity); }
 static uint8_t relay_command(uint8_t command)
-{ return command>=0x10 && command<=0x33 && command!=0x1f && command!=0x20; }
+{ return relay_command_is_critical(command); }
 static uint8_t relay_pending(const serial_link *s)
 {
     uint8_t i;

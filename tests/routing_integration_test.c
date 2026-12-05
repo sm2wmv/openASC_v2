@@ -25,7 +25,7 @@ uint32_t event_queue_time(void) { return now; }
 unsigned char bus_check_critical_cmd_state(void) { return bus_pending; }
 unsigned char internal_comm_check_critical_cmd_state(void) { return internal_pending; }
 static uint8_t rx_leds[4],radio_band=1,radio_portion=BAND_LOW,radio_interface=RADIO_INTERFACE_MANUAL;
-void main_update_critical_list(void) { ++critical_updates; status.curr_critical_cmd_state=output_routes_busy(); }
+void main_update_critical_list(void) { ++critical_updates; status.curr_critical_cmd_state=output_routes_critical_busy(); }
 void main_update_ptt_status(void) { ++ptt_updates; }
 void main_update_status_field(void) {}
 void main_set_inhibit_state(enum enum_inhibit_state state) { runtime_settings.inhibit_state=state; }
@@ -33,6 +33,7 @@ enum enum_inhibit_state main_get_inhibit_state(void) { return runtime_settings.i
 unsigned char main_band_change_ok(unsigned char band) { return band<=9; }
 void main_set_new_band(unsigned char band) { band_ctrl_change_band(band); }
 unsigned char main_get_amp_func_flags(void) { return 0; }
+unsigned char main_get_amp_ctrl_enabled(void) { return 0; }
 unsigned char main_get_amp_sub_addr(void) { return 0; }
 unsigned char main_get_amp_addr(void) { return 0; }
 uint8_t main_get_ptt_interlock_input(void) { return 1; }
@@ -40,7 +41,6 @@ void set_knob_function(unsigned char function) { status.knob_function=function; 
 void set_tx_ant_leds(void) {}
 void send_ping(void) {}
 void clear_screensaver_timer(void) {}
-void event_handler_amplifier_send_tx_ant(void) {}
 void event_reset_rotators(void) {}
 void display_handler_repaint(void) {}
 void display_handler_new_view_powermeter(void) {}
@@ -76,7 +76,8 @@ unsigned char internal_comm_is_tx_queue_full(void) { return internal_full; }
 static void record(uint8_t address,uint8_t command,uint8_t length,const uint8_t *p)
 {
     BUS_MESSAGE *m=sent+sent_count++;
-    assert(sent_count<400 && length<=15 && !transmitting);
+    assert(sent_count<400 && length<=15);
+    assert(!transmitting || command==0x1a || command==0x24 || command==0x1e || command==0x1d);
     memset(m,0,sizeof *m); m->to_addr=address; m->cmd=command; m->length=length;
     if(length) memcpy(m->data,p,length);
 }
@@ -200,8 +201,15 @@ int main(void)
     }
     /* No TX selection while outputs still active, even if a fault changed the inhibit reason. */
     transmitting=1; runtime_settings.inhibit_state=INHIBIT_NOT_OK_TO_SEND; n=sent_count;
-    event_tx_button2_pressed(); event_rxant_button_pressed(); band_ctrl_change_band(2);
+    event_tx_button2_pressed(); band_ctrl_change_band(2);
     output_routes_poll(); assert(sent_count==n && status.selected_band==1 && status.selected_ant==1);
+    event_set_rx_antenna(12); assert(!output_routes_critical_busy()); drain();
+    assert(sent_count==n+1 && sent[n].cmd==0x1a && status.selected_rx_antenna==12);
+    n=sent_count; event_set_rx_antenna(0); assert(!output_routes_critical_busy());
+    {
+        uint32_t started=now; drain();
+        assert(now-started<CRITICAL_CMD_CHANGE_TAIL_TIME && sent_count==n+1 && sent[n].cmd==0x24);
+    }
     transmitting=0;
     /* A suspended rotator chooser must not consume normal TX buttons after
      * the operator gives the knob to RX antenna selection. */

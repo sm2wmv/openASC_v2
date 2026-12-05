@@ -21,8 +21,18 @@ an INI file. It does not flash firmware.
 The chosen serial port is stored under `Configurator/SerialPort`. Loading a file
 preselects that port if present; a missing port remains visible as a manual entry.
 Port discovery uses `QSerialPortInfo`, including `/dev/ttyUSB*` paths on Linux.
+The list shows only short device names such as `COM5` or `ttyUSB0`. Hover over
+a list entry to see its device description and full port path.
 Windows execution and both Windows/Linux port-selection fixtures are tested;
 execution on a Linux desktop has not yet been tested.
+
+Amplifier tuning is explicit: assign `Amp tune to segment 1` through `6` to the
+desired buttons. The old generic `Amp tune` assignment keeps its stored numeric
+value but is labelled unused and has no action in front-panel 2.0.2. Band and
+antenna selection no longer send the automatic `TUNE` antenna notification.
+While the amplifier reports mains OFF, only its power-on action is sent; segment,
+standby/reset, band and terminal commands to it are blocked. The selected antenna
+is included with each explicit segment command while mains is ON.
 
 Readback supports versions 1, 2 (meter display settings) and 3 (radio TX polling
 policy). Sending settings with this Configurator requires front-panel firmware

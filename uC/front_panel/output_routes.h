@@ -11,6 +11,8 @@ uint8_t output_route_set(uint8_t group,const uint8_t *route,uint8_t length);
 void output_route_clear(uint8_t group);
 void output_routes_poll(void);
 uint8_t output_routes_busy(void);
+/* Dedicated RX antenna/band changes do not inhibit transmitter PTT. */
+uint8_t output_routes_critical_busy(void);
 uint8_t output_route_uses(uint8_t group,uint8_t address);
 /* Boot-only reset of the route worker. Recover each output receiver once before
  * normal routing; discovery uses existing PINGs, not additional polling. */
