@@ -50,7 +50,9 @@ uint8_t frequency_display_text(char *text,uint8_t size,uint8_t permanent)
     }
     if(!permanent && active!=1) return 0;
     hz=radio_get_frequency_hz();
-    if(hz) snprintf_P(text,size,PSTR("CAT %lu.%06lu MHz"),(unsigned long)(hz/1000000ul),(unsigned long)(hz%1000000ul));
+    /* MHz.kHz.tens-of-Hz, matching the compact radio display notation. */
+    if(hz) snprintf_P(text,size,PSTR("%lu.%03lu.%02lu"),(unsigned long)(hz/1000000ul),
+        (unsigned long)(hz/1000ul%1000ul),(unsigned long)(hz/10ul%100ul));
     else {
         if(!permanent) { active=0; return 0; }
         snprintf_P(text,size,PSTR("CAT: no fresh data"));

@@ -41,6 +41,7 @@ int main(int argc,char **argv) {
     auto *status=menu.addAction(bridge.status()); status->setEnabled(false);
     menu.addSeparator();
     menu.addAction("Settings…",&window,&BridgeWindow::showSettings);
+    menu.addAction("CAT traffic…",&window,&BridgeWindow::showTraffic);
     auto *pause=menu.addAction("Pause for configuration",&bridge,&SerialBridge::pause);
     auto *resume=menu.addAction("Resume",&bridge,[&] {
         if(window.savedSettings().validate().isEmpty()) bridge.start(window.savedSettings()); else window.showSettings();

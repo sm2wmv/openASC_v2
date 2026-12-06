@@ -15,8 +15,8 @@ unsigned char band_ctrl_segment_count(void) { return band.segment_count; }
 int main(void)
 {
     char text[25]; unsigned before;
-    frequency_display_init(3,2); hz=14250123; frequency_display_poll();
-    assert(frequency_display_text(text,sizeof text,0) && !strcmp(text,"CAT 14.250123 MHz"));
+    frequency_display_init(3,2); hz=14250339; frequency_display_poll();
+    assert(frequency_display_text(text,sizeof text,0) && !strcmp(text,"14.250.33"));
     before=updates; now=2000; frequency_display_poll(); assert(updates==before);
     hz=14250500; frequency_display_poll(); now=4999; frequency_display_poll();
     assert(frequency_display_text(text,sizeof text,0));

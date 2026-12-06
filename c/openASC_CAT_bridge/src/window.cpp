@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "window.h"
 #include "serialports.h"
+#include "traffic.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -68,11 +69,13 @@ BridgeWindow::BridgeWindow(SerialBridge *engine,QWidget *parent):QWidget(parent)
     form->addRow("Baud rate:",baud); form->addRow("Stop bits:",stopBits); layout->addLayout(form);
     auto *refresh=new QPushButton("Refresh serial ports",this); layout->addWidget(refresh);
     connect(refresh,&QPushButton::clicked,this,[this] { refreshSerialPorts(boxPort); refreshSerialPorts(routerPort); });
-    auto *help=new QLabel("Use the same baud rate and stop bits in the box and Router. Data format is 8 bits, no parity and no flow control. Select USB via PC bridge and CAT-poll in the box configuration.\n\nPause the bridge before opening the USB port in the Configurator; resume it after configuration.",this);
+    auto *help=new QLabel("Use the same baud rate and stop bits in the box and Router. Data format is 8 bits, no parity and no flow control. Enable CAT and select USB via PC bridge in the box configuration. Band decoding can use CAT-poll or BCD.\n\nPause the bridge before opening the USB port in the Configurator; resume it after configuration.",this);
     help->setWordWrap(true); layout->addWidget(help);
     autostart=new QCheckBox("Start in the background when I sign in",this); autostart->setChecked(startupEnabled()); layout->addWidget(autostart);
     status=new QLabel(bridge->status(),this); status->setWordWrap(true); status->setObjectName("status"); layout->addWidget(status);
     connect(bridge,&SerialBridge::statusChanged,status,&QLabel::setText);
+    auto *debug=new QPushButton("CAT traffic…",this); debug->setObjectName("trafficButton"); layout->addWidget(debug);
+    connect(debug,&QPushButton::clicked,this,&BridgeWindow::showTraffic);
     auto *buttons=new QHBoxLayout;
     auto *start=new QPushButton("Save and start",this),*pause=new QPushButton("Pause for configuration",this),*close=new QPushButton("Close",this);
     buttons->addWidget(start); buttons->addWidget(pause); buttons->addWidget(close); layout->addLayout(buttons);
@@ -98,6 +101,10 @@ void BridgeWindow::save() {
     bridge->start(config); emit settingsSaved();
 }
 void BridgeWindow::showSettings() { show(); raise(); activateWindow(); }
+void BridgeWindow::showTraffic() {
+    if(!traffic) traffic=new TrafficWindow(bridge,this);
+    traffic->show(); traffic->raise(); traffic->activateWindow();
+}
 void BridgeWindow::closeEvent(QCloseEvent *event) {
     if(hideOnClose) { hide(); event->ignore(); }
     else QWidget::closeEvent(event);

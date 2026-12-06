@@ -21,11 +21,16 @@ public:
     DuplexPump(QIODevice *a,QIODevice *b,QObject *parent=nullptr);
     void start();
     void stop();
+    void setTrafficCaptureEnabled(bool enabled) { capture=enabled; }
+    bool trafficCaptureEnabled() const { return capture; }
 signals:
     void failed(const QString &reason);
+    // Bytes received from endpoint 0 (openASC) or 1 (radio/Router), not a
+    // claim that the destination has physically transmitted them yet.
+    void trafficReceived(int from,const QByteArray &bytes);
 private:
     void transfer(int from);
-    bool active=false,pumping=false;
+    bool active=false,pumping=false,capture=false;
     std::array<QIODevice*,2> device;
     std::array<QByteArray,2> pending;
 };
@@ -38,8 +43,11 @@ public:
     void pause();
     bool isRunning() const { return running; }
     QString status() const { return state; }
+    void setTrafficCaptureEnabled(bool enabled) { pump.setTrafficCaptureEnabled(enabled); }
+    bool trafficCaptureEnabled() const { return pump.trafficCaptureEnabled(); }
 signals:
     void statusChanged(const QString &status);
+    void trafficReceived(int from,const QByteArray &bytes);
 private:
     void connectPorts();
     void disconnectPorts();

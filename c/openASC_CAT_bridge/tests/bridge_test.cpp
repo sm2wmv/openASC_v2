@@ -4,8 +4,14 @@
 #include <QTemporaryDir>
 #include <QSettings>
 #include <QFontDatabase>
+#include <QCheckBox>
+#include <QLabel>
+#include <QPushButton>
+#include <QTableView>
+#include <QAbstractItemModelTester>
 #include "bridge.h"
 #include "window.h"
+#include "traffic.h"
 
 class Port : public QIODevice {
 public:
@@ -72,6 +78,74 @@ private slots:
         usb.receive("FA;"); QCOMPARE(failure.size(),1);
         router.receive("FA003600000;"); QVERIFY(usb.output.isEmpty());
     }
+    void captureDoesNotChangeForwarding() {
+        Port usb,router; DuplexPump pump(&usb,&router); QSignalSpy traffic(&pump,&DuplexPump::trafficReceived);
+        pump.start(); usb.receive("FT;"); QCOMPARE(router.output,QByteArray("FT;")); QVERIFY(traffic.isEmpty());
+        pump.setTrafficCaptureEnabled(true); router.drain();
+        const auto raw=QByteArray::fromHex("00fefd0a0dff801b")+QByteArray("IF;\\");
+        usb.receive(raw); QCOMPARE(traffic.size(),1); QCOMPARE(traffic[0][0].toInt(),0); QCOMPARE(traffic[0][1].toByteArray(),raw);
+        router.receive("FT0;"); QCOMPARE(traffic.size(),2); QCOMPARE(traffic[1][0].toInt(),1);
+        QCOMPARE(usb.output,QByteArray("FT0;"));
+        router.drain(); QCOMPARE(traffic.size(),2); // Output progress is not another incoming packet.
+        pump.setTrafficCaptureEnabled(false); usb.receive("FA;"); QCOMPARE(traffic.size(),2);
+        QCOMPARE(router.output,QByteArray("FT;")+raw+"FA;");
+        pump.stop(); usb.receive("PC050;"); QCOMPARE(traffic.size(),2);
+    }
+    void captureWithPartialAndFailedWrites() {
+        Port usb,router; router.chunk=2; router.capacity=3;
+        DuplexPump pump(&usb,&router); pump.setTrafficCaptureEnabled(true);
+        QSignalSpy traffic(&pump,&DuplexPump::trafficReceived); QSignalSpy failures(&pump,&DuplexPump::failed);
+        pump.start(); usb.receive("PA02;PA0;"); QCOMPARE(traffic.size(),1);
+        router.drain(); router.drain(); QCOMPARE(router.output,QByteArray("PA02;PA0;")); QCOMPARE(traffic.size(),1);
+        router.fail=true; usb.receive("FA;"); QCOMPARE(traffic.size(),2); QCOMPARE(failures.size(),1);
+        QCOMPARE(traffic[1][1].toByteArray(),QByteArray("FA;")); // Shows the request preceding the write error.
+        router.receive("FA003600000;"); QCOMPARE(traffic.size(),2); QVERIFY(usb.output.isEmpty());
+    }
+    void trafficTextAndBounds() {
+        TrafficLog log; QAbstractItemModelTester contract(&log,QAbstractItemModelTester::FailureReportingMode::QtTest);
+        const auto raw=QByteArray::fromHex("00fefd0a0d09ff7f")+QByteArray("PA02;\\");
+        log.appendTraffic(0,raw); log.appendTraffic(1,"FT0;");
+        QCOMPARE(log.rowCount(),2); QCOMPARE(log.byteCount(0),quint64(raw.size())); QCOMPARE(log.byteCount(1),quint64(4));
+        QVERIFY(log.lastSeen(0).isValid()); QVERIFY(log.data(log.index(0,1)).toString().startsWith("openASC ->"));
+        QCOMPARE(log.data(log.index(0,2)).toString(),QString("\\x00\\xFE\\xFD\\n\\r\\t\\xFF\\x7FPA02;\\\\"));
+        QCOMPARE(log.data(log.index(0,3)).toString(),QString::fromLatin1(raw.toHex(' ').toUpper()));
+        log.appendStatus("Waiting to reconnect — test port closed");
+        const auto exported=log.exportText(); QVERIFY(exported.contains("Radio/Router -> openASC"));
+        QVERIFY(exported.contains("HEX: 46 54 30 3B")); QVERIFY(exported.contains("Waiting to reconnect"));
+        log.appendTraffic(-1,"bad"); log.appendTraffic(2,"bad"); log.appendTraffic(0,{}); QCOMPARE(log.rowCount(),3);
+        log.appendTraffic(0,QByteArray((TrafficLog::MaxRows+2)*TrafficLog::BytesPerRow,'X'));
+        QCOMPARE(log.rowCount(),TrafficLog::MaxRows); QCOMPARE(log.discardedRows(),quint64(5));
+        log.appendTraffic(1,"last;"); QCOMPARE(log.rowCount(),TrafficLog::MaxRows); QCOMPARE(log.discardedRows(),quint64(6));
+        QCOMPARE(log.data(log.index(log.rowCount()-1,2)).toString(),QString("last;"));
+        QVERIFY(log.exportText().size()<1024*1024);
+        log.clear(); QCOMPARE(log.rowCount(),0); QCOMPARE(log.byteCount(0),quint64(0)); QCOMPARE(log.discardedRows(),quint64(0));
+        QVERIFY(!log.lastSeen(1).isValid());
+    }
+    void trafficWindowCaptureAndPause() {
+        SerialBridge bridge; TrafficWindow window(&bridge);
+        auto *log=window.findChild<TrafficLog*>(); QVERIFY(log);
+        auto *capture=window.findChild<QCheckBox*>("captureTraffic"); QVERIFY(capture);
+        auto *hex=window.findChild<QCheckBox*>("showHex"); QVERIFY(hex);
+        auto *table=window.findChild<QTableView*>("trafficTable"); QVERIFY(table);
+        QVERIFY(!bridge.trafficCaptureEnabled()); window.show(); QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(bridge.trafficCaptureEnabled()); QVERIFY(!bridge.isRunning());
+        bridge.statusChanged("Connected — COM5 ↔ COM17 (38400 baud, 8N1) [example]");
+        bridge.trafficReceived(0,"FT;IF;OI;");
+        bridge.trafficReceived(1,"FT0;IF001003650000+000000200000;OI001007100000+000000200000;");
+        QCOMPARE(log->byteCount(0),quint64(9));
+        QVERIFY(window.findChild<QLabel*>("trafficCounters")->text().contains("9 bytes"));
+        QVERIFY(table->isColumnHidden(3)); hex->setChecked(true); QVERIFY(!table->isColumnHidden(3)); hex->setChecked(false);
+        const auto screenshot=qEnvironmentVariable("OPENASC_TRAFFIC_SCREENSHOT");
+        if(!screenshot.isEmpty()) { QTest::qWait(50); QVERIFY(window.grab().save(screenshot)); }
+        capture->setChecked(false); const auto count=log->rowCount();
+        QVERIFY(!bridge.trafficCaptureEnabled()); bridge.trafficReceived(0,"FA;"); QCOMPARE(log->rowCount(),count);
+        window.hide(); window.show(); QVERIFY(!bridge.trafficCaptureEnabled()); // Keep the user's pause selection.
+        capture->setChecked(true); QVERIFY(bridge.trafficCaptureEnabled());
+        window.hide(); QVERIFY(!bridge.trafficCaptureEnabled()); window.show(); QVERIFY(bridge.trafficCaptureEnabled());
+        QTest::mouseClick(window.findChild<QPushButton*>("clearTraffic"),Qt::LeftButton);
+        QCOMPARE(log->rowCount(),0); QCOMPARE(log->byteCount(1),quint64(0));
+        window.close(); QVERIFY(!bridge.trafficCaptureEnabled()); QVERIFY(!bridge.isRunning());
+    }
     void settingsAndMissingPorts() {
         QVERIFY(!BridgeSettings{}.validate().isEmpty());
         QVERIFY((!BridgeSettings{"same","same"}.validate().isEmpty()));
@@ -91,6 +165,9 @@ private slots:
         SerialBridge bridge; BridgeWindow window(&bridge); window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QVERIFY(window.findChild<QComboBox*>("boxPort")); QVERIFY(window.findChild<QComboBox*>("routerPort"));
+        auto *traffic=window.findChild<QPushButton*>("trafficButton"); QVERIFY(traffic);
+        QTest::mouseClick(traffic,Qt::LeftButton); QVERIFY(window.findChild<TrafficWindow*>()->isVisible());
+        window.findChild<TrafficWindow*>()->close(); QVERIFY(!bridge.trafficCaptureEnabled());
         const auto capture=qEnvironmentVariable("OPENASC_BRIDGE_SCREENSHOT");
         if(!capture.isEmpty()) QVERIFY(window.grab().save(capture));
         QVERIFY(!bridge.isRunning());

@@ -5,6 +5,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 find_package(Qt6 REQUIRED COMPONENTS Widgets SerialPort Network Test)
 add_library(cat_bridge STATIC src/bridge.cpp src/bridge.h src/window.cpp src/window.h
+    src/traffic.cpp src/traffic.h
     ../openASC_Configurator/src/serialports.cpp)
 target_include_directories(cat_bridge PUBLIC src ../openASC_Configurator/src)
 target_link_libraries(cat_bridge PUBLIC Qt6::Widgets Qt6::SerialPort Qt6::Network)
