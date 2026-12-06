@@ -127,7 +127,9 @@ private slots:
         auto *capture=window.findChild<QCheckBox*>("captureTraffic"); QVERIFY(capture);
         auto *hex=window.findChild<QCheckBox*>("showHex"); QVERIFY(hex);
         auto *table=window.findChild<QTableView*>("trafficTable"); QVERIFY(table);
-        QVERIFY(!bridge.trafficCaptureEnabled()); window.show(); QVERIFY(QTest::qWaitForWindowExposed(&window));
+        // Capture follows widget visibility, including when a native test
+        // process was launched hidden and has no exposed desktop surface.
+        QVERIFY(!bridge.trafficCaptureEnabled()); window.show(); QVERIFY(window.isVisible());
         QVERIFY(bridge.trafficCaptureEnabled()); QVERIFY(!bridge.isRunning());
         bridge.statusChanged("Connected — COM5 ↔ COM17 (38400 baud, 8N1) [example]");
         bridge.trafficReceived(0,"FT;IF;OI;");
