@@ -4,6 +4,7 @@
 #include "front_panel/powermeter.h"
 #include "front_panel/led_control.h"
 #include "front_panel/display_handler.h"
+#include "front_panel/net_engine.h"
 #include "wmv_bus/bus.h"
 #include <assert.h>
 #include <stdio.h>
@@ -15,6 +16,7 @@ static unsigned count,redraws,resets,band_changes,ptt_updates;
 static uint8_t transmitting;
 static uint8_t ethernet_detected;
 static struct_setting settings;
+unsigned int ethernet_get_control_port(void) { return net_control_port(settings.ethernet_port); }
 unsigned char ethernet_get_chip_enabled(void) { return ethernet_detected; }
 struct_setting *main_get_settings_ptr(void) { return &settings; }
 static uint16_t faults;
@@ -103,14 +105,14 @@ int main(void)
     menu_set_pos(MENU_POS_ETHERNET); show();
     assert(count==3 && !strcmp(drawn[1],"Local mode: OFF") && !strcmp(drawn[2],"No Ethernet module"));
     ethernet_detected=1; show();
-    assert(count==5 && !strcmp(drawn[2],"IP: 192.168.1.130") && !strcmp(drawn[3],"GW: 192.168.1.1"));
-    assert(!strcmp(drawn[4],"Port: 64335"));
+    assert(count==6 && !strcmp(drawn[2],"IP: 192.168.1.130") && !strcmp(drawn[3],"GW: 192.168.1.1"));
+    assert(!strcmp(drawn[4],"Main: 64335") && !strcmp(drawn[5],"Control: 64336"));
     menu_action(MENU_BUTTON_PRESSED); show();
     assert(runtime_settings.ethernet_local_mode && !strcmp(drawn[1],"Local mode: ON"));
-    assert(!strcmp(drawn[2],"IP: 192.168.1.130") && !strcmp(drawn[4],"Port: 64335"));
+    assert(!strcmp(drawn[2],"IP: 192.168.1.130") && !strcmp(drawn[4],"Main: 64335"));
     memset(settings.ethernet_ip_addr,255,4); memset(settings.ethernet_gateway,255,4); settings.ethernet_port=65535; show();
     assert(!strcmp(drawn[2],"IP: 255.255.255.255") && !strcmp(drawn[3],"GW: 255.255.255.255"));
-    assert(!strcmp(drawn[4],"Port: 65535"));
+    assert(!strcmp(drawn[4],"Main: 65535") && !strcmp(drawn[5],"Control: 65534"));
     ethernet_detected=0; show(); assert(count==3 && !drawn[3][0] && !drawn[4][0]);
     menu_action(MENU_BUTTON_PRESSED); show(); assert(!runtime_settings.ethernet_local_mode);
     menu_action(MENU_SCROLL_UP); assert(menu_curr_pos()==MENU_POS_RADIO_POWER);

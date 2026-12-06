@@ -13,7 +13,7 @@ unsigned char radio_get_ptt_status(void) { return 1; }
 unsigned char ethernet_is_active(void) { return 1; }
 void ethernet_send_data(unsigned char s,unsigned char c,unsigned char length,unsigned char *data)
 {
-    unsigned i,j; assert(!s && c==REMOTE_COMMAND_BAND_INFO && length==24);
+    unsigned i,j; assert(s==ETHERNET_BROADCAST_SOCKET && c==REMOTE_COMMAND_BAND_INFO && length==24);
     for(i=0;i<6;++i) for(j=0;j<4;++j) assert(data[j*6+i]==status.mainbox_status[i][j]);
 }
 int main(void)

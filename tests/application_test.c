@@ -53,6 +53,7 @@ unsigned char antenna_ctrl_get_rotator_flags(unsigned char index) { return rotat
 void antenna_ctrl_set_rotator_flags(unsigned char index,unsigned char value) { rotator_flags[index]=value; }
 void led_set_rotation_active(enum enum_led_state state) { (void)state; }
 unsigned char ethernet_is_active(void) { return 0; }
+void remote_control_forward_terminal(unsigned char a,unsigned char n,unsigned char *d) { (void)a;(void)n;(void)d; }
 void ethernet_send_data(unsigned char s,unsigned char c,unsigned char n,unsigned char *d) { (void)s;(void)c;(void)n;(void)d; }
 void powermeter_update_values(unsigned int f,unsigned int r,unsigned int v,unsigned char type) { (void)f;(void)type; reflected=r; vswr=v; }
 unsigned char internal_comm_add_tx_message(unsigned char c,unsigned char n,char *d) { (void)c;(void)n;(void)d; return 1; }

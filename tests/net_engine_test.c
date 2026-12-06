@@ -41,12 +41,13 @@ static void write_reg(uint16_t address,uint8_t value)
 }
 static uint8_t ok(void) { return healthy_flag; }
 static void reset_io(void) { healthy_flag=1; }
-static void receive(uint8_t cmd,uint8_t length,const uint8_t *data)
-{ assert(cmd==0x12 && length==1 && data[0]==0xfd); ++received; }
+static void receive(uint8_t socket,uint8_t cmd,uint8_t length,const uint8_t *data)
+{ assert(socket==0 && cmd==0x12 && length==1 && data[0]==0xfd); ++received; }
 static uint8_t poll(net_engine *n,uint32_t now)
 {
-    uint8_t event;
-    io_count=0; event=net_poll(n,now); assert(io_count<=NET_POLL_BYTES+40); return event;
+    uint8_t event=0,i;
+    for(i=0;i<NET_SOCKET_COUNT;++i) { io_count=0; event|=net_poll(n,now); assert(io_count<=NET_POLL_BYTES+40); }
+    return event;
 }
 static void feed(const uint8_t *data,unsigned length)
 {
@@ -65,57 +66,57 @@ int main(void)
     for(bad_readback=1;bad_readback<=3;++bad_readback) {
         net_init(&n,&port,&config,0); assert(!n.detected);
         poll(&n,249); assert(!n.detected);
-        poll(&n,250); assert(!n.detected && !n.connected && n.timeouts==1);
+        poll(&n,250); assert(!n.detected && !n.sockets[0].connected && n.sockets[0].timeouts==1);
     }
     bad_readback=0;
     memset(display,0xa5,sizeof display); set_word(0x420,2048);
     net_init(&n,&port,&config,now);
     poll(&n,249); assert(chip[0x403]==0 && !n.detected);
-    poll(&n,250); poll(&n,251); assert(chip[0x403]==0x14 && word(0x404)==4475 && n.detected && !n.connected);
+    poll(&n,250); poll(&n,251); assert(chip[0x403]==0x14 && word(0x404)==4475 && n.detected && !n.sockets[0].connected);
     chip[0x403]=0x17; assert(poll(&n,252)&NET_EVENT_CONNECTED);
     for(i=0;i<sizeof request;++i) { feed(request+i,1); poll(&n,253+i); }
     assert(received==1);
-    feed(request,sizeof request); feed(request,sizeof request); poll(&n,260); assert(received==3);
-    assert(net_send(&n,REMOTE_COMMAND_STATUS,1,(uint8_t[]){3}));
-    assert(net_send(&n,REMOTE_COMMAND_STATUS,1,(uint8_t[]){4})); assert(n.count==1);
+    feed(request,sizeof request); feed(request,sizeof request); poll(&n,260); assert(received==2); poll(&n,260); assert(received==3);
+    assert(net_send(&n,0,REMOTE_COMMAND_STATUS,1,(uint8_t[]){3}));
+    assert(net_send(&n,0,REMOTE_COMMAND_STATUS,1,(uint8_t[]){4})); assert(n.sockets[0].count==1);
     poll(&n,261); assert(sent==1 && last_size==7 && last_frame[5]==4);
-    poll(&n,262); assert(!n.count);
+    poll(&n,262); assert(!n.sockets[0].count);
     net_display(&n,display,sizeof display);
     before=sent; set_word(0x420,0);
     for(now=300;now<1000;++now) poll(&n,now);
     assert(sent==before);
-    set_word(0x420,2048); poll(&n,1000); assert(n.copying);
+    set_word(0x420,2048); poll(&n,1000); assert(n.sockets[0].copying);
     memset(display,0x5a,sizeof display); net_display(&n,display,sizeof display);
     for(now=1001;now<1200 && sent==before;++now) poll(&n,now);
-    assert(sent==before+1 && n.cancelled_frames==1 && last_size==1030);
+    assert(sent==before+1 && n.sockets[0].cancelled_frames==1 && last_size==1030);
     assert(last_frame[0]==0xfe && last_frame[1]==0xfe && last_frame[2]==REMOTE_COMMAND_DISPLAY_DATA);
     assert(last_frame[3]==4 && last_frame[4]==0 && last_frame[1029]==0xfd);
     for(i=5;i<1029;++i) assert(last_frame[i]==0x5a);
-    poll(&n,now++); assert(n.displays_sent==1);
+    poll(&n,now++); assert(n.sockets[0].displays_sent==1);
     before=sent; for(i=0;i<100;++i) poll(&n,now++); assert(sent==before);
     /* Local mode cancels an uncommitted LCD copy but keeps both directions of
      * control/status traffic running on the same connection. */
-    net_display(&n,display,sizeof display); poll(&n,now++); assert(n.copying && sent==before);
-    net_hide_display(&n); assert(!n.copying && !n.display && n.connected);
+    net_display(&n,display,sizeof display); poll(&n,now++); assert(n.sockets[0].copying && sent==before);
+    net_hide_display(&n); assert(!n.sockets[0].copying && !n.sockets[0].display && n.sockets[0].connected);
     for(i=0;i<100;++i) poll(&n,now++);
-    assert(sent==before && n.displays_sent==1);
-    feed(request,sizeof request); assert(net_send(&n,REMOTE_COMMAND_STATUS,1,(uint8_t[]){5}));
+    assert(sent==before && n.sockets[0].displays_sent==1);
+    feed(request,sizeof request); assert(net_send(&n,0,REMOTE_COMMAND_STATUS,1,(uint8_t[]){5}));
     for(i=0;i<20;++i) poll(&n,now++);
-    assert(received==4 && sent==before+1 && n.connected && n.displays_sent==1);
+    assert(received==4 && sent==before+1 && n.sockets[0].connected && n.sockets[0].displays_sent==1);
     assert(last_size==7 && last_frame[2]==REMOTE_COMMAND_STATUS && last_frame[5]==5);
     memset(display,0x33,sizeof display); net_display(&n,display,sizeof display);
     for(i=0;i<20;++i) poll(&n,now++);
-    assert(sent==before+2 && n.displays_sent==2 && last_frame[2]==REMOTE_COMMAND_DISPLAY_DATA);
+    assert(sent==before+2 && n.sockets[0].displays_sent==2 && last_frame[2]==REMOTE_COMMAND_DISPLAY_DATA);
     for(i=5;i<1029;++i) assert(last_frame[i]==0x33);
-    hold_ack=1; assert(net_send(&n,0x55,0,0)); poll(&n,now++);
-    assert(n.sending); assert(poll(&n,now+5001)&NET_EVENT_DISCONNECTED);
-    assert(n.timeouts==1 && !n.connected && n.detected); /* Presence survives a lost TCP connection. */
+    hold_ack=1; assert(net_send(&n,0,0x55,0,0)); poll(&n,now++);
+    assert(n.sockets[0].sending); assert(poll(&n,now+5001)&NET_EVENT_DISCONNECTED);
+    assert(n.sockets[0].timeouts==1 && !n.sockets[0].connected && n.detected); /* Presence survives a lost TCP connection. */
     poll(&n,now+6001); poll(&n,now+6251); poll(&n,now+6252);
     chip[0x403]=0x17; assert(poll(&n,now+6253)&NET_EVENT_CONNECTED);
-    for(i=0;i<NET_QUEUE_CAPACITY;++i) assert(net_send(&n,0x55,0,0));
-    assert(!net_send(&n,0x55,0,0) && n.overflows==1);
+    for(i=0;i<NET_QUEUE_CAPACITY;++i) assert(net_send(&n,0,0x55,0,0));
+    assert(!net_send(&n,0,0x55,0,0) && n.sockets[0].overflows==1);
     assert(poll(&n,now+6254)&NET_EVENT_DISCONNECTED);
-    stuck_command=1; poll(&n,now+6255); poll(&n,now+7256); assert(n.timeouts==2);
+    stuck_command=1; poll(&n,now+6255); poll(&n,now+7256); assert(n.sockets[0].timeouts==2);
     assert(n.detected);
     net_init(&n,&port,&config,now+8000); assert(!n.detected); /* A fresh startup probes again. */
     puts("Ethernet engine: bounded SPI work, slow peer, SEND completion, reconnect, stream RX and untorn/throttled display passed");

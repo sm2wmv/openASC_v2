@@ -26,11 +26,15 @@
 #include <avr/pgmspace.h>
 
 void remote_control_parse_command(unsigned char command, unsigned char length, char *data);
+void remote_control_parse_socket(unsigned char socket,unsigned char command,unsigned char length,char *data);
+void remote_control_reset_socket(unsigned char socket);
+void remote_control_forward_terminal(unsigned char address,unsigned char length,unsigned char *data);
 /* A new TCP client must explicitly choose its own terminal destination. */
 void remote_control_reset_connection(void);
 
 unsigned char remote_control_status_changed(void);
 void remote_control_send_status(void);
+void remote_control_send_status_to(unsigned char socket);
 void remote_control_send_rx_antennas(void);
 
 

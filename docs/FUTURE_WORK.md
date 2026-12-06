@@ -2,6 +2,17 @@
 
 These are follow-up features, not additions to the current firmware rewrite.
 
+- A future Controller replacement can use movable panels for individual tasks,
+  without LCD streaming. The second read/write Ethernet socket is implemented
+  as its foundation; see [ETHERNET_CONTROL.md](ETHERNET_CONTROL.md). Add the richer
+  telemetry contract, measured-power freshness and compact panel from the saved
+  DXLog research plan when that desktop work begins. The current Controller and
+  primary LCD connection remain supported.
+- A possible buttonless openASC v2 box would retain radio/bus interfaces and
+  autonomous sequencing/PTT protection, with external buttons and PC control.
+  Local control responsiveness takes priority over remote display/update rates.
+  Hardware design and removing the existing panel controls are later projects.
+
 - Support further amateur-radio bands beyond the eleven currently implemented.
 - Add frequency slots and their associated settings/selection behavior.
 - FinnPA controller improvements are a separate later project; its code remains

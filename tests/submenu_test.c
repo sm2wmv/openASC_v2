@@ -2,6 +2,7 @@
 #include "front_panel/output_routes.h"
 #include "front_panel/antenna_ctrl.h"
 #include "front_panel/eeprom.h"
+#include "front_panel/ethernet.h"
 #include "internal_comm.h"
 #include "wmv_bus/bus.h"
 #include "remote_commands.h"
@@ -27,7 +28,7 @@ void eeprom_get_ant_sub_menu_stack_structure(unsigned char band,unsigned char i,
 enum enum_inhibit_state main_get_inhibit_state(void) { return inhibit; }
 unsigned char ethernet_is_active(void) { return 1; }
 void ethernet_send_data(unsigned char s,unsigned char c,unsigned char l,unsigned char *p)
-{ assert(!s && c==REMOTE_COMMAND_ROTATOR_SET_HEADING && l==4 && p[0]<4 && !p[1] && p[2]<8 && !p[3]); ++notifications; }
+{ assert(s==ETHERNET_BROADCAST_SOCKET && c==REMOTE_COMMAND_ROTATOR_SET_HEADING && l==4 && p[0]<4 && !p[1] && p[2]<8 && !p[3]); ++notifications; }
 void display_handler_repaint(void) { }
 void main_update_critical_list(void) {}
 void error_handler_set(unsigned char e,unsigned char on,unsigned int value) { (void)e;(void)on;(void)value; }

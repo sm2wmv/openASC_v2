@@ -130,7 +130,6 @@ static void poll_normal(void)
        runtime.counter_ping_interval>=BUS_DEVICE_STATUS_MESSAGE_INTERVAL) {
         send_ping(); runtime.counter_ping_interval=0;
     }
-    ethernet_process(); glcd_mirror_poll();
     if(runtime.display_due) { runtime.display_due=0; display_handler_tick(); }
     if(powermeter_get_text_update_rate() && runtime.counter_powermeter_update_text>=powermeter_get_text_update_rate()) {
         runtime.counter_powermeter_update_text=0; display_handler_powermeter_text_tick();
@@ -141,6 +140,8 @@ static void poll_normal(void)
     if(runtime.counter_critical_cmd_check>=10) {
         runtime.counter_critical_cmd_check=0; main_update_critical_list();
     }
+    /* Local controls, display and relay/PTT state always precede remote work. */
+    ethernet_process(); glcd_mirror_poll();
 }
 int main(void)
 {

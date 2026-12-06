@@ -1,6 +1,7 @@
 #include "front_panel/remote_control.h"
 #include "front_panel/main.h"
 #include "front_panel/sub_menu.h"
+#include "front_panel/ethernet.h"
 #include "remote_commands.h"
 #include "ext_events.h"
 #include "wmv_bus/bus.h"
@@ -56,8 +57,16 @@ unsigned char led_get_ptt_status(void) { return ptt_led; }
 unsigned int led_get_status(void) { return leds; }
 unsigned char led_status_changed(void) { return status_dirty; }
 void led_status_clear(void) { status_dirty=0; }
+static uint8_t terminal_recipients;
 void ethernet_send_data(unsigned char s,unsigned char c,unsigned char n,unsigned char *p)
-{ assert(!s && c==REMOTE_COMMAND_STATUS && n==sizeof status_packet); memcpy(status_packet,p,n); ++status_packets; }
+{
+    if(c==REMOTE_COMMAND_TERMINAL_DATA) {
+        assert(s<2 && n==1 && p[0]==0xfd); terminal_recipients|=1u<<s;
+    } else {
+        assert((s<2 || s==ETHERNET_BROADCAST_SOCKET) && c==REMOTE_COMMAND_STATUS && n==sizeof status_packet);
+        memcpy(status_packet,p,n); ++status_packets;
+    }
+}
 unsigned char antenna_ctrl_rx_exists(unsigned char index) { assert(index<=12); return 0; }
 char *antenna_ctrl_get_rx_antenna_name(unsigned char index) { (void)index; return ""; }
 unsigned char antenna_ctrl_get_rx_antenna_name_length(unsigned char index) { (void)index; return 0; }
@@ -127,6 +136,30 @@ static void band_control(void)
     remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value);
     assert(runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
 }
+static void independent_sessions(void)
+{
+    char target=8,data=(char)0xfd,band=4;
+    unsigned before=sent;
+    transmitting=setup=0; status.function_status=0; remote_control_reset_connection();
+    remote_control_parse_socket(0,REMOTE_COMMAND_TERMINAL_CONNECT,1,&target);
+    target=9; remote_control_parse_socket(1,REMOTE_COMMAND_TERMINAL_CONNECT,1,&target);
+    remote_control_parse_socket(1,REMOTE_COMMAND_TERMINAL_DATA,1,&data); assert(destination==9 && sent==before+1);
+    remote_control_parse_socket(0,REMOTE_COMMAND_TERMINAL_DATA,1,&data); assert(destination==8 && sent==before+2);
+    remote_control_forward_terminal(8,1,(uint8_t *)&data); assert(terminal_recipients==1);
+    terminal_recipients=0; remote_control_forward_terminal(9,1,(uint8_t *)&data); assert(terminal_recipients==2);
+    remote_control_reset_socket(1); terminal_recipients=0;
+    remote_control_forward_terminal(9,1,(uint8_t *)&data); assert(!terminal_recipients);
+    remote_control_parse_socket(1,REMOTE_COMMAND_TERMINAL_DATA,1,&data); assert(sent==before+2);
+    remote_control_parse_socket(0,REMOTE_COMMAND_TERMINAL_DATA,1,&data); assert(destination==8 && sent==before+3);
+    target=8; remote_control_parse_socket(1,REMOTE_COMMAND_TERMINAL_CONNECT,1,&target);
+    remote_control_forward_terminal(8,1,(uint8_t *)&data); assert(terminal_recipients==3);
+    remote_control_parse_socket(2,REMOTE_COMMAND_TERMINAL_DATA,1,&data); assert(sent==before+3);
+    remote_control_parse_socket(1,REMOTE_COMMAND_SET_NEW_BAND,1,&band);
+    assert(status.selected_band==4 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
+    transmitting=1; band=5; remote_control_parse_socket(1,REMOTE_COMMAND_SET_NEW_BAND,1,&band);
+    assert(status.selected_band==4); transmitting=0;
+    remote_control_send_status_to(1); assert(status_packet[3]==4);
+}
 int main(void)
 {
     char target=8,data=(char)0xfd,angle[]={2,(char)0x80,(char)0xfe};
@@ -183,6 +216,7 @@ int main(void)
     remote_control_parse_command(REMOTE_COMMAND_FORCE_RESET,0,0); assert(resets==2);
     transmitting=1; remote_control_parse_command(REMOTE_COMMAND_FORCE_RESET,0,0); assert(resets==2);
     band_control(); status_updates();
+    independent_sessions();
     puts("Remote dispatcher: session destination reset, direct-command wake, unsigned headings, malformed inputs and PTT/shutdown guards passed");
     return 0;
 }

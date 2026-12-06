@@ -142,13 +142,26 @@ Band changes refresh the labels immediately. A TCP-fed UI regression covers
 `B1 C`, changes of antenna, duplicates and None. Controller networking, UI
 and high-DPI checks pass; the rotator window remains 800 by 600.
 
+The pending source update also implements a second read/write Ethernet socket,
+without LCD frames, on the primary port plus one. Local control/display work
+precedes the shared 64-byte network work slice. Clients have independent queues,
+parsers, terminal destinations and connection recovery. Initial status/names,
+peer selections and cached directions are sent independently. The full host
+suite and AVR compile pass: 103,868 bytes flash, 6,366 static RAM. See
+[ETHERNET_CONTROL.md](ETHERNET_CONTROL.md) for the protocol, tests and remaining
+hardware qualification. No EEPROM or WMV format changes are needed.
+
 ## Last test-package changes
 
 The preceding **2.1.2-dev** package added front-panel USB CAT and MAIN RX preamp
 override/restoration for FTDX101D/MP and K3, with the independent background
 CAT Bridge, sign-in startup option and configuration pause. It also improved
-Configurator field heights and the radio/network groups. That package is
-preserved for the user's original test. See [USB_CAT_BRIDGE.md](USB_CAT_BRIDGE.md).
+Configurator field heights and the radio/network groups. These features remain
+included in the latest retained **2.1.4-dev** test package. Older distribution
+packages were removed during the requested cleanup; their settings were backed
+up under `build/retained_build_settings/2026-12-06` before removal. Source and
+current build/toolchain directories were retained. See
+[USB_CAT_BRIDGE.md](USB_CAT_BRIDGE.md).
 
 The Ethernet menu shows IP, gateway and TCP-port details only after actual
 W5100 startup detection. The `codex/bands-segments` branch now adds 60 m/6 m,
