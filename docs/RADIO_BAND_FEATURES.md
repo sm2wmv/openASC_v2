@@ -86,9 +86,11 @@ frequency changes refresh its deadline.
 
 The value uses the selected profile's frequency meaning: TX frequency including
 supported split/XIT for TX-aware profiles, the legacy interpretation otherwise.
-The next firmware build displays only the compact frequency, for example
-`14.250.33` (10-Hz resolution), with no prefix or unit. Frequency decoding
-still retains 1-Hz precision internally; the packaged 2.1.3 display used 1 Hz.
+The next firmware build displays the selected segment and compact frequency,
+for example `S1 TX: 3.503.33` (10-Hz resolution), with no unit. S1 identifies
+the box's selected relay segment; it updates even if the frequency is unchanged.
+No selected/valid segment is shown as `S-`. Frequency decoding still retains
+1-Hz precision internally; packaged 2.1.4 displayed only `14.250.33`.
 Data expires after the greater of five seconds or two
 configured poll periods plus two seconds; selector-only replies do not refresh
 it. Permanent status then shows `CAT: no fresh data`. Passive CAT monitoring can

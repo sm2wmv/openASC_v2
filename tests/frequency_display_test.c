@@ -15,8 +15,13 @@ unsigned char band_ctrl_segment_count(void) { return band.segment_count; }
 int main(void)
 {
     char text[25]; unsigned before;
-    frequency_display_init(3,2); hz=14250339; frequency_display_poll();
-    assert(frequency_display_text(text,sizeof text,0) && !strcmp(text,"14.250.33"));
+    status.selected_band=BAND_80M; status.current_band_portion=1; band.segment_count=5;
+    frequency_display_init(3,2); hz=3503339; frequency_display_poll();
+    assert(frequency_display_text(text,sizeof text,0) && !strcmp(text,"S1 TX: 3.503.33"));
+    hz=14250339; frequency_display_poll();
+    assert(frequency_display_text(text,sizeof text,0) && !strcmp(text,"S1 TX: 14.250.33"));
+    status.current_band_portion=3;
+    assert(frequency_display_text(text,sizeof text,1) && !strcmp(text,"S3 TX: 14.250.33"));
     before=updates; now=2000; frequency_display_poll(); assert(updates==before);
     hz=14250500; frequency_display_poll(); now=4999; frequency_display_poll();
     assert(frequency_display_text(text,sizeof text,0));
@@ -29,8 +34,12 @@ int main(void)
     assert(frequency_display_text(text,sizeof text,0) && !strcmp(text,"S5 50000-54000 kHz"));
     hz=50123456; now+=500; frequency_display_poll(); assert(frequency_display_text(text,sizeof text,1) && text[0]=='S');
     now+=1500; frequency_display_poll(); assert(!frequency_display_text(text,sizeof text,0));
+    assert(frequency_display_text(text,sizeof text,1) && !strcmp(text,"S5 TX: 50.123.45"));
     frequency_display_segment(); frequency_display_clear(); assert(!frequency_display_text(text,sizeof text,0));
     status.selected_band=0; frequency_display_segment(); assert(!frequency_display_text(text,sizeof text,0));
+    assert(frequency_display_text(text,sizeof text,1) && !strcmp(text,"S- TX: 50.123.45"));
+    status.selected_band=BAND_6M; status.current_band_portion=0;
+    assert(frequency_display_text(text,sizeof text,1) && !strcmp(text,"S- TX: 50.123.45"));
     frequency_display_init(0,0); hz=1800123; frequency_display_poll(); assert(!frequency_display_text(text,sizeof text,0));
     now=UINT32_MAX-500; frequency_display_init(1,1); frequency_display_poll();
     now+=999; frequency_display_poll(); assert(frequency_display_text(text,sizeof text,0));
