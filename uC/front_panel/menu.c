@@ -20,13 +20,14 @@
 #include "eeprom.h"
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_commands.h"
-#define MENU_COUNT 13
+#define MENU_COUNT 14
 #define ERROR_ROWS 4
 static uint8_t position,editing,choice,error_offset,edit_band;
 static const char headings[MENU_COUNT][17] PROGMEM={
     "Band change","Radio PTT","Amplifier PTT","Backlight","Information",
-    "Miscellaneous","Powermeter","Antenna status","Power amplifier","Errors","Ethernet","Radio power","Band power"
+    "Miscellaneous","Powermeter","Antenna status","Power amplifier","Errors","Ethernet","Radio power","Band power","RX preamp"
 };
+static const char preamps[4][17] PROGMEM={"Disabled","IPO / Preamp off","AMP 1","AMP 2"};
 static const char errors[NR_OF_ERRORS][18] PROGMEM={
     "Bus resend","No bus sync","Bus TX queue full","Bus receive full",
     "Int. comm resend","Ant drv timeout","Band drv timeout","High VSWR",
@@ -78,13 +79,15 @@ static uint8_t current_choice(void)
     case MENU_POS_RADIO_PTT: return !runtime_settings.radio_ptt_output;
     case MENU_POS_AMP_PTT: return !runtime_settings.amplifier_ptt_output;
     case MENU_POS_RADIO_POWER: return !cat_power_enabled();
+    case MENU_POS_RX_PREAMP: return radio_interface_get_rx_preamp();
     default: return 0;
     }
 }
 static void draw_choices(void)
 {
-    uint8_t selected=editing ? choice : current_choice();
+    uint8_t i,selected=editing ? choice : current_choice();
     if(position==MENU_POS_BAND_MODE) { line_P(0,PSTR("Manual")); line_P(1,PSTR("Auto")); }
+    else if(position==MENU_POS_RX_PREAMP) { for(i=0;i<4;++i) line_P(i,preamps[i]); }
     else if(position==MENU_POS_MISC) line_P(0,PSTR("Reboot"));
     else { line_P(0,PSTR("ON")); line_P(1,PSTR("OFF")); }
     if(editing) glcd_invert_area(2,118,16+selected*9u,24+selected*9u);
@@ -104,6 +107,11 @@ void menu_show(unsigned char pos)
     switch(pos) {
     case MENU_POS_BAND_MODE: case MENU_POS_RADIO_PTT: case MENU_POS_AMP_PTT: case MENU_POS_MISC: case MENU_POS_RADIO_POWER:
         draw_choices(); break;
+    case MENU_POS_RX_PREAMP:
+        if(!radio_get_cat_enabled()) line_P(0,PSTR("CAT disabled"));
+        else if(!radio_interface_rx_preamp_available()) line_P(0,PSTR("Unsupported radio"));
+        else draw_choices();
+        break;
     case MENU_POS_BAND_POWER:
         if(!band_valid()) { line_P(0,PSTR("No band selected")); break; }
         { char band[5]; memcpy_P(band,bands[status.selected_band],5);
@@ -197,6 +205,10 @@ static void scroll(uint8_t up)
         return;
     }
     if(position==MENU_POS_BAND_MODE || position==MENU_POS_RADIO_PTT || position==MENU_POS_AMP_PTT || position==MENU_POS_RADIO_POWER) choice=up ? 1 : 0;
+    else if(position==MENU_POS_RX_PREAMP) {
+        if(up && choice<3) ++choice;
+        else if(!up && choice) --choice;
+    }
     else if(position==MENU_POS_BAND_POWER) {
         uint8_t yaesu=radio_interface_get_model()==RADIO_MODEL_FTDX101;
         if(up && choice<(yaesu ? 200 : 110)) choice=yaesu && choice<5 ? 5 : choice+1u;
@@ -223,7 +235,7 @@ static void press(void)
 {
     if(editing) {
         if(position==MENU_POS_BAND_POWER && edit_band!=status.selected_band) { editing=0; return; }
-        if(radio_get_ptt_status() && (position==MENU_POS_BAND_MODE || position==MENU_POS_RADIO_PTT || position==MENU_POS_AMP_PTT || position==MENU_POS_MISC || position==MENU_POS_RADIO_POWER || position==MENU_POS_BAND_POWER)) return;
+        if(radio_get_ptt_status() && (position==MENU_POS_BAND_MODE || position==MENU_POS_RADIO_PTT || position==MENU_POS_AMP_PTT || position==MENU_POS_MISC || position==MENU_POS_RADIO_POWER || position==MENU_POS_BAND_POWER || position==MENU_POS_RX_PREAMP)) return;
         editing=0;
         switch(position) {
         case MENU_POS_BAND_MODE:
@@ -233,6 +245,7 @@ static void press(void)
         case MENU_POS_MISC: forceHardReset(); break;
         case MENU_POS_RADIO_POWER: cat_power_set_enabled(!choice); break;
         case MENU_POS_BAND_POWER: eeprom_set_band_power(status.selected_band,choice); break;
+        case MENU_POS_RX_PREAMP: radio_interface_set_rx_preamp(choice); break;
         default: break;
         }
     } else if(position==MENU_POS_SHOW_ERRORS) {
@@ -243,6 +256,7 @@ static void press(void)
     else if(position==MENU_POS_BAND_MODE || position==MENU_POS_RADIO_PTT || position==MENU_POS_AMP_PTT ||
             position==MENU_POS_BACKLIGHT_LEVEL || position==MENU_POS_MISC || position==MENU_POS_SHOW_POWERMETER_ADDR || position==MENU_POS_RADIO_POWER ||
             (position==MENU_POS_BAND_POWER && band_valid()) ||
+            (position==MENU_POS_RX_PREAMP && radio_interface_rx_preamp_available()) ||
             (position==MENU_POS_ANT_STATUS && band_valid())) {
         edit_band=status.selected_band;
         choice=position==MENU_POS_BAND_POWER ? eeprom_get_band_power(edit_band) : current_choice(); editing=1;

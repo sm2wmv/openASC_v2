@@ -79,6 +79,14 @@ Router reply formats. AVR front-panel compile passes with warnings as errors:
 99,728 bytes flash and 6,068 static RAM, with no added static RAM or EEPROM.
 The packaged 2.1.3 firmware remains unchanged.
 
+The next build also adds the RX preamp menu: Disabled, IPO / Preamp off, AMP 1
+and AMP 2. Its saved choice uses the existing CAT-options record and readback.
+Live changes retain the radio's original band/path snapshots, and Disabled
+restores them while receiving. The five affected host suites pass, covering
+menu bounds/TX guards, EEPROM preservation, restart, live changes and delayed
+replies on real UART paths. The subsequent AVR compile uses 100,282 bytes flash
+and the same 6,068 static RAM. See [RADIO_CAT.md](RADIO_CAT.md#main-preamp-with-rx-ant).
+
 ## Last test-package changes
 
 The preceding **2.1.2-dev** package added front-panel USB CAT and MAIN RX preamp

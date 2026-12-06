@@ -94,14 +94,16 @@ void radio_process_tasks(void)
         complete=0;
         {
             complete=cat_stream_byte(&decoder,byte,event_queue_time(),&freq);
-            if(rx_preamp && decoder.frame_length) {
-                /* Recompute MAIN's band only on a complete radio frame, not
-                 * on every idle foreground loop. TX/split band is separate. */
-                preamp_main_band=(decoder.valid&1u) && decoder.vfo_hz[0]/1000u<=UINT16_MAX ?
-                    radio_freq_to_band((uint16_t)(decoder.vfo_hz[0]/1000u)) : 0;
-                cat_preamp_frame(decoder.prefix,decoder.frame_length,event_queue_time());
+            if(decoder.frame_length) {
+                if(cat_preamp_active()) {
+                    /* Recompute MAIN's band only on a complete radio frame, not
+                     * on every idle foreground loop. TX/split band is separate. */
+                    preamp_main_band=(decoder.valid&1u) && decoder.vfo_hz[0]/1000u<=UINT16_MAX ?
+                        radio_freq_to_band((uint16_t)(decoder.vfo_hz[0]/1000u)) : 0;
+                    cat_preamp_frame(decoder.prefix,decoder.frame_length,event_queue_time());
+                }
+                cat_power_frame(decoder.prefix,decoder.frame_length);
             }
-            if(decoder.frame_length) cat_power_frame(decoder.prefix,decoder.frame_length);
         }
         if(complete) {
             radio_status.current_freq=freq;
@@ -123,7 +125,7 @@ void radio_process_tasks(void)
         if(use_cat) radio_status.current_band=BAND_UNDEFINED;
     }
     poll_watchdog(event_queue_time());
-    if(rx_preamp && (!cat_power_busy() || cat_preamp_busy())) cat_preamp_poll(status.selected_rx_antenna && !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)),
+    if(cat_preamp_active() && (!cat_power_busy() || cat_preamp_busy())) cat_preamp_poll(status.selected_rx_antenna && !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)),
         preamp_main_band,radio_get_ptt_status(),event_queue_time());
     if(!(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) cat_power_poll(radio_get_ptt_status(),event_queue_time());
 }
@@ -227,6 +229,15 @@ void radio_interface_load_eeprom(void)
 void radio_interface_set_no_poll_tx(unsigned char enabled) { no_poll_tx=!!enabled; }
 unsigned char radio_interface_get_no_poll_tx(void) { return no_poll_tx; }
 unsigned char radio_get_cat_enabled(void) { return radio_settings.cat_enabled; }
+unsigned char radio_interface_rx_preamp_available(void)
+{ return radio_settings.cat_enabled && cat_preamp_supported(radio_settings.radio_model); }
+unsigned char radio_interface_get_rx_preamp(void) { return rx_preamp; }
+void radio_interface_set_rx_preamp(unsigned char setting)
+{
+    if(setting>3 || radio_get_ptt_status() || (setting && !radio_interface_rx_preamp_available()) || setting==rx_preamp) return;
+    eeprom_set_rx_preamp(setting); rx_preamp=setting;
+    cat_preamp_set_mode(setting);
+}
 void radio_ptt_active(void) {
 	if (runtime_settings.radio_ptt_output) {
 		/* Activate the PTT to the radio */
