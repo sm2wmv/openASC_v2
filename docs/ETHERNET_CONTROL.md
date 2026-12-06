@@ -39,8 +39,10 @@ transaction identifiers. Disconnection discards that client's queues/parser.
 
 These are the existing status records, including cached direction data. TCP
 heartbeats do not prove a pickup/rotator recently reported. A richer versioned
-telemetry contract with freshness, measured power and session identity remains
-part of the future panel work.
+telemetry contract with freshness and session identity is
+available through the opt-in Status Panel extension described in
+[STATUS_PANEL.md](STATUS_PANEL.md). Power for that application comes from the
+Raspberry Pi bus analyzer, independently of box status and Ethernet heartbeats.
 
 ## Local operation takes priority
 
