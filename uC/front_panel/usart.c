@@ -23,6 +23,7 @@ static volatile uint16_t radio_key;
 static volatile uint8_t radio_hidden, ai_changed;
 static volatile uint8_t civ_used, civ_blocked, civ_target, civ_previous;
 static volatile uint16_t poll_age;
+static volatile uint8_t usb_queries,usb_query_control;
 /* MP/MKV responses have no framing. Serialize whole commands, allowing at
  * most one reply on the wire. The queue holds 15 complete logger commands.
  * Neither ISR searches binary data for ASCII/CI-V terminators. */
@@ -91,6 +92,25 @@ static uint8_t radio_tx_idle(void)
 {
     return cat_usb ? (tx1_head==tx1_tail && (!tx1_started || (UCSR1A&(1u<<TXC1)))) :
         (tx3_head==tx3_tail && (!tx3_started || (UCSR3A&(1u<<TXC3))));
+}
+/* Called atomically. Only the FTDX101 FT/IF/OI context is scheduled here; all
+ * writes, other profiles and the inline logger bridge retain their behavior. */
+static void usb_query_next(void)
+{
+    uint8_t key=(usb_queries&8u) ? 8u : (usb_queries&1u) ? 1u : 16u;
+    usb_queries&=~key; own_reads=key; control_read=usb_query_control ? key : 0;
+    filtered_reads|=key; poll_age=0; pc_idle=0;
+    to_radio(key==8 ? 'F' : key==1 ? 'I' : 'O');
+    to_radio(key==8 ? 'T' : key==1 ? 'F' : 'I'); to_radio(';');
+}
+void usart3_poll_continue(uint8_t polling_allowed,uint8_t transmitting)
+{
+    if(!usb_queries) return;
+    OPENASC_ATOMIC {
+        if(bridge && cat_usb && usb_queries && !own_reads && !radio_count &&
+           pc_idle>=100 && radio_tx_idle() &&
+           (usb_query_control ? !transmitting : polling_allowed)) usb_query_next();
+    }
 }
 static void binary_fault(uint8_t fault)
 {
@@ -177,6 +197,7 @@ void usart_set_cat_mode(uint8_t enabled,uint8_t model)
         bridge=enabled; cat_usb=0; radio_model=model; pc_open=0; pc_idle=radio_idle=0;
         rx_head=rx_tail=rx_lost=faults=0;
         own_reads=filtered_reads=control_read=0; control_epoch=0;
+        usb_queries=usb_query_control=0;
         ai_state=pc_count=radio_count=radio_key=radio_hidden=ai_changed=0;
         civ_used=civ_blocked=civ_target=civ_previous=0;
         bin_head=bin_tail=bin_count=bin_kind=bin_owned=bin_first=0;
@@ -207,7 +228,7 @@ void usart_1ms_tick(void)
         /* CI-V addresses isolate late replies even after a retry. */
         /* USB has no logger output to leak replies to. Retire a lost request
          * so polling can recover after the PC bridge reconnects. */
-        if(civ_cat() || cat_usb) own_reads=control_read=0;
+        if(civ_cat() || cat_usb) { own_reads=control_read=0; usb_queries=0; }
     }
 }
 uint8_t usart_begin_setup(void)
@@ -290,8 +311,8 @@ uint8_t usart3_poll(const uint8_t *data,uint8_t length)
            (length!=7 || data[4]!=0x1c || data[5]!=3)) return 0;
     } else return 0; /* Unsupported models cannot inject arbitrary bytes. */
     OPENASC_ATOMIC {
-        if(bridge && !pc_open && pc_idle>=100 && radio_idle>=100 && radio_tx_idle() &&
-           !own_reads && !logger_waiting() && !radio_count) {
+        if(bridge && !pc_open && pc_idle>=100 && (cat_usb || radio_idle>=100) && radio_tx_idle() &&
+           !own_reads && !usb_queries && !logger_waiting() && !radio_count) {
             if(civ_cat()) {
                 if(!civ_blocked) {
                     civ_used=1; civ_target=data[2]; own_reads=1; poll_age=0;
@@ -303,6 +324,8 @@ uint8_t usart3_poll(const uint8_t *data,uint8_t length)
                 /* Check auto-info without changing a logger's radio settings. */
                 own_reads=32; filtered_reads|=32; poll_age=0; ai_changed=0;
                 to_radio('A'); to_radio('I'); to_radio(';'); pc_idle=0;
+            } else if(cat_usb && radio_model==RADIO_MODEL_FTDX101 && keys==25) {
+                usb_queries=keys; usb_query_control=0; usb_query_next(); ok=1;
             } else {
                 own_reads=keys; filtered_reads|=keys; poll_age=0;
                 for(i=0;i<length;++i) to_radio(data[i]);
@@ -354,11 +377,13 @@ uint8_t usart3_control(uint8_t operation,uint8_t value)
     } else return 0;
     data[n++]=';';
     OPENASC_ATOMIC {
-        if(bridge && !pc_open && pc_idle>=100 && radio_idle>=100 && radio_tx_idle() &&
-           !own_reads && !logger_waiting() && !radio_count) {
+        if(bridge && !pc_open && pc_idle>=100 && (cat_usb || radio_idle>=100) && radio_tx_idle() &&
+           !own_reads && !usb_queries && !logger_waiting() && !radio_count) {
             if(!ai_state && !cat_usb) {
                 own_reads=32; filtered_reads|=32; poll_age=0; ai_changed=0;
                 to_radio('A'); to_radio('I'); to_radio(';');
+            } else if(cat_usb && radio_model==RADIO_MODEL_FTDX101 && operation==CAT_CONTROL_TX_CONTEXT) {
+                usb_queries=(uint8_t)key; usb_query_control=1; usb_query_next(); ok=1;
             } else {
                 own_reads=control_read=key; filtered_reads|=key; poll_age=0;
                 for(i=0;i<n;++i) to_radio(data[i]);
@@ -506,7 +531,17 @@ static void radio_input(uint8_t error,uint8_t byte)
                 to_pc(byte);
                 if(radio_key && pc_reads[key_index(radio_key)]) --pc_reads[key_index(radio_key)];
             }
-            own_reads&=~radio_key; control_read&=~radio_key;
+            if(cat_usb && radio_model==RADIO_MODEL_FTDX101 && (own_reads&radio_key) &&
+               (radio_key==8 || radio_key==1 || radio_key==16)) {
+                /* An echo or truncated response must not advance the sequence.
+                 * Full frequency/offset validation remains in the decoder. */
+                if(radio_key==8 ? radio_count==3 && radio_prefix[2]>='0' && radio_prefix[2]<='1' : radio_count==27) {
+                    own_reads&=~radio_key; control_read&=~radio_key; pc_idle=0;
+                }
+            } else {
+                if(cat_usb && (own_reads&radio_key)) pc_idle=0;
+                own_reads&=~radio_key; control_read&=~radio_key;
+            }
         }
         radio_count=radio_key=radio_hidden=0;
     } else {

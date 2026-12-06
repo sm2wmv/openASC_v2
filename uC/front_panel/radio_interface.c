@@ -128,6 +128,7 @@ void radio_process_tasks(void)
     if(cat_preamp_active() && (!cat_power_busy() || cat_preamp_busy())) cat_preamp_poll(status.selected_rx_antenna && !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)),
         preamp_main_band,radio_get_ptt_status(),event_queue_time());
     if(!(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) cat_power_poll(radio_get_ptt_status(),event_queue_time());
+    usart3_poll_continue(radio_poll_allowed(),radio_get_ptt_status());
 }
 unsigned int radio_get_current_freq(void) { return radio_status.current_freq; }
 static uint8_t frequency_fresh(void)

@@ -114,6 +114,16 @@ frequency polls. The diagnostic bridge requires no additional firmware update.
   is unnecessary. The existing no-poll-during-TX and missing-radio policies
   still apply. Incomplete ASCII replies are discarded at the normal gap timeout;
   unanswered requests can expire so polling recovers when the PC reconnects.
+- The next front-panel build serializes FTDX101 USB `FT;`, `IF;` and `OI;`
+  queries, including band-power context checks: wait for a matching reply,
+  leave a 100 ms gap, then request the next item. A two-second missing reply
+  cancels the unsent remainder. TX polling policy applies between queries;
+  control context checks always pause during TX. Forwarded automatic updates
+  do not need to stop for 100 ms before a new USB query can be sent.
+  This is a compatibility change to test on Router 9.3.5 with DXLog: the user's
+  trace showed replies classified as A-RX/H1-RX while H2 queries timed out, then
+  normal H2 replies after DXLog closed. It does not yet prove the Router issue
+  is fixed. Other radio profiles and inline query batches retain their format.
 - The utility forwards raw bytes, with no newline conversions, generated CAT
   commands or DTR/RTS forwarding. Both serial control outputs are set inactive.
   It does not key the radio or add any WMV bus messages.

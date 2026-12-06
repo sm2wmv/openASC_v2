@@ -110,6 +110,18 @@ void frequency_display_init(uint8_t f,uint8_t s) { (void)f; (void)s; }
 void main_update_status_field(void) {}
 static void power_exchange(const char *command,const char *reply)
 {
+    if(!strcmp(command,"FT;IF;OI;")) {
+        const char *queries[]={"FT;","IF;","OI;"};
+        unsigned i;
+        for(i=0;i<3;++i) {
+            char frame[40]; const char *end=strchr(reply,';');
+            if(!end) { power_exchange(queries[i],""); break; }
+            assert((size_t)(end-reply+1)<sizeof frame);
+            memcpy(frame,reply,(size_t)(end-reply+1)); frame[end-reply+1]=0;
+            power_exchange(queries[i],frame); reply=end+1;
+        }
+        return;
+    }
     advance(310); drain();
     if(strcmp(pc_wire,command) || radio_size) fprintf(stderr,"Power expected <%s> USB <%s> radio <%s>\n",command,pc_wire,radio_wire);
     assert(!strcmp(pc_wire,command) && !radio_size); clear_wires();
@@ -146,9 +158,11 @@ static void bcd_power_test(void)
     /* Recover from silence too, after USB request ownership expires. */
     cat_power_band_changed(1); power_exchange("FT;IF;OI;","");
     advance(2000); drain(); assert(cat_power_status()==CAT_POWER_FAILED && !pc_size);
-    advance(5000); drain(); assert(!strcmp(pc_wire,"FT;IF;OI;") && !radio_size);
-    clear_wires(); from_pc("FT0;IF001001850123+000000200000;OI001007100000+000000200000;");
+    advance(5000); drain(); assert(!strcmp(pc_wire,"FT;") && !radio_size);
+    clear_wires(); from_pc("FT0;");
     radio_process_tasks(); drain();
+    power_exchange("IF;","IF001001850123+000000200000;");
+    power_exchange("OI;","OI001007100000+000000200000;");
     power_exchange("PC050;PC;","PC050;");
     power_exchange("FT;IF;OI;","FT0;IF001001850123+000000200000;OI001007100000+000000200000;");
     assert(cat_power_status()==CAT_POWER_CONFIRMED && !cat_power_inhibited());
@@ -160,16 +174,21 @@ static void router_forwarded_test(void)
      * unsolicited selector frames and split serial reads must not hide a poll. */
     radio_interface_load_eeprom(); radio_interface_init(); radio_set_current_band(2);
     clear_wires(); advance(110); assert(!radio_poll_status()); drain();
-    assert(!strcmp(pc_wire,"FT;IF;OI;") && !radio_size); clear_wires();
+    assert(!strcmp(pc_wire,"FT;") && !radio_size); clear_wires();
     advance(2000); assert(!radio_get_frequency_hz() && radio_get_current_band()==2);
-    assert(!radio_poll_status()); drain(); assert(!strcmp(pc_wire,"FT;IF;OI;")); clear_wires();
-    from_pc("VS0;ST0;SY0;FT0;IF001021244820+000010200000;"); radio_process_tasks();
+    assert(!radio_poll_status()); drain(); assert(!strcmp(pc_wire,"FT;")); clear_wires();
+    from_pc("VS0;ST0;SY0;FT0;"); radio_process_tasks();
+    advance(99); drain(); assert(!pc_size); advance(1); drain(); assert(!strcmp(pc_wire,"IF;")); clear_wires();
+    from_pc("IF001021244820+000010200000;"); radio_process_tasks();
+    advance(100); drain(); assert(!strcmp(pc_wire,"OI;")); clear_wires();
     advance(76); from_pc("OI001007043"); radio_process_tasks();
     from_pc("040+000010300000;"); radio_process_tasks();
     assert(radio_get_frequency_hz()==21244820ul && radio_get_current_band()==2);
     advance(1000); assert(!radio_poll_status()); drain();
-    assert(!strcmp(pc_wire,"FT;IF;OI;") && !radio_size); clear_wires();
-    from_pc("VS0;ST0;SY0;FT0;IF001021244820+000010200000;OI001007043040+000010300000;");
+    assert(!strcmp(pc_wire,"FT;") && !radio_size); clear_wires();
+    from_pc("VS0;ST0;SY0;FT0;"); radio_process_tasks();
+    power_exchange("IF;","IF001021244820+000010200000;");
+    power_exchange("OI;","OI001007043040+000010300000;");
     radio_process_tasks(); radio_process_tasks(); drain();
     assert(radio_get_frequency_hz()==21244820ul && radio_get_current_band()==2);
     assert(!pc_size && !radio_size); /* Incoming autoinformation is never echoed. */

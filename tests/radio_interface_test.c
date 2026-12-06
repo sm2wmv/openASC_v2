@@ -33,6 +33,7 @@ void display_handler_repaint(void) { ++redraws; }
 void display_handler_new_view_powermeter(void) { ++views; }
 void usart_set_cat_mode(uint8_t enabled,uint8_t model) { (void)enabled; (void)model; }
 void usart_set_cat_usb(uint8_t enabled) { (void)enabled; }
+void usart3_poll_continue(uint8_t allowed,uint8_t transmitting) { (void)allowed; (void)transmitting; }
 void usart1_init(unsigned int baud,unsigned char stop) { (void)baud; (void)stop; }
 void usart3_init(unsigned int baud,unsigned char stop) { (void)baud; (void)stop; }
 uint8_t usart_receive(uint8_t *byte) {
