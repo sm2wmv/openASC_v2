@@ -120,17 +120,13 @@ frequency polls. The diagnostic bridge requires no additional firmware update.
   cancels the unsent remainder. TX polling policy applies between queries;
   control context checks always pause during TX. Forwarded automatic updates
   do not need to stop for 100 ms before a new USB query can be sent.
-  This is a compatibility change to test on Router 9.3.5 with DXLog: the user's
-  trace showed replies classified as A-RX/H1-RX while H2 queries timed out, then
-  normal H2 replies after DXLog closed. It does not yet prove the Router issue
-  is fixed. Other radio profiles and inline query batches retain their format.
+  Other radio profiles and inline query batches retain their format.
   The user's working [Power-Set-FTDX101MP program](https://github.com/sm2wmv/Power-Set-FTDX101MP/blob/main/mainwindow.cpp)
   sends `FA;` and `PC;` back-to-back once per second and reads buffered replies
   every 250 ms, at 38400 8N1 without flow control. Therefore batching alone is
   not established as the cause: its command set differs from openASC's TX-VFO
-  and clarifier-aware context reads. One outstanding query at a time is the
-  next hardware test; do not replace TX context with MAIN frequency or claim
-  a confirmed Router defect from the existing trace.
+  and clarifier-aware context reads. Keep those TX-context checks rather than
+  replacing them with MAIN frequency, which is not necessarily the TX VFO.
   The 2.1.4 retest still failed with both Forward autoinformation checkboxes
   disabled, including after swapping the CAT ports and slowing DXLog to a
   1,000 ms update interval. In cat3.log, openASC is H1: all nine FT requests
@@ -138,11 +134,20 @@ frequency polls. The diagnostic bridge requires no additional firmware update.
   A-RX and subsequently times out all nine H1 requests. Docklight also misses
   occasional IF/FT replies in this setup; sending them rapidly yields more
   replies. This behavior is reproducible without the openASC bridge/firmware.
-  The next check is to enable Forward autoinformation on the port actually
-  used by openASC/Docklight, then repeat occasional queries with DXLog running.
-  The checkbox is per port, so recheck it after exchanging clients. Keep the
-  normal polling rate and TX-context validation; additional firmware changes
-  or a separate probe are deferred until that forwarding test.
+  The user then confirmed communication works with Forward autoinformation
+  enabled. Keep it enabled on the port used by openASC; the checkbox is per
+  port, so recheck it after exchanging clients. Query pacing alone did not
+  solve this setup's missing replies. No separate probe is needed for this
+  resolved forwarding problem.
+- Pending the next firmware package, FTDX101 USB preamp operations use a 25 ms
+  gap after a matching reply instead of 100 ms. They may discard the unsent
+  remainder of a routine frequency poll, but wait for an already-sent query
+  and never interrupt a band-power context check. The four-step preamp switch
+  retains both MAIN-band checks, the original-setting read and the write with
+  readback; its three inter-step gaps total 75 ms instead of 300 ms. Ordinary
+  FT/IF/OI polling and power verification keep their 100 ms pacing. These
+  changes add no CAT queries or WMV traffic; actual latency also includes
+  Router/radio response time. Inline CAT and K3 pacing are unchanged.
 - The utility forwards raw bytes, with no newline conversions, generated CAT
   commands or DTR/RTS forwarding. Both serial control outputs are set inactive.
   It does not key the radio or add any WMV bus messages.
@@ -152,7 +157,9 @@ frequency polls. The diagnostic bridge requires no additional firmware update.
   reinitialization after framing loss; see [RADIO_CAT.md](RADIO_CAT.md).
 - The current utility supports one box/Router-port pair. Linux source is
   supported, but Windows is the tested desktop target and microHAM Router
-  availability is platform dependent. Real MK2R+/radio testing is still needed.
+  availability is platform dependent. FTDX101/MK2R+ communication is confirmed
+  with forwarding enabled; the shorter preamp timing and other radio profiles
+  still need hardware verification.
 
 ## Build and tests
 

@@ -39,7 +39,9 @@ uint8_t usart3_poll(const uint8_t *data,uint8_t length);
  * between queries as well as at the beginning of a poll/context check. */
 void usart3_poll_continue(uint8_t polling_allowed,uint8_t transmitting);
 /* Bounded preamp and band-power control operations; never arbitrary CAT strings.
- * SET queues the write and a readback together. Returns 1 only when queued. */
+ * SET queues the write and a readback together. Returns 1 only when queued.
+ * FTDX101 USB preamp operations use a 25 ms reply gap and may replace unsent
+ * ordinary polls. Sent queries and power-verification contexts always finish. */
 enum { CAT_CONTROL_FREQ=1, CAT_CONTROL_PREAMP, CAT_CONTROL_OPTIONS, CAT_CONTROL_RX_PATH, CAT_CONTROL_SET_PREAMP,
     CAT_CONTROL_TX_CONTEXT, CAT_CONTROL_IC, CAT_CONTROL_SET_POWER };
 uint8_t usart3_control(uint8_t operation,uint8_t value);

@@ -9,6 +9,7 @@
 #include "../atomic.h"
 #define RX_MASK 127u
 #define TX_MASK 63u
+#define USB_PREAMP_GAP_MS 25u
 static volatile uint8_t rx[128], rx_tag[128], rx_head, rx_tail, rx_lost;
 static volatile uint8_t tx1[64], tx1_head, tx1_tail, tx1_started;
 static volatile uint8_t tx3[64], tx3_head, tx3_tail, tx3_started;
@@ -344,7 +345,7 @@ uint8_t usart_take_faults(void)
 uint8_t usart_control_epoch(void) { return control_epoch; }
 uint8_t usart3_control(uint8_t operation,uint8_t value)
 {
-    uint8_t data[16],n=0,i,ok=0;
+    uint8_t data[16],n=0,i,ok=0,preamp;
     uint16_t key=0;
     if(radio_model!=RADIO_MODEL_FTDX101 && radio_model!=RADIO_MODEL_ELECRAFT_K3) return 0;
     if(operation==CAT_CONTROL_TX_CONTEXT) {
@@ -377,8 +378,15 @@ uint8_t usart3_control(uint8_t operation,uint8_t value)
     } else return 0;
     data[n++]=';';
     OPENASC_ATOMIC {
-        if(bridge && !pc_open && pc_idle>=100 && (cat_usb || radio_idle>=100) && radio_tx_idle() &&
-           !own_reads && !usb_queries && !logger_waiting() && !radio_count) {
+        preamp=cat_usb && radio_model==RADIO_MODEL_FTDX101 &&
+            (operation==CAT_CONTROL_FREQ || operation==CAT_CONTROL_PREAMP || operation==CAT_CONTROL_SET_PREAMP);
+        if(bridge && !pc_open && pc_idle>=(preamp ? USB_PREAMP_GAP_MS : 100u) &&
+           (cat_usb || radio_idle>=100) && radio_tx_idle() && !own_reads &&
+           (!usb_queries || (preamp && !usb_query_control)) && !logger_waiting() && !radio_count) {
+            /* A user preamp action can replace the unsent part of a routine
+             * USB poll. Never interrupt a sent query or a power context check.
+             * All replies and command boundaries still drain before sending. */
+            if(preamp) usb_queries=0;
             if(!ai_state && !cat_usb) {
                 own_reads=32; filtered_reads|=32; poll_age=0; ai_changed=0;
                 to_radio('A'); to_radio('I'); to_radio(';');

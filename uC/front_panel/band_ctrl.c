@@ -34,6 +34,7 @@ void band_ctrl_change_band_portion(unsigned char portion)
     /* A valid/undefined CAT portion can change even when both routes are empty
      * or identical. Do not rely on a queued relay command to refresh inhibit. */
     main_update_ptt_status();
+    main_update_status_field(); /* Segment label can change at an unchanged CAT frequency. */
 }
 void band_ctrl_step_segment(unsigned char next)
 {

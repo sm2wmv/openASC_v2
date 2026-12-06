@@ -346,7 +346,7 @@ static void usb_query_timing_tests(void)
         usart3_poll_continue(1,0); drain(); assert(!pc_size);
     }
     usart_1ms_tick(); usart3_poll_continue(0,1); drain(); assert(!pc_size);
-    assert(!usart3_poll(request,9) && !usart3_control(CAT_CONTROL_SET_PREAMP,2));
+    assert(!usart3_poll(request,9) && !usart3_control(CAT_CONTROL_SET_POWER,50));
     usart3_poll_continue(1,1); drain(); assert(!strcmp(pc_wire,"IF;")); clear_wires(); /* Poll-in-TX option. */
     while(usart_receive(&b)) {}
     from_pc("IF001003600000+000000200000;"); quiet(); usart3_poll_continue(1,0); drain();
@@ -363,6 +363,46 @@ static void usb_query_timing_tests(void)
     from_pc("IF001003600000+000000200000;"); quiet(); usart3_poll_continue(1,0); drain(); assert(!pc_size);
     assert(usart3_poll(request,9)); drain(); assert(!strcmp(pc_wire,"FT;")); clear_wires();
     from_pc("FT0;"); assert(usart_begin_setup()); quiet(); usart3_poll_continue(1,0); drain(); assert(!pc_size);
+}
+static void usb_preamp_timing_tests(void)
+{
+    const uint8_t *request=(const uint8_t*)"FT;IF;OI;";
+    unsigned i;
+    start(RADIO_MODEL_FTDX101); usart_set_cat_usb(1); quiet();
+    assert(usart3_poll(request,9)); drain(); assert(!strcmp(pc_wire,"FT;")); clear_wires();
+    quiet(); assert(!usart3_control(CAT_CONTROL_FREQ,0)); /* Wait for the sent FT query. */
+    from_pc("FT0;");
+    for(i=0;i<24;++i) usart_1ms_tick();
+    assert(!usart3_control(CAT_CONTROL_FREQ,0));
+    usart_1ms_tick(); from_pc("VS");
+    assert(!usart3_control(CAT_CONTROL_FREQ,0)); /* Do not enter a partial reply. */
+    from_pc("0;"); assert(usart3_control(CAT_CONTROL_FREQ,0));
+    drain(); assert(!strcmp(pc_wire,"FA;")); clear_wires(); /* Skip unsent IF/OI. */
+    from_pc("FA003503330;");
+    for(i=0;i<24;++i) usart_1ms_tick();
+    assert(!usart3_control(CAT_CONTROL_PREAMP,0));
+    usart_1ms_tick(); assert(usart3_control(CAT_CONTROL_PREAMP,0));
+    drain(); assert(!strcmp(pc_wire,"PA0;")); clear_wires(); from_pc("PA01;");
+    for(i=0;i<24;++i) usart_1ms_tick();
+    assert(!usart3_control(CAT_CONTROL_SET_PREAMP,2));
+    usart_1ms_tick(); assert(usart3_control(CAT_CONTROL_SET_PREAMP,2));
+    drain(); assert(!strcmp(pc_wire,"PA02;PA0;")); clear_wires(); from_pc("PA02;");
+    quiet(); usart3_poll_continue(1,0); drain(); assert(!pc_size); /* No abandoned tail. */
+    assert(usart3_poll(request,9)); drain(); assert(!strcmp(pc_wire,"FT;")); /* Next poll starts clean. */
+    assert(!usart_take_faults());
+
+    start(RADIO_MODEL_FTDX101); usart_set_cat_usb(1); quiet();
+    assert(usart3_control(CAT_CONTROL_TX_CONTEXT,0)); drain(); clear_wires(); from_pc("FT0;");
+    quiet(); assert(!usart3_control(CAT_CONTROL_FREQ,0)); /* Power context cannot be preempted. */
+    usart3_poll_continue(1,0); drain(); assert(!strcmp(pc_wire,"IF;"));
+
+    start(RADIO_MODEL_FTDX101); quiet();
+    assert(!usart3_control(CAT_CONTROL_FREQ,0)); drain(); clear_wires(); from_radio("AI0;"); quiet();
+    assert(usart3_control(CAT_CONTROL_FREQ,0)); drain(); clear_wires(); from_radio("FA003503330;");
+    for(i=0;i<99;++i) usart_1ms_tick();
+    assert(!usart3_control(CAT_CONTROL_PREAMP,0)); /* Inline logger quiet period is unchanged. */
+    usart_1ms_tick(); assert(usart3_control(CAT_CONTROL_PREAMP,0));
+    drain(); assert(!strcmp(radio_wire,"PA0;"));
 }
 int main(void)
 {
@@ -391,6 +431,7 @@ int main(void)
     binary_poll_tests();
     usb_source_tests();
     usb_query_timing_tests();
+    usb_preamp_timing_tests();
     start(RADIO_MODEL_FTDX101); usart_set_cat_usb(1); quiet();
     assert(usart3_control(CAT_CONTROL_SET_POWER,50)); drain(); assert(!strcmp(pc_wire,"PC050;PC;"));
     clear_wires(); from_pc("PC050;"); quiet(); assert(!pc_size && !radio_size);

@@ -78,7 +78,8 @@ static void start(unsigned char model,const char *auto_info)
 }
 static void bcd_exchange(const char *command,const char *reply)
 {
-    advance(110); drain();
+    advance(24); drain(); assert(!pc_size && !radio_size);
+    advance(1); drain(); /* The full enable/restore sequence uses 25 ms gaps. */
     if(strcmp(pc_wire,command) || radio_size) fprintf(stderr,"BCD expected <%s> USB <%s> radio <%s>\n",command,pc_wire,radio_wire);
     assert(!strcmp(pc_wire,command) && !radio_size); clear_wires();
     if(cat_preamp_busy()) { unsigned before=bcd_requests; assert(!radio_poll_status() && bcd_requests==before+1); }

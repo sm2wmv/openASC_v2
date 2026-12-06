@@ -20,7 +20,7 @@ static struct_band fixture_band;
 static struct_rx_antennas fixture_rx;
 static struct_sub_menu_array fixture_sub;
 static BUS_MESSAGE sent[400];
-static unsigned sent_count,errors,critical_updates,ptt_updates;
+static unsigned sent_count,errors,critical_updates,ptt_updates,status_updates;
 static uint8_t transmitting,bus_space=1,internal_full,connected=1,radio_offline;
 static uint8_t bus_pending,internal_pending;
 static uint8_t remote_status[7],setup,band_rejected;
@@ -32,7 +32,7 @@ unsigned char internal_comm_check_critical_cmd_state(void) { return internal_pen
 static uint8_t rx_leds[4],radio_band=1,radio_portion=BAND_LOW,radio_interface=RADIO_INTERFACE_MANUAL;
 void main_update_critical_list(void) { ++critical_updates; status.curr_critical_cmd_state=output_routes_critical_busy(); }
 void main_update_ptt_status(void) { ++ptt_updates; }
-void main_update_status_field(void) {}
+void main_update_status_field(void) { ++status_updates; }
 void main_set_inhibit_state(enum enum_inhibit_state state) { runtime_settings.inhibit_state=state; }
 enum enum_inhibit_state main_get_inhibit_state(void) { return runtime_settings.inhibit_state; }
 unsigned char main_band_change_ok(unsigned char band) { return band<=BAND_MAX && (!band || !band_rejected); }
@@ -480,7 +480,9 @@ int main(void)
     runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO; radio_interface=RADIO_INTERFACE_BCD;
     cat_enabled=1; cat_frequency=0; radio_band=BAND_6M; band_ctrl_change_band(BAND_6M); drain();
     assert(power_band==BAND_6M && status.current_band_portion==1);
+    status_updates=0;
     n=sent_count; band_ctrl_step_segment(1); drain(); assert(status.current_band_portion==2 && sent_count==n+2 && segment_popups);
+    assert(status_updates); /* Manual segment changes refresh an unchanged CAT frequency label. */
     assert(sent[n].data[0]==4 && sent[n+1].data[0]==5); /* Common outputs stay active. */
     cat_frequency=50310; band_ctrl_sync_radio(); drain(); assert(status.current_band_portion==4);
     band_ctrl_step_segment(0); assert(status.current_band_portion==4); /* Live CAT owns segments. */

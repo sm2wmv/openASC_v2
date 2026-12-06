@@ -91,8 +91,8 @@ Version 2.1.4 also serializes FTDX101 USB FT/IF/OI queries with
 one outstanding request and a 100 ms reply-to-request gap. The MK2R+/DXLog
 sharing problem recurred in a hardware retest with automatic-information
 forwarding disabled on both ports. Router received every FT reply promptly but
-classified it A-RX; enabling forwarding on the actual client port is the next
-check. The older working power utility
+classified it A-RX. The user then confirmed operation with forwarding enabled;
+keep that checkbox enabled on the port used by the bridge. The older working power utility
 uses different FA/PC queries, also back-to-back. See [USB_CAT_BRIDGE.md](USB_CAT_BRIDGE.md).
 
 Manual selection of a rejected band now stays Manual instead of restoring
@@ -108,6 +108,24 @@ RAM (five extra RAM bytes across these follow-ups). This revision is the source
 for the requested 2.1.4 test package; its BUILD_INFO.json records packaging and
 validation results. EEPROM layout 6/readback 8 are unchanged, so a box already
 configured with 2.1.3 does not need another settings upload.
+
+Pending the next build: frequency status now includes the selected segment and
+TX label, for example `S1 TX: 3.503.33`. Segment changes refresh this field even
+at an unchanged frequency; no selected/valid segment displays `S-`.
+
+The same pending update shortens FTDX101 USB preamp reply gaps from 100 ms to
+25 ms and prioritizes preamp actions over unsent routine frequency queries.
+An in-flight request or band-power context cannot be interrupted. Both fresh
+MAIN-band checks, previous-setting restoration, TX deferral and write readback
+are retained. The usual four-step switch removes 225 ms of deliberate gaps;
+Router/radio delays still apply. Ordinary polls, power checks, K3 and inline
+CAT retain their existing timing. The seven affected host suites pass,
+including exact 24/25 ms boundaries, complete enable/restore transactions,
+in-flight/partial replies, power-context priority, inline quiet periods,
+segment status refresh and the existing TX/band/path guards. The front-panel
+AVR compile passes with warnings as errors: 101,524 bytes flash and unchanged
+6,073 bytes static RAM. No EEPROM or WMV protocol changes are needed. This is
+compile-checked source for the next package; no replacement package is made.
 
 ## Last test-package changes
 
