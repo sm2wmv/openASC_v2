@@ -78,7 +78,7 @@ remembers the original, then applies the requested setting. Disabling RX ANT
 restores the original. Selecting another external RX antenna while RX ANT stays
 enabled does not replace the remembered original with the override.
 
-The next firmware build also has an **RX preamp** menu on the front panel,
+Front-panel **2.1.4-dev** also has an **RX preamp** menu on the front panel,
 with the same four choices. Press the encoder to edit, turn to choose, and press
 again to save. The choice is saved in the existing CAT-options EEPROM record,
 preserving the USB/radio-connector selection, and appears in Configurator
@@ -134,7 +134,7 @@ before conversion to the existing unsigned 16-bit kHz value.
 
 ### Missing-radio timeout
 
-In the next front-panel build, BCD's shared 40/60 m code selects 60 m only
+In front-panel **2.1.4-dev**, BCD's shared 40/60 m code selects 60 m only
 while fresh CAT confirms 60 m; otherwise it selects 40 m. Elecraft K3's zero
 code selects 60 m under the same CAT condition and otherwise remains None.
 Other radios' zero codes and all unambiguous BCD bands retain their meaning.

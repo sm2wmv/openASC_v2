@@ -114,7 +114,7 @@ frequency polls. The diagnostic bridge requires no additional firmware update.
   is unnecessary. The existing no-poll-during-TX and missing-radio policies
   still apply. Incomplete ASCII replies are discarded at the normal gap timeout;
   unanswered requests can expire so polling recovers when the PC reconnects.
-- The next front-panel build serializes FTDX101 USB `FT;`, `IF;` and `OI;`
+- Front-panel **2.1.4-dev** serializes FTDX101 USB `FT;`, `IF;` and `OI;`
   queries, including band-power context checks: wait for a matching reply,
   leave a 100 ms gap, then request the next item. A two-second missing reply
   cancels the unsent remainder. TX polling policy applies between queries;

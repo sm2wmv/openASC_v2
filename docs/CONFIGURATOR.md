@@ -197,7 +197,7 @@ failure still faults. Readback exports the effective value.
 
 ## CAT connection and RX preamp
 
-The next front-panel firmware also allows changing the RX preamp choice in its
+Front-panel **2.1.4-dev** also allows changing the RX preamp choice in its
 **RX preamp** menu. This updates the same stored setting, so reading the box
 returns the menu's saved choice. No INI format or EEPROM layout change is needed.
 
