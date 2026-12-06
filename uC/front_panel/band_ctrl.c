@@ -62,8 +62,12 @@ void band_ctrl_change_band(unsigned char band)
     uint8_t i;
     if(band>BAND_MAX || radio_get_ptt_status()) return;
     main_set_inhibit_state(INHIBIT_NOT_OK_TO_SEND); led_set_ptt(LED_STATE_PTT_INHIBIT);
-    if(!main_band_change_ok(band)) { if(band) main_set_new_band(BAND_UNDEFINED); return; }
-    if(!band) main_set_band_change_mode(main_get_default_band_change_mode());
+    if(!main_band_change_ok(band)) {
+        /* A rejected manual choice is not an explicit None/off selection. */
+        if(band) main_release_band();
+        main_report_band_conflict(band);
+        return;
+    }
     /* Clear the old ownership before loading the new configuration. The route
      * worker releases changed groups before it activates any replacement. */
     main_flags&=~((1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE)|
@@ -143,9 +147,13 @@ void band_ctrl_sync_radio(void)
     radio_was_offline=offline;
     band=radio_get_current_band();
     if(band>BAND_MAX) band=BAND_UNDEFINED;
+    if(!band) main_report_band_conflict(BAND_UNDEFINED);
     if(band!=status.selected_band) {
         if(main_band_change_ok(band)) main_set_new_band(band);
-        else if(status.selected_band) main_set_new_band(BAND_UNDEFINED);
+        else {
+            if(status.selected_band) main_release_band();
+            main_report_band_conflict(band);
+        }
     }
     interface=radio_interface_get_interface();
     if(!band || status.selected_band!=band) return;

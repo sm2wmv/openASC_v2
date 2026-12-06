@@ -59,8 +59,47 @@ uint32_t event_queue_time(void) { return now; }
 unsigned int band_ctrl_low_limit(unsigned char band) { return band==1 ? 1800 : band==BAND_60M ? 5300 : band==BAND_6M ? 50000 : 0; }
 unsigned int band_ctrl_high_limit(unsigned char band) { return band==1 ? 2000 : band==BAND_60M ? 5500 : band==BAND_6M ? 54000 : 0; }
 unsigned char band_ctrl_frequency_segment(unsigned char band,unsigned int frequency) {
+    if(band==BAND_60M && frequency>=5300 && frequency<=5500) return 1;
     if(band!=1 || frequency<1800 || frequency>2000) return 0;
     return frequency<1900 ? 1 : 2;
+}
+
+static void bcd_60m_tests(void)
+{
+    struct_radio_settings *r=radio_settings_get_ptr();
+    char info[64];
+    r->radio_model=RADIO_MODEL_FTDX101; r->interface_type=RADIO_INTERFACE_BCD;
+    r->cat_enabled=1; r->poll_interval=100; radio_interface_init();
+    incoming="FT0;IF001005357000+000000200000;OI001007100000+000000200000;";
+    radio_process_tasks();
+    assert(!radio_get_current_band() && !radio_is_offline()); /* No BCD observation yet. */
+    radio_set_current_band(BAND_40M);
+    assert(radio_get_current_band()==BAND_60M && !radio_is_offline() && radio_get_band_portion()==1);
+    now+=4999; assert(radio_get_current_band()==BAND_60M);
+    incoming="FT0;"; radio_process_tasks(); ++now;
+    assert(radio_get_current_band()==BAND_40M); /* A selector does not refresh frequency age. */
+    incoming="IF001005357000+000000200000;"; radio_process_tasks();
+    assert(radio_get_current_band()==BAND_60M);
+    radio_set_current_band(BAND_6M); assert(radio_get_current_band()==BAND_6M);
+    radio_set_current_band(0); assert(!radio_get_current_band() && radio_is_offline()); /* Yaesu zero stays off. */
+    radio_set_current_band(BAND_40M); r->cat_enabled=0; assert(radio_get_current_band()==BAND_40M);
+    r->cat_enabled=1; radio_communicaton_timeout(); assert(radio_get_current_band()==BAND_40M);
+    incoming="FT0;IF001007100000+000000200000;"; radio_process_tasks();
+    assert(radio_get_current_band()==BAND_40M);
+
+    r->radio_model=RADIO_MODEL_ELECRAFT_K3; radio_interface_init();
+    radio_set_current_band(0); assert(radio_is_offline());
+    snprintf(info,sizeof info,"IF%011lu     %+05d%c%c 00%c2%c0%c001 ;",5357000ul,0,'0','0','0','0','0');
+    incoming=info; radio_process_tasks(); incoming="FA00005357000;FB00007100000;"; radio_process_tasks();
+    assert(radio_get_current_band()==BAND_60M && !radio_is_offline());
+    radio_set_current_band(BAND_40M); assert(radio_get_current_band()==BAND_60M);
+    radio_set_current_band(0); now+=5000;
+    assert(!radio_get_current_band() && radio_is_offline());
+    incoming="FA00005357000;"; radio_process_tasks();
+    assert(radio_get_current_band()==BAND_60M && !radio_is_offline());
+    incoming="FA00007100000;"; radio_process_tasks(); assert(radio_is_offline());
+    incoming="FA00005357000;"; radio_process_tasks(); r->cat_enabled=0; assert(radio_is_offline());
+    r->cat_enabled=1; radio_communicaton_timeout(); assert(radio_is_offline());
 }
 
 static void watchdog_tests(void)
@@ -239,6 +278,7 @@ int main(void)
             receive_loss=1; radio_process_tasks(); assert(radio_get_current_band()==1);
         }
     }
+    bcd_60m_tests();
     watchdog_tests();
     puts("Radio interface: TX polling policy, ten missed windows, valid reply recovery, TX pause, passive modes, wrap and PTT/meter passed");
     return 0;

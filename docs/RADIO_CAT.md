@@ -134,6 +134,15 @@ before conversion to the existing unsigned 16-bit kHz value.
 
 ### Missing-radio timeout
 
+In the next front-panel build, BCD's shared 40/60 m code selects 60 m only
+while fresh CAT confirms 60 m; otherwise it selects 40 m. Elecraft K3's zero
+code selects 60 m under the same CAT condition and otherwise remains None.
+Other radios' zero codes and all unambiguous BCD bands retain their meaning.
+Freshness is the greater of five seconds and twice the configured polling
+interval plus two seconds. CAT loss/invalidated data removes the override;
+this uses existing replies and adds no polling or WMV traffic. Manual band
+selection still takes precedence, with radio-off detection as described below.
+
 With CAT-poll enabled, ten unanswered response windows clear the observed
 frequency and request band `None` through normal band synchronization, including
 when a Controller selection has put band control in Manual. This
@@ -153,10 +162,20 @@ partial frames and unrelated replies do not restart the allowance. PTT restarts
 the full allowance after release, under either TX polling policy. CAT-mon,
 disabled CAT and the ASCII auto-info monitoring fallback are excluded: a passive
 radio can legitimately be silent at an unchanged frequency. With BCD band
-decoding, CAT still polls and expires its auxiliary frequency but never clears
-the BCD band. BCD uses a fresh band-None indication to clear a manual selection.
+decoding, CAT still polls and expires its auxiliary frequency without clearing
+an unambiguous BCD band. The 60 m exceptions above fall back to their physical
+BCD meaning. BCD uses a fresh band-None indication to clear a manual selection.
 Radio-off/None restores the configured startup band-control mode, while normal
 live frequency changes leave a manual selection intact.
+
+A rejected band request now releases the selected routes without restoring
+Auto. Only explicit None/radio-off requests restore the startup mode. BAND IN
+USE covers both a selected band and a rejected target, including rejection
+from None. It clears when a successful selection cancels that request, when
+the peer moves to a non-conflicting band, or when its presence expires. Other
+faults remain latched, and automatic clearing does not re-key held PTT. The
+error menu shows `Clears when free` for this warning alone; its acknowledge
+button cannot clear an active conflict.
 
 Windows count unanswered polling opportunities even if UART ownership prevents
 another physical request. Timeout never clears that ownership to force a retry;

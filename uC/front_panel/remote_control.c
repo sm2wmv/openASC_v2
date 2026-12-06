@@ -90,7 +90,7 @@ void remote_control_parse_command(unsigned char command, unsigned char length, c
          * to the radio's band, which need not be the operator's chosen band. */
         if(band) main_set_band_change_mode(BAND_CHANGE_MODE_MANUAL);
         if(!main_set_new_band(band)) main_set_band_change_mode(previous_mode);
-      }
+      } else if(!radio_get_ptt_status()) main_report_band_conflict(band);
       remote_control_send_status(); /* Also correct the GUI when a guard rejects the change. */
       break;
     }

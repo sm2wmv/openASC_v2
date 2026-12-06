@@ -87,6 +87,23 @@ menu bounds/TX guards, EEPROM preservation, restart, live changes and delayed
 replies on real UART paths. The subsequent AVR compile uses 100,282 bytes flash
 and the same 6,068 static RAM. See [RADIO_CAT.md](RADIO_CAT.md#main-preamp-with-rx-ant).
 
+Pending firmware follow-ups also serialize FTDX101 USB FT/IF/OI queries with
+one outstanding request and a 100 ms reply-to-request gap. The MK2R+/DXLog
+sharing problem still needs a hardware retest; the older working power utility
+uses different FA/PC queries, also back-to-back. See [USB_CAT_BRIDGE.md](USB_CAT_BRIDGE.md).
+
+Manual selection of a rejected band now stays Manual instead of restoring
+Auto through the internal None fallback. A regression test reproduces this
+with the previous band controller and passes with the fix. BAND IN USE covers
+rejected requests and clears from current ownership/selection, without clearing
+unrelated faults or re-keying a held footswitch. BCD's shared 40/60 code now
+uses fresh CAT to distinguish 60 m and otherwise falls back to 40 m; K3 zero
+falls back to None. Decoder, routing, warning, menu, remote, input, runtime,
+restart and UART/CAT integration checks pass. No EEPROM or wire-format changes
+are needed. The final AVR compile uses 101,368 bytes flash and 6,073 bytes static
+RAM (five extra RAM bytes across these follow-ups). No new test package has
+been generated.
+
 ## Last test-package changes
 
 The preceding **2.1.2-dev** package added front-panel USB CAT and MAIN RX preamp

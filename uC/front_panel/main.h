@@ -410,6 +410,10 @@ void send_ping(void);
 void main_set_device_online(unsigned char state);
 unsigned char main_get_aux_button(unsigned char buttonIndex);
 unsigned char main_band_change_ok(unsigned char new_band);
+/* Internal rejection releases routes without changing the operator's mode. */
+unsigned char main_release_band(void);
+/* Report the rejected request, or cancel it with band None. */
+void main_report_band_conflict(unsigned char band);
 void clear_screensaver_timer(void);
 
 unsigned char main_get_powermeter_address(unsigned char band);

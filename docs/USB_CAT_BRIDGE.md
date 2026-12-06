@@ -124,6 +124,13 @@ frequency polls. The diagnostic bridge requires no additional firmware update.
   trace showed replies classified as A-RX/H1-RX while H2 queries timed out, then
   normal H2 replies after DXLog closed. It does not yet prove the Router issue
   is fixed. Other radio profiles and inline query batches retain their format.
+  The user's working [Power-Set-FTDX101MP program](https://github.com/sm2wmv/Power-Set-FTDX101MP/blob/main/mainwindow.cpp)
+  sends `FA;` and `PC;` back-to-back once per second and reads buffered replies
+  every 250 ms, at 38400 8N1 without flow control. Therefore batching alone is
+  not established as the cause: its command set differs from openASC's TX-VFO
+  and clarifier-aware context reads. One outstanding query at a time is the
+  next hardware test; do not replace TX context with MAIN frequency or claim
+  a confirmed Router defect from the existing trace.
 - The utility forwards raw bytes, with no newline conversions, generated CAT
   commands or DTR/RTS forwarding. Both serial control outputs are set inactive.
   It does not key the radio or add any WMV bus messages.

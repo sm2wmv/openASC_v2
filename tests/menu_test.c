@@ -29,7 +29,7 @@ void display_handler_new_view_powermeter(void) { ++redraws; }
 void display_handler_set_backlight(unsigned char value) { assert(value<=100); }
 unsigned char radio_get_ptt_status(void) { return transmitting; }
 unsigned char error_handler_get_state(unsigned char type) { assert(type<16); return !!(faults&(1u<<type)); }
-unsigned char error_handler_clear_all(void) { faults=0; return 0; }
+unsigned char error_handler_clear_latched(void) { faults&=1u<<ERROR_TYPE_BAND_IN_USE; return 0; }
 unsigned char bus_get_address(void) { return 25; }
 uint8_t bus_get_failure(wmv_failure *out) { *out=failure; return failure.reason!=0; }
 unsigned char main_set_new_band(unsigned char band) { assert(!band); ++band_changes; return 1; }
@@ -118,7 +118,11 @@ int main(void)
     menu_action(MENU_SCROLL_UP); show(); assert(!strcmp(drawn[1],"Band in use"));
     menu_action(MENU_SCROLL_UP); show(); assert(!strcmp(drawn[4],"Settings storage"));
     menu_action(MENU_SCROLL_DOWN); show(); assert(!strcmp(drawn[1],"Band in use"));
-    menu_action(MENU_BUTTON_PRESSED); show(); assert(!faults && band_changes==1 && !strcmp(drawn[1],"No errors"));
+    menu_action(MENU_BUTTON_PRESSED); show();
+    assert(faults==(1u<<ERROR_TYPE_BAND_IN_USE) && band_changes==1 && !strcmp(drawn[1],"Band in use"));
+    assert(!strcmp(drawn[2],"Clears when free"));
+    menu_action(MENU_BUTTON_PRESSED); assert(faults==(1u<<ERROR_TYPE_BAND_IN_USE));
+    faults=0; show(); assert(!strcmp(drawn[1],"No errors"));
     menu_set_pos(MENU_POS_AMP_STATUS); status.amp_band=255; status.amp_op_status=255; show();
     assert(strstr(drawn[4],"None") && strstr(drawn[3],"Standby"));
     menu_set_pos(MENU_POS_MISC); menu_action(MENU_BUTTON_PRESSED); transmitting=1;

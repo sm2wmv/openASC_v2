@@ -72,6 +72,8 @@ void error_handler_set(unsigned char error_type, unsigned char state, unsigned i
 /*! \brief Clear all the errors
  *  \return The number of errors that were cleared */
 unsigned char error_handler_clear_all(void);
+/* BAND IN USE follows live ownership and cannot be acknowledged away. */
+unsigned char error_handler_clear_latched(void);
 
 /*! \brief Clear an error of a certain type
  *  \param error_type The type of error that has occured, defines can be found in errors.h */

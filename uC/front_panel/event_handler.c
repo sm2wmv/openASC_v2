@@ -55,7 +55,8 @@ void event_internal_comm_parse_message(struct_comm_interface_msg message)
         if (message.length==1) {
             uint8_t raw=(uint8_t)message.data[0];
             /* Yaesu BCD 0xA denotes 50 MHz, not our appended 60 m bus ID.
-             * 60 m has no distinct code on many radios; use CAT or Manual. */
+             * radio_get_current_band resolves ambiguous 40 m/zero codes
+             * using fresh CAT. Keep this physical BCD observation intact. */
             radio_set_current_band(raw<=BAND_LEGACY_COUNT ? raw : raw==10 ? BAND_6M : BAND_UNDEFINED);
         }
         break;
