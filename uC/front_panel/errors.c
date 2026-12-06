@@ -26,17 +26,20 @@ void error_handler_clear(unsigned char type)
     if (!errors) led_set_error(LED_STATE_OFF);
     main_update_ptt_status();
 }
-unsigned char error_handler_clear_all(void)
+static unsigned char clear_errors(uint16_t mask)
 {
-    uint16_t copy = errors;
+    uint16_t copy = errors & mask;
     unsigned char count = 0;
     while (copy) { count += copy & 1u; copy >>= 1; }
-    errors = 0;
+    errors &= (uint16_t)~mask;
     if(count) repaint_errors();
-    led_set_error(LED_STATE_OFF);
+    if(!errors) led_set_error(LED_STATE_OFF);
     main_update_ptt_status();
     return count;
 }
+unsigned char error_handler_clear_all(void) { return clear_errors(UINT16_MAX); }
+unsigned char error_handler_clear_latched(void)
+{ return clear_errors((uint16_t)~(1u<<ERROR_TYPE_BAND_IN_USE)); }
 void error_handler_set(unsigned char type, unsigned char state, unsigned int data)
 {
     (void)data; /* Legacy API supplied diagnostics that were never displayed/read. */

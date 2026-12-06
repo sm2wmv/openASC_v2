@@ -151,6 +151,7 @@ int main(void)
     runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
     assert(main_set_new_band(0) && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
     radio_interface=RADIO_INTERFACE_BCD; runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
+    assert(main_release_band() && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
     assert(main_set_new_band(0) && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO); /* Already None also restores the default. */
     assert(main_flags&(1u<<FLAG_POLL_RADIO));
     radio_interface=RADIO_INTERFACE_MANUAL; runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
@@ -238,7 +239,10 @@ int main(void)
     bus_ping_new_stamp(2,DEVICE_ID_MAINBOX,4,ping_data); lock_mask=1u<<4;
     application_check_protection(); assert(error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
     now+=50; sequencer_poll(); now+=50; sequencer_poll(); now+=100; sequencer_poll(); assert(!ptt_outputs);
-    lock_mask=0; error_handler_clear_all(); healthy=0; check(INHIBIT_NOT_OK_TO_SEND); healthy=1;
+    lock_mask=0; application_check_protection();
+    assert(!error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+    sequencer_poll(); assert(!ptt_outputs); /* Clearing a live conflict must not re-key held PTT. */
+    error_handler_clear_all(); healthy=0; check(INHIBIT_NOT_OK_TO_SEND); healthy=1;
     status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS; check(INHIBIT_NOT_OK_TO_SEND);
     assert(!ext_key_get_assignment(255) && !main_get_powermeter_address(255));
     bus_ping_init(); lock_mask=1u<<4;
@@ -254,6 +258,29 @@ int main(void)
     ping_data[1]=5; bus_ping_new_stamp(208,DEVICE_ID_MAINBOX,4,ping_data); assert(!main_band_change_ok(5));
     bus_ping_init(); lock_mask=0; error_handler_clear_all();
     status.function_status&=~(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS); check(INHIBIT_OK_TO_SEND);
+    /* A rejected band has no active route from which to find its lock mask. */
+    assert(main_set_new_band(0)); lock_mask=1u<<(BAND_60M-1u); ping_data[1]=BAND_60M;
+    bus_ping_new_stamp(2,DEVICE_ID_MAINBOX,4,ping_data);
+    assert(!main_band_change_ok(BAND_60M)); main_report_band_conflict(BAND_60M);
+    assert(error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+    application_check_protection(); assert(error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+    error_handler_set(ERROR_TYPE_HIGH_VSWR,1,0);
+    assert(error_handler_clear_latched()==1 && error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+    ping_data[1]=BAND_40M; bus_ping_new_stamp(2,DEVICE_ID_MAINBOX,4,ping_data);
+    application_check_protection(); assert(!error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+    ping_data[1]=BAND_60M; bus_ping_new_stamp(2,DEVICE_ID_MAINBOX,4,ping_data);
+    main_report_band_conflict(BAND_60M); assert(error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+    main_report_band_conflict(BAND_UNDEFINED); assert(!error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+    main_report_band_conflict(BAND_60M); assert(error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+    assert(main_set_new_band(0) && !error_handler_get_state(ERROR_TYPE_BAND_IN_USE)); /* Explicit None cancels it. */
+    main_report_band_conflict(BAND_60M); error_handler_set(ERROR_TYPE_HIGH_VSWR,1,0);
+    lock_mask=0; assert(main_set_new_band(BAND_40M));
+    assert(!error_handler_get_state(ERROR_TYPE_BAND_IN_USE) && error_handler_get_state(ERROR_TYPE_HIGH_VSWR));
+    error_handler_clear_all(); assert(main_set_new_band(0)); lock_mask=1u<<(BAND_60M-1u);
+    main_report_band_conflict(BAND_60M); assert(error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+    bus_ping_advance(BUS_PING_TIMEOUT_LIMIT+1u); application_check_protection();
+    assert(!error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+    lock_mask=0; bus_ping_init(); main_set_new_band(5); status.selected_ant=1; check(INHIBIT_OK_TO_SEND);
     for(i=1;i<=DEF_NR_DEVICES;++i) bus_ping_new_stamp(i,DEVICE_ID_DRIVER_POS,4,ping_data);
     bus_ping_new_stamp(254,DEVICE_ID_MAINBOX,4,ping_data); check(INHIBIT_NOT_OK_TO_SEND);
     event_check_pings(); assert(error_handler_get_state(ERROR_TYPE_BUS_RX_QUEUE_FULL));

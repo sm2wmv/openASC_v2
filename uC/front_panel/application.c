@@ -27,6 +27,7 @@ struct_status status;
 struct_runtime_settings runtime_settings;
 unsigned int main_flags;
 static struct_setting settings;
+static uint16_t rejected_band_locks;
 static unsigned char txrx_enabled=1;
 unsigned char main_get_txrx_enabled(void) { return txrx_enabled; }
 
@@ -87,19 +88,47 @@ unsigned char main_get_status_field_index(void) {
   return(settings.status_field_index);
 }
 
-unsigned char main_set_new_band(unsigned char band) {
+static void check_band_conflict(void) {
+  uint8_t peer=0;
+  if(status.selected_band && status.selected_band<=BAND_MAX)
+    peer=bus_ping_band_conflict(bus_get_address(),band_ctrl_get_lock_conf());
+  if(!peer && rejected_band_locks)
+    peer=bus_ping_band_conflict(bus_get_address(),rejected_band_locks);
+  if(peer) error_handler_set(ERROR_TYPE_BAND_IN_USE,1,peer);
+  else {
+    rejected_band_locks=0;
+    if(error_handler_get_state(ERROR_TYPE_BAND_IN_USE)) error_handler_clear(ERROR_TYPE_BAND_IN_USE);
+  }
+}
+
+static unsigned char change_band(unsigned char band,unsigned char restore_mode) {
   if (band > BAND_MAX || computer_interface_is_active() || radio_get_ptt_status() || (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return 0;
-  if(!band) main_set_band_change_mode(main_get_default_band_change_mode());
+  if(!band && restore_mode) main_set_band_change_mode(main_get_default_band_change_mode());
   status.new_band = band;
   /* Selecting the active band only cancels a preview. Reloading it would
    * discard antenna/editor choices and reset the high/low portion. */
-  if (band == status.selected_band) return 1;
-  
-  status.current_band_portion = BAND_LOW;
-	band_ctrl_change_band(band);
-					
-	send_ping();
-  return status.selected_band==band;
+  if (band != status.selected_band) {
+    status.current_band_portion = BAND_LOW;
+    band_ctrl_change_band(band);
+    send_ping();
+  }
+  if(status.selected_band!=band) return 0;
+  rejected_band_locks=0;
+  check_band_conflict();
+  return 1;
+}
+
+unsigned char main_set_new_band(unsigned char band) { return change_band(band,1); }
+unsigned char main_release_band(void) { return change_band(BAND_UNDEFINED,0); }
+
+void main_report_band_conflict(unsigned char band) {
+  rejected_band_locks=0;
+  if(band && band<=BAND_MAX) {
+    uint16_t locks=eeprom_get_band_lock_conf(band);
+    if(eeprom_is_healthy() && bus_ping_band_conflict(bus_get_address(),locks))
+      rejected_band_locks=locks;
+  }
+  check_band_conflict();
 }
 
 void event_add_message(void (*func)(void), unsigned int offset, unsigned char id) {
@@ -424,6 +453,7 @@ void application_load_settings(void)
 {
     uint8_t i;
     struct_ptt *ptt;
+    rejected_band_locks=0;
     eeprom_read_table();
     radio_interface_load_eeprom(); antenna_ctrl_rx_ant_read_eeprom();
     eeprom_get_runtime_settings(&runtime_settings);
@@ -454,11 +484,10 @@ void application_load_settings(void)
 }
 void application_check_protection(void)
 {
-    uint8_t peer,band=status.selected_band;
+    uint8_t band=status.selected_band;
+    /* Check rejected requests too: they may have released the selected band. */
+    check_band_conflict();
     if(!band || band>BAND_MAX) return;
-    /* The display shows only a few peers; interlocks must use every tracked radio. */
-    peer=bus_ping_band_conflict(bus_get_address(),band_ctrl_get_lock_conf());
-    if(peer) error_handler_set(ERROR_TYPE_BAND_IN_USE,1,peer);
     if(!radio_get_ptt_status()) return;
     if(settings.powermeter_vswr_limit[band-1u] && powermeter_get_vswr()>=settings.powermeter_vswr_limit[band-1u])
         error_handler_set(ERROR_TYPE_HIGH_VSWR,1,0);

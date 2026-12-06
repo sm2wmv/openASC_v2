@@ -29,7 +29,7 @@ static uint8_t no_poll_tx=CONFIG_RADIO_NO_POLL_TX_DEFAULT;
 static uint8_t rx_preamp,cat_usb,preamp_main_band;
 static uint8_t poll_watch_active;
 static uint32_t poll_last_response;
-static uint8_t frequency_known;
+static uint8_t frequency_known,cat_band;
 static uint32_t frequency_at;
 static uint32_t frequency_hz;
 static uint8_t active_polling(void)
@@ -64,7 +64,7 @@ void radio_interface_init(void)
     cat_power_init(radio_settings.radio_model,power);
     frequency_display_init(frequency_seconds,segment_seconds);
     cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr);
-    poll_watch_active=preamp_main_band=frequency_known=0;
+    poll_watch_active=preamp_main_band=frequency_known=cat_band=0;
     frequency_hz=0;
     radio_status.current_freq=0; radio_status.current_band=BAND_UNDEFINED;
     radio_status.band_known=radio_status.communication_lost=0;
@@ -107,21 +107,22 @@ void radio_process_tasks(void)
         }
         if(complete) {
             radio_status.current_freq=freq;
+            cat_band=radio_freq_to_band(freq);
             cat_stream_tx_hz(&decoder,&frequency_hz);
             if(decoder.frequency_observed) { frequency_at=event_queue_time(); frequency_known=1; }
-            if(use_cat) { radio_status.current_band=radio_freq_to_band(freq); radio_status.band_known=1; }
+            if(use_cat) { radio_status.current_band=cat_band; radio_status.band_known=1; }
             radio_status.communication_lost=0;
             /* An unchanged but valid frequency is still a live radio. Noise,
              * partial replies and unrelated CAT commands do not refresh this. */
             if(cat_stream_take_response(&decoder)) {
                 poll_last_response=frequency_at=event_queue_time(); frequency_known=1;
-                cat_power_frequency(radio_freq_to_band(freq));
+                cat_power_frequency(cat_band);
             }
         }
     }
     if(radio_settings.radio_model>=RADIO_MODEL_FT1000MP && radio_settings.radio_model<=RADIO_MODEL_MAX &&
        !cat_stream_tx_frequency(&decoder,&freq)) {
-        frequency_known=0; radio_status.current_freq=0;
+        frequency_known=cat_band=0; radio_status.current_freq=0;
         if(use_cat) radio_status.current_band=BAND_UNDEFINED;
     }
     poll_watchdog(event_queue_time());
@@ -142,18 +143,27 @@ uint32_t radio_get_frequency_hz(void)
 {
     return frequency_fresh() ? frequency_hz : 0;
 }
-unsigned char radio_get_current_band(void) { return radio_status.current_band; }
+unsigned char radio_get_current_band(void) {
+    /* Preserve the physical BCD observation. Fresh CAT only resolves codes
+     * that cannot distinguish 60 m; expiry immediately restores the fallback. */
+    if(radio_settings.interface_type==RADIO_INTERFACE_BCD && radio_status.band_known &&
+       cat_band==BAND_60M && frequency_fresh() &&
+       (radio_status.current_band==BAND_40M ||
+        (!radio_status.current_band && radio_settings.radio_model==RADIO_MODEL_ELECRAFT_K3)))
+        return BAND_60M;
+    return radio_status.current_band;
+}
 void radio_set_current_band(unsigned char band) {
     if(band<=BAND_MAX) { radio_status.current_band=band; radio_status.band_known=1; }
 }
 unsigned char radio_is_offline(void) {
     if(radio_settings.interface_type==RADIO_INTERFACE_BCD)
-        return radio_status.band_known && !radio_status.current_band;
+        return radio_status.band_known && !radio_get_current_band();
     return radio_settings.interface_type==RADIO_INTERFACE_CAT_POLL && radio_status.communication_lost;
 }
 unsigned char radio_get_band_portion(void)
 {
-    return band_ctrl_frequency_segment(radio_status.current_band,radio_status.current_freq);
+    return band_ctrl_frequency_segment(radio_get_current_band(),radio_status.current_freq);
 }
 unsigned char radio_freq_to_band(unsigned int freq)
 {
@@ -213,7 +223,7 @@ unsigned char radio_control_tx_context(void)
 }
 void radio_communicaton_timeout(void)
 {
-    preamp_main_band=frequency_known=0;
+    preamp_main_band=frequency_known=cat_band=0;
     cat_stream_init(&decoder,radio_settings.radio_model,radio_settings.civ_addr);
     radio_status.current_freq=0;
     if(radio_settings.interface_type==RADIO_INTERFACE_CAT_POLL || radio_settings.interface_type==RADIO_INTERFACE_CAT_MON) {

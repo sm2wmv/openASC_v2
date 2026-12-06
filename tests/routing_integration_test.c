@@ -24,6 +24,7 @@ static unsigned sent_count,errors,critical_updates,ptt_updates;
 static uint8_t transmitting,bus_space=1,internal_full,connected=1,radio_offline;
 static uint8_t bus_pending,internal_pending;
 static uint8_t remote_status[7],setup,band_rejected;
+static uint8_t rejected_band;
 static uint32_t now;
 uint32_t event_queue_time(void) { return now; }
 unsigned char bus_check_critical_cmd_state(void) { return bus_pending; }
@@ -35,15 +36,18 @@ void main_update_status_field(void) {}
 void main_set_inhibit_state(enum enum_inhibit_state state) { runtime_settings.inhibit_state=state; }
 enum enum_inhibit_state main_get_inhibit_state(void) { return runtime_settings.inhibit_state; }
 unsigned char main_band_change_ok(unsigned char band) { return band<=BAND_MAX && (!band || !band_rejected); }
-unsigned char main_set_new_band(unsigned char band) {
+static unsigned char change_band(unsigned char band,unsigned char restore_mode) {
     if(band>BAND_MAX || transmitting || setup || (status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return 0;
-    if(!band) main_set_band_change_mode(main_get_default_band_change_mode());
+    if(!band && restore_mode) main_set_band_change_mode(main_get_default_band_change_mode());
     status.new_band=band;
     if(band==status.selected_band) return 1;
     status.current_band_portion=BAND_LOW;
     band_ctrl_change_band(band);
     return status.selected_band==band;
 }
+unsigned char main_set_new_band(unsigned char band) { return change_band(band,1); }
+unsigned char main_release_band(void) { return change_band(BAND_UNDEFINED,0); }
+void main_report_band_conflict(unsigned char band) { rejected_band=band; }
 void main_set_band_change_mode(unsigned char mode) {
     if(mode==BAND_CHANGE_MODE_MANUAL) band_ctrl_reset_radio_tracking();
     runtime_settings.band_change_mode=mode;
@@ -175,11 +179,26 @@ static void remote_band_selection(void)
         assert(status.selected_band==BAND_60M && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
         remote_command(REMOTE_COMMAND_SET_NEW_BAND,BAND_6M); drain();
         assert(status.selected_band==BAND_6M && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
+        /* Physical knob uses the local entry point, with no remote mode override.
+         * Rejecting 60 m used to select None, restore Auto, then follow BCD 40 m. */
+        radio_band=BAND_40M; band_rejected=1; rejected_band=0;
+        assert(!main_set_new_band(BAND_60M)); drain();
+        assert(!status.selected_band && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
+        assert(rejected_band==BAND_60M);
+        band_rejected=0; band_ctrl_sync_radio(); drain();
+        assert(!status.selected_band && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
+        assert(main_set_new_band(BAND_60M)); drain(); band_ctrl_sync_radio();
+        assert(status.selected_band==BAND_60M && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
+        radio_band=1;
         remote_command(REMOTE_COMMAND_SET_BAND_MODE,BAND_CHANGE_MODE_AUTO); band_ctrl_sync_radio(); drain();
         assert(status.selected_band==1 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
         remote_command(REMOTE_COMMAND_SET_NEW_BAND,2); drain();
         remote_command(REMOTE_COMMAND_SET_NEW_BAND,0); drain();
         assert(!status.selected_band && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+        band_rejected=1; rejected_band=0; band_ctrl_sync_radio();
+        assert(rejected_band==1 && !status.selected_band); /* Rejected even from None. */
+        radio_band=0; band_ctrl_sync_radio(); assert(!rejected_band);
+        band_rejected=0;
     }
 }
 

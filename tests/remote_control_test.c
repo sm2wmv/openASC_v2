@@ -21,6 +21,8 @@ static uint16_t leds;
 static unsigned status_packets;
 static uint8_t band_rejected,default_mode=BAND_CHANGE_MODE_AUTO;
 static uint8_t mode_when_band_applied;
+static uint8_t rejected_band;
+void main_report_band_conflict(unsigned char band) { rejected_band=band; }
 void clear_screensaver_timer(void) { ++wakes; }
 void event_process_task(unsigned char task) { last_task=task; ++tasks; }
 unsigned char ext_key_get_assignment(unsigned char key) { assert(key<21); return key==0 ? EXT_CTRL_ROTATE_STOP : key+10; }
@@ -111,8 +113,10 @@ static void band_control(void)
     transmitting=1; value=0; remote_control_parse_command(REMOTE_COMMAND_SET_BAND_MODE,1,&value);
     value=4; remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value);
     assert(status.selected_band==3 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+    assert(!rejected_band); /* TX guards must not report a band conflict. */
     transmitting=0; band_rejected=1; remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value);
     assert(status.selected_band==3 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+    assert(rejected_band==4);
     band_rejected=0; value=0; runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
     remote_control_parse_command(REMOTE_COMMAND_SET_NEW_BAND,1,&value);
     assert(!status.selected_band && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);

@@ -180,7 +180,9 @@ void menu_show(unsigned char pos)
         for(i=0,n=0;i<NR_OF_ERRORS && shown<ERROR_ROWS;++i) if(error_handler_get_state(i)) {
             if(n++>=error_offset) { error_text(i,text,sizeof text); line(shown++,text); }
         }
-        snprintf_P(text,sizeof text,PSTR("P%u/%u  Push: clear"),error_offset/ERROR_ROWS+1u,(error_count()+ERROR_ROWS-1u)/ERROR_ROWS);
+        if(error_count()==1 && error_handler_get_state(ERROR_TYPE_BAND_IN_USE))
+            strcpy_P(text,PSTR("Clears when free"));
+        else snprintf_P(text,sizeof text,PSTR("P%u/%u  Push: clear"),error_offset/ERROR_ROWS+1u,(error_count()+ERROR_ROWS-1u)/ERROR_ROWS);
         line(4,text); break;
     default: break;
     }
@@ -250,7 +252,7 @@ static void press(void)
         }
     } else if(position==MENU_POS_SHOW_ERRORS) {
         uint8_t sync=error_handler_get_state(ERROR_TYPE_BUS_SYNC);
-        error_handler_clear_all(); error_offset=0;
+        error_handler_clear_latched(); error_offset=0;
         if(sync) main_set_new_band(BAND_UNDEFINED);
     } else if(position==MENU_POS_ETHERNET) runtime_settings.ethernet_local_mode=!runtime_settings.ethernet_local_mode;
     else if(position==MENU_POS_BAND_MODE || position==MENU_POS_RADIO_PTT || position==MENU_POS_AMP_PTT ||
