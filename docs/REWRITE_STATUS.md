@@ -34,6 +34,14 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 
 ## Current branch: radio band features
 
+The `codex/status-panel` branch adds the compact standalone Status Panel and
+front-panel **2.1.6-dev** opt-in status snapshots. Controls use the second socket;
+forward-power samples come from the existing Raspberry Pi bus analyzer HTTP
+interface. No additional bus polling or LCD stream is introduced. Static RAM
+is 6,394 bytes (+28), flash 104,668 bytes. See [STATUS_PANEL.md](STATUS_PANEL.md)
+for operation, protocol, freshness and validation. The tested 2.1.5 package
+remains available as the preceding build; EEPROM settings are unchanged.
+
 Front-panel **2.1.3-dev** on `codex/radio-band-features` adds the requested
 per-band radio power, frequency/segment status display, AUX segment steps and
 BCD plus CAT segment selection. It starts from packaged commit `6862c9a`.

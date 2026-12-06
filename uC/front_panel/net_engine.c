@@ -4,6 +4,7 @@
  */
 #include "net_engine.h"
 #include "../remote_commands.h"
+#include "../panel_protocol.h"
 #include <string.h>
 #define MR 0x0000
 #define GAR 0x0001
@@ -101,7 +102,7 @@ uint8_t net_send(net_engine *device,uint8_t socket,uint8_t cmd,uint8_t length,co
     if (!n->connected || length > REMOTE_PAYLOAD_MAX || (length && !data)) return 0;
     /* Status snapshots can replace an older unsent snapshot of the same kind.
      * Terminal data is a byte stream and must retain ordering. */
-    if (cmd == REMOTE_COMMAND_STATUS || cmd == REMOTE_COMMAND_BAND_INFO ||
+    if (cmd == PANEL_STATUS || cmd == REMOTE_COMMAND_STATUS || cmd == REMOTE_COMMAND_BAND_INFO ||
         cmd == REMOTE_COMMAND_ROTATOR_SET_HEADING || cmd == REMOTE_COMMAND_RX_ANT_INFO) {
         for (i = (n->copying == COPY_PACKET || n->sending == COPY_PACKET) ? 1 : 0; i < n->count; ++i) {
             p = &n->tx[(n->head + i) % NET_QUEUE_CAPACITY];

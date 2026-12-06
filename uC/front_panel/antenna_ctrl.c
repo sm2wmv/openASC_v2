@@ -13,7 +13,11 @@
 #include "event_handler.h"
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_commands.h"
+#include "../event_queue.h"
 static struct_antenna current_antennas;
+static uint32_t direction_time[4];
+static uint8_t direction_seen;
+static uint16_t band_context;
 static struct_rx_antennas rx_antennas;
 static uint8_t last_rotated_antenna=255;
 struct_antenna *antenna_ctrl_get_antenna_ptr(void) { return &current_antennas; }
@@ -135,6 +139,7 @@ void antenna_ctrl_select_default_ant(void)
 void antenna_ctrl_ant_read_eeprom(unsigned char band)
 {
     uint8_t i;
+    direction_seen=0; ++band_context;
     if(band && band<=BAND_MAX) eeprom_get_antenna_data(&current_antennas,band);
     else memset(&current_antennas,0,sizeof current_antennas);
     event_reset_rotators();
@@ -178,7 +183,19 @@ unsigned char antenna_ctrl_rotate_stop_target(unsigned char address,unsigned cha
 { return rotator_command(address,sub_address,BUS_CMD_ROTATOR_STOP,0); }
 void antenna_ctrl_set_comb_allowed(unsigned int value) { current_antennas.antenna_comb_allowed=value; }
 unsigned int antenna_ctrl_get_comb_allowed(void) { return current_antennas.antenna_comb_allowed; }
-void antenna_ctrl_set_direction(unsigned int value,unsigned char index) { if(index<4) current_antennas.antenna_direction[index]=value; }
+void antenna_ctrl_set_direction(unsigned int value,unsigned char index) {
+    if(index<4) {
+        current_antennas.antenna_direction[index]=value;
+        direction_time[index]=event_queue_time(); direction_seen|=1u<<index;
+    }
+}
+unsigned int antenna_ctrl_get_context(void) { return band_context; }
+unsigned char antenna_ctrl_get_direction_age(unsigned char index) {
+    uint32_t age;
+    if(index>=4 || !(direction_seen&(1u<<index))) return 255;
+    age=(uint32_t)(event_queue_time()-direction_time[index])/100u;
+    return age>254u ? 254u : (uint8_t)age;
+}
 unsigned int antenna_ctrl_get_direction(unsigned char index) { return index<4 ? current_antennas.antenna_direction[index] : 0; }
 void antenna_ctrl_set_flags(unsigned char value,unsigned char index) { if(index<4) current_antennas.antenna_flag[index]=value; }
 unsigned char antenna_ctrl_get_flags(unsigned char index) { return index<4 ? current_antennas.antenna_flag[index] : 0; }

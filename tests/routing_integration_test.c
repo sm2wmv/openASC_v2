@@ -493,6 +493,12 @@ int main(void)
     band_ctrl_step_segment(1); drain(); band_ctrl_step_segment(1); drain(); n=sent_count;
     band_ctrl_step_segment(1); drain(); assert(status.current_band_portion==5 && sent_count==n);
     radio_band=0; band_ctrl_sync_radio(); drain(); assert(!status.selected_band && !power_band);
+    now=UINT32_MAX-50u; antenna_ctrl_set_direction(278,0);
+    assert(antenna_ctrl_get_direction_age(0)==0);
+    now=49; assert(antenna_ctrl_get_direction_age(0)==1);
+    now=100000; assert(antenna_ctrl_get_direction_age(0)==254);
+    { unsigned int context=antenna_ctrl_get_context(); antenna_ctrl_ant_read_eeprom(0);
+      assert(antenna_ctrl_get_direction_age(0)==255 && antenna_ctrl_get_context()==(uint16_t)(context+1)); }
     puts("Routing integration: queue backpressure/coalescing, five destinations, empty routes, TX/RX ownership, menu retention, sparse RX slots, remote manual bands and PTT release guards passed");
     return 0;
 }

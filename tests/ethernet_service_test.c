@@ -3,6 +3,7 @@
 #include "front_panel/main.h"
 #include "front_panel/sub_menu.h"
 #include "remote_commands.h"
+#include "panel_protocol.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -13,6 +14,9 @@ static uint32_t now;
 static uint8_t local_mode,reset_sockets;
 static uint8_t display[1024];
 static unsigned reset_all;
+void panel_status_snapshot(uint8_t *d,const uint8_t *session) {
+    memset(d,0,PANEL_STATUS_SIZE); d[0]=PANEL_VERSION; memcpy(d+1,session,4);
+}
 void ethernet_io_port(net_port *p) { *p=(net_port){read_reg,write_reg,ok,reset_io,0}; }
 uint32_t event_queue_time(void) { return now; }
 struct_setting *main_get_settings_ptr(void) { return &settings; }
@@ -84,6 +88,24 @@ int main(void)
     chip[0x403]=0x1c; step(8);
     assert(!ethernet_socket_is_active(0) && ethernet_is_active());
     feed(1,request,sizeof request); step(6); assert(received[1]==3);
+    chip[0x403]=0x17; step(100);
+    {
+        uint8_t subscription[]={0xfe,0xfe,PANEL_SUBSCRIBE,5,PANEL_VERSION,1,2,3,4,0xfd};
+        unsigned before;
+        step(120); assert(!packet_counts[1][PANEL_STATUS]);
+        feed(0,subscription,sizeof subscription); step(120); assert(!packet_counts[0][PANEL_STATUS] && !packet_counts[1][PANEL_STATUS]);
+        subscription[4]=99; feed(1,subscription,sizeof subscription); step(120); assert(!packet_counts[1][PANEL_STATUS]);
+        subscription[4]=PANEL_VERSION; feed(1,subscription,sizeof subscription); step(120);
+        assert(packet_counts[1][PANEL_STATUS]>=1 && !packet_counts[0][PANEL_STATUS]);
+        before=packet_counts[1][PANEL_STATUS]; step(500);
+        assert(packet_counts[1][PANEL_STATUS]-before==5);
+        before=packet_counts[1][PANEL_STATUS];
+        { unsigned i; for(i=0;i<20;++i) { feed(1,subscription,sizeof subscription); step(4); } }
+        assert(packet_counts[1][PANEL_STATUS]-before<=1);
+        step(20); before=packet_counts[1][PANEL_STATUS];
+        chip[0x503]=0x1c; step(8); chip[0x503]=0x17; step(250);
+        assert(packet_counts[1][PANEL_STATUS]==before); /* Reconnect requires a new subscription. */
+    }
     puts("Ethernet service: targeted initial snapshots, metadata, broadcasts, independent resets/commands, secondary-only operation and no secondary LCD passed");
     return 0;
 }
