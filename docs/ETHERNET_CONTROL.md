@@ -72,4 +72,5 @@ The AVR build passes with warnings as errors: **103,868 bytes flash** and
 **6,366 bytes static RAM**, 290 more RAM bytes than the preceding warning/map
 fix. This leaves 1,826 bytes for the stack/interrupt frames. Actual hardware
 latency and stack headroom under simultaneous local/CAT/bus/network use still
-need measurement. No distribution package was created for this source update.
+need measurement. The 2.1.5 test package includes this update; its
+`BUILD_INFO.json` records the packaging and desktop startup checks.

@@ -13,7 +13,7 @@ motherboard and driver unit v2. Original Git history and amplifier-control refer
 | Power meter | Per-band meter-reported or custom full scales, configurable 1–16-sample filled bars, full-height raw peak bars, separate text/marker holds, per-sample capture, integer scaling, raw protection, source/band/PTT resets and pixel-equivalence tests pass |
 | EEPROM/TWI, RTC configuration | Bounded transfers/page writes; corrupt table addresses block writes; cached band-lock masks retain live peer checks and fault guards; no RTC polling |
 | Submenus | Shared union storage, bounded counts/strings, empty-record shortcut handling, division-free wrapping, unchanged knob notification suppression and route checks; tests pass |
-| W5100 Ethernet | Nonblocking socket engine; Local mode suppresses only display transmission and restart restores the Configurator default; RX selection changes send status without waiting for the heartbeat; register/ring-buffer, change coalescing and session tests pass |
+| W5100 Ethernet | Two independent read/write clients share a bounded work budget after local controls/display; secondary port has no LCD stream; Local mode suppresses only the primary display transmission; register/ring-buffer, flood fairness, snapshots and session recovery tests pass |
 | Motherboard application, relays, power latch, PS/2 | Rewritten; controller, decoder and interrupt-adapter tests include damaged frames, overflow, release recovery and deferred scan-enable |
 | Qt Controller v2 | Network and receive dispatcher rewritten; asynchronous DNS, cancellation, errors, preserved inactivity timer; Rotate, TX/RX and RX A1-A4 click handlers connected; Qt 6.5 release build and socket/UI tests pass |
 | Qt Configurator | Qt 6 SerialPort transport; repeat uploads, port discovery/persistence, INI validation and box → GUI → INI readback; Qt tests and firmware packet interoperability pass |
@@ -109,11 +109,11 @@ for the requested 2.1.4 test package; its BUILD_INFO.json records packaging and
 validation results. EEPROM layout 6/readback 8 are unchanged, so a box already
 configured with 2.1.3 does not need another settings upload.
 
-Pending the next build: frequency status now includes the selected segment and
+Version **2.1.5-dev**: frequency status now includes the selected segment and
 TX label, for example `S1 TX: 3.503.33`. Segment changes refresh this field even
 at an unchanged frequency; no selected/valid segment displays `S-`.
 
-The same pending update shortens FTDX101 USB preamp reply gaps from 100 ms to
+The same update shortens FTDX101 USB preamp reply gaps from 100 ms to
 25 ms and prioritizes preamp actions over unsent routine frequency queries.
 An in-flight request or band-power context cannot be interrupted. Both fresh
 MAIN-band checks, previous-setting restoration, TX deferral and write readback
@@ -125,7 +125,7 @@ in-flight/partial replies, power-context priority, inline quiet periods,
 segment status refresh and the existing TX/band/path guards. The front-panel
 AVR compile passes with warnings as errors: 101,524 bytes flash and unchanged
 6,073 bytes static RAM. No EEPROM or WMV protocol changes are needed. This is
-compile-checked source for the next package; no replacement package is made.
+included in 2.1.5; its BUILD_INFO.json records the package validation results.
 
 BAND IN USE now shows the conflicting peer's band, for example
 `Band in use (17m)`, and its openASC bus address. These details come from
@@ -142,7 +142,7 @@ Band changes refresh the labels immediately. A TCP-fed UI regression covers
 `B1 C`, changes of antenna, duplicates and None. Controller networking, UI
 and high-DPI checks pass; the rotator window remains 800 by 600.
 
-The pending source update also implements a second read/write Ethernet socket,
+Version 2.1.5 also implements a second read/write Ethernet socket,
 without LCD frames, on the primary port plus one. Local control/display work
 precedes the shared 64-byte network work slice. Clients have independent queues,
 parsers, terminal destinations and connection recovery. Initial status/names,
@@ -157,7 +157,7 @@ The preceding **2.1.2-dev** package added front-panel USB CAT and MAIN RX preamp
 override/restoration for FTDX101D/MP and K3, with the independent background
 CAT Bridge, sign-in startup option and configuration pause. It also improved
 Configurator field heights and the radio/network groups. These features remain
-included in the latest retained **2.1.4-dev** test package. Older distribution
+included in the **2.1.4-dev** test package retained during cleanup. Older distribution
 packages were removed during the requested cleanup; their settings were backed
 up under `build/retained_build_settings/2026-12-06` before removal. Source and
 current build/toolchain directories were retained. See
