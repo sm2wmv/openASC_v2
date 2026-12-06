@@ -57,7 +57,7 @@ void sub_menu_set_current_pos(unsigned char i, unsigned char pos)
     selected[i] = pos;
     if (sub_menu_get_type(i) == SUBMENU_VERT_ARRAY && ethernet_is_active()) {
         unsigned char data[4] = { i, 0, pos, 0 };
-        ethernet_send_data(0, REMOTE_COMMAND_ROTATOR_SET_HEADING, 4, data);
+        ethernet_send_data(ETHERNET_BROADCAST_SOCKET, REMOTE_COMMAND_ROTATOR_SET_HEADING, 4, data);
     }
 }
 unsigned char sub_menu_get_count(void)

@@ -24,10 +24,14 @@
 #define _ETHERNET_H_
 
 #define ETHERNET_TX_BUF_LEN 50
+#define ETHERNET_SOCKET_COUNT 2
+#define ETHERNET_BROADCAST_SOCKET 255
 
 void ethernet_init(void);
 void ethernet_process(void);
 unsigned char ethernet_is_active(void);
+unsigned char ethernet_socket_is_active(unsigned char socket);
+unsigned int ethernet_get_control_port(void);
 unsigned int ethernet_send(unsigned char sock,const unsigned char *buf, unsigned int buflen);
 unsigned int ethernet_send_display_data(unsigned char sock, unsigned char *buf, unsigned int buflen);
 /* A chip has responded to initialization readback; no TCP client is required. */

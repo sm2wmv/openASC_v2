@@ -18,6 +18,7 @@
 #include "display_handler.h"
 #include "menu.h"
 #include "ethernet.h"
+#include "remote_control.h"
 #include "computer_interface.h"
 #include "../internal_comm.h"
 #include "../wmv_bus/bus_ping.h"
@@ -113,7 +114,7 @@ void event_bus_parse_message(BUS_MESSAGE message)
             if (changed && display_handler_get_view()==DISPLAY_HANDLER_VIEW_ANTENNAS) display_handler_repaint();
             if (ethernet_is_active()) {
                 uint8_t reply[4]={i,heading>>8,heading&255u,data[6]};
-                ethernet_send_data(0,REMOTE_COMMAND_ROTATOR_SET_HEADING,4,reply);
+                ethernet_send_data(ETHERNET_BROADCAST_SOCKET,REMOTE_COMMAND_ROTATOR_SET_HEADING,4,reply);
             }
             if (data[6]&((1u<<FLAG_ROTATOR_ROTATION_CCW)|(1u<<FLAG_ROTATOR_ROTATION_CW))) rotating|=1u<<i;
             else rotating&=~(1u<<i);
@@ -138,7 +139,7 @@ void event_bus_parse_message(BUS_MESSAGE message)
             powermeter_update_values(word(data+1),word(data+3),word(data+5),data[0]);
         break;
     case BUS_CMD_ASCII_DATA:
-        if (ethernet_is_active()) ethernet_send_data(0,REMOTE_COMMAND_TERMINAL_DATA,message.length,message.data);
+        if (ethernet_is_active()) remote_control_forward_terminal(message.from_addr,message.length,message.data);
         else internal_comm_add_tx_message(INT_COMM_PC_SEND_TO_ADDR,message.length,(char*)message.data);
         break;
     case BUS_CMD_AMPLIFIER_GET_STATUS:

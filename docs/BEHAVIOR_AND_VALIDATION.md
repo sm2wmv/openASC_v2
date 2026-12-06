@@ -62,7 +62,7 @@ is shown even when earlier slots are empty.
 ## Ethernet and Controller
 
 The Ethernet menu retains its Local mode toggle and displays the configured
-IPv4 address, gateway (`GW`) and TCP port after the W5100 responds to the existing
+IPv4 address, gateway (`GW`) and Main/Control TCP ports after the W5100 responds to the existing
 startup register readback. Initialization being requested is not treated as
 hardware detection. With no responding module, the menu shows `No Ethernet module`
 instead of network details. Detection is cached through TCP disconnects and chip
@@ -75,7 +75,7 @@ Local mode; network settings are read-only here.
 
 The W5100 socket engine handles reset, listen, reconnect, command completion and
 SEND_OK without blocking the main loop on network progress. Each poll transfers
-at most 128 payload bytes; RX and TX alternate when both need service. Unstable
+at most 64 payload bytes across both sockets; RX and TX alternate when both need service. Unstable
 hardware size registers, command stalls, missing SEND_OK and SPI faults have
 bounded recovery paths. Control/status traffic takes priority over display copies.
 A display copy is abandoned before SEND if its source framebuffer changes; only
@@ -89,7 +89,11 @@ switching between enabled RX antennas could wait for that five-second heartbeat.
 Four cached bytes track the last sent band, mode, RX selection and TX/RX policy;
 unchanged polls send nothing. Status appends one optional flags byte (bit 0 =
 TX/RX enabled); old six-byte reports imply enabled. The heartbeat interval and
-WMV traffic are unchanged.
+WMV traffic are unchanged. The second socket carries status and commands without
+LCD frames, on the primary port plus one (65534 when the primary is 65535), with
+a one-second status heartbeat. Clients share a single bounded work allowance;
+local display/input/PTT work precedes network service. Per-client recovery and
+terminal destinations are independent. See [ETHERNET_CONTROL.md](ETHERNET_CONTROL.md).
 
 Local mode only suppresses transmission of the LCD framebuffer. Ethernet stays
 connected and remote commands (including restart), status and other data continue
@@ -111,7 +115,7 @@ length; client-to-panel uses one byte. Parsers treat FE/FD inside payloads as da
 not frame boundaries. Qt clears pending commands on disconnect so an old reset,
 relay or rotation command cannot replay after reconnect. RX antenna buttons are
 reused, bounded to twelve, and cleared when disconnected.
-The terminal destination is cleared on Ethernet initialization and disconnect;
+Each client's terminal destination is cleared on initialization and its disconnect;
 a new client must select its own target. Valid direct rotator, band and terminal
 commands wake the panel just as button events do. Invalid commands do not.
 

@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-FRONT = "main application input_actions station_status shutdown runtime init usart ks0108 glcd glcd_mirror fonts view_model remote_stream net_engine radio_interface cat_stream cat_preamp cat_power frequency_display setup_stream configuration route_codec output_routes sequencer ptt_engine led_control interrupt_handler eeprom ds1307 computer_interface antenna_ctrl antenna_actions rotator_commands band_ctrl eeprom_m24 menu rotary_encoder event_handler remote_control sub_menu powermeter errors display_handler ethernet bus_service".split()
+FRONT = "main application input_actions station_status shutdown runtime init usart ks0108 glcd glcd_mirror fonts view_model remote_stream net_engine radio_interface cat_stream cat_preamp cat_power frequency_display setup_stream configuration route_codec output_routes sequencer ptt_engine led_control interrupt_handler eeprom ds1307 computer_interface antenna_ctrl antenna_actions rotator_commands band_ctrl eeprom_m24 menu rotary_encoder event_handler remote_control sub_menu powermeter errors display_handler ethernet ethernet_io bus_service".split()
 
 
 def compiler_path(explicit):

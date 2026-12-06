@@ -31,6 +31,6 @@ void main_update_mainbox_list(unsigned char from_address)
         uint8_t data[MAINBOX_DEVICE_COUNT*4];
         for(i=0;i<MAINBOX_DEVICE_COUNT;++i)
             for(j=0;j<4;++j) data[j*MAINBOX_DEVICE_COUNT+i]=status.mainbox_status[i][j];
-        ethernet_send_data(0,REMOTE_COMMAND_BAND_INFO,sizeof data,data);
+        ethernet_send_data(ETHERNET_BROADCAST_SOCKET,REMOTE_COMMAND_BAND_INFO,sizeof data,data);
     }
 }

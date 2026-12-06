@@ -44,14 +44,27 @@
 //! Flag that the remote control is active
 #define FLAG_REMOTE_CONTROL_MODE_ACTIVE	0
 
-static unsigned char ascii_comm_dev_addr = 0;
+static unsigned char ascii_comm_dev_addr[ETHERNET_SOCKET_COUNT];
 static unsigned char sent_status[4]; /* Band, band-control mode, RX selection, TX/RX policy. */
-void remote_control_reset_connection(void) { ascii_comm_dev_addr=0; sent_status[0]=255; }
+void remote_control_reset_socket(unsigned char socket)
+{ if(socket<ETHERNET_SOCKET_COUNT) ascii_comm_dev_addr[socket]=0; }
+void remote_control_reset_connection(void) { memset(ascii_comm_dev_addr,0,sizeof ascii_comm_dev_addr); sent_status[0]=255; }
+void remote_control_forward_terminal(unsigned char address,unsigned char length,unsigned char *data)
+{
+  uint8_t socket;
+  if(!address || address==255) return;
+  for(socket=0;socket<ETHERNET_SOCKET_COUNT;++socket)
+    if(ascii_comm_dev_addr[socket]==address)
+      ethernet_send_data(socket,REMOTE_COMMAND_TERMINAL_DATA,length,data);
+}
 
 /*! \brief Parses an ethernet remote command */
 void remote_control_parse_command(unsigned char command, unsigned char length, char *data) {
+  remote_control_parse_socket(0,command,length,data);
+}
+void remote_control_parse_socket(unsigned char socket,unsigned char command,unsigned char length,char *data) {
   uint8_t task=0;
-  if (length && !data) return;
+  if (socket>=ETHERNET_SOCKET_COUNT || (length && !data)) return;
   switch (command) {
   case REMOTE_COMMAND_BUTTON_EVENT:
     if (length != 1) return;
@@ -102,11 +115,11 @@ void remote_control_parse_command(unsigned char command, unsigned char length, c
       forceHardReset();
       break;
     case REMOTE_COMMAND_TERMINAL_CONNECT:
-      ascii_comm_dev_addr = data[0]; 
+      ascii_comm_dev_addr[socket] = (uint8_t)data[0]==255 ? 0 : (uint8_t)data[0];
       break;
     case REMOTE_COMMAND_TERMINAL_DATA:
-      if (ascii_comm_dev_addr != 0) {
-        bus_add_tx_message(bus_get_address(), ascii_comm_dev_addr,(1<<BUS_MESSAGE_FLAGS_NEED_ACK),BUS_CMD_ASCII_DATA,length,(unsigned char *)data);
+      if (ascii_comm_dev_addr[socket] != 0) {
+        bus_add_tx_message(bus_get_address(), ascii_comm_dev_addr[socket],(1<<BUS_MESSAGE_FLAGS_NEED_ACK),BUS_CMD_ASCII_DATA,length,(unsigned char *)data);
       }
       break;
     case REMOTE_COMMAND_ROTATOR_SET_HEADING:
@@ -159,7 +172,8 @@ unsigned char remote_control_status_changed(void) {
       sent_status[3]!=main_get_txrx_enabled();
 }
 
-void remote_control_send_status(void) {
+void remote_control_send_status(void) { remote_control_send_status_to(ETHERNET_BROADCAST_SOCKET); }
+void remote_control_send_status_to(unsigned char socket) {
   unsigned char var[7] = {0};
 
   var[0] = led_get_ptt_status();
@@ -169,11 +183,12 @@ void remote_control_send_status(void) {
   var[4] = runtime_settings.band_change_mode;
 	var[5] = status.selected_rx_antenna;
     var[6] = main_get_txrx_enabled(); /* Optional status flags: bit 0 allows TX/RX mode. */
-	memcpy(sent_status,var+3,sizeof sent_status);
-	
-  led_status_clear();
+  if(socket==ETHERNET_BROADCAST_SOCKET) {
+    memcpy(sent_status,var+3,sizeof sent_status);
+    led_status_clear();
+  }
 
-  ethernet_send_data(0, REMOTE_COMMAND_STATUS, sizeof var, var);
+  ethernet_send_data(socket, REMOTE_COMMAND_STATUS, sizeof var, var);
 }
 
 void remote_control_send_rx_antennas(void) {
@@ -193,6 +208,6 @@ void remote_control_send_rx_antennas(void) {
       buff[1+cnt] = *(rx_ant_name+cnt);
     }
     
-    ethernet_send_data(0,REMOTE_COMMAND_RX_ANT_INFO,length+1,buff);
+    ethernet_send_data(ETHERNET_BROADCAST_SOCKET,REMOTE_COMMAND_RX_ANT_INFO,length+1,buff);
   }
 }

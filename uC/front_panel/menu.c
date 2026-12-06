@@ -157,7 +157,8 @@ void menu_show(unsigned char pos)
             /* The abbreviated label keeps even 255.255.255.255 within 128 pixels. */
             snprintf_P(text,sizeof text,PSTR("GW: %u.%u.%u.%u"),
                 (unsigned)address[0],(unsigned)address[1],(unsigned)address[2],(unsigned)address[3]); line(2,text);
-            snprintf_P(text,sizeof text,PSTR("Port: %u"),settings->ethernet_port); line(3,text);
+            snprintf_P(text,sizeof text,PSTR("Main: %u"),settings->ethernet_port); line(3,text);
+            snprintf_P(text,sizeof text,PSTR("Control: %u"),ethernet_get_control_port()); line(4,text);
         } else line_P(1,PSTR("No Ethernet module"));
         break;
     case MENU_POS_AMP_STATUS:
