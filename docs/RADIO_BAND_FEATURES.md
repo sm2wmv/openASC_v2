@@ -37,14 +37,21 @@ shows `CAT power: verifying` or `CAT power: not verified` during the operation o
 after failure.
 
 No reply, rejection, wrong band or wrong power leaves the power inhibit latched.
-There is a two-second reply deadline and a twelve-second overall allowance,
-with at most three initial context attempts. It does not retry indefinitely.
-Radio power ON retries explicitly; OFF removes only the power inhibit. Existing
-preamp transactions finish first, and no new power commands are queued while
-PTT is active. Timers pause during TX. Rapid band changes supersede the requested
-target; UART reply ownership still prevents issuing commands over an unfinished
-exchange. A busy logger or unavailable USB bridge can therefore cause a bounded
-verification failure rather than an unverified PTT release.
+Each attempt has a two-second reply deadline and a twelve-second overall
+allowance, with at most three initial context requests. In the next firmware
+build, a failed operation retries automatically after five seconds while
+receiving, keeping PTT inhibited until the complete verification succeeds.
+The retry obtains fresh TX-band context and retains the original band-entry
+power target; editing Band power does not change an already pending target.
+After TX, a failed operation waits five seconds before retrying. Existing
+preamp transactions finish first. No new power commands are queued during TX;
+the active attempt's timers pause then. Radio power OFF or band None cancels
+retries. Rapid band changes supersede the target. UART reply ownership still
+prevents issuing commands over an unfinished exchange, including across retries.
+The packaged 2.1.3 firmware instead requires Radio power ON to retry explicitly.
+Selecting ON still applies the current band's saved setting immediately in RX.
+The next build also removes the `Select ON to retry` and `Next band change`
+menu hints; the Band power page shows the current band and its watts.
 
 After confirmation, the panel does **not** monitor or enforce power. A later
 front-panel power adjustment, CAT power change or CAT outage does not reapply

@@ -10,6 +10,7 @@
 #include "main.h"
 #include "../event_queue.h"
 enum { CONTEXT=1, K3_IC, WRITE, VERIFY_CONTEXT, FINISHED };
+#define RETRY_DELAY_MS 5000u
 static uint8_t model,enabled,band,watts,state,phase,waiting,epoch,attempts;
 static uint32_t started,sent_at;
 uint8_t cat_power_supported(uint8_t m) { return m==RADIO_MODEL_FTDX101 || m==RADIO_MODEL_ELECRAFT_K3; }
@@ -20,6 +21,7 @@ uint8_t cat_power_inhibited(void) { return state==CAT_POWER_PENDING || state==CA
 static void finish(uint8_t result)
 {
     state=result; phase=FINISHED; waiting=0;
+    if(result==CAT_POWER_FAILED) started=event_queue_time();
     main_update_ptt_status(); main_update_status_field();
 }
 void cat_power_init(uint8_t m,uint8_t setting)
@@ -27,16 +29,21 @@ void cat_power_init(uint8_t m,uint8_t setting)
     model=m; enabled=!!setting; band=watts=waiting=attempts=0;
     state=CAT_POWER_OFF; phase=FINISHED;
 }
-void cat_power_band_changed(uint8_t selected)
+static void start_attempt(uint32_t now)
 {
-    band=selected; watts=eeprom_get_band_power(band); waiting=attempts=0;
+    waiting=attempts=0;
     if(!enabled || !band || !watts) { finish(CAT_POWER_OFF); return; }
     if(!radio_get_cat_enabled() || !cat_power_supported(model) ||
        (model==RADIO_MODEL_FTDX101 ? watts<5 || watts>200 : watts>110)) {
         finish(CAT_POWER_FAILED); return;
     }
-    started=event_queue_time(); sent_at=started-250u; phase=CONTEXT; state=CAT_POWER_PENDING;
+    started=now; sent_at=started-250u; phase=CONTEXT; state=CAT_POWER_PENDING;
     main_update_ptt_status(); main_update_status_field();
+}
+void cat_power_band_changed(uint8_t selected)
+{
+    band=selected; watts=eeprom_get_band_power(band);
+    start_attempt(event_queue_time());
 }
 void cat_power_set_enabled(uint8_t setting)
 {
@@ -89,6 +96,14 @@ void cat_power_frame(const uint8_t *p,uint8_t n)
 void cat_power_poll(uint8_t transmitting,uint32_t now)
 {
     uint8_t operation,value=0,queued;
+    if(state==CAT_POWER_FAILED) {
+        /* Retain the inhibit and the band-entry target throughout recovery.
+         * Menu edits still take effect on the next band entry. Start with new
+         * TX context, without discarding ownership of any late UART replies. */
+        if(transmitting) { started=now; return; }
+        if((uint32_t)(now-started)<RETRY_DELAY_MS || cat_preamp_busy()) return;
+        start_attempt(now);
+    }
     if(!cat_power_busy()) return;
     if(transmitting) { started=sent_at=now; return; }
     if((uint32_t)(now-started)>=12000u || (waiting && (uint32_t)(now-sent_at)>=2000u)) {

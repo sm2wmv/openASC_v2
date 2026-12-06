@@ -54,7 +54,10 @@ Configurator upload frames, and 22 Configurator tests including the private
 station INIs pass. All AVR targets compile with warnings as errors. The test
 package also includes the unchanged Controller and standalone bridge with Qt
 runtimes. Package-specific validation is recorded in its BUILD_INFO.json.
-Real radio/MK2R+ tests remain pending; hardware is not programmed automatically.
+Power/preamp hardware verification remains pending; hardware is not programmed
+automatically. The user's FTDX101/MK2R+ capture confirms frequency replies arrive
+with Router's Forward autoinformation enabled. Requests continue with it off,
+but no replies reach the bridge. The setup notes now record that working setting.
 
 The CAT Bridge follow-up adds a separate live traffic window with timestamps,
 openASC/radio directions, byte counters, escaped text/hex, connection events and
@@ -65,8 +68,16 @@ does not change firmware, EEPROM or WMV traffic; see
 [USB_CAT_BRIDGE.md](USB_CAT_BRIDGE.md#live-cat-traffic-diagnostics).
 
 Pending the next firmware package: live frequency uses the compact `14.250.33`
-format (10-Hz resolution), with no prefix or unit. The 2.1.3 package remains unchanged; the
-status formatter's host regression passes with the shorter text.
+format (10-Hz resolution), with no prefix or unit. The Radio power and Band power
+menus omit `Select ON to retry` and `Next band change`. Failed band-power checks
+retry after five seconds in RX, retaining PTT inhibit until full verification,
+and stop retrying after success or cancellation. Menu edits do not change a
+pending band-entry target. Nothing is reapplied after successful verification.
+Six affected host suites pass, including repeated timeouts, TX/preamp deferral,
+cancellation, clock wrap, real USB request ownership and recovery, and forwarded
+Router reply formats. AVR front-panel compile passes with warnings as errors:
+99,728 bytes flash and 6,068 static RAM, with no added static RAM or EEPROM.
+The packaged 2.1.3 firmware remains unchanged.
 
 ## Last test-package changes
 

@@ -14,7 +14,12 @@ The utility does not create virtual COM ports, interpret CAT, or replace Router.
 Create/assign the 2nd CAT port in Router itself. This is the documented use of
 Router's software CAT splitter; both clients must use matching serial settings.
 See the [MK2R+ manual, CAT & 2nd CAT](https://www.microham.com/Downloads/MK2R_English_Manual.pdf),
-printed page 29. Forward autoinformation is not required for openASC CAT-poll.
+printed pages 28–29. Enable **Forward autoinformation to CAT port** for the port
+used by the bridge. In the tested FTDX101/MK2R+ setup, the trace showed outgoing
+`FT;IF;OI;` polls but no return traffic until this option was enabled; matching
+replies then arrived within about 60–130 ms. Router documents this option as
+forwarding unsolicited updates. The capture establishes the working setting,
+but does not establish why Router also withheld the apparent polling replies.
 
 ## First setup
 
@@ -89,7 +94,8 @@ For a box with no CAT response, open the window and wait through a few polls:
    and its baud/stop bits agree with Router and the bridge. Leave setup mode and
    release TX if the box's TX polling pause is enabled.
 2. Requests from openASC but no radio/Router bytes point to the Router/radio side:
-   check the selected second CAT port and Router's radio connection/configuration.
+   check the selected second CAT port and Router's radio connection/configuration,
+   including **Forward autoinformation to CAT port** for that port.
 3. If both directions contain data, save the log for protocol/firmware diagnosis.
    FTDX101 polling normally includes `FT;IF;OI;`; K3 uses `IF;FA;FB;`.
 
