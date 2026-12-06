@@ -45,6 +45,7 @@ void DuplexPump::transfer(int from) {
         if(data.isEmpty()) { fail("Serial read failed"); return; }
         if(!active) return; // A synchronous serial error may have closed both ports.
         bytes+=data;
+        if(capture) emit trafficReceived(from,data);
     }
     while(active && !bytes.isEmpty()) {
         const auto written=target->write(bytes);
@@ -58,6 +59,7 @@ SerialBridge::SerialBridge(QObject *parent):QObject(parent),pump(&box,&router,th
     retry.setInterval(2000);
     connect(&retry,&QTimer::timeout,this,&SerialBridge::connectPorts);
     connect(&pump,&DuplexPump::failed,this,&SerialBridge::fault);
+    connect(&pump,&DuplexPump::trafficReceived,this,&SerialBridge::trafficReceived);
     for(auto *port:{&box,&router}) {
         port->setReadBufferSize(DuplexPump::Limit+1);
         connect(port,&QSerialPort::errorOccurred,this,[this,port](QSerialPort::SerialPortError error) {
@@ -107,5 +109,6 @@ void SerialBridge::connectPorts() {
         if(!port->clear(QSerialPort::AllDirections)) { fault(port->portName()+": "+port->errorString()); return; }
     }
     pump.start();
-    if(box.isOpen() && router.isOpen()) setStatus("Connected — "+box.portName()+" ↔ "+router.portName());
+    if(box.isOpen() && router.isOpen())
+        setStatus(QString("Connected — %1 ↔ %2 (%3 baud, 8N%4)").arg(box.portName(),router.portName()).arg(settings.baud).arg(settings.stopBits));
 }

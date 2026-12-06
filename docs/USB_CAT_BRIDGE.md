@@ -56,6 +56,48 @@ The USB UART switches to the existing setup protocol/baud rate only in setup
 mode. Sharing this port between two simultaneously open applications is not
 supported. Pausing the bridge is not a request to change bands or radio settings.
 
+## Live CAT traffic diagnostics
+
+Open **CAT traffic…** in the bridge settings window or tray menu. Capture starts
+when this window opens and stops when it closes; the serial bridge continues
+forwarding either way. **Capture traffic** can pause the trace without pausing
+the connection. **Clear** resets the captured byte counters and retained rows.
+
+The view shows timestamps and both directions independently:
+
+- **openASC → Radio/Router**: bytes received from the box's USB port.
+- **Radio/Router → openASC**: bytes received from Router's second CAT port.
+
+It shows readable CAT text, with escaped control/binary bytes, and optional
+**Show hex bytes**. Serial reads can split one command over several rows or put
+several commands into one row; this is a raw trace, not a CAT command parser.
+Data from Router is what Router delivers to this client, rather than a direct
+probe of the radio's physical serial connector. A received row is not evidence
+that the destination radio accepted the command. Connection errors and retries
+appear as Bridge events; the connected status includes ports, baud and stop bits.
+
+Each direction has a captured-byte count and last-received timestamp. The view
+keeps at most 1,000 rows, with 128 raw bytes per row; the discarded-row counter
+makes truncation visible. Logging adds no requests, changes no data, and does
+not replay commands. **Copy log** and **Save log…** export the retained trace
+including ASCII and hex, regardless of which columns are visible.
+
+For a box with no CAT response, open the window and wait through a few polls:
+
+1. If both byte counters stay zero, check that the bridge reports Connected,
+   the front panel has **CAT interface enabled**, **USB via PC bridge** selected,
+   and its baud/stop bits agree with Router and the bridge. Leave setup mode and
+   release TX if the box's TX polling pause is enabled.
+2. Requests from openASC but no radio/Router bytes point to the Router/radio side:
+   check the selected second CAT port and Router's radio connection/configuration.
+3. If both directions contain data, save the log for protocol/firmware diagnosis.
+   FTDX101 polling normally includes `FT;IF;OI;`; K3 uses `IF;FA;FB;`.
+
+Front-panel **2.1.3** continues frequency polling with **BCD band decoding** and
+CAT enabled. BCD still chooses the band; matching fresh CAT data chooses its
+segment. TX policy and temporary preamp/power transactions can defer ordinary
+frequency polls. The diagnostic bridge requires no additional firmware update.
+
 ## Behavior and limitations
 
 - The radio connector remains the default CAT source for older INIs/EEPROMs.
@@ -90,7 +132,10 @@ ctest --test-dir build/cat-bridge --output-on-failure
 
 Tests cover binary/ASCII byte preservation in both directions, partial writes,
 backpressure, bounded queues, disconnect/pause without command replay, invalid
-port choices, missing-port retry state and the settings window. Windows login
+port choices, missing-port retry state and the settings window. Diagnostic tests
+also cover capture on/off without changing forwarding, partial/write-failed
+traffic, escaping and hex, bounded retention, counters, export and window controls.
+Windows login
 registration is only changed by **Save and start**, not by automated tests.
 Bridge preferences are separate from station INI files, in per-user
 `openASC/CAT Bridge.ini`. Windows autostart uses the current user's Run key;

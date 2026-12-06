@@ -56,6 +56,18 @@ package also includes the unchanged Controller and standalone bridge with Qt
 runtimes. Package-specific validation is recorded in its BUILD_INFO.json.
 Real radio/MK2R+ tests remain pending; hardware is not programmed automatically.
 
+The CAT Bridge follow-up adds a separate live traffic window with timestamps,
+openASC/radio directions, byte counters, escaped text/hex, connection events and
+copy/save. Capturing is limited to the visible window and retains a bounded
+history. Thirteen bridge tests pass, including byte preservation with capture
+enabled and diagnostics under partial writes/failure. This desktop-only update
+does not change firmware, EEPROM or WMV traffic; see
+[USB_CAT_BRIDGE.md](USB_CAT_BRIDGE.md#live-cat-traffic-diagnostics).
+
+Pending the next firmware package: live frequency uses the compact `14.250.33`
+format (10-Hz resolution), with no prefix or unit. The 2.1.3 package remains unchanged; the
+status formatter's host regression passes with the shorter text.
+
 ## Last test-package changes
 
 The preceding **2.1.2-dev** package added front-panel USB CAT and MAIN RX preamp
