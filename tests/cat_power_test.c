@@ -39,6 +39,48 @@ static void context(void)
     poll(); assert(last_operation==CAT_CONTROL_TX_CONTEXT && cat_power_inhibited());
     cat_power_frequency(1);
 }
+static void retry_test(void)
+{
+    unsigned before,i;
+    start(RADIO_MODEL_FTDX101,50); context(); poll(); reply("PC025");
+    before=commands; powers[0]=100; /* An edit must not change this band's pending target. */
+    now+=4999; cat_power_poll(0,now);
+    assert(commands==before && cat_power_status()==CAT_POWER_FAILED && cat_power_inhibited());
+    ++now; cat_power_poll(0,now);
+    assert(commands==before+1 && last_operation==CAT_CONTROL_TX_CONTEXT && cat_power_inhibited());
+    cat_power_frequency(1); poll(); assert(last_value==50); reply("PC050"); context();
+    assert(cat_power_status()==CAT_POWER_CONFIRMED && !cat_power_inhibited());
+    before=commands; now+=60000; poll(); assert(commands==before);
+
+    start(RADIO_MODEL_FTDX101,50); poll(); now+=2000; cat_power_poll(0,now);
+    for(i=0;i<3;++i) {
+        assert(cat_power_status()==CAT_POWER_FAILED && cat_power_inhibited());
+        before=commands; now+=4999; cat_power_poll(0,now); assert(commands==before);
+        ++now; cat_power_poll(0,now);
+        assert(commands==before+1 && last_operation==CAT_CONTROL_TX_CONTEXT && cat_power_inhibited());
+        now+=2000; cat_power_poll(0,now); assert(commands==before+1);
+    }
+    transmitting=1; before=commands; now+=60000; cat_power_poll(1,now);
+    assert(commands==before && cat_power_status()==CAT_POWER_FAILED);
+    transmitting=0; now+=4999; cat_power_poll(0,now); assert(commands==before);
+    ++now; preamp=1; cat_power_poll(0,now); assert(commands==before);
+    now+=10000; cat_power_poll(0,now); assert(commands==before);
+    preamp=0; cat_power_poll(0,now); assert(commands==before+1 && cat_power_inhibited());
+    cat_power_frequency(1); poll(); reply("PC050"); context(); assert(!cat_power_inhibited());
+
+    start(RADIO_MODEL_FTDX101,50); poll(); cat_power_lost(); before=commands;
+    cat_power_set_enabled(0); now+=60000; poll(); assert(commands==before && !cat_power_inhibited());
+    cat_power_set_enabled(1); poll(); cat_power_lost(); before=commands;
+    cat_power_band_changed(0); now+=60000; poll(); assert(commands==before && !cat_power_inhibited());
+    cat_power_band_changed(1); poll(); cat_power_lost();
+    status.selected_band=2; cat_power_band_changed(2); poll(); cat_power_frequency(2); poll();
+    assert(last_value==25); reply("PC025"); poll(); cat_power_frequency(2); assert(!cat_power_inhibited());
+
+    now=UINT32_MAX-2000u; start(RADIO_MODEL_FTDX101,50); poll(); cat_power_lost();
+    before=commands; now+=4999; cat_power_poll(0,now); assert(commands==before);
+    ++now; cat_power_poll(0,now); assert(commands==before+1 && cat_power_inhibited());
+    cat_power_frequency(1); poll(); reply("PC050"); context(); assert(!cat_power_inhibited());
+}
 int main(void)
 {
     unsigned before;
@@ -52,7 +94,7 @@ int main(void)
     assert(last_value==25); reply("PC025"); poll(); cat_power_frequency(2); assert(!cat_power_inhibited());
 
     start(RADIO_MODEL_FTDX101,150); context(); poll(); reply("PC100");
-    assert(cat_power_status()==CAT_POWER_FAILED); before=commands; now+=60000; poll(); assert(commands==before);
+    assert(cat_power_status()==CAT_POWER_FAILED);
     cat_power_set_enabled(0); assert(!saved_enabled && !cat_power_inhibited());
     cat_power_set_enabled(1); assert(saved_enabled && cat_power_inhibited());
     context(); poll(); reply("?"); assert(cat_power_status()==CAT_POWER_FAILED);
@@ -99,6 +141,7 @@ int main(void)
 
     now=UINT32_MAX-400u; start(RADIO_MODEL_FTDX101,50); context(); poll(); reply("PC050"); context();
     assert(!cat_power_inhibited() && updates);
-    puts("CAT power: verified band/power, independent inhibit, manual changes ignored, K3 units/PA preservation, TX, timeout, malformed/late replies, supersession, logger races and wrap passed");
+    retry_test();
+    puts("CAT power: verified band/power, bounded automatic recovery, independent inhibit, manual changes ignored, K3 units/PA preservation, TX, timeout, malformed/late replies, supersession, logger races and wrap passed");
     return 0;
 }

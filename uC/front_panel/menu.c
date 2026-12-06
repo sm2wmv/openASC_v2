@@ -90,7 +90,6 @@ static void draw_choices(void)
     if(editing) glcd_invert_area(2,118,16+selected*9u,24+selected*9u);
     else { glcd_text(116,17+selected*9u,FONT_SEVEN_DOT,"*",1); }
     if(editing && radio_get_ptt_status()) line_P(4,PSTR("Release PTT to apply"));
-    if(position==MENU_POS_RADIO_POWER) line_P(3,PSTR("Select ON to retry"));
 }
 void menu_show(unsigned char pos)
 {
@@ -112,7 +111,6 @@ void menu_show(unsigned char pos)
         n=editing ? choice : eeprom_get_band_power(status.selected_band);
         if(n) { snprintf_P(text,sizeof text,PSTR("Power: %u W"),(unsigned)n); line(1,text); }
         else line_P(1,PSTR("Power: Unchanged"));
-        line_P(3,PSTR("Next band change"));
         if(editing) glcd_invert_area(2,118,25,33);
         if(editing && radio_get_ptt_status()) line_P(4,PSTR("Release PTT to apply"));
         break;

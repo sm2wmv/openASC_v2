@@ -129,7 +129,47 @@ static void bcd_power_test(void)
     clear_wires(); advance(110); radio_poll_status(); drain(); clear_wires();
     advance(21000); assert(radio_get_current_band()==1 && !radio_is_offline() && !cat_power_inhibited());
     assert(!radio_get_frequency_hz() && !pc_size && !radio_size);
+    /* A wrong readback is retried through the real USB owner/decoder path,
+     * with PTT held until fresh context and a matching power readback agree. */
+    cat_power_band_changed(1);
+    power_exchange("FT;IF;OI;","FT0;IF001001850123+000000200000;OI001007100000+000000200000;");
+    power_exchange("PC050;PC;","PC025;");
+    assert(cat_power_status()==CAT_POWER_FAILED && cat_power_inhibited());
+    advance(4999); drain(); assert(!pc_size && !radio_size);
+    power_exchange("FT;IF;OI;","FT0;IF001001850123+000000200000;OI001007100000+000000200000;");
+    power_exchange("PC050;PC;","PC050;"); assert(cat_power_inhibited());
+    power_exchange("FT;IF;OI;","FT0;IF001001850123+000000200000;OI001007100000+000000200000;");
+    assert(cat_power_status()==CAT_POWER_CONFIRMED && !cat_power_inhibited());
+    /* Recover from silence too, after USB request ownership expires. */
+    cat_power_band_changed(1); power_exchange("FT;IF;OI;","");
+    advance(2000); drain(); assert(cat_power_status()==CAT_POWER_FAILED && !pc_size);
+    advance(5000); drain(); assert(!strcmp(pc_wire,"FT;IF;OI;") && !radio_size);
+    clear_wires(); from_pc("FT0;IF001001850123+000000200000;OI001007100000+000000200000;");
+    radio_process_tasks(); drain();
+    power_exchange("PC050;PC;","PC050;");
+    power_exchange("FT;IF;OI;","FT0;IF001001850123+000000200000;OI001007100000+000000200000;");
+    assert(cat_power_status()==CAT_POWER_CONFIRMED && !cat_power_inhibited());
     power_enabled=0;
+}
+static void router_forwarded_test(void)
+{
+    /* FTDX101 replies observed through Router with autoinformation forwarding:
+     * unsolicited selector frames and split serial reads must not hide a poll. */
+    radio_interface_load_eeprom(); radio_interface_init(); radio_set_current_band(2);
+    clear_wires(); advance(110); assert(!radio_poll_status()); drain();
+    assert(!strcmp(pc_wire,"FT;IF;OI;") && !radio_size); clear_wires();
+    advance(2000); assert(!radio_get_frequency_hz() && radio_get_current_band()==2);
+    assert(!radio_poll_status()); drain(); assert(!strcmp(pc_wire,"FT;IF;OI;")); clear_wires();
+    from_pc("VS0;ST0;SY0;FT0;IF001021244820+000010200000;"); radio_process_tasks();
+    advance(76); from_pc("OI001007043"); radio_process_tasks();
+    from_pc("040+000010300000;"); radio_process_tasks();
+    assert(radio_get_frequency_hz()==21244820ul && radio_get_current_band()==2);
+    advance(1000); assert(!radio_poll_status()); drain();
+    assert(!strcmp(pc_wire,"FT;IF;OI;") && !radio_size); clear_wires();
+    from_pc("VS0;ST0;SY0;FT0;IF001021244820+000010200000;OI001007043040+000010300000;");
+    radio_process_tasks(); radio_process_tasks(); drain();
+    assert(radio_get_frequency_hz()==21244820ul && radio_get_current_band()==2);
+    assert(!pc_size && !radio_size); /* Incoming autoinformation is never echoed. */
 }
 
 int main(void)
@@ -179,6 +219,7 @@ int main(void)
     puts("CAT liveness: real UART/decoder, quiet AI monitor, retained late-reply ownership, fresh TX state and TX polling policy passed");
     bcd_preamp_test();
     bcd_power_test();
-    puts("BCD + USB CAT preamp: band retained, BCD polls continue during transactions, MAIN restore and CAT-loss isolation passed");
+    router_forwarded_test();
+    puts("BCD + USB CAT: band retained, polling during transactions, preamp restore, power recovery, CAT-loss isolation and Router forwarded replies passed");
     return 0;
 }
