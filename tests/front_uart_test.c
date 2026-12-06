@@ -45,6 +45,16 @@ static void from_radio(const char *s)
 }
 static void start(uint8_t model)
 { usart_set_cat_mode(1,model); usart1_init(95,1); usart3_init(95,1); clear_wires(); cat_stream_init(&binary_decoder,model,0); }
+static void usb_context_reply(void)
+{
+    uint8_t b;
+    from_pc("AI1;FT0;"); quiet(); usart3_poll_continue(1,0); drain();
+    assert(!strcmp(pc_wire,"IF;") && !radio_size); clear_wires();
+    from_pc("IF001003600000+000000200000;"); quiet(); usart3_poll_continue(1,0); drain();
+    assert(!strcmp(pc_wire,"OI;") && !radio_size); clear_wires();
+    from_pc("OI001014200000+000000200000;");
+    while(usart_receive(&b)) {}
+}
 static void private_poll_tests(void)
 {
     const uint8_t *request=(const uint8_t*)"FT;IF;OI;";
@@ -285,9 +295,9 @@ static void usb_source_tests(void)
     const uint8_t *request=(const uint8_t*)"FT;IF;OI;";
     start(RADIO_MODEL_FTDX101); usart_set_cat_usb(1); quiet();
     assert(usart3_poll(request,9)==1); assert(!usart_begin_setup()); drain();
-    assert(!strcmp(pc_wire,"FT;IF;OI;") && !radio_size); clear_wires();
+    assert(!strcmp(pc_wire,"FT;") && !radio_size); clear_wires();
     from_radio("FA003600000;"); assert(!pc_size && !radio_size && !usart_receive(&b));
-    from_pc("AI1;FT0;IF001003600000+000000200000;OI001014200000+000000200000;");
+    usb_context_reply();
     assert(!pc_size && !radio_size && !usart_cat_monitoring());
     while(usart_receive(&b)) {}
     quiet(); assert(usart3_poll(request,9)==1); drain(); clear_wires();
@@ -295,7 +305,7 @@ static void usb_source_tests(void)
     from_pc("IF001003");
     for(i=0;i<2001;++i) usart_1ms_tick();
     assert(usart_take_faults()==8 && usart3_poll(request,9)==1); drain(); clear_wires();
-    from_pc("FT0;IF001003600000+000000200000;OI001014200000+000000200000;");
+    usb_context_reply();
     while(usart_receive(&b)) {}
     quiet(); assert(usart3_control(CAT_CONTROL_SET_PREAMP,2)); drain();
     assert(!strcmp(pc_wire,"PA02;PA0;") && !radio_size); clear_wires();
@@ -320,6 +330,39 @@ static void usb_source_tests(void)
         for(i=0;i<5;++i) { pc(0); drain(); }
         assert(pc_size==5 && !memcmp(pc_wire,poll+5,5) && !radio_size);
     }
+}
+static void usb_query_timing_tests(void)
+{
+    const uint8_t *request=(const uint8_t*)"FT;IF;OI;";
+    unsigned i; uint8_t b;
+    start(RADIO_MODEL_FTDX101); usart_set_cat_usb(1); quiet();
+    assert(usart3_poll(request,9)); drain(); assert(!strcmp(pc_wire,"FT;")); clear_wires();
+    from_pc("OI001014200000+000000200000;FT;");
+    quiet(); usart3_poll_continue(1,0); drain(); assert(!pc_size); /* Wrong key and echo are not FT status. */
+    from_pc("FT0;");
+    for(i=0;i<99;++i) {
+        usart_1ms_tick();
+        if(i%20==0) from_pc("VS0;"); /* Auto-info must not starve the next query. */
+        usart3_poll_continue(1,0); drain(); assert(!pc_size);
+    }
+    usart_1ms_tick(); usart3_poll_continue(0,1); drain(); assert(!pc_size);
+    assert(!usart3_poll(request,9) && !usart3_control(CAT_CONTROL_SET_PREAMP,2));
+    usart3_poll_continue(1,1); drain(); assert(!strcmp(pc_wire,"IF;")); clear_wires(); /* Poll-in-TX option. */
+    while(usart_receive(&b)) {}
+    from_pc("IF001003600000+000000200000;"); quiet(); usart3_poll_continue(1,0); drain();
+    assert(!strcmp(pc_wire,"OI;")); clear_wires();
+    from_pc("OI001014200000+000000200000;"); quiet(); usart3_poll_continue(1,0); drain(); assert(!pc_size);
+    assert(!usart_take_faults());
+
+    start(RADIO_MODEL_FTDX101); usart_set_cat_usb(1); quiet();
+    assert(usart3_control(CAT_CONTROL_TX_CONTEXT,0)); drain(); clear_wires(); from_pc("FT0;"); quiet();
+    usart3_poll_continue(1,1); drain(); assert(!pc_size); /* Control context always pauses in TX. */
+    usart3_poll_continue(1,0); drain(); assert(!strcmp(pc_wire,"IF;")); clear_wires();
+    for(i=0;i<2000;++i) usart_1ms_tick();
+    assert(usart_take_faults()==8); usart3_poll_continue(1,0); drain(); assert(!pc_size); /* Cancel remainder. */
+    from_pc("IF001003600000+000000200000;"); quiet(); usart3_poll_continue(1,0); drain(); assert(!pc_size);
+    assert(usart3_poll(request,9)); drain(); assert(!strcmp(pc_wire,"FT;")); clear_wires();
+    from_pc("FT0;"); assert(usart_begin_setup()); quiet(); usart3_poll_continue(1,0); drain(); assert(!pc_size);
 }
 int main(void)
 {
@@ -347,10 +390,12 @@ int main(void)
     civ_poll_tests();
     binary_poll_tests();
     usb_source_tests();
+    usb_query_timing_tests();
     start(RADIO_MODEL_FTDX101); usart_set_cat_usb(1); quiet();
     assert(usart3_control(CAT_CONTROL_SET_POWER,50)); drain(); assert(!strcmp(pc_wire,"PC050;PC;"));
     clear_wires(); from_pc("PC050;"); quiet(); assert(!pc_size && !radio_size);
-    assert(usart3_control(CAT_CONTROL_TX_CONTEXT,0)); drain(); assert(!strcmp(pc_wire,"FT;IF;OI;"));
+    assert(usart3_control(CAT_CONTROL_TX_CONTEXT,0)); drain(); assert(!strcmp(pc_wire,"FT;"));
+    clear_wires(); usb_context_reply();
     start(RADIO_MODEL_ELECRAFT_K3); usart_set_cat_usb(1); quiet();
     assert(usart3_control(CAT_CONTROL_SET_POWER,5)); drain(); assert(!strcmp(pc_wire,"PC005;PC;"));
     clear_wires(); from_pc("PC0500;"); quiet();

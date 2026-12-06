@@ -27,7 +27,7 @@ uint8_t usart_begin_setup(void);
  * take priority. AI is read once before injecting polls, never set. With
  * logger auto-info enabled, return 2 (monitor instead); 1 queued, 0 retry. */
 /* In USB-source mode these APIs send on USART1. Router owns logger sharing,
- * replies are never echoed, and polling does not depend on AI forwarding. */
+ * replies are never echoed, and polling continues regardless of radio AI state. */
 /* CI-V reads use controller E1. Reserve E1 on the bridged bus; replies and
  * echoes to/from E1 stay private after the first poll, including late replies.
  * If the logger uses E1 or the radio rejects a read, pause until reinitialised. */
@@ -35,6 +35,9 @@ uint8_t usart_begin_setup(void);
  * commands wait in a bounded queue during a reply. Loss/timeout stops this
  * unframed bridge until reinitialisation; private tails never become public. */
 uint8_t usart3_poll(const uint8_t *data,uint8_t length);
+/* Foreground service for one-at-a-time FTDX101 USB queries. TX policy applies
+ * between queries as well as at the beginning of a poll/context check. */
+void usart3_poll_continue(uint8_t polling_allowed,uint8_t transmitting);
 /* Bounded preamp and band-power control operations; never arbitrary CAT strings.
  * SET queues the write and a readback together. Returns 1 only when queued. */
 enum { CAT_CONTROL_FREQ=1, CAT_CONTROL_PREAMP, CAT_CONTROL_OPTIONS, CAT_CONTROL_RX_PATH, CAT_CONTROL_SET_PREAMP,
