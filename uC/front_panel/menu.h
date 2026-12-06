@@ -99,5 +99,8 @@ void menu_init(void);
 void menu_reset(void);
 unsigned char menu_curr_pos(void);
 void menu_set_pos(unsigned char pos);
+/* An automatic warning may close when BAND IN USE clears; user menus stay open. */
+void menu_open_errors(void);
+void menu_band_conflict_cleared(void);
 
 #endif

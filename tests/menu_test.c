@@ -2,6 +2,8 @@
 #include "front_panel/main.h"
 #include "front_panel/errors.h"
 #include "front_panel/powermeter.h"
+#include "front_panel/led_control.h"
+#include "front_panel/display_handler.h"
 #include "wmv_bus/bus.h"
 #include <assert.h>
 #include <stdio.h>
@@ -16,6 +18,8 @@ static struct_setting settings;
 unsigned char ethernet_get_chip_enabled(void) { return ethernet_detected; }
 struct_setting *main_get_settings_ptr(void) { return &settings; }
 static uint16_t faults;
+static uint8_t blocking_band,blocking_address,menu_led;
+static unsigned restored_views;
 static wmv_failure failure;
 static char drawn[6][26];
 void glcd_clear(void) { count=0; memset(drawn,0,sizeof drawn); }
@@ -25,11 +29,16 @@ void glcd_line(unsigned char x,unsigned char r,unsigned char y) { assert(x<128 &
 void glcd_invert_area(unsigned char x,unsigned char r,unsigned char y,unsigned char b) { assert(x<=r && r<128 && y<=b && b<64); }
 void glcd_update(unsigned int top,unsigned int bottom) { (void)top;(void)bottom; }
 void display_handler_repaint(void) { ++redraws; }
+void display_handler_new_view(unsigned int view) { assert(view==DISPLAY_HANDLER_VIEW_MENU); }
+void display_handler_prev_view(void) { ++restored_views; }
+void led_set_menu(enum enum_led_state state) { menu_led=state; }
 void display_handler_new_view_powermeter(void) { ++redraws; }
 void display_handler_set_backlight(unsigned char value) { assert(value<=100); }
 unsigned char radio_get_ptt_status(void) { return transmitting; }
 unsigned char error_handler_get_state(unsigned char type) { assert(type<16); return !!(faults&(1u<<type)); }
 unsigned char error_handler_clear_latched(void) { faults&=1u<<ERROR_TYPE_BAND_IN_USE; return 0; }
+unsigned char error_handler_get_blocking_band(void) { return blocking_band; }
+unsigned char error_handler_get_band_address(void) { return blocking_address; }
 unsigned char bus_get_address(void) { return 25; }
 uint8_t bus_get_failure(wmv_failure *out) { *out=failure; return failure.reason!=0; }
 unsigned char main_set_new_band(unsigned char band) { assert(!band); ++band_changes; return 1; }
@@ -54,6 +63,37 @@ unsigned char radio_interface_get_rx_preamp(void) { return preamp_mode; }
 void radio_interface_set_rx_preamp(unsigned char mode)
 { assert(mode<=3 && !transmitting && radio_interface_rx_preamp_available()); preamp_mode=mode; ++preamp_commits; }
 
+static void band_warning_tests(void)
+{
+    unsigned before=restored_views;
+    status.function_status=0; faults=1u<<ERROR_TYPE_BAND_IN_USE;
+    blocking_band=BAND_17M; blocking_address=254; menu_open_errors(); show();
+    assert(!strcmp(drawn[1],"Band in use (17m)") && !strcmp(drawn[2],"openASC address: 254"));
+    assert(!strcmp(drawn[3],"Clears when free") && menu_led==LED_STATE_ON);
+    faults=0; menu_band_conflict_cleared();
+    assert(!(status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE)) && menu_led==LED_STATE_OFF && restored_views==before+1);
+
+    faults=0xffff; menu_open_errors();
+    menu_action(MENU_SCROLL_UP); menu_action(MENU_SCROLL_UP); show();
+    assert(!strcmp(drawn[1],"Band in use (17m)") && !strcmp(drawn[5],"P3/4 Band box: 254"));
+    faults=1u<<ERROR_TYPE_HIGH_VSWR; menu_band_conflict_cleared();
+    assert(status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE)); /* Keep other errors visible. */
+    faults=0; menu_band_conflict_cleared(); assert(restored_views==before+1);
+
+    /* A manually opened menu, or navigation away and back, takes ownership. */
+    menu_reset(); menu_set_pos(MENU_POS_SHOW_ERRORS); faults=1u<<ERROR_TYPE_BAND_IN_USE;
+    menu_open_errors(); faults=0; menu_band_conflict_cleared();
+    assert(status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE));
+    status.function_status=0; menu_reset(); faults=1u<<ERROR_TYPE_BAND_IN_USE; menu_open_errors();
+    menu_action(MENU_SCROLL_UP); menu_action(MENU_SCROLL_DOWN);
+    faults=0; menu_band_conflict_cleared(); assert(status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE));
+    status.function_status=0; menu_reset(); faults=1u<<ERROR_TYPE_BAND_IN_USE; menu_open_errors();
+    status.function_status=0; menu_reset(); menu_set_pos(MENU_POS_SHOW_ERRORS);
+    status.function_status|=1u<<FUNC_STATUS_MENU_ACTIVE;
+    faults=0; menu_band_conflict_cleared(); assert(status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE));
+    assert(restored_views==before+1);
+    status.function_status=0; blocking_band=blocking_address=0; menu_reset();
+}
 int main(void)
 {
     unsigned i;
@@ -155,6 +195,7 @@ int main(void)
     menu_reset();
     for(i=0;i<1000;++i) { menu_action((uint8_t)(i%3)); show(); assert(menu_curr_pos()<14); }
     assert(redraws>1000);
+    band_warning_tests();
     puts("Menus: bounded rows, all error pages, no-band/invalid-band handling, editor limits, unknown amplifier data and PTT-safe commits passed");
     return 0;
 }
