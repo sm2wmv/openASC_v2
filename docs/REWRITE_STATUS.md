@@ -67,7 +67,7 @@ enabled and diagnostics under partial writes/failure. This desktop-only update
 does not change firmware, EEPROM or WMV traffic; see
 [USB_CAT_BRIDGE.md](USB_CAT_BRIDGE.md#live-cat-traffic-diagnostics).
 
-Pending the next firmware package: live frequency uses the compact `14.250.33`
+Front-panel **2.1.4-dev**: live frequency uses the compact `14.250.33`
 format (10-Hz resolution), with no prefix or unit. The Radio power and Band power
 menus omit `Select ON to retry` and `Next band change`. Failed band-power checks
 retry after five seconds in RX, retaining PTT inhibit until full verification,
@@ -79,7 +79,7 @@ Router reply formats. AVR front-panel compile passes with warnings as errors:
 99,728 bytes flash and 6,068 static RAM, with no added static RAM or EEPROM.
 The packaged 2.1.3 firmware remains unchanged.
 
-The next build also adds the RX preamp menu: Disabled, IPO / Preamp off, AMP 1
+Version 2.1.4 also adds the RX preamp menu: Disabled, IPO / Preamp off, AMP 1
 and AMP 2. Its saved choice uses the existing CAT-options record and readback.
 Live changes retain the radio's original band/path snapshots, and Disabled
 restores them while receiving. The five affected host suites pass, covering
@@ -87,7 +87,7 @@ menu bounds/TX guards, EEPROM preservation, restart, live changes and delayed
 replies on real UART paths. The subsequent AVR compile uses 100,282 bytes flash
 and the same 6,068 static RAM. See [RADIO_CAT.md](RADIO_CAT.md#main-preamp-with-rx-ant).
 
-Pending firmware follow-ups also serialize FTDX101 USB FT/IF/OI queries with
+Version 2.1.4 also serializes FTDX101 USB FT/IF/OI queries with
 one outstanding request and a 100 ms reply-to-request gap. The MK2R+/DXLog
 sharing problem still needs a hardware retest; the older working power utility
 uses different FA/PC queries, also back-to-back. See [USB_CAT_BRIDGE.md](USB_CAT_BRIDGE.md).
@@ -101,8 +101,10 @@ uses fresh CAT to distinguish 60 m and otherwise falls back to 40 m; K3 zero
 falls back to None. Decoder, routing, warning, menu, remote, input, runtime,
 restart and UART/CAT integration checks pass. No EEPROM or wire-format changes
 are needed. The final AVR compile uses 101,368 bytes flash and 6,073 bytes static
-RAM (five extra RAM bytes across these follow-ups). No new test package has
-been generated.
+RAM (five extra RAM bytes across these follow-ups). This revision is the source
+for the requested 2.1.4 test package; its BUILD_INFO.json records packaging and
+validation results. EEPROM layout 6/readback 8 are unchanged, so a box already
+configured with 2.1.3 does not need another settings upload.
 
 ## Last test-package changes
 
@@ -140,19 +142,19 @@ UI tests also click the popup while status arrives from the box.
 
 WinAVR GCC 4.3.3, legacy AVR ABI flags and section garbage collection:
 
-Front-panel 2.1.3-dev includes radio band features, USB CAT/preamp and eleven-band/five-segment
+Front-panel 2.1.4-dev includes radio band features, USB CAT/preamp and eleven-band/five-segment
 changes on the feature branch. Motherboard and driver source behavior is
 unchanged by these features.
 
 | Image | Original flash | Last measured flash | Original static RAM | Last measured static RAM |
 | --- | ---: | ---: | ---: | ---: |
-| Front panel | 73,416 | 99,600 | 5,814 | 6,068 |
+| Front panel | 73,416 | 101,368 | 5,814 | 6,073 |
 | Motherboard | 7,496 | 6,516 | 1,926 | 1,865 |
 | Driver unit v2 | Not measured | 10,446 | Not measured | 917 |
 
-The feature build uses **6,068 bytes static RAM**, leaving **2,124 bytes** for
-stack/runtime use, and **99,600 bytes flash**. This adds 59 bytes RAM and 5,282
-bytes flash over packaged 2.1.2 (6,009 RAM / 94,318 flash). MAIN band lookup and
+The feature build uses **6,073 bytes static RAM**, leaving **2,119 bytes** for
+stack/runtime use, and **101,368 bytes flash**. This adds five bytes RAM and 1,768
+bytes flash over packaged 2.1.3 (6,068 RAM / 99,600 flash). MAIN band lookup and
 exact Hz are cached per completed CAT frame, avoiding repeated division and
 table scans in the idle loop. EEPROM allocation remains 19,712 of 32,768 bytes;
 maximum populated record data is 10,430 bytes. Only the active band's complete
