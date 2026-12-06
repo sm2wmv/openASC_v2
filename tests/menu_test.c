@@ -46,6 +46,13 @@ void cat_power_set_enabled(uint8_t v) { power_enabled=v; }
 unsigned char eeprom_get_band_power(unsigned char b) { return b ? power_watts : 0; }
 void eeprom_set_band_power(unsigned char b,unsigned char v) { assert(b && b<=BAND_MAX); power_watts=v; }
 unsigned char radio_interface_get_model(void) { return 7; }
+static uint8_t preamp_mode,cat_enabled=1,preamp_supported=1;
+static unsigned preamp_commits;
+unsigned char radio_get_cat_enabled(void) { return cat_enabled; }
+unsigned char radio_interface_rx_preamp_available(void) { return cat_enabled && preamp_supported; }
+unsigned char radio_interface_get_rx_preamp(void) { return preamp_mode; }
+void radio_interface_set_rx_preamp(unsigned char mode)
+{ assert(mode<=3 && !transmitting && radio_interface_rx_preamp_available()); preamp_mode=mode; ++preamp_commits; }
 
 int main(void)
 {
@@ -124,8 +131,25 @@ int main(void)
     menu_action(MENU_BUTTON_PRESSED); assert(power_watts==110);
     menu_action(MENU_BUTTON_PRESSED); menu_action(MENU_SCROLL_DOWN);
     status.selected_band=2; menu_action(MENU_BUTTON_PRESSED); assert(power_watts==110);
+    status.selected_band=0; preamp_mode=2; menu_set_pos(MENU_POS_RX_PREAMP); show();
+    assert(count==6 && !strcmp(drawn[0],"RX preamp") && !strcmp(drawn[1],"Disabled"));
+    assert(!strcmp(drawn[2],"IPO / Preamp off") && !strcmp(drawn[3],"AMP 1") && !strcmp(drawn[4],"AMP 2"));
+    menu_action(MENU_BUTTON_PRESSED);
+    for(i=0;i<10;++i) menu_action(MENU_SCROLL_UP);
+    transmitting=1; show(); assert(!strcmp(drawn[5],"Release PTT to apply"));
+    menu_action(MENU_BUTTON_PRESSED); assert(!preamp_commits && preamp_mode==2);
+    transmitting=0; menu_action(MENU_BUTTON_PRESSED); assert(preamp_commits==1 && preamp_mode==3);
+    menu_action(MENU_BUTTON_PRESSED);
+    for(i=0;i<10;++i) menu_action(MENU_SCROLL_DOWN);
+    menu_action(MENU_BUTTON_PRESSED); assert(preamp_commits==2 && !preamp_mode);
+    cat_enabled=0; show(); assert(count==2 && !strcmp(drawn[1],"CAT disabled"));
+    menu_action(MENU_BUTTON_PRESSED); menu_action(MENU_SCROLL_UP); assert(menu_curr_pos()!=MENU_POS_RX_PREAMP);
+    cat_enabled=1; preamp_supported=0; menu_set_pos(MENU_POS_RX_PREAMP); show();
+    assert(count==2 && !strcmp(drawn[1],"Unsupported radio"));
+    menu_action(MENU_BUTTON_PRESSED); menu_action(MENU_SCROLL_UP); assert(menu_curr_pos()!=MENU_POS_RX_PREAMP);
+    assert(preamp_commits==2); preamp_supported=1;
     menu_reset();
-    for(i=0;i<1000;++i) { menu_action((uint8_t)(i%3)); show(); assert(menu_curr_pos()<13); }
+    for(i=0;i<1000;++i) { menu_action((uint8_t)(i%3)); show(); assert(menu_curr_pos()<14); }
     assert(redraws>1000);
     puts("Menus: bounded rows, all error pages, no-band/invalid-band handling, editor limits, unknown amplifier data and PTT-safe commits passed");
     return 0;

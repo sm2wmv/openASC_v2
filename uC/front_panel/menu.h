@@ -84,6 +84,7 @@ typedef struct {
 #define MENU_POS_ETHERNET       10
 #define MENU_POS_RADIO_POWER    11
 #define MENU_POS_BAND_POWER     12
+#define MENU_POS_RX_PREAMP      13
 
 //! Menu flag scroll up
 #define MENU_SCROLL_UP			0

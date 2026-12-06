@@ -28,6 +28,7 @@ void eeprom_save_meter_scales(const uint16_t *scales);
 unsigned char eeprom_get_txrx_enabled(void);
 void eeprom_save_txrx_enabled(unsigned char enabled);
 unsigned char eeprom_get_rx_preamp(void);
+void eeprom_set_rx_preamp(unsigned char mode);
 unsigned char eeprom_get_cat_usb(void);
 void eeprom_save_cat_options(unsigned char mode,unsigned char usb);
 void eeprom_get_radio_features(unsigned char *enabled,unsigned char *frequency_seconds,unsigned char *segment_seconds);

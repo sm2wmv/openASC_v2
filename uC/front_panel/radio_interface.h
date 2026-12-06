@@ -210,6 +210,9 @@ unsigned char radio_get_ptt_status(void);
 
 void radio_communicaton_timeout(void);
 unsigned char radio_get_cat_enabled(void);
+unsigned char radio_interface_rx_preamp_available(void);
+unsigned char radio_interface_get_rx_preamp(void);
+void radio_interface_set_rx_preamp(unsigned char setting);
 
 struct_radio_settings* radio_settings_get_ptr(void);
 

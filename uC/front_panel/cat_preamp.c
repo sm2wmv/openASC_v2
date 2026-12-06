@@ -20,14 +20,24 @@ static uint8_t snapshot(uint8_t b)
 static void finish(void) { phase=IDLE; waiting=0; }
 static void restart(void) { phase=FREQ; waiting=epoch_valid=dirty=0; }
 static void begin(uint32_t now) { restart(); started=now; }
+uint8_t cat_preamp_supported(uint8_t m)
+{ return m==RADIO_MODEL_FTDX101 || m==RADIO_MODEL_ELECRAFT_K3; }
 void cat_preamp_init(uint8_t radio_model,uint8_t setting)
 {
     model=radio_model; mode=setting<=3 ? setting : 0;
-    if(model!=RADIO_MODEL_FTDX101 && model!=RADIO_MODEL_ELECRAFT_K3) mode=0;
+    if(!cat_preamp_supported(model)) mode=0;
     phase=waiting=wanted=last_wanted=last_band=saved_count=dirty=0;
     memset(saved,0,sizeof saved);
 }
+void cat_preamp_set_mode(uint8_t setting)
+{
+    if(setting>3 || !cat_preamp_supported(model) || setting==mode) return;
+    mode=setting; dirty=1;
+    /* Finish/drain any old request before starting the new choice. Never
+     * reinitialise here: it would lose the radio's original preamp setting. */
+}
 uint8_t cat_preamp_busy(void) { return phase!=IDLE; }
+uint8_t cat_preamp_active(void) { return mode || saved_count || phase; }
 void cat_preamp_release(uint32_t now)
 {
     wanted=last_wanted=0;
@@ -110,8 +120,7 @@ void cat_preamp_frame(const uint8_t *p,uint8_t n,uint32_t now)
 void cat_preamp_poll(uint8_t rx_wanted,uint8_t main_band,uint8_t transmitting,uint32_t now)
 {
     uint8_t operation,changed;
-    if(!mode) return;
-    wanted=!!rx_wanted;
+    wanted=mode && rx_wanted;
     changed=wanted!=last_wanted || main_band!=last_band;
     /* A reply to our own FA read may establish a previously unknown band.
      * If it is the band this transaction just verified, keep that progress. */
@@ -127,7 +136,9 @@ void cat_preamp_poll(uint8_t rx_wanted,uint8_t main_band,uint8_t transmitting,ui
     }
     if((changed || dirty) && !phase && (wanted || snapshot(main_band))) begin(now);
     if(!phase) return;
-    if((uint32_t)(now-started)>=8000u || (waiting && (uint32_t)(now-sent_at)>=2000u)) { dirty=0; finish(); return; }
+    /* A new user choice made during an unanswered request gets its own bounded
+     * attempt. Ordinary timeouts have dirty==0 and do not loop or retry. */
+    if((uint32_t)(now-started)>=8000u || (waiting && (uint32_t)(now-sent_at)>=2000u)) { finish(); return; }
     if(waiting) return;
     if(dirty || (epoch_valid && epoch!=usart_control_epoch())) { restart(); return; }
     if(phase==WRITE) {

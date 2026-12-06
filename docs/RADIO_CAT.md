@@ -78,6 +78,18 @@ remembers the original, then applies the requested setting. Disabling RX ANT
 restores the original. Selecting another external RX antenna while RX ANT stays
 enabled does not replace the remembered original with the override.
 
+The next firmware build also has an **RX preamp** menu on the front panel,
+with the same four choices. Press the encoder to edit, turn to choose, and press
+again to save. The choice is saved in the existing CAT-options EEPROM record,
+preserving the USB/radio-connector selection, and appears in Configurator
+readback. CAT must be enabled with a supported radio profile; release PTT to
+apply a change. With RX ANT active, a new choice is applied through a fresh
+MAIN band/path check without replacing the originally saved radio setting.
+Choosing Disabled restores that original in RX, even while RX ANT stays active.
+Originals saved on other bands are still restored when those MAIN bands return.
+The existing K3 capability fallback also applies to menu choices. A timed-out
+old request does not discard a newer menu choice; its new attempt is bounded.
+
 FTDX101 uses `PA0;` and `PA00;` / `PA01;` / `PA02;`; it never sends SUB `PA1…`.
 K3 uses `PA;` and `PA0;` / `PA1;` / `PA2;`, never `PA$…`. AMP 2 falls back to
 AMP 1 on K3 low bands. On 12/10/6 m it reads `OM;` and uses AMP 2 only if the

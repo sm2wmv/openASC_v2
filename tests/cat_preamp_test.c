@@ -59,6 +59,54 @@ static void yaesu_enable(void)
     request("PA0;","PA01;"); request("FA;","FA003600000;");
     request("PA02;PA0;","PA02;"); assert(!cat_preamp_busy()); clear();
 }
+static void live_choice_test(void)
+{
+    start(RADIO_MODEL_FTDX101,0,BAND_80M); wanted=1;
+    cat_preamp_set_mode(3); yaesu_enable();
+    cat_preamp_set_mode(3); cat_preamp_set_mode(4); tick(3000); assert(!radio_size);
+    cat_preamp_set_mode(1);
+    request("FA;","FA003600000;"); request("PA0;","PA02;");
+    request("FA;","FA003600000;"); request("PA00;PA0;","PA00;");
+    cat_preamp_set_mode(3);
+    request("FA;","FA003600000;"); request("PA0;","PA00;");
+    request("FA;","FA003600000;"); request("PA02;PA0;","PA02;");
+    cat_preamp_set_mode(0); ptt=1; tick(10000); assert(!radio_size);
+    ptt=0; request("FA;","FA003600000;"); request("PA0;","PA02;");
+    request("FA;","FA003600000;"); request("PA01;PA0;","PA01;");
+    assert(!cat_preamp_busy() && !cat_preamp_active());
+    tick(10000); assert(!radio_size); /* Original AMP 1 survives all menu changes. */
+
+    /* A delayed reply to a write accepted before Disabled must not throw away
+     * the original or reapply the override after its restoration. */
+    start(RADIO_MODEL_FTDX101,3,BAND_80M); wanted=1;
+    request("AI;","AI0;"); request("FA;","FA003600000;"); request("PA0;","PA01;");
+    request("FA;","FA003600000;"); request("PA02;PA0;",0);
+    cat_preamp_set_mode(0); tick(1); from_radio("PA02;");
+    request("FA;","FA003600000;"); request("PA0;","PA02;");
+    request("FA;","FA003600000;"); request("PA01;PA0;","PA01;");
+    assert(!cat_preamp_active());
+
+    /* A choice made while an old read times out is serviced once that private
+     * reply drains; it never replaces the saved original with an override. */
+    start(RADIO_MODEL_FTDX101,3,BAND_80M); wanted=1;
+    request("AI;","AI0;"); request("FA;","FA003600000;"); request("PA0;",0);
+    cat_preamp_set_mode(1); tick(2200); assert(!radio_size); from_radio("PA01;");
+    request("FA;","FA003600000;"); request("PA0;","PA01;");
+    request("FA;","FA003600000;"); request("PA00;PA0;","PA00;");
+    cat_preamp_set_mode(0); hint=BAND_20M; tick(1000); assert(!radio_size && cat_preamp_active());
+    hint=BAND_80M;
+    request("FA;","FA003600000;"); request("PA0;","PA00;");
+    request("FA;","FA003600000;"); request("PA01;PA0;","PA01;");
+    assert(!cat_preamp_active()); /* Disabled still restores saved bands on return. */
+
+    start(RADIO_MODEL_ELECRAFT_K3,2,BAND_80M); wanted=1;
+    request("AI;","AI0;"); request("FA;","FA00003600000;"); request("AR;","AR1;");
+    request("PA;","PA0;"); request("FA;","FA00003600000;"); request("AR;","AR1;");
+    request("PA1;PA;","PA1;"); cat_preamp_set_mode(0);
+    request("FA;","FA00003600000;"); request("AR;","AR1;"); request("PA;","PA1;");
+    request("FA;","FA00003600000;"); request("AR;","AR1;"); request("PA0;PA;","PA0;");
+    assert(!cat_preamp_active());
+}
 int main(void)
 {
     unsigned i;
@@ -140,6 +188,7 @@ int main(void)
     request("FA;","FA003600000;"); request("PA02;PA0;","PA02;");
     start(RADIO_MODEL_FTDX101,0,BAND_80M); wanted=1; tick(10000); assert(!radio_size);
     start(RADIO_MODEL_KENWOOD,3,BAND_80M); wanted=1; tick(10000); assert(!radio_size);
-    puts("CAT preamp: real UART/frames, MAIN-only restore, K3 capability fallback, band/path ownership, PTT deferral, timeouts, logger replies and AI passed");
+    live_choice_test();
+    puts("CAT preamp: live choices, retained originals, MAIN-only restore, K3 capability fallback, band/path ownership, PTT deferral, timeouts, logger replies and AI passed");
     return 0;
 }

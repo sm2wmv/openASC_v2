@@ -53,6 +53,18 @@ int main(void)
         assert(!eeprom_read_config_chunk(CONFIG_RECORD_CAT_OPTIONS,1,0,1,part));
         assert(!eeprom_read_config_chunk(CONFIG_RECORD_CAT_OPTIONS,0,sizeof record-1,2,part));
         eeprom_save_cat_options(0,0); assert(!eeprom_get_rx_preamp() && !eeprom_get_cat_usb());
+        for(i=0;i<2;++i) {
+            eeprom_save_cat_options(0,(unsigned char)i);
+            for(j=0;j<=CONFIG_RX_PREAMP_MAX;++j) {
+                eeprom_set_rx_preamp((unsigned char)j);
+                assert(eeprom_get_rx_preamp()==j && eeprom_get_cat_usb()==i);
+                assert(eeprom_read_config_chunk(CONFIG_RECORD_CAT_OPTIONS,0,0,sizeof record,record));
+                assert(config_cat_options_valid(record) && record[3]==(j|(i<<2)));
+            }
+            before=writes; eeprom_set_rx_preamp(4); eeprom_set_rx_preamp(255);
+            assert(writes==before && eeprom_get_rx_preamp()==3 && eeprom_get_cat_usb()==i);
+        }
+        assert(memory[CAT_OPTIONS_ADDRESS-1]==0x6a && memory[CAT_OPTIONS_ADDRESS+sizeof record]==0xa6);
     }
     {
         unsigned char record[6],part[6];

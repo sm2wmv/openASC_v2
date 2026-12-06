@@ -197,6 +197,10 @@ failure still faults. Readback exports the effective value.
 
 ## CAT connection and RX preamp
 
+The next front-panel firmware also allows changing the RX preamp choice in its
+**RX preamp** menu. This updates the same stored setting, so reading the box
+returns the menu's saved choice. No INI format or EEPROM layout change is needed.
+
 The first tab's **CAT connection** chooses **Radio connector** (default) or
 **USB via PC bridge**. The second choice uses the existing front-panel USB port
 with the independent [background CAT Bridge utility](USB_CAT_BRIDGE.md), not a

@@ -34,7 +34,10 @@ void eeprom_get_radio_settings_structure(struct_radio_settings *p) {
     p->cat_enabled=1; p->baudrate=RADIO_SERIAL_BAUDRATE_9600; p->stopbits=1; p->poll_interval=100;
 }
 unsigned char eeprom_get_radio_poll_policy(void) { return 1; }
-unsigned char eeprom_get_rx_preamp(void) { return 3; }
+static uint8_t saved_preamp=3;
+static unsigned preamp_saves;
+unsigned char eeprom_get_rx_preamp(void) { return saved_preamp; }
+void eeprom_set_rx_preamp(unsigned char setting) { assert(setting<=3); saved_preamp=setting; ++preamp_saves; }
 unsigned char eeprom_get_cat_usb(void) { return 1; }
 unsigned int band_ctrl_low_limit(unsigned char band) { return band==1 ? 1800 : 0; }
 unsigned int band_ctrl_high_limit(unsigned char band) { return band==1 ? 2000 : 0; }
@@ -171,6 +174,33 @@ static void router_forwarded_test(void)
     assert(radio_get_frequency_hz()==21244820ul && radio_get_current_band()==2);
     assert(!pc_size && !radio_size); /* Incoming autoinformation is never echoed. */
 }
+static void live_preamp_test(void)
+{
+    unsigned before=preamp_saves;
+    struct_radio_settings *r=radio_settings_get_ptr();
+    saved_preamp=0; radio_interface_load_eeprom(); radio_interface_init(); radio_set_current_band(2);
+    status.selected_rx_antenna=1; clear_wires();
+    assert(!radio_interface_get_rx_preamp() && !cat_preamp_active() && radio_interface_rx_preamp_available());
+    r->cat_enabled=0; radio_interface_set_rx_preamp(3); assert(preamp_saves==before);
+    r->cat_enabled=1; r->radio_model=RADIO_MODEL_KENWOOD;
+    radio_interface_set_rx_preamp(3); assert(preamp_saves==before && !radio_interface_rx_preamp_available());
+    r->radio_model=RADIO_MODEL_FTDX101; radio_tx_active(); radio_interface_set_rx_preamp(3);
+    assert(preamp_saves==before); radio_tx_deactive(); radio_interface_set_rx_preamp(4); assert(preamp_saves==before);
+    radio_interface_set_rx_preamp(3); assert(saved_preamp==3 && preamp_saves==before+1);
+    radio_interface_set_rx_preamp(3); assert(preamp_saves==before+1);
+    bcd_exchange("FA;","FA001850000;"); bcd_exchange("PA0;","PA01;");
+    bcd_exchange("FA;","FA001850000;"); bcd_exchange("PA02;PA0;","PA02;");
+    radio_interface_set_rx_preamp(1);
+    bcd_exchange("FA;","FA001850000;"); bcd_exchange("PA0;","PA02;");
+    bcd_exchange("FA;","FA001850000;"); bcd_exchange("PA00;PA0;","PA00;");
+    radio_interface_set_rx_preamp(0); assert(!radio_interface_get_rx_preamp() && cat_preamp_active());
+    bcd_exchange("FA;","FA001850000;"); bcd_exchange("PA0;","PA00;");
+    bcd_exchange("FA;","FA001850000;"); bcd_exchange("PA01;PA0;","PA01;");
+    assert(!cat_preamp_active() && !saved_preamp);
+    radio_interface_load_eeprom(); radio_interface_init(); assert(!radio_interface_get_rx_preamp());
+    status.selected_rx_antenna=0; radio_interface_set_rx_preamp(2);
+    radio_interface_load_eeprom(); radio_interface_init(); assert(radio_interface_get_rx_preamp()==2);
+}
 
 int main(void)
 {
@@ -220,6 +250,7 @@ int main(void)
     bcd_preamp_test();
     bcd_power_test();
     router_forwarded_test();
+    live_preamp_test();
     puts("BCD + USB CAT: band retained, polling during transactions, preamp restore, power recovery, CAT-loss isolation and Router forwarded replies passed");
     return 0;
 }

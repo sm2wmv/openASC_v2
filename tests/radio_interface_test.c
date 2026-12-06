@@ -14,6 +14,7 @@ unsigned int main_flags;
 uint8_t PORTJ, PORTG, PORTE;
 static uint8_t meter_address;
 unsigned char eeprom_get_rx_preamp(void) { return 0; }
+void eeprom_set_rx_preamp(unsigned char setting) { (void)setting; }
 unsigned char eeprom_get_cat_usb(void) { return 0; }
 uint8_t usart3_control(uint8_t operation,uint8_t value) { (void)operation; (void)value; return 0; }
 uint8_t usart_control_epoch(void) { return 0; }

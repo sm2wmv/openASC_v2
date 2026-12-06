@@ -89,6 +89,12 @@ void eeprom_save_cat_options(unsigned char mode,unsigned char usb)
     unsigned char data[CONFIG_CAT_OPTIONS_RECORD_SIZE];
     config_cat_options_encode(data,mode,usb); write_record(CAT_OPTIONS_ADDRESS,data,sizeof data);
 }
+void eeprom_set_rx_preamp(unsigned char mode)
+{
+    unsigned char data[CONFIG_CAT_OPTIONS_RECORD_SIZE];
+    if(mode>CONFIG_RX_PREAMP_MAX) return;
+    cat_options_record(data); eeprom_save_cat_options(mode,(data[3]>>2)&1u);
+}
 static void txrx_policy_record(unsigned char *data)
 {
     read_record(TXRX_POLICY_ADDRESS,data,CONFIG_TXRX_POLICY_RECORD_SIZE);
