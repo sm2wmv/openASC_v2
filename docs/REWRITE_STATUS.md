@@ -127,6 +127,21 @@ AVR compile passes with warnings as errors: 101,524 bytes flash and unchanged
 6,073 bytes static RAM. No EEPROM or WMV protocol changes are needed. This is
 compile-checked source for the next package; no replacement package is made.
 
+BAND IN USE now shows the conflicting peer's band, for example
+`Band in use (17m)`, and its openASC bus address. These details come from
+existing pings, including cross-band path locks, and refresh when the blocker
+changes without re-opening the menu. Once the conflict clears, an automatically
+opened warning closes if no other errors remain. Manually opened/navigated
+menus stay open. Application, menu, input and display tests pass, including
+peer changes, expired ownership and unrelated faults. The AVR compile uses
+102,226 bytes flash and 6,076 static RAM (three additional bytes).
+
+Controller map labels now list a station once per shared rotator, even when
+it selects several antennas on that tower or receives duplicate peer entries.
+Band changes refresh the labels immediately. A TCP-fed UI regression covers
+`B1 C`, changes of antenna, duplicates and None. Controller networking, UI
+and high-DPI checks pass; the rotator window remains 800 by 600.
+
 ## Last test-package changes
 
 The preceding **2.1.2-dev** package added front-panel USB CAT and MAIN RX preamp

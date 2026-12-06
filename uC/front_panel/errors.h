@@ -86,5 +86,8 @@ unsigned char error_handler_is_ptt_locked(void);
 unsigned char error_handler_get_state(unsigned char error_type);
 
 unsigned int error_handler_get_errors(void);
+/* Live BAND IN USE details from the blocking peer's existing ping. Zero means unknown. */
+unsigned char error_handler_get_band_address(void);
+unsigned char error_handler_get_blocking_band(void);
 
 #endif

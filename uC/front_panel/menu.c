@@ -22,7 +22,7 @@
 #include "../wmv_bus/bus_commands.h"
 #define MENU_COUNT 14
 #define ERROR_ROWS 4
-static uint8_t position,editing,choice,error_offset,edit_band;
+static uint8_t position,editing,choice,error_offset,edit_band,automatic_errors;
 static const char headings[MENU_COUNT][17] PROGMEM={
     "Band change","Radio PTT","Amplifier PTT","Backlight","Information",
     "Miscellaneous","Powermeter","Antenna status","Power amplifier","Errors","Ethernet","Radio power","Band power","RX preamp"
@@ -55,7 +55,13 @@ static void error_text(uint8_t type,char *text,uint8_t size)
 {
     wmv_failure failure;
     memcpy_P(text,errors[type],sizeof errors[0]); text[sizeof errors[0]]=0;
-    if(type==ERROR_TYPE_BUS_RESEND && bus_get_failure(&failure)) {
+    if(type==ERROR_TYPE_BAND_IN_USE) {
+        uint8_t band=error_handler_get_blocking_band();
+        if(band && band<=BAND_MAX) {
+            char name[5]; memcpy_P(name,bands[band],sizeof name);
+            snprintf_P(text,size,PSTR("Band in use (%s)"),name);
+        }
+    } else if(type==ERROR_TYPE_BUS_RESEND && bus_get_failure(&failure)) {
         if(failure.reason==WMV_FAILURE_ACK)
             snprintf_P(text,size,PSTR("Resend A%u C%02X x%u"),
                 (unsigned)failure.address,(unsigned)failure.command,(unsigned)failure.attempts);
@@ -97,8 +103,9 @@ static void draw_choices(void)
 void menu_show(unsigned char pos)
 {
     char text[26];
-    uint8_t i,n,shown=0;
+    uint8_t i,n,shown=0,band_visible=0;
     if(pos>=MENU_COUNT) return;
+    if(pos!=position) automatic_errors=0;
     position=pos;
     if(position==MENU_POS_BAND_POWER && editing && edit_band!=status.selected_band) editing=0;
     glcd_clear();
@@ -178,10 +185,19 @@ void menu_show(unsigned char pos)
         /* An error may clear between inputs; never leave an empty last page. */
         if(error_offset>=n) error_offset=(n-1u)/ERROR_ROWS*ERROR_ROWS;
         for(i=0,n=0;i<NR_OF_ERRORS && shown<ERROR_ROWS;++i) if(error_handler_get_state(i)) {
-            if(n++>=error_offset) { error_text(i,text,sizeof text); line(shown++,text); }
+            if(n++>=error_offset) {
+                error_text(i,text,sizeof text); line(shown++,text);
+                if(i==ERROR_TYPE_BAND_IN_USE) band_visible=1;
+            }
         }
-        if(error_count()==1 && error_handler_get_state(ERROR_TYPE_BAND_IN_USE))
+        if(error_count()==1 && band_visible) {
+            if(error_handler_get_band_address()) {
+                snprintf_P(text,sizeof text,PSTR("openASC address: %u"),(unsigned)error_handler_get_band_address()); line(1,text);
+            }
             strcpy_P(text,PSTR("Clears when free"));
+        } else if(band_visible && error_handler_get_band_address())
+            snprintf_P(text,sizeof text,PSTR("P%u/%u Band box: %u"),error_offset/ERROR_ROWS+1u,
+                (error_count()+ERROR_ROWS-1u)/ERROR_ROWS,(unsigned)error_handler_get_band_address());
         else snprintf_P(text,sizeof text,PSTR("P%u/%u  Push: clear"),error_offset/ERROR_ROWS+1u,(error_count()+ERROR_ROWS-1u)/ERROR_ROWS);
         line(4,text); break;
     default: break;
@@ -191,10 +207,28 @@ void menu_show(unsigned char pos)
     glcd_update_all();
 }
 void menu_init(void) { menu_reset(); }
-void menu_reset(void) { position=editing=choice=error_offset=0; }
+void menu_reset(void) { position=editing=choice=error_offset=automatic_errors=0; }
 unsigned char menu_curr_pos(void) { return position; }
 void menu_set_pos(unsigned char pos)
-{ if(pos<MENU_COUNT) { position=pos; editing=0; error_offset=0; } }
+{ if(pos<MENU_COUNT) { position=pos; editing=0; error_offset=automatic_errors=0; } }
+void menu_open_errors(void)
+{
+    uint8_t automatic=!(status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE)) || automatic_errors;
+    menu_reset(); position=MENU_POS_SHOW_ERRORS; automatic_errors=automatic;
+    status.function_status|=1u<<FUNC_STATUS_MENU_ACTIVE;
+    led_set_menu(LED_STATE_ON);
+    display_handler_new_view(DISPLAY_HANDLER_VIEW_MENU);
+}
+void menu_band_conflict_cleared(void)
+{
+    uint8_t close=automatic_errors && position==MENU_POS_SHOW_ERRORS &&
+        (status.function_status&(1u<<FUNC_STATUS_MENU_ACTIVE)) && !error_count();
+    automatic_errors=0;
+    if(close) {
+        menu_reset(); status.function_status&=~(1u<<FUNC_STATUS_MENU_ACTIVE);
+        led_set_menu(LED_STATE_OFF); display_handler_prev_view();
+    }
+}
 static void scroll(uint8_t up)
 {
     if(!editing) {
@@ -202,7 +236,7 @@ static void scroll(uint8_t up)
             if(up && error_offset+ERROR_ROWS<error_count()) { error_offset+=ERROR_ROWS; return; }
             if(!up && error_offset) { error_offset-=ERROR_ROWS; return; }
         }
-        error_offset=0;
+        error_offset=automatic_errors=0;
         position=up ? (position+1u)%MENU_COUNT : (position ? position-1u : MENU_COUNT-1u);
         return;
     }

@@ -211,6 +211,58 @@ private slots:
         window.TCPComm->connectionStatusChanged(connection);
         window.actionDisconnectTriggered();
     }
+    void sharedRotatorStationLabels() {
+        QTemporaryDir directory; QVERIFY(directory.isValid());
+        struct RestoreDirectory {
+            QString path = QDir::currentPath();
+            ~RestoreDirectory() { QDir::setCurrent(path); }
+        } restoreDirectory;
+        QVERIFY(QDir::setCurrent(directory.path()));
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
+        {
+            QSettings settings("settings.ini", QSettings::IniFormat);
+            settings.setValue("Settings/mainWindowPosX", 0);
+            settings.setValue("Settings/networkIPAddress", "localhost");
+            settings.setValue("Settings/networkPort", server.serverPort());
+            settings.setValue("Settings/BoxANetworkAddr", 10); settings.setValue("Settings/BoxAName", "B1");
+            settings.setValue("Settings/BoxBNetworkAddr", 20); settings.setValue("Settings/BoxBName", "C");
+            QSettings rotators("rotator_settings.ini", QSettings::IniFormat);
+            for (const auto *band : {"80m", "17m"}) {
+                rotators.beginGroup(band); rotators.beginWriteArray("Ant",4);
+                for (int i=0;i<4;++i) {
+                    rotators.setArrayIndex(i); rotators.setValue("RotatorIndex",i<2 ? 7 : i==2 ? 8 : 0);
+                }
+                rotators.endArray(); rotators.endGroup();
+            }
+        }
+        MainWindowImpl window; window.actionConnectTriggered();
+        QTRY_VERIFY(window.TCPComm->isConnected()); QTRY_VERIFY(server.hasPendingConnections());
+        QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        for (auto *timer : window.findChildren<QTimer*>()) timer->stop();
+        const auto deliver=[&](quint8 command,const QByteArray &data) {
+            peer->write(frame(command,data)); peer->flush();
+            QTRY_COMPARE(window.TCPComm->rxQueueSize(),1u); window.timerPollRXQueueUpdate();
+        };
+        QByteArray status(7,0); status[3]=BAND_80M;
+        deliver(REMOTE_COMMAND_STATUS,status);
+        auto *a1=window.rotatorWindow->findChild<QLabel*>("labelAnt1UsedBy");
+        auto *a2=window.rotatorWindow->findChild<QLabel*>("labelAnt2UsedBy");
+        auto *a3=window.rotatorWindow->findChild<QLabel*>("labelAnt3UsedBy");
+        QVERIFY(a1 && a2 && a3);
+        QByteArray peers(24,0);
+        peers[5]=10; peers[4]=20; peers[11]=BAND_17M; peers[10]=BAND_17M;
+        peers[17]=3; peers[16]=1; // B1 uses two antennas on the same tower.
+        deliver(REMOTE_COMMAND_BAND_INFO,peers);
+        QCOMPARE(a1->text(),QStringLiteral("B1 C")); QCOMPARE(a2->text(),a1->text()); QVERIFY(a3->text().isEmpty());
+        peers[3]=10; peers[9]=BAND_17M; peers[15]=3; // Duplicate peer records also stay singular.
+        deliver(REMOTE_COMMAND_BAND_INFO,peers); QCOMPARE(a1->text(),QStringLiteral("B1 C"));
+        peers[17]=peers[15]=4; deliver(REMOTE_COMMAND_BAND_INFO,peers);
+        QCOMPARE(a1->text(),QStringLiteral("C")); QCOMPARE(a3->text(),QStringLiteral("B1"));
+        status[3]=0; deliver(REMOTE_COMMAND_STATUS,status);
+        QVERIFY(a1->text().isEmpty() && a2->text().isEmpty() && a3->text().isEmpty());
+        QCOMPARE(window.rotatorWindow->size(),QSize(800,600));
+        window.actionDisconnectTriggered();
+    }
     void panelButtonCommands() {
         QTemporaryDir directory; QVERIFY(directory.isValid());
         struct RestoreDirectory {

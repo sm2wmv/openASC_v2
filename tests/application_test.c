@@ -38,6 +38,7 @@ static unsigned redraws,band_changes;
 static unsigned radio_tracking_resets;
 void band_ctrl_reset_radio_tracking(void) { ++radio_tracking_resets; }
 static uint8_t menu_position,tx_leds;
+static unsigned cleared_band_warnings;
 static unsigned int visible_view=DISPLAY_HANDLER_VIEW_ANTENNAS;
 unsigned char antenna_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
 unsigned char band_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
@@ -121,6 +122,8 @@ void display_handler_new_view(unsigned int view) { assert(view==DISPLAY_HANDLER_
 void menu_reset(void) { menu_position=0; }
 void menu_set_pos(unsigned char pos) { menu_position=pos; }
 unsigned char menu_curr_pos(void) { return menu_position; }
+void menu_open_errors(void) { menu_position=MENU_POS_SHOW_ERRORS; status.function_status|=1u<<FUNC_STATUS_MENU_ACTIVE; }
+void menu_band_conflict_cleared(void) { assert(!error_handler_get_state(ERROR_TYPE_BAND_IN_USE)); ++cleared_band_warnings; }
 static void check(uint8_t expected) { main_update_ptt_status(); assert(main_get_inhibit_state()==expected); }
 
 static uint8_t power_guard;
@@ -280,6 +283,20 @@ int main(void)
     main_report_band_conflict(BAND_60M); assert(error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
     bus_ping_advance(BUS_PING_TIMEOUT_LIMIT+1u); application_check_protection();
     assert(!error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+    /* Report the conflicting band and peer, even for a cross-band path lock. */
+    bus_ping_init(); lock_mask=(1u<<(BAND_17M-1u))|(1u<<(BAND_20M-1u)); ping_data[1]=BAND_17M;
+    bus_ping_new_stamp(254,DEVICE_ID_MAINBOX,4,ping_data); main_report_band_conflict(BAND_80M);
+    assert(error_handler_get_blocking_band()==BAND_17M && error_handler_get_band_address()==254);
+    {
+        unsigned before=redraws,cleared=cleared_band_warnings;
+        application_check_protection(); assert(redraws==before); /* Unchanged pings do not redraw. */
+        ping_data[1]=BAND_20M; bus_ping_new_stamp(254,DEVICE_ID_MAINBOX,4,ping_data);
+        application_check_protection(); assert(error_handler_get_blocking_band()==BAND_20M && redraws>before);
+        bus_ping_clear_device(254); bus_ping_new_stamp(2,DEVICE_ID_MAINBOX,4,ping_data);
+        application_check_protection(); assert(error_handler_get_band_address()==2);
+        lock_mask=0; assert(main_set_new_band(BAND_40M));
+        assert(!error_handler_get_blocking_band() && !error_handler_get_band_address() && cleared_band_warnings==cleared+1);
+    }
     lock_mask=0; bus_ping_init(); main_set_new_band(5); status.selected_ant=1; check(INHIBIT_OK_TO_SEND);
     for(i=1;i<=DEF_NR_DEVICES;++i) bus_ping_new_stamp(i,DEVICE_ID_DRIVER_POS,4,ping_data);
     bus_ping_new_stamp(254,DEVICE_ID_MAINBOX,4,ping_data); check(INHIBIT_NOT_OK_TO_SEND);

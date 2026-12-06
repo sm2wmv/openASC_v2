@@ -3,6 +3,8 @@
 #include <qfiledialog.h>
 #include <QVBoxLayout>
 #include <QSignalBlocker>
+#include <QSet>
+#include <QStringList>
 
 #include "mainwindowimpl.h"
 #include "tcpclass.h"
@@ -471,6 +473,7 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
         if (currBand != band) {
             rotatorWindow->loadBand(band);
             currBand = band;
+            updateAntInfo();
         }
         {
             const QSignalBlocker blocker(comboBoxBand);
@@ -516,6 +519,8 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
 }
 
 QString MainWindowImpl::translateBoxName(int radioIndex) {
+    if (radioIndex<0 || radioIndex>=6 || !currBandInfoAddr[radioIndex] || currBandInfoAddr[radioIndex]==255)
+        return {};
     for (unsigned char i=0;i<6;i++) {
         if (settingsDialog->getBandInfoBoxAddr(i) == currBandInfoAddr[radioIndex]) {
             return(settingsDialog->getBandInfoBoxName(i));
@@ -526,89 +531,28 @@ QString MainWindowImpl::translateBoxName(int radioIndex) {
 }
 
 void MainWindowImpl::updateAntInfo() {
-    rotatorWindow->setAntennaUsedBy(0," ");
-    rotatorWindow->setAntennaUsedBy(1," ");
-    rotatorWindow->setAntennaUsedBy(2," ");
-    rotatorWindow->setAntennaUsedBy(3," ");
-
-    unsigned char myRotatorIndexes[4];
-    //Get the current antenna selection on this box from
-
-    unsigned char myAntennaSelection = 0;
-
-    if (currStatus & (1<<LED_STATUS_TX_ANT1))
-        myAntennaSelection |= 1<<0;
-    if (currStatus & (1<<LED_STATUS_TX_ANT2))
-        myAntennaSelection |= 1<<1;
-    if (currStatus & (1<<LED_STATUS_TX_ANT3))
-        myAntennaSelection |= 1<<2;
-    if (currStatus & (1<<LED_STATUS_TX_ANT4))
-        myAntennaSelection |= 1<<3;
-
-    //qDebug() << "ANT SEL: " << myAntennaSelection;
-
+    QStringList names[4];
+    QSet<unsigned char> owners[4];
     if (currBand > 0 && currBand <= BAND_MAX) {
-        myRotatorIndexes[0] = rotatorIndexList[currBand-1][0];
-        myRotatorIndexes[1] = rotatorIndexList[currBand-1][1];
-        myRotatorIndexes[2] = rotatorIndexList[currBand-1][2];
-        myRotatorIndexes[3] = rotatorIndexList[currBand-1][3];
-
-//        qDebug() << "ROT INDEX1: " << myRotatorIndexes[0];
-       // qDebug() << "ROT INDEX2: " << myRotatorIndexes[1];
-       // qDebug() << "ROT INDEX3: " << myRotatorIndexes[2];
-        //qDebug() << "ROT INDEX4: " << myRotatorIndexes[3];
-
-
-        QString usedByString[4] = {"","","",""};
-
-        for (int radioIndex=5;radioIndex>=0;radioIndex--) {
-           // qDebug() << "currBandInfoBand " << currBandInfoBand[radioIndex] << " Box Name " << translateBoxName(radioIndex);
-
-            if (currBandInfoBand[radioIndex] > 0 && currBandInfoBand[radioIndex] <= BAND_MAX) {
-                //If any antenna is selected, go through and see if it is some rotator we have
-                if (currBandInfoAntComb[radioIndex] != 0) {
-                    if (currBandInfoAntComb[radioIndex] & (1<<0)) {
-                        for (int myAntIndex=0;myAntIndex<4;myAntIndex++)
-                            if ((myRotatorIndexes[myAntIndex] != 0) && (myRotatorIndexes[myAntIndex] == rotatorIndexList[currBandInfoBand[radioIndex]-1][0]))
-                                usedByString[myAntIndex].append(translateBoxName(radioIndex)+" ");
+        for (int radio=5;radio>=0;--radio) {
+            const auto band=currBandInfoBand[radio], address=currBandInfoAddr[radio];
+            const QString name=translateBoxName(radio).trimmed();
+            if (!band || band>BAND_MAX || name.isEmpty()) continue;
+            for (int antenna=0;antenna<4;++antenna) {
+                const auto rotator=rotatorIndexList[currBand-1][antenna];
+                if (!rotator || owners[antenna].contains(address)) continue;
+                for (int other=0;other<4;++other) {
+                    if ((currBandInfoAntComb[radio]&(1u<<other)) && rotator==rotatorIndexList[band-1][other]) {
+                        // Several selected antennas can share one physical rotator.
+                        names[antenna].append(name); owners[antenna].insert(address);
+                        break;
                     }
-
-                    if (currBandInfoAntComb[radioIndex] & (1<<1)) {
-                        for (int myAntIndex=0;myAntIndex<4;myAntIndex++)
-                            if ((myRotatorIndexes[myAntIndex] != 0) && (myRotatorIndexes[myAntIndex] == rotatorIndexList[currBandInfoBand[radioIndex]-1][1]))
-                                usedByString[myAntIndex].append(translateBoxName(radioIndex)+" ");
-                    }
-
-                    if (currBandInfoAntComb[radioIndex] & (1<<2)) {
-                        for (int myAntIndex=0;myAntIndex<4;myAntIndex++)
-                            if ((myRotatorIndexes[myAntIndex] != 0) && (myRotatorIndexes[myAntIndex] == rotatorIndexList[currBandInfoBand[radioIndex]-1][2]))
-                                usedByString[myAntIndex].append(translateBoxName(radioIndex)+" ");
-                    }
-
-                    if (currBandInfoAntComb[radioIndex] & (1<<3)) {
-                        for (int myAntIndex=0;myAntIndex<4;myAntIndex++)
-                            if ((myRotatorIndexes[myAntIndex] != 0) && (myRotatorIndexes[myAntIndex] == rotatorIndexList[currBandInfoBand[radioIndex]-1][3]))
-                                usedByString[myAntIndex].append(translateBoxName(radioIndex)+" ");
-                    }
-
-
-
-                    //if (myRotatorIndexes[0] == rotatorIndexList[currBandInfoBand[radioIndex]-1][0])
                 }
             }
         }
-
-        for (int antIndex=0;antIndex<4;antIndex++) {
-            rotatorWindow->setAntennaUsedBy(antIndex,usedByString[antIndex]);
-            //qDebug() << "STR -> " << usedByString[antIndex];
-        }
     }
-    else {
-        rotatorWindow->setAntennaUsedBy(0," ");
-        rotatorWindow->setAntennaUsedBy(1," ");
-        rotatorWindow->setAntennaUsedBy(2," ");
-        rotatorWindow->setAntennaUsedBy(3," ");
-    }
+    for (int antenna=0;antenna<4;++antenna)
+        rotatorWindow->setAntennaUsedBy(antenna,names[antenna].join(' '));
 }
 
 void MainWindowImpl::updateBandInfo() {
