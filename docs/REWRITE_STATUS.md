@@ -89,7 +89,10 @@ and the same 6,068 static RAM. See [RADIO_CAT.md](RADIO_CAT.md#main-preamp-with-
 
 Version 2.1.4 also serializes FTDX101 USB FT/IF/OI queries with
 one outstanding request and a 100 ms reply-to-request gap. The MK2R+/DXLog
-sharing problem still needs a hardware retest; the older working power utility
+sharing problem recurred in a hardware retest with automatic-information
+forwarding disabled on both ports. Router received every FT reply promptly but
+classified it A-RX; enabling forwarding on the actual client port is the next
+check. The older working power utility
 uses different FA/PC queries, also back-to-back. See [USB_CAT_BRIDGE.md](USB_CAT_BRIDGE.md).
 
 Manual selection of a rejected band now stays Manual instead of restoring

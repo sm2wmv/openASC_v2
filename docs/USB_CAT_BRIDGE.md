@@ -131,6 +131,18 @@ frequency polls. The diagnostic bridge requires no additional firmware update.
   and clarifier-aware context reads. One outstanding query at a time is the
   next hardware test; do not replace TX context with MAIN frequency or claim
   a confirmed Router defect from the existing trace.
+  The 2.1.4 retest still failed with both Forward autoinformation checkboxes
+  disabled, including after swapping the CAT ports and slowing DXLog to a
+  1,000 ms update interval. In cat3.log, openASC is H1: all nine FT requests
+  receive FT0 from the radio within 15–31 ms, but Router labels every answer
+  A-RX and subsequently times out all nine H1 requests. Docklight also misses
+  occasional IF/FT replies in this setup; sending them rapidly yields more
+  replies. This behavior is reproducible without the openASC bridge/firmware.
+  The next check is to enable Forward autoinformation on the port actually
+  used by openASC/Docklight, then repeat occasional queries with DXLog running.
+  The checkbox is per port, so recheck it after exchanging clients. Keep the
+  normal polling rate and TX-context validation; additional firmware changes
+  or a separate probe are deferred until that forwarding test.
 - The utility forwards raw bytes, with no newline conversions, generated CAT
   commands or DTR/RTS forwarding. Both serial control outputs are set inactive.
   It does not key the radio or add any WMV bus messages.
