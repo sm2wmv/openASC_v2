@@ -61,7 +61,11 @@ void RotatorDialog::paintEvent(QPaintEvent *) {
         painter.setBrush(QBrush(colors[i], Qt::FDiagPattern));
         wedge(angle, antBeamWidth[i]);
         if (antBiDirectional[i]) wedge(angle+180, antBeamWidth[i]);
-        if (targetKnown[i] && turning(rotatorStatus[i])) {
+    }
+    // Keep targets above every antenna beam, including overlapping antennas.
+    for (int i=0; i<4; ++i) {
+        if (canRotate(i) && antBeamWidth[i] > 0 && targetKnown[i]) {
+            painter.setPen(colors[i]);
             painter.setBrush(QBrush(colors[i], Qt::SolidPattern));
             wedge(targetAzimuthAngle[i], 0.5);
         }
@@ -104,9 +108,16 @@ void RotatorDialog::setRotatorStatusText(unsigned char index, unsigned char stat
         else text = tr("Stopped");
     }
     labels[index]->setText(text);
-    if (!turning(status)) {
+    if (turning(status)) {
+        if (targetKnown[index]) targetRotationSeen[index] = true;
+    } else {
         headings[index].finish();
-        targetKnown[index] = false;
+        // A queued idle report can arrive before a new command starts moving.
+        // Retire its target only after movement has actually been reported.
+        if (targetRotationSeen[index]) {
+            targetKnown[index] = false;
+            targetRotationSeen[index] = false;
+        }
     }
     updateAnimation();
 }
@@ -166,6 +177,7 @@ void RotatorDialog::setTargetDir(int antIndex, int targetAngle) {
         TCPComm->addTXMessage(REMOTE_COMMAND_ROTATOR_SET_HEADING, payload.size(), payload);
         targetAzimuthAngle[antIndex] = targetAngle;
         targetKnown[antIndex] = true;
+        targetRotationSeen[antIndex] = false;
         lastRotatedAntIndex = antIndex;
         setStatusPresetButtons();
     } else if (antVerticalArray[antIndex]) {
@@ -231,7 +243,7 @@ void RotatorDialog::loadBand(int bandIndex) {
     settings.beginGroup(bandName);
     const int count = qBound(0, settings.beginReadArray("Ant"), 4);
     for (int i=0; i<4; ++i) {
-        headings[i].reset(); targetKnown[i] = false;
+        headings[i].reset(); targetKnown[i] = targetRotationSeen[i] = false;
         currAzimuthAngle[i] = targetAzimuthAngle[i] = rotatorStatus[i] = 0;
         const bool present = bandIndex && i < count;
         settings.setArrayIndex(i);
@@ -319,7 +331,7 @@ void RotatorDialog::startManualRotation(unsigned char command) {
     if (manualAntIndex >= 0) stopManualRotation();
     manualAntIndex = lastRotatedAntIndex = currAntIndex;
     manualCommand = command;
-    targetKnown[manualAntIndex] = false;
+    targetKnown[manualAntIndex] = targetRotationSeen[manualAntIndex] = false;
     TCPComm->addTXMessage(command, manualAntIndex);
     setStatusPresetButtons();
 }
@@ -397,8 +409,11 @@ void RotatorDialog::pushButtonPreset5Clicked() {
 void RotatorDialog::pushButtonSTOPClicked() {
     if (manualAntIndex >= 0) { stopManualRotation(); return; }
     const int index = stopAntenna();
-    if (index >= 0 && TCPComm && TCPComm->isConnected())
+    if (index >= 0 && TCPComm && TCPComm->isConnected()) {
         TCPComm->addTXMessage(REMOTE_COMMAND_ROTATOR_STOP, index);
+        targetKnown[index] = targetRotationSeen[index] = false;
+        update();
+    }
 }
 
 void RotatorDialog::keyPressEvent(QKeyEvent *e) {

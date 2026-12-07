@@ -114,6 +114,37 @@ private slots:
         map.updateRXAntenna(255); QCoreApplication::processEvents(); QVERIFY(!map.labelMapNameRX->isVisible());
         map.updateRXAntenna(12); QCoreApplication::processEvents(); QVERIFY(!map.labelMapNameRX->isVisible());
     }
+    void targetMarkerSurvivesQueuedIdleReport() {
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
+        TCPClass client; client.connectToHost("127.0.0.1", server.serverPort());
+        QTRY_VERIFY(client.isConnected()); QTRY_VERIFY(server.hasPendingConnections());
+        QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        RotatorDialog map; map.setCOMMPtr(&client); map.loadBand(3); map.show();
+        map.setRotatorAngle(0,90); QCoreApplication::processEvents();
+        const auto south = [&map] { return map.grab(QRect(292,430,16,50)).toImage(); };
+        const QImage withoutTarget = south();
+        map.setTargetDir(0,180);
+        QVERIFY(south()!=withoutTarget); // Immediate feedback before the motor starts.
+        map.setRotatorStatusText(0,0);
+        map.setRotatorAngle(0,90); // The old stopped position was already in flight.
+        QVERIFY(south()!=withoutTarget);
+        map.setRotatorStatusText(0,1u<<FLAG_ROTATOR_ROTATION_CW);
+        map.disableButtonAntSelection();
+        QVERIFY(south()!=withoutTarget); // Still visible after button selection expires.
+        map.setRotatorStatusText(0,0);
+        QCOMPARE(south(),withoutTarget); // End of an observed turn clears it.
+        map.setTargetDir(0,180);
+        QVERIFY(south()!=withoutTarget);
+        map.pushButtonSTOPClicked();
+        QCOMPARE(south(),withoutTarget); // STOP also cancels a not-yet-started target.
+        map.setTargetDir(0,180);
+        map.pushButtonAnt1Clicked(); map.pushButtonRotateCWPressed();
+        QCOMPARE(south(),withoutTarget); // Manual rotation has no target heading.
+        map.pushButtonRotateCWReleased();
+        map.setTargetDir(0,180); map.loadBand(3); map.setRotatorAngle(0,90);
+        QCOMPARE(south(),withoutTarget); // Targets never survive a band/connection reset.
+        QCOMPARE(map.size(),QSize(800,600));
+    }
     void stopRemembersRotationAndLatchesManualTarget() {
         QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
         TCPClass client; client.connectToHost("127.0.0.1", server.serverPort());
