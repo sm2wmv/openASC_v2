@@ -1,1 +1,16 @@
-<Project name="PowerMeter"><Folder name="Header"><File path="a2d.h"></File><File path="board.h"></File><File path="global.h"></File><File path="init.h"></File><File path="input.h"></File><File path="main.h"></File></Folder><Folder name="Source"><File path="a2d.c"></File><File path="init.c"></File><File path="input.c"></File><File path="main.c"></File></Folder><File path="makefile"></File></Project>
+<Project name="PowerMeter_v2">
+  <Folder name="Header">
+    <File path="a2d.h" />
+    <File path="board.h" />
+    <File path="init.h" />
+    <File path="input.h" />
+    <File path="main.h" />
+  </Folder>
+  <Folder name="Source">
+    <File path="a2d.c" />
+    <File path="init.c" />
+    <File path="input.c" />
+    <File path="main.c" />
+  </Folder>
+  <File path="makefile" />
+</Project>

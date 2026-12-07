@@ -1,1 +1,13 @@
-<Project name="driver_unit_v2"><Folder name="Header"><File path="board.h"></File><File path="global.h"></File><File path="init.h"></File><File path="main.h"></File></Folder><Folder name="Source"><File path="init.c"></File><File path="main.c"></File><File path="control.c"></File></Folder><File path="makefile"></File></Project>
+<Project name="driver_unit_v2">
+  <Folder name="Header">
+    <File path="board.h" />
+    <File path="init.h" />
+    <File path="main.h" />
+  </Folder>
+  <Folder name="Source">
+    <File path="init.c" />
+    <File path="main.c" />
+    <File path="control.c" />
+  </Folder>
+  <File path="makefile" />
+</Project>

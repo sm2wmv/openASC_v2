@@ -1,1 +1,24 @@
-<Project name="General_IO"><Folder name="Header"><File path="board.h"></File><File path="global.h"></File><File path="init.h"></File><File path="main.h"></File></Folder><Folder name="Source"><File path="init.c"></File><File path="main.c"></File></Folder><File path="makefile"></File></Project>
+<Project name="General_IO">
+  <Folder name="Header">
+    <File path="board.h" />
+  </Folder>
+  <Folder name="SK3W amplifier controller">
+    <File path="sk3w_power_amp_ctrl/bsp.c" />
+    <File path="sk3w_power_amp_ctrl/bsp.h" />
+    <File path="sk3w_power_amp_ctrl/bus_handler.c" />
+    <File path="sk3w_power_amp_ctrl/bus_handler.h" />
+    <File path="sk3w_power_amp_ctrl/config.c" />
+    <File path="sk3w_power_amp_ctrl/config.h" />
+    <File path="sk3w_power_amp_ctrl/controller.c" />
+    <File path="sk3w_power_amp_ctrl/controller.h" />
+    <File path="sk3w_power_amp_ctrl/main.c" />
+    <File path="sk3w_power_amp_ctrl/makefile" />
+    <File path="sk3w_power_amp_ctrl/pa.c" />
+    <File path="sk3w_power_amp_ctrl/pa.h" />
+    <File path="sk3w_power_amp_ctrl/pasm.c" />
+    <File path="sk3w_power_amp_ctrl/pasm.h" />
+    <File path="sk3w_power_amp_ctrl/pasm.qm" />
+    <File path="sk3w_power_amp_ctrl/qpn_port.h" />
+    <File path="sk3w_power_amp_ctrl/version.h" />
+  </Folder>
+</Project>
