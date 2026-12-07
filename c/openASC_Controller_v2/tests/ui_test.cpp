@@ -74,6 +74,45 @@ private slots:
         }
         QVERIFY(settings.width()<=440); QVERIFY(settings.height()<=500);
     }
+    void radioStatusRowsAndColumns() {
+        QTemporaryDir directory; QVERIFY(directory.isValid());
+        struct RestoreDirectory { QString path=QDir::currentPath(); ~RestoreDirectory() { QDir::setCurrent(path); } } restore;
+        QVERIFY(QDir::setCurrent(directory.path()));
+        MainWindowImpl window;
+        QLabel *names[]{window.labelBoxAName,window.labelBoxBName,window.labelBoxCName,
+                        window.labelBoxDName,window.labelBoxEName,window.labelBoxFName};
+        QLabel *bands[]{window.labelBoxABand,window.labelBoxBBand,window.labelBoxCBand,
+                        window.labelBoxDBand,window.labelBoxEBand,window.labelBoxFBand};
+        const QStringList stationNames{"B1","B2","C","D","E","F"};
+        for(int i=0;i<6;++i) {
+            names[i]->setText("Radio "+stationNames[i]+":");
+            bands[i]->setText(i%2 ? "None" : "40m");
+        }
+        window.show(); QCoreApplication::processEvents();
+        const auto bounds=[&window](QWidget *widget) { return QRect(widget->mapTo(window.frameRadioInfo,QPoint()),widget->size()); };
+        QVector<QRect> initial;
+        for(int i=0;i<6;++i) {
+            QCOMPARE(bounds(names[i]).top(),bounds(bands[i]).top());
+            QCOMPARE(bounds(names[i]).top(),bounds(names[i%2]).top());
+            if(i%2) {
+                QCOMPARE(bounds(names[i]).left(),bounds(names[i-1]).left());
+                QCOMPARE(bounds(bands[i]).left(),bounds(bands[i-1]).left());
+            }
+            for(auto *label:{names[i],bands[i]}) {
+                QVERIFY(label->visibleRegion().contains(label->rect()));
+                QVERIFY(label->font().bold()); QCOMPARE(label->font().pointSize(),10);
+                initial.append(bounds(label));
+            }
+        }
+        for(int i=0;i<6;++i) bands[i]->setText(i%2 ? "160m" : "6m");
+        QCoreApplication::processEvents();
+        for(int i=0;i<6;++i) {
+            QCOMPARE(bounds(names[i]),initial[2*i]);
+            QCOMPARE(bounds(bands[i]),initial[2*i+1]);
+        }
+        QCOMPARE(window.frameRadioInfo->size(),QSize(555,56));
+        QCOMPARE(window.size(),QSize(566,600));
+    }
     void hostnameSettingsAndCancel() {
         QTemporaryDir directory; QVERIFY(directory.isValid());
         const QString previous = QDir::currentPath();

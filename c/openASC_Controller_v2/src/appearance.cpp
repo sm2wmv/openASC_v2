@@ -32,7 +32,8 @@ void applyTheme() {
         QFrame#frameMisc QPushButton, QFrame#frameTXRXAntButtons QPushButton { font-size: 12pt; }
         QFrame#frameRXAntennas QPushButton { font-size: 11pt; }
         QFrame#frameMenu QPushButton { font-size: 10pt; font-weight: normal; }
-        QFrame#frameStatus QLabel, QFrame#frameRadioInfo QLabel { font-size: 8pt; }
+        QFrame#frameStatus QLabel { font-size: 8pt; }
+        QFrame#frameRadioInfo QLabel { font-size: 10pt; }
         QComboBox#comboBoxBand { font-size: 10pt; font-weight: bold; }
         QToolTip { color: #e1e8f0; background: #1b2735; border: 1px solid #405268; }
         QPushButton[rxAntenna="true"]:checked, QPushButton#pushButtonRX:checked {
@@ -141,6 +142,36 @@ QImage mapSurface(const QImage &source,const QColor &background) {
     return result;
 }
 
+
+void arrangeRadioStatus(QFrame &frame) {
+    delete frame.layout();
+    auto *grid = new QGridLayout(&frame);
+    grid->setContentsMargins(8,4,8,4);
+    grid->setHorizontalSpacing(6);
+    grid->setVerticalSpacing(2);
+    grid->setRowStretch(0,1); grid->setRowStretch(1,1);
+    grid->setColumnMinimumWidth(2,10); grid->setColumnMinimumWidth(5,10);
+    grid->setColumnStretch(8,1);
+    frame.setFixedHeight(56);
+    // Shared columns align each pair of radio names and band values across rows.
+    for (int i=0; i<6; ++i) {
+        const QString prefix = QString("labelBox%1").arg(QChar('A'+i));
+        auto *name = frame.findChild<QLabel*>(prefix+"Name");
+        auto *band = frame.findChild<QLabel*>(prefix+"Band");
+        for (auto *label : {name,band}) {
+            label->setAlignment(Qt::AlignLeft|Qt::AlignVCenter);
+            label->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Preferred);
+            label->ensurePolished();
+        }
+        const QFontMetrics metrics(band->font());
+        int width=0;
+        for (const auto &text : {QStringLiteral("160m"),QStringLiteral("None"),QStringLiteral("N/A")})
+            width=qMax(width,metrics.horizontalAdvance(text));
+        grid->setColumnMinimumWidth((i/2)*3+1,width+2*band->margin());
+        grid->addWidget(name,i%2,(i/2)*3);
+        grid->addWidget(band,i%2,(i/2)*3+1);
+    }
+}
 
 void arrangeSettings(QDialog &dialog) {
     const auto item=[&dialog](const char *name) { return dialog.findChild<QWidget*>(name); };

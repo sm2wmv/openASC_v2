@@ -818,6 +818,7 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
 	setupUi(this);
     frameStatus->setFixedWidth(220);
     frameMenu->setMinimumWidth(150);
+    ControllerAppearance::arrangeRadioStatus(*frameRadioInfo);
     comboBoxBand->insertItem(BAND_60M,"60m"); comboBoxBand->insertItem(BAND_6M,"6m");
 
   settingsDialog = new SettingsDialog(this);
