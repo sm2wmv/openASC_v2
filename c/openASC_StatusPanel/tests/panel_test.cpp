@@ -126,6 +126,28 @@ private slots:
         SupportWindow w(&c); w.start(); QTest::qWait(50); QVERIFY(!box.hasPendingConnections());
         QVERIFY(w.findChild<QLabel*>("supportWarning")->text().contains("same endpoint"));
     }
+    void supportTxKeepsFeedInPlace() {
+        PanelClient c; c.setDemo(); SupportWindow w(&c); w.start(); w.show(); QTest::qWait(20);
+        auto *tx=w.findChild<QLabel*>("mainTxIndicator"); QVERIFY(tx);
+        auto positions=[&] {
+            QList<QRect> result;
+            for(const auto *name:{"feedTitle","feedCombo","supportAntenna1","supportAntenna2","supportRxName","supportRxState"}) {
+                auto *label=w.findChild<QLabel*>(name); if(label) result<<QRect(label->mapTo(&w,QPoint()),label->size());
+            }
+            return result;
+        };
+        // Check normal operation and an existing multi-line warning, also with a
+        // long source name that can wrap. Only the TX indicator may change.
+        for(const auto &name:{QString("B1"),QString("SJ2W main station operator")}) for(int supportBand:{3,5}) {
+            c.settings.label=name; w.supportClient()->station.band=supportBand; c.station.ptt=0; w.refresh(); QTest::qWait(20);
+            const auto before=positions(); QCOMPARE(before.size(),6); const auto size=w.size(); QVERIFY(!tx->isVisible());
+            for(int ptt:{4,0,1,0,7,0}) {
+                c.station.ptt=ptt; w.refresh(); QTest::qWait(10);
+                QCOMPARE(tx->isVisible(),ptt!=0); QCOMPARE(positions(),before); QCOMPARE(w.size(),size);
+            }
+        }
+        c.demo=false; c.station.received=c.now()-3000; w.refresh(); QVERIFY(!tx->isVisible()); c.demo=true;
+    }
     void socketAndAnalyzer() {
         QTcpServer box,analyzer; QVERIFY(box.listen(QHostAddress::LocalHost)); QVERIFY(analyzer.listen(QHostAddress::LocalHost));
         bool delivered=false; int recordQueries=0; QByteArray lastRequest;
@@ -195,6 +217,8 @@ private slots:
         QVERIFY(support->grab().save(dir+"/support-panel-feed.png"));
         support->supportClient()->station.flags|=1; support->refresh(); QTest::qWait(50);
         QVERIFY(support->grab().save(dir+"/support-panel-beverage.png"));
+        c.station.ptt=4; support->refresh(); QTest::qWait(20); QVERIFY(support->grab().save(dir+"/support-panel-main-tx.png"));
+        c.station.ptt=0; support->refresh(); QTest::qWait(20);
         // A genuine pair of Qt windows, rendered side by side for the preview.
         QImage pair(780,qMax(w.height(),support->height()),QImage::Format_ARGB32_Premultiplied); pair.fill(QColor("#10161a"));
         { QPainter painter(&pair); painter.drawPixmap(0,0,w.grab()); painter.drawPixmap(400,0,support->grab()); }

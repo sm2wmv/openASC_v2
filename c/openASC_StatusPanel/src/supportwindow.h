@@ -25,7 +25,7 @@ private:
     PanelClient support;
     QWidget *header;
     QToolButton *pin;
-    QLabel *stationLine,*connection,*mainLine,*warning,*feedTitle,*feedCombo,*feedState,*rxName,*rxState;
+    QLabel *stationLine,*connection,*mainLine,*mainTx,*warning,*feedTitle,*feedCombo,*feedState,*rxName,*rxState;
     std::array<QWidget*,4> rows{};
     std::array<QLabel*,4> names{},bearings{},motion{};
     void pinned(bool value);

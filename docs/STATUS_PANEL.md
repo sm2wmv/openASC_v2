@@ -42,7 +42,9 @@ The main-antenna feed is the complement of the main box's **RX antenna
 combination** among the physical antennas defined in the main rotator INI.
 For example, main RX A3 (4-SQ) leaves A1 + A2 (3/3el + 2/2el). Changing the main
 box's separate RX ANT/Beverage switch does **not** change this feed. During TX,
-the panel keeps showing the receive feed and explicitly marks main transmission.
+the panel keeps showing the receive feed and lights a TX badge alongside the
+main source. The badge has reserved space, so TX/RX changes do not move the
+antenna feed, bearings or Beverage row.
 It does not claim that a receiver is unmuted or that a relay has been measured.
 
 The RX ANT name and ON/OFF indicator come from the **support box**, independently

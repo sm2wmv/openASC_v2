@@ -61,6 +61,11 @@ PanelWindow::PanelWindow(PanelClient *c,QWidget *parent):QWidget(parent),client(
         "QLabel#combo{font-size:15pt;font-weight:600;}QLabel#muted{color:#a6c2dd;font-size:9pt;}"
         "QMenu{background:#232e35;border:1px solid #46535e;}QMenu::item{padding:7px 20px;}QMenu::item:selected{background:#3a515f;}"
         "QLineEdit,QSpinBox,QComboBox{background:#253039;padding:5px;border:1px solid #50616d;}QPushButton{padding:6px 12px;}"
+        "QTabWidget::pane{background:#171f24;border:1px solid #46535e;}"
+        "QTabBar::tab{background:#253039;color:#bed2e5;border:1px solid #46535e;border-bottom:3px solid #46535e;padding:7px 14px;margin-right:3px;}"
+        "QTabBar::tab:selected{background:#344b58;color:#ffffff;border-bottom-color:#83dfbd;}"
+        "QTabBar::tab:!selected:hover{background:#30414d;color:#ffffff;}"
+        "QTabBar::tab:disabled{background:#202930;color:#84939e;}"
         "QToolButton#badge{min-width:42px;border-radius:5px;font-size:9pt;background:#253039;}");
     auto *outer=new QVBoxLayout(this); outer->setContentsMargins(0,0,0,0); outer->setSpacing(0);
     header=new QWidget(this); header->setStyleSheet("background:#222c32;"); header->setFixedHeight(45); header->installEventFilter(this);

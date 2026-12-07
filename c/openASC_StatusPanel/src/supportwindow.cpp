@@ -36,9 +36,15 @@ SupportWindow::SupportWindow(PanelClient *client,QWidget *parent):QWidget(parent
     auto *stationRow=new QHBoxLayout;
     stationLine=textLabel("Support box",body,"supportStation"); stationLine->setStyleSheet("font-weight:600;"); stationLine->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred); stationRow->addWidget(stationLine,1);
     connection=textLabel("Offline",body); connection->setStyleSheet("color:#a6c2dd;font-size:8pt;"); stationRow->addWidget(connection); content->addLayout(stationRow);
-    mainLine=textLabel("Main source",body,"mainSource"); mainLine->setWordWrap(true); mainLine->setStyleSheet("color:#a6c2dd;font-size:9pt;"); content->addWidget(mainLine);
+    auto *mainRow=new QHBoxLayout;
+    mainLine=textLabel("Main source",body,"mainSource"); mainLine->setWordWrap(true); mainLine->setStyleSheet("color:#a6c2dd;font-size:9pt;"); mainRow->addWidget(mainLine,1);
+    mainTx=textLabel("TX",body,"mainTxIndicator"); mainTx->setAccessibleName("Main station transmitting");
+    mainTx->setToolTip("Main station transmitting; the receive feed is shown below");
+    mainTx->setStyleSheet("background:#6d352e;color:#ffdbd3;padding:2px 7px;border-radius:3px;font-size:8pt;font-weight:600;");
+    QSizePolicy txPolicy(QSizePolicy::Fixed,QSizePolicy::Fixed); txPolicy.setRetainSizeWhenHidden(true); mainTx->setSizePolicy(txPolicy);
+    mainRow->addWidget(mainTx); content->addLayout(mainRow);
     warning=textLabel("",body,"supportWarning"); warning->setWordWrap(true); warning->setStyleSheet("background:#30291c;color:#ffc64e;padding:6px;border-radius:3px;font-size:9pt;"); content->addWidget(warning);
-    auto *feedHeading=new QHBoxLayout; feedTitle=textLabel("Main-antenna feed",body); feedTitle->setStyleSheet("color:#83dfbd;font-size:9pt;"); feedHeading->addWidget(feedTitle);
+    auto *feedHeading=new QHBoxLayout; feedTitle=textLabel("Main-antenna feed",body,"feedTitle"); feedTitle->setStyleSheet("color:#83dfbd;font-size:9pt;"); feedHeading->addWidget(feedTitle);
     feedState=textLabel("",body,"feedState"); feedState->setStyleSheet("color:#a6c2dd;font-size:8pt;"); feedHeading->addStretch(); feedHeading->addWidget(feedState); content->addLayout(feedHeading);
     feedCombo=textLabel("—",body,"feedCombo"); content->addWidget(feedCombo);
     for(int i=0;i<4;++i) {
@@ -94,6 +100,7 @@ void SupportWindow::refresh() {
     connection->setText(support.demo ? "● Demo" : supportFresh ? "● Connected" : "○ Offline"); connection->setToolTip(support.connection);
     connection->setStyleSheet(supportFresh ? "color:#82d8b8;font-size:8pt;" : "color:#a6c2dd;font-size:8pt;");
     mainLine->setText("Main source: "+boxLabel(*main)+(mainFresh ? " · "+bandName(m.band)+" · RX "+combo(m.rxMask()) : " · unavailable"));
+    mainTx->setVisible(mainFresh && m.ptt);
     const bool sameBand=mainFresh && supportFresh && m.band && m.band==s.band;
     QStringList notices;
     if(!mainFresh) notices<<"Main-box status unavailable";
@@ -103,7 +110,6 @@ void SupportWindow::refresh() {
     if(!supportFresh) notices<<(main->settings.supportHost.isEmpty() && !main->demo ? "Set the support box connection in Settings" : support.connection.contains("same endpoint") ? support.connection : "Support-box status unavailable");
     else if(s.flags&16) notices<<"Support box is in setup / restart";
     else if(mainFresh && s.band!=m.band) notices<<"Main and support boxes are on different bands";
-    if(mainFresh && m.ptt) notices<<"Main station transmitting · receive feed shown";
     warning->setText(notices.join("\n")); warning->setVisible(!notices.isEmpty());
     feedCombo->setText(mask>=0 ? combo(mask) : "—");
     feedState->setText(!supportFresh ? "Available feed" : s.flags&1 ? "RX ANT selected" : sameBand ? "RX ANT off" : "Available feed");
