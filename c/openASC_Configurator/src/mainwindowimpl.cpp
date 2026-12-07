@@ -564,8 +564,7 @@ void MainWindowImpl::updateTransferState() {
 }
 
 void MainWindowImpl::addDebugLine(QString str) {
-	if (pushButtonDebug->isChecked())
-		listWidgetDebug->addItem(str);
+    qInfo().noquote() << str;
 }
 
 void MainWindowImpl::groupBoxSequencerPTTRadioClicked(bool state) {

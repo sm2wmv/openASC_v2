@@ -292,6 +292,6 @@ void arrange(MainWindowImpl &w)
     w.tabWidgetSettings->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     w.tabWidgetSettings->tabBar()->setExpanding(false);
     w.setMinimumSize(0, 0);
-    w.resize(980, 740);
+    w.resize(860, 740);
 }
 }

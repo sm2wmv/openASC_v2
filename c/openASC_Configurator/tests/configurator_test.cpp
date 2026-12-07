@@ -243,6 +243,9 @@ private slots:
     void compactFieldsAndCompletePages() {
         MainWindowImpl window;
         window.show(); QCoreApplication::processEvents();
+        QCOMPARE(window.width(),860);
+        QCOMPARE(window.tabWidgetSettings->count(),8);
+        QVERIFY(!window.findChild<QWidget *>("tabDebug"));
         QVERIFY(window.findChildren<QScrollArea *>().isEmpty());
         QVERIFY(!window.findChild<QCheckBox *>("checkBoxMultiband1"));
         QVERIFY(window.lineEditAntennaName1->width() >=
@@ -261,7 +264,7 @@ private slots:
         }
         window.resize(1500,1000); QCoreApplication::processEvents();
         for (int i=0; i<fields.size(); ++i) QCOMPARE(fields[i]->width(),widths[i]);
-        window.resize(980,740); QCoreApplication::processEvents();
+        window.resize(860,740); QCoreApplication::processEvents();
         for (int tab=0; tab<window.tabWidgetSettings->count(); ++tab) {
             window.tabWidgetSettings->setCurrentIndex(tab); QCoreApplication::processEvents();
             auto *page=window.tabWidgetSettings->currentWidget();
