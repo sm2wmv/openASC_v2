@@ -47,14 +47,16 @@
 #define _EEPROM_H_
 
 #include <avr/pgmspace.h>
+#include <stdint.h>
+#include <stddef.h>
 
 #include "config.h"
 
 
 //! The EEPROM writing cntext
 typedef struct eeprom_context {
-  uint16_t eep_addr;            /*!< The EEPROM address to write to next */
-  uint16_t eep_crc_addr;        /*!< The EEPROM address of the CRC */
+  uintptr_t eep_addr;           /*!< Start address; unchanged while queued */
+  uintptr_t eep_crc_addr;       /*!< The EEPROM address of the CRC */
   const uint8_t *ram_ptr;       /*!< The pointer to data RAM to read from */
   size_t data_len;              /*!< The size of the data to write */
 
@@ -140,6 +142,9 @@ void eeprom_set_default_data(void *data_ptr, const void *default_data_ptr,
  * eep_data_ptr parameter. A CRC checksum for the data block will be written
  * to the EEPROM area pointed to by the eep_crc_ptr parameter.
  * The two EEPROM variables must be defined using the EEMEM attribute.
+ * The context and RAM buffer must remain alive until writing completes.
+ * Call again after changing the buffer: pending writes are coalesced and an
+ * active write restarts. Data and CRC retain their original EEPROM layout.
  */
 void eeprom_write_data(EepromContext *ctx,
                        void *eep_data_ptr, void *eep_crc_ptr,

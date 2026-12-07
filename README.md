@@ -37,21 +37,31 @@ and the status of the older radio choices.
 * Driver unit v2: ATmega128, 14.7456 MHz, WMV USART1/timer2, twenty outputs and
   seven PTT inputs. See [driver review and qualification](docs/DRIVER_UNIT_V2.md).
 
-Other firmware and desktop applications are retained as reference, apart from
-`c/openASC_Controller_v2`, `c/openASC_Configurator` and the new
-`c/openASC_CAT_bridge` utility.
-Only the three board targets above are supported by the v2 build; other boards need their own adapter
-before using the new bus implementation.
+* Rotator boards: ATmega128, SJ2W, SJ2W general-I/O and SK3W variants.
+* Serial rotator interface: ATmega128, AlfaSpid, Prosistel and Green Heron variants.
+* SK3W amplifier power controller: ATmega128 general-I/O board.
+* Power-meter pickup units 1/2: ATmega32; v2 requires an explicit calibration profile.
+
+These peripheral targets now use the same WMV bus core. See
+[peripheral firmware changes and validation](docs/PERIPHERAL_FIRMWARE.md) and
+[files outside the supported builds](docs/UNUSED_UC_FILES.md).
+FinnPA remains a separate future project. The unused power-meter display unit
+has been removed; the QPN framework and model files are retained.
 
 ## Build and test
 
 Python 3 and a host C compiler are needed for tests. An AVR GCC toolchain with
-ATmega128/2560 headers is needed for firmware builds. No Python packages are needed.
+ATmega32/128/2560 headers is needed for firmware builds. No Python packages are needed.
 
 ```text
 python tools/test.py
 python tools/build.py all
 ```
+
+`all` retains its existing meaning: front panel, motherboard and driver.
+Use `peripherals` for the additional boards, or `everything` for both sets.
+Both groups containing sensor unit v2 require `--calibration` with that pickup's
+existing calibration profile; see the peripheral build instructions above.
 
 Set `CC` / `AVR_CC`, or pass `--compiler`, to select toolchains. On this Windows
 workstation the scripts discover Qt MinGW GCC and WinAVR. Output is confined to

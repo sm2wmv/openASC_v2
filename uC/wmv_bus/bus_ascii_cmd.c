@@ -83,14 +83,15 @@ void bus_ascii_cmd_send(unsigned char to_addr, const char *str) {
     flags = (1 << BUS_MESSAGE_FLAGS_NEED_ACK);
   }
 
-  unsigned char len = strlen(str);
+  if (!str) return;
+  size_t len = strlen(str);
   while (len > 0) {
     unsigned char len_to_send = len < 15 ? len : 15;
-    bus_add_tx_message(bus_get_address(),
+    if (bus_add_tx_message(bus_get_address(),
                        to_addr,
                        flags,
                        BUS_CMD_ASCII_DATA,
-                       len_to_send, (unsigned char *)str);
+                       len_to_send, (const unsigned char *)str) != WMV_OK) return;
     len -= len_to_send;
     str += len_to_send;
   }
@@ -98,6 +99,7 @@ void bus_ascii_cmd_send(unsigned char to_addr, const char *str) {
 
 
 void bus_ascii_cmd_send_P(unsigned char to_addr, PGM_P str) {
+  if (!str) return;
   unsigned char flags = 0;
   if (to_addr != BUS_BROADCAST_ADDR) {
     flags = (1 << BUS_MESSAGE_FLAGS_NEED_ACK);
@@ -105,7 +107,7 @@ void bus_ascii_cmd_send_P(unsigned char to_addr, PGM_P str) {
 
   uint8_t buf[BUS_MESSAGE_DATA_SIZE];
   uint8_t len = 0;
-  char ch = 255;
+  uint8_t ch = 255;
   while (ch != 0) {
     ch = pgm_read_byte(str++);
     buf[len++] = ch;
@@ -113,12 +115,12 @@ void bus_ascii_cmd_send_P(unsigned char to_addr, PGM_P str) {
       if (ch == 0) {
         --len;
       }
-      bus_add_tx_message(bus_get_address(),
+      if (len && bus_add_tx_message(bus_get_address(),
                          to_addr,
                          flags,
                          BUS_CMD_ASCII_DATA,
                          len,
-                         buf);
+                         buf) != WMV_OK) return;
       len = 0;
     }
   }
@@ -133,7 +135,8 @@ void bus_ascii_cmd_sendf(unsigned char to_addr, const char *fmt, ...) {
   int len = vsnprintf(str, sizeof(str), fmt, ap);
   va_end(ap);
 
-  if (len >= sizeof(str) - 1) {
+  if (len < 0) return;
+  if ((size_t)len >= sizeof(str)) {
     strcpy(str + sizeof(str) - 6, "...\r\n");
   }
 
@@ -142,6 +145,7 @@ void bus_ascii_cmd_sendf(unsigned char to_addr, const char *fmt, ...) {
 
 
 void bus_ascii_cmd_parse(BUS_MESSAGE *bus_message) {
+  if (!bus_message || bus_message->length > BUS_MESSAGE_DATA_SIZE) return;
   char data[BUS_MESSAGE_DATA_SIZE + 1];
   memcpy(data, bus_message->data, bus_message->length);
   data[bus_message->length] = '\0';

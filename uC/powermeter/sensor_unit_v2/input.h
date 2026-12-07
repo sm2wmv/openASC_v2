@@ -355,8 +355,8 @@ typedef struct {
 	unsigned int curr_freq;
 } struct_status;
 
-struct_coupler_settings current_coupler;
-struct_status status;
+extern struct_coupler_settings current_coupler;
+extern struct_status status;
 
 double input_calculate_vswr(void);
 void input_calculate_power(void);

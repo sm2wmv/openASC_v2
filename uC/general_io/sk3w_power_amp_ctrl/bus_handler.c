@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <misc/parse_number.h>
 
 #include <avr/io.h>
 #include <avr/wdt.h>
@@ -33,6 +34,7 @@
 
 /* Include the bus headers */
 #include <wmv_bus/bus.h>
+#include <wmv_bus/maintenance.h>
 #include <wmv_bus/bus_ping.h>
 #include <wmv_bus/bus_commands.h>
 #include <wmv_bus/bus_ascii_cmd.h>
@@ -50,9 +52,7 @@
 
 
 //! Counter to keep track of the time elapsed since the last sync message was sent
-static uint16_t counter_sync = 0;
 //! Counter to keep track of when to send a ping out on the bus
-static uint16_t counter_ping_interval = 0;
 //! Counter to keep track of when ot send amplifier status updates
 static uint16_t counter_send_amp_status_interval = 0;
 
@@ -118,7 +118,7 @@ const char bus_ascii_cmd_help[] PROGMEM =
   "reset\t\t"                "Hardware reset\n"
   "ver\t\t"                  "Print firmware version\n";
 
-void bus_handler_init() {
+void bus_handler_init(void) {
     /* Read the external address of the device */
   bus_set_address(BUS_BASE_ADDR + read_ext_addr());
 
@@ -131,7 +131,9 @@ void bus_handler_init() {
 
     /* Initialize the communication bus */
   bus_init();
-  bus_ping_init();
+  bus_maintenance_init();
+  controller_init();
+  cur_tx_active=(uint8_t)~bsp_get_tx_active();
 
   if ((BUS_BASE_ADDR + read_ext_addr()) == 0x01) {
     bus_set_is_master(1, DEF_NR_DEVICES);
@@ -145,35 +147,14 @@ void bus_handler_init() {
 }
 
 
-void bus_handler_tick(void) {
-  ++counter_sync;
-  ++counter_ping_interval;
-  ++counter_send_amp_status_interval;
-  counter_ms++;
+void bus_handler_tick(void) { bus_maintenance_tick(); }
 
-  if ((counter_ms % 100) == 0)
-    bus_ping_tick();
+void bus_handler_poll_core(void) {
+  uint32_t elapsed=(uint32_t)counter_send_amp_status_interval+bus_maintenance_poll(DEVICE_ID_GENERAL_IO);
+  counter_send_amp_status_interval=elapsed>=AMP_STATUS_INTERVAL ? AMP_STATUS_INTERVAL : (uint16_t)elapsed;
 }
 
-
-void bus_handler_poll_core() {
-  unsigned char device_count = bus_get_device_count();
-
-  bus_check_tx_status();
-
-    /* If this device should act as master it should send out a SYNC command
-     * and also the number of devices (for the time slots) that are active on the bus */
-  if (bus_is_master()) {
-    if (counter_sync >= BUS_MASTER_SYNC_INTERVAL) {
-      bus_add_tx_message(bus_get_address(), BUS_BROADCAST_ADDR, 0,
-                         BUS_CMD_SYNC, 1, &device_count);
-      counter_sync = 0;
-    }
-  }
-}
-
-
-void bus_handler_poll() {
+void bus_handler_poll(void) {
   bus_handler_poll_core();
 
   BUS_MESSAGE msg;
@@ -195,14 +176,7 @@ void bus_handler_poll() {
   }
 
   if (bus_allowed_to_send()) {
-      /* Check if a ping message should be sent out on the bus */
-    if (counter_ping_interval >= BUS_DEVICE_STATUS_MESSAGE_INTERVAL) {
-        /* Check if the device is a POS or NEG driver module */
-      unsigned char device_id = DEVICE_ID_GENERAL_IO;
-      bus_add_tx_message(bus_get_address(), BUS_BROADCAST_ADDR, 0,
-                         BUS_CMD_PING, 1, &device_id);
-      counter_ping_interval = 0;
-    }
+
 
     if (counter_send_amp_status_interval >= AMP_STATUS_INTERVAL) {
       uint8_t band = amp_status_band[next_amp_status_band++];
@@ -243,20 +217,23 @@ static uint8_t decode_ctrlr(char ctrlr) {
 
 
 static int8_t help_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc; (void)argv;
   bus_ascii_cmd_send_P(from_addr, bus_ascii_cmd_help);
   return 0;
 }
 
 
 static int8_t ver_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc; (void)argv;
   bus_ascii_cmd_send_P(from_addr, PSTR("Ver: " VERSION "\n"));
   return 0;
 }
 
 
 static int8_t ptton_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc;
   uint8_t ctrlr = decode_ctrlr(argv[1][0]);
-  if (ctrlr == 0xff) {
+  if (argv[1][1] || ctrlr == 0xff) {
     return -1;
   }
   controller_set_tx_active(ctrlr, 1);
@@ -266,8 +243,9 @@ static int8_t ptton_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
 
 
 static int8_t pttoff_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc;
   uint8_t ctrlr = decode_ctrlr(argv[1][0]);
-  if (ctrlr == 0xff) {
+  if (argv[1][1] || ctrlr == 0xff) {
     return -1;
   }
   controller_set_tx_active(ctrlr, 0);
@@ -277,8 +255,9 @@ static int8_t pttoff_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
 
 
 static int8_t mainstgl_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc;
   uint8_t ctrlr = decode_ctrlr(argv[1][0]);
-  if (ctrlr == 0xff) {
+  if (argv[1][1] || ctrlr == 0xff) {
     return -1;
   }
   controller_toggle_mains(ctrlr);
@@ -290,7 +269,9 @@ static int8_t mainstgl_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv)
 static int8_t mainsoff_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
   int8_t ret = 0;
   if (argc == 2) {
-    int8_t band = wl2band(atoi(argv[1]));
+    int32_t wavelength;
+    if(!parse_number(argv[1],0,255,&wavelength)) return -1;
+    int8_t band = wl2band((uint8_t)wavelength);
     if (band == -1) {
       bus_ascii_cmd_send_P(from_addr, PSTR("*** Invalid band\n"));
       return -1;
@@ -312,7 +293,9 @@ static int8_t mainsoff_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv)
 static int8_t mainson_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
   int8_t ret = 0;
   if (argc == 2) {
-    int8_t band = wl2band(atoi(argv[1]));
+    int32_t wavelength;
+    if(!parse_number(argv[1],0,255,&wavelength)) return -1;
+    int8_t band = wl2band((uint8_t)wavelength);
     if (band == -1) {
       bus_ascii_cmd_send_P(from_addr, PSTR("*** Invalid band\n"));
       return -1;
@@ -333,7 +316,9 @@ static int8_t mainson_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) 
 
 static int8_t warmup_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
   if (argc == 2) {
-    pa_set_warmup_timeout(atoi(argv[1]));
+    int32_t value;
+    if(!parse_number(argv[1],0,UINT16_MAX,&value)) return -1;
+    pa_set_warmup_timeout((uint16_t)value);
   }
   bus_ascii_cmd_sendf(from_addr, "warmup=%d\n", pa_warmup_timeout());
   return 0;
@@ -342,7 +327,9 @@ static int8_t warmup_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
 
 static int8_t unused_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
   if (argc == 2) {
-    pa_set_unused_timeout(atoi(argv[1]));
+    int32_t value;
+    if(!parse_number(argv[1],0,UINT16_MAX,&value)) return -1;
+    pa_set_unused_timeout((uint16_t)value);
   }
   bus_ascii_cmd_sendf(from_addr, "unused=%d\n", pa_unused_timeout());
   return 0;
@@ -351,7 +338,9 @@ static int8_t unused_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
 
 static int8_t cooldown_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
   if (argc == 2) {
-    pa_set_cooldown_timeout(atoi(argv[1]));
+    int32_t value;
+    if(!parse_number(argv[1],0,UINT16_MAX,&value)) return -1;
+    pa_set_cooldown_timeout((uint16_t)value);
   }
   bus_ascii_cmd_sendf(from_addr, "cooldown=%d\n", pa_cooldown_timeout());
   return 0;
@@ -359,6 +348,7 @@ static int8_t cooldown_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv)
 
 
 static int8_t defaults_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc; (void)argv;
   pa_set_default_config();
   bus_ascii_cmd_sendf(from_addr, "warmup=%d\n", pa_warmup_timeout());
   bus_ascii_cmd_sendf(from_addr, "unused=%d\n", pa_unused_timeout());
@@ -368,6 +358,7 @@ static int8_t defaults_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv)
 
 
 static int8_t reset_cmd_handler(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc; (void)argv;
     /* Enable the watchdog timer and wait for it to reset
      * in about one second */
   wdt_enable(WDTO_1S);
@@ -386,6 +377,14 @@ static void bus_parse_message(BUS_MESSAGE *bus_message) {
     return;
   }
 
+  if(bus_message->length > BUS_MESSAGE_DATA_SIZE) return;
+  switch(bus_message->cmd) {
+    case BUS_CMD_PING: if(!bus_message->length) return; break;
+    case BUS_CMD_NACK: if(bus_message->length!=1) return; break;
+    case BUS_CMD_AMPLIFIER_TOGGLE_MAINS_STATUS: if(bus_message->length!=1) return; break;
+    case BUS_CMD_AMPLIFIER_BAND_CHANGE: if(bus_message->length<2 || bus_message->length>3) return; break;
+    default: break;
+  }
   switch (bus_message->cmd) {
     case BUS_CMD_ACK:{
       bus_message_acked(bus_message->from_addr);

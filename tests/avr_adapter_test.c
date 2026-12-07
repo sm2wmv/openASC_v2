@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef DEVICE_TYPE_DRIVER_UNIT_V2
+#if defined(DEVICE_TYPE_DRIVER_UNIT_V2) || defined(DEVICE_TYPE_GENERAL_IO) || defined(DEVICE_TYPE_ROTATOR_UNIT) || defined(DEVICE_TYPE_ROTATOR_UNIT_RS232)
 #define UCSR2A UCSR1A
 #define UCSR2B UCSR1B
 #define UCSR2C UCSR1C
@@ -15,6 +15,19 @@
 #define USART2_RX_vect USART1_RX_vect
 #define USART2_UDRE_vect USART1_UDRE_vect
 #define USART2_TX_vect USART1_TX_vect
+#define TIMER2_COMPA_vect TIMER2_COMP_vect
+#elif defined(DEVICE_TYPE_POWERMETER_PICKUP) || defined(DEVICE_TYPE_POWERMETER_PICKUP_V2)
+#define UCSR2A UCSRA
+#define UCSR2B UCSRB
+#define UCSR2C UCSRC
+#define UDR2 UDR
+#define UBRR2H UBRRH
+#define UBRR2L UBRRL
+#define TIFR2 TIFR
+#define OCF2A OCF2
+#define USART2_RX_vect USART_RXC_vect
+#define USART2_UDRE_vect USART_UDRE_vect
+#define USART2_TX_vect USART_TXC_vect
 #define TIMER2_COMPA_vect TIMER2_COMP_vect
 #endif
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "AVR adapter line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
@@ -32,7 +45,17 @@ int main(void)
     uint8_t wire[24];
     unsigned i, count = 0;
     CHECK(wmv_init(&bus_instance, 1, 1, 25)); bus_port_init();
-    CHECK(UBRR2H == 0 && UBRR2L == 15 && UCSR2C == 6);
+    CHECK(UBRR2H == 0);
+#ifdef CLOCK_FREQ_LOW
+    CHECK(UBRR2L == 7);
+#else
+    CHECK(UBRR2L == 15);
+#endif
+#if defined(DEVICE_TYPE_POWERMETER_PICKUP) || defined(DEVICE_TYPE_POWERMETER_PICKUP_V2)
+    CHECK(UCSR2C == ((1u<<URSEL) | 6));
+#else
+    CHECK(UCSR2C == 6);
+#endif
     CHECK((UCSR2B & (1U << RXCIE2)) && !(UCSR2B & (1U << TXCIE2)));
     bus_port_poll(); CHECK(bus_instance.transmitting && (UCSR2B & (1U << UDRIE2)));
     while (UCSR2B & (1U << UDRIE2)) {

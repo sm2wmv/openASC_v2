@@ -22,6 +22,12 @@
 #include <math.h>
 
 #include "input.h"
+#include "../calibration_log.h"
+#include "../measurement.h"
+#include <string.h>
+struct_coupler_settings current_coupler;
+struct_status status;
+static uint8_t sample_band=255;
 
 #define FWD_PWR_ARRAY_SIZE	10
 #define REF_PWR_ARRAY_SIZE	10
@@ -33,14 +39,7 @@ double ref_pwr_array[REF_PWR_ARRAY_SIZE];
 unsigned char ref_pwr_array_pos = 0;
 
 double input_calculate_vswr(void) {
-	double temp = 0;
-	if ((status.curr_fwd_power > 0.1) && (status.curr_ref_power > 0.1)) {
-		double constant = (double)sqrt((double)status.curr_ref_power/(double)status.curr_fwd_power);
-		temp = (1.0f+constant)/(1.0f-constant);
-		
-		return(temp);
-	}
-	return(0);
+    return meter_vswr(status.curr_fwd_power,status.curr_ref_power);
 }
 
 void input_calculate_power(void) {
@@ -50,7 +49,16 @@ void input_calculate_power(void) {
 	double ref_dbm_val;
 
 	unsigned char fwd_pwr_large_val_index=0;
-	unsigned int fwd_pwr_large_val=0;
+	double fwd_pwr_large_val=0;
+    if(status.curr_band>=6 || !(current_coupler.fwd_scale_value[status.curr_band]>0) ||
+       !(current_coupler.ref_scale_value[status.curr_band]>0)) {
+        status.curr_fwd_power=status.curr_ref_power=0; return;
+    }
+    if(sample_band!=status.curr_band) {
+        memset(fwd_pwr_array,0,sizeof fwd_pwr_array);
+        memset(ref_pwr_array,0,sizeof ref_pwr_array);
+        fwd_pwr_array_pos=ref_pwr_array_pos=0; sample_band=status.curr_band;
+    }
 
 	//TODO: Try to optimize the calculations a bit
 	fwd_volt = ((4.096f/65.536)*status.curr_fwd_ad_value);
@@ -72,7 +80,7 @@ void input_calculate_power(void) {
 	for (unsigned char i=0;i<FWD_PWR_ARRAY_SIZE;i++)
 		if (fwd_pwr_array[i] > fwd_pwr_large_val) {
 			fwd_pwr_large_val_index = i;
-			fwd_pwr_large_val = fwd_pwr_array[i]*PICKUP_FWD_SCALE_FACTOR;
+			fwd_pwr_large_val = fwd_pwr_array[i];
 		}
 
 

@@ -34,6 +34,7 @@
 #include "qpn_port.h"
 #include "bus_handler.h"
 #include "bsp.h"
+#include "../../atomic.h"
 
 
 
@@ -70,9 +71,9 @@
 
 
 //! Counter to keep track of when to call QF_tick()
-static uint16_t counter_qf_tick_interval = 0;
+static volatile uint16_t counter_qf_tick_interval = 0;
 //! Variable containing the QF tick interval
-static uint16_t qf_tick_interval = QF_TICK_INTERVAL;
+static volatile uint16_t qf_tick_interval = QF_TICK_INTERVAL;
 
 
 static void bsp_init_timer_0(void);
@@ -330,19 +331,21 @@ void QF_onIdle(void) {          /* entered with interrupts LOCKED, see NOTE01 */
  * the assertion occurred.
  */
 void Q_onAssert(char const /*Q_ROM */ *const Q_ROM_VAR file, int line) {
-  qf_tick_interval = 0;         /* Disable calls to QF_tick() */
+  OPENASC_ATOMIC { qf_tick_interval=0; counter_qf_tick_interval=0; }
 
   char const Q_ROM_NOT_GNUC *Q_ROM_VAR s = file;
-  char filename[256];
-  char *ptr = filename;
-  while ((*ptr++ = Q_ROM_BYTE(*s++)) != 0) ;
-  *ptr = '\0';
-
-  //QF_INT_DISABLE();
-  counter_qf_tick_interval = ASSERT_TX_INTERVAL;
+  char filename[40];
+  uint8_t n=0;
+  while(n<sizeof(filename)-1 && (filename[n]=Q_ROM_BYTE(*s++))!=0) ++n;
+  filename[n]=0;
+  OPENASC_ATOMIC { counter_qf_tick_interval=ASSERT_TX_INTERVAL; }
   for (;;) {
     bus_handler_poll_core();
-    if (counter_qf_tick_interval >= ASSERT_TX_INTERVAL) {
+    uint8_t report=0;
+    OPENASC_ATOMIC {
+      if(counter_qf_tick_interval>=ASSERT_TX_INTERVAL) { counter_qf_tick_interval=0; report=1; }
+    }
+    if (report) {
       for (int i = 0; i < 6; ++i) {
         uint8_t msg[] = { i, 0 };
         bus_add_tx_message(bus_get_address(),
@@ -350,7 +353,6 @@ void Q_onAssert(char const /*Q_ROM */ *const Q_ROM_VAR file, int line) {
                            0, BUS_CMD_AMPLIFIER_ERROR, sizeof(msg), msg);
       }
       bus_ascii_cmd_sendf(0, "ASSERT[%s:%d]\n", filename, line);
-      counter_qf_tick_interval = 0;
     }
   }
 }
@@ -361,7 +363,8 @@ void Q_onAssert(char const /*Q_ROM */ *const Q_ROM_VAR file, int line) {
  */
 ISR(SIG_OUTPUT_COMPARE0) {
   bus_handler_tick();
-  if (++counter_qf_tick_interval == qf_tick_interval) {
+  if(counter_qf_tick_interval<UINT16_MAX) ++counter_qf_tick_interval;
+  if (qf_tick_interval && counter_qf_tick_interval >= qf_tick_interval) {
     QF_tick();
     counter_qf_tick_interval = 0;
   }

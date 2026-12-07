@@ -74,16 +74,16 @@ BUS_RX_QUEUE_SIZE = 8
 BUS_TX_QUEUE_SIZE = 12
 
 # WMW bus sources
-WMV_BUS_SRC = bus.c bus_usart.c bus_ping.c
+WMV_BUS_SRC = maintenance.c protocol.c bus.c bus_usart.c bus_ping.c
 
 # Global sources
-GLOBAL_SRC =  delay.c queue.c
+GLOBAL_SRC = delay.c twi_master.c
 
 # Board related sources
 #BOARD_SRC =
 
 # Local sources
-LOCAL_SRC = $(TARGET).c init.c a2d.c input.c ads1115.c i2c.c
+LOCAL_SRC = $(TARGET).c init.c a2d.c input.c ads1115.c
 
 # List C source files here. (C dependencies are automatically generated.)
 SRC = $(LOCAL_SRC) $(BOARD_SRC) $(GLOBAL_SRC) $(WMV_BUS_SRC)
@@ -113,7 +113,7 @@ CDEFS += -Wno-deprecated-declarations -D__PROG_TYPES_COMPAT__
 #CDEFS += -DDEBUG_COMPUTER_USART_ENABLED
 
 # Additional paths where to look for C sources
-#vpath %.c $(ROOT)/misc
+vpath %.c $(ROOT)/front_panel
 
 
 # Include main makefile

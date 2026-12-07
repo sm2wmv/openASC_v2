@@ -90,6 +90,7 @@ QState Pa_Warmup(Pa *me) {
         /* @(/1/0/3/2/3) */
         case Q_EXIT_SIG: {
             DEBUG_PRINT("Pa_Warmup/EXIT\r\n");
+            QActive_disarm((QActive *)me);
             return Q_HANDLED();
         }
         /* @(/1/0/3/2/3/0) */
@@ -147,6 +148,7 @@ QState Pa_Operational(Pa *me) {
 /* @(/1/0/3/2/4/3) .........................................................*/
 QState Pa_Transmitting(Pa *me) {
     switch (Q_SIG(me)) {
+        case Q_TIMEOUT_SIG: return Q_HANDLED(); /* Ignore a queued idle timeout during TX. */
         /* @(/1/0/3/2/4/3) */
         case Q_ENTRY_SIG: {
             DEBUG_PRINT("Pa_Transmitting/ENTRY\r\n");
@@ -192,6 +194,7 @@ QState Pa_Unused(Pa *me) {
         /* @(/1/0/3/2/4/4) */
         case Q_EXIT_SIG: {
             DEBUG_PRINT("Pa_Unused/EXIT\r\n");
+            QActive_disarm((QActive *)me);
             return Q_HANDLED();
         }
         /* @(/1/0/3/2/4/4/0) */
@@ -217,6 +220,7 @@ QState Pa_Ready(Pa *me) {
         /* @(/1/0/3/2/4/5) */
         case Q_EXIT_SIG: {
             DEBUG_PRINT("Pa_Ready/EXIT\r\n");
+            QActive_disarm((QActive *)me);
             return Q_HANDLED();
         }
         /* @(/1/0/3/2/4/5/0) */
@@ -245,6 +249,7 @@ QState Pa_Cooldown(Pa *me) {
         /* @(/1/0/3/2/5) */
         case Q_EXIT_SIG: {
             DEBUG_PRINT("Pa_cooldown/EXIT\r\n");
+            QActive_disarm((QActive *)me);
             return Q_HANDLED();
         }
         /* @(/1/0/3/2/5/0) */

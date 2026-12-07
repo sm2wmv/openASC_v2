@@ -57,14 +57,15 @@
  *****************************************************************************/
 
 //! Initial value for the CRC calculations
-#define CRC_INIT        0xffff;
+#define CRC_INIT        0xffffu
 
 
 //! The state for the EEPROM writing process
 typedef enum {
   WRITE_STATE_IDLE,     //! No writing active
   WRITE_STATE_DATA,     //! Writing data to the EEPROM
-  WRITE_STATE_CRC       //! Writing the CRC to the EEPROM
+  WRITE_STATE_CRC_LOW,
+  WRITE_STATE_CRC_HIGH
 } WriteState;
 
 
@@ -88,9 +89,29 @@ static uint16_t crc;
 //! The state of the EEPROM writer
 static WriteState write_state = WRITE_STATE_IDLE;
 //! Pointer into RAM to read data from when writing to the EEPROM
-static const uint8_t *write_ram_ptr;
+static size_t write_offset;
 //! The active EEPROM context being written at the moment
 static EepromContext *active = NULL;
+
+/* Protect the queue from its ready ISR without masking the bus interrupts.
+ * The compiler barrier also keeps RAM/context access inside this interval. */
+static uint8_t pause_writer(void) {
+  uint8_t enabled = EECR & _BV(EERIE);
+  EECR &= ~_BV(EERIE);
+  __asm__ __volatile__("" ::: "memory");
+  return enabled;
+}
+
+static void resume_writer(uint8_t enabled) {
+  __asm__ __volatile__("" ::: "memory");
+  EECR |= enabled;
+}
+
+static void start_context(void) {
+  write_offset = 0;
+  crc = CRC_INIT;
+  write_state = active->data_len ? WRITE_STATE_DATA : WRITE_STATE_CRC_LOW;
+}
 
 
 /******************************************************************************
@@ -113,19 +134,20 @@ void eeprom_read_data(const EepromContext *ctx,
                       const void * const eep_crc_ptr,
                       const void * const default_data_ptr) {
     /* Save the state of the EEPROM Ready Interrupt and then disable it */
-  uint8_t prev_eerie = EECR & _BV(EERIE);
-  EECR &= ~_BV(EERIE);
+  uint8_t prev_eerie = pause_writer();
 
     /* If the current context is being written, we just copy the write buffer
      * to the read buffer. Otherwise we read the data from the EEPROM. */
-  if (active == ctx) {
-    memcpy(data_ptr, ctx->ram_ptr, data_len);
+  const EepromContext *queued = active;
+  while (queued != NULL && queued != ctx) queued = queued->next;
+  if (queued != NULL && queued->data_len == data_len) {
+    if (data_len) memmove(data_ptr, queued->ram_ptr, data_len);
   }
   else {
     eeprom_read_block(data_ptr, eep_data_ptr, data_len);
     uint16_t calculated_crc = CRC_INIT;
     uint8_t *ptr = (uint8_t *)data_ptr;
-    for (int i=0; i<data_len; ++i) {
+    for (size_t i=0; i<data_len; ++i) {
       calculated_crc = _crc_ccitt_update(calculated_crc, *ptr++);
     }
     uint16_t crc = eeprom_read_word(eep_crc_ptr);
@@ -135,7 +157,7 @@ void eeprom_read_data(const EepromContext *ctx,
   }
 
     /* Restore the previsously saved state for the EEPROM Ready Interrupt */
-  EECR |= prev_eerie;
+  resume_writer(prev_eerie);
 }
 
 
@@ -147,12 +169,13 @@ void eeprom_write_config(void) {
 void eeprom_write_data(EepromContext *ctx,
                        void *eep_data_ptr, void *eep_crc_ptr,
                        const void * const data_ptr, size_t data_len) {
+  if (ctx == NULL || (data_len && data_ptr == NULL)) return;
     /* Disable the EEPROM Ready Interrupt */
-  EECR &= ~_BV(EERIE);
+  (void)pause_writer();
 
     /* Set up the context */
-  ctx->eep_addr = (uint16_t)eep_data_ptr;
-  ctx->eep_crc_addr = (uint16_t)eep_crc_ptr;
+  ctx->eep_addr = (uintptr_t)eep_data_ptr;
+  ctx->eep_crc_addr = (uintptr_t)eep_crc_ptr;
   ctx->ram_ptr = (const uint8_t *)data_ptr;
   ctx->data_len = data_len;
 
@@ -160,35 +183,28 @@ void eeprom_write_data(EepromContext *ctx,
       /* If no writer is active, just go */
     active = ctx;
     ctx->next = NULL;
-    write_ram_ptr = ctx->ram_ptr;
-    write_state = WRITE_STATE_DATA;
+    start_context();
   }
   else if (ctx == active) {
       /*  Restart if the active writer is the same context */
-    write_ram_ptr = ctx->ram_ptr;
-    write_state = WRITE_STATE_DATA;
+    start_context();
   }
   else {
       /* There are at least one other active job. Put our job in the queue */
     EepromContext *prev = active;
     EepromContext *it = active->next;
-    while (it != NULL) {
+    while (it != NULL && it != ctx) {
       prev = it;
       it = it->next;
     }
-    prev->next = ctx;
-    ctx->next = NULL;
-  }
-
-    /* Caclulate CRC for the data block */
-  crc = CRC_INIT;
-  const uint8_t *ptr = (const uint8_t *)data_ptr;
-  for (int i=0; i<data_len; ++i) {
-    crc = _crc_ccitt_update(crc, *ptr++);
+    if (it == NULL) {
+      prev->next = ctx;
+      ctx->next = NULL;
+    }
   }
 
     /* Enable the EEPROM Ready Interrupt */
-  EECR |= (1 << EERIE);
+  resume_writer(_BV(EERIE));
 }
 
 
@@ -199,9 +215,7 @@ void eeprom_set_default_config(void) {
 
 void eeprom_set_default_data(void *data_ptr, const void *default_data_ptr,
                              size_t data_len) {
-  for (int i = 0; i < data_len; ++i) {
-    *(uint8_t*)data_ptr++ = pgm_read_byte((uint8_t*)default_data_ptr++);
-  }
+  if (data_len) memcpy_P(data_ptr, default_data_ptr, data_len);
 }
 
 
@@ -219,34 +233,29 @@ ISR(SIG_EEPROM_READY) {
     EECR &= ~_BV(EERIE);
     return;
   }
-  
-    /* Set up EEPROM address */
-  EEAR = active->eep_addr++;
-
-    /* Read back data in EEPROM and only write if the new data differs */
-  EECR |= _BV(EERE);
-  uint8_t data = *write_ram_ptr++;
-  if (data != EEDR) {
-    EEDR = data;
-    EECR |= _BV(EEMWE);
-    EECR |= _BV(EEWE);
-  }
-
+  uintptr_t address;
+  uint8_t data;
   switch (write_state) {
     case WRITE_STATE_DATA:
-      if (--active->data_len == 0) {
-        write_ram_ptr = (uint8_t *)&crc;
-        active->eep_addr = active->eep_crc_addr;
-        active->data_len = sizeof(crc);
-        write_state = WRITE_STATE_CRC;
-      }
+      address = active->eep_addr + write_offset;
+      data = active->ram_ptr[write_offset++];
+      crc = _crc_ccitt_update(crc, data);
+      if (write_offset == active->data_len) write_state = WRITE_STATE_CRC_LOW;
       break;
-    case WRITE_STATE_CRC:
-      if (--active->data_len == 0) {
+    case WRITE_STATE_CRC_LOW:
+      address = active->eep_crc_addr;
+      data = (uint8_t)crc;
+      write_state = WRITE_STATE_CRC_HIGH;
+      break;
+    case WRITE_STATE_CRC_HIGH:
+      address = active->eep_crc_addr + 1;
+      data = (uint8_t)(crc >> 8);
+      {
+        EepromContext *finished = active;
         active = active->next;
+        finished->next = NULL;
         if (active != NULL) {
-          write_ram_ptr = active->ram_ptr;
-          write_state = WRITE_STATE_DATA;
+          start_context();
         }
         else {
           write_state = WRITE_STATE_IDLE;
@@ -260,6 +269,10 @@ ISR(SIG_EEPROM_READY) {
     case WRITE_STATE_IDLE:
       active = NULL;
       EECR &= ~_BV(EERIE);
-      break;
+      return;
   }
+  /* The ready interrupt means the previous byte has finished. These calls
+   * start at most one byte write, without waiting for its programming cycle. */
+  if (eeprom_read_byte((const uint8_t *)address) != data)
+    eeprom_write_byte((uint8_t *)address, data);
 }

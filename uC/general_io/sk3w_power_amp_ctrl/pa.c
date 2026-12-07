@@ -47,7 +47,7 @@ Q_DEFINE_THIS_FILE              /* Define file name to make assertions work */
 #define SM_QUEUE_LEN              3
 #define SM_UNUSED                 255
 //#define DEBUG_PRINT(str...) send_ascii_data(0, str);
-#define DEBUG_PRINT(str...)
+#define DEBUG_PRINT(...)
 
 
 //! Signals (events) for the PA state machine
@@ -205,7 +205,7 @@ int8_t pa_mains_all_on(void) {
   int8_t sm;
   int8_t ret = 0;
   for (sm=0; sm<SM_COUNT; ++sm) {
-    pa_mains_on(pa_sm[sm].band);
+    ret += pa_mains_on(pa_sm[sm].band);
   }
   return ret < 0 ? -1 : 0;
 }

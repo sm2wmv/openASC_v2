@@ -61,6 +61,7 @@
 #include "bus_handler.h"
 #include "rotator.h"
 #include "bsp.h"
+#include "../../atomic.h"
 
 
 /******************************************************************************
@@ -88,16 +89,16 @@
 Q_DEFINE_THIS_FILE              /* Define file name to make assertions work */
 
 //! Counter to keep track of when to call QF_tick()
-static uint16_t counter_qf_tick_interval = 0;
+static volatile uint16_t counter_qf_tick_interval = 0;
 //! Variable containing the QF tick interval
-static uint16_t qf_tick_interval = QF_TICK_INTERVAL;
+static volatile uint16_t qf_tick_interval = QF_TICK_INTERVAL;
 
 //! Counter to keep track of when to poll the ADC
-unsigned int counter_adc_interval = 0;
+static volatile uint16_t counter_adc_interval = 0;
 //! Selected ADC channel
 static uint8_t adc_ch = 0;
 //! The last read ADC value
-static uint16_t adc_value = 0;
+static volatile uint16_t adc_value = 0;
 //! Map the rotator indexes to their corresponding ADC channels
 static const int adc_mapping[ROTATOR_COUNT] = {1, 0, 3};
 
@@ -325,7 +326,9 @@ static void bsp_init_adc(void) {
 
     /* ADC interrupt enable */
     /* ADC prescaler division factor 128 */
+  ADMUX=(ADMUX&0xf0)|adc_mapping[0];
   ADCSRA = _BV(ADIE) | _BV(ADPS2) | _BV(ADPS1) | _BV(ADPS0);
+  ADCSRA|=_BV(ADEN)|_BV(ADSC);
 }
 
 
@@ -362,13 +365,17 @@ void QF_onStartup(void) {
  * normal main loop.
  */
 void QF_onIdle(void) {          /* entered with interrupts LOCKED, see NOTE01 */
+  uint8_t sample_ready=0;
+  uint16_t sample=0;
+  /* QF calls this with interrupts disabled: take one coherent ADC snapshot. */
+  if(counter_adc_interval>=ADC_INTERVAL && !(ADCSRA&_BV(ADEN))) {
+    counter_adc_interval=0; sample=adc_value; sample_ready=1;
+  }
   QF_INT_ENABLE();
   bus_handler_poll();
 
-  if (counter_adc_interval >= ADC_INTERVAL) {
-    counter_adc_interval = 0;
-
-    bsp_heading_updated(adc_ch, adc_value);
+  if (sample_ready) {
+    bsp_heading_updated(adc_ch, sample);
 
       /* Switch to next ADC channel and start a conversion. */
     if (++adc_ch == ROTATOR_COUNT) {
@@ -398,21 +405,19 @@ void QF_onIdle(void) {          /* entered with interrupts LOCKED, see NOTE01 */
  */
 void Q_onAssert(char const Q_ROM_NOT_GNUC *const Q_ROM_VAR file, int line) {
   
-  qf_tick_interval = 0;         /* Disable calls to QF_tick() */
+  OPENASC_ATOMIC { qf_tick_interval = 0; } /* Stop the state-machine timer. */
 
   bsp_failsafe_setup();
 
     /* Read the filename from program memory (flash) */
   char const Q_ROM_NOT_GNUC *Q_ROM_VAR s = file;
-  char filename[256];
-  char *ptr = filename;
-  while ((*ptr++ = Q_ROM_BYTE(*s++)) != 0) ;
-  *ptr = '\0';
-
-    /* Store a message about the assertion in EEPROM */
+  char filename[LAST_ASSERTION_SIZE-7];
+  uint8_t n=0;
+  while(n<sizeof(filename)-1 && (filename[n]=Q_ROM_BYTE(*s++))!=0) ++n;
+  filename[n]=0;
   char str[LAST_ASSERTION_SIZE];
-  memset(str, 0, LAST_ASSERTION_SIZE);
-  sprintf(str, "%s:%d", filename, line);
+  memset(str,0,sizeof str);
+  snprintf(str,sizeof str,"%s:%d",filename,line);
   write_last_assertion(str);
 
     /* Broadcast an ASCII message to the bus */
@@ -446,11 +451,11 @@ void Q_onAssert(char const Q_ROM_NOT_GNUC *const Q_ROM_VAR file, int line) {
  */
 ISR(SIG_OUTPUT_COMPARE0) {
   bus_handler_tick();
-  if (++counter_qf_tick_interval == qf_tick_interval) {
+  if (qf_tick_interval && ++counter_qf_tick_interval >= qf_tick_interval) {
     QF_tick();
     counter_qf_tick_interval = 0;
   }
-  counter_adc_interval++;
+  if(counter_adc_interval<UINT16_MAX) ++counter_adc_interval;
 }
 
 /**

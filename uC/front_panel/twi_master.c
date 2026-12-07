@@ -42,7 +42,11 @@ static uint8_t write_bytes(const uint8_t *data, uint8_t size)
 }
 void i2c_init(void)
 {
+#if defined(__AVR_ATmega32__)
+    PORTC |= (1u << 0) | (1u << 1);
+#else
     PORTD |= (1u << 0) | (1u << 1);
+#endif
     TWSR = 0;
     TWBR = (F_CPU / 100000UL - 16u) / 2u;
     TWCR = (1u << TWEN);
