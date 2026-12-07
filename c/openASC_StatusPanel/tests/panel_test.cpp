@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "window.h"
+#include "panelgestures.h"
 #include <QtTest>
 #include <QDir>
 #include <QFontDatabase>
@@ -8,6 +9,9 @@
 #include <QTabWidget>
 #include <QGroupBox>
 #include <QPushButton>
+#include <QMouseEvent>
+#include <QContextMenuEvent>
+#include <QMenu>
 #include <QTcpServer>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -131,7 +135,7 @@ private slots:
         auto *tx=w.findChild<QLabel*>("mainTxIndicator"); QVERIFY(tx);
         auto positions=[&] {
             QList<QRect> result;
-            for(const auto *name:{"feedTitle","feedCombo","supportAntenna1","supportAntenna2","supportRxName","supportRxState"}) {
+            for(const auto *name:{"feedCombo","supportAntenna1","supportAntenna2","supportRxName","supportRxState"}) {
                 auto *label=w.findChild<QLabel*>(name); if(label) result<<QRect(label->mapTo(&w,QPoint()),label->size());
             }
             return result;
@@ -140,13 +144,48 @@ private slots:
         // long source name that can wrap. Only the TX indicator may change.
         for(const auto &name:{QString("B1"),QString("SJ2W main station operator")}) for(int supportBand:{3,5}) {
             c.settings.label=name; w.supportClient()->station.band=supportBand; c.station.ptt=0; w.refresh(); QTest::qWait(20);
-            const auto before=positions(); QCOMPARE(before.size(),6); const auto size=w.size(); QVERIFY(!tx->isVisible());
+            const auto before=positions(); QCOMPARE(before.size(),5); const auto size=w.size(); QVERIFY(!tx->isVisible());
             for(int ptt:{4,0,1,0,7,0}) {
                 c.station.ptt=ptt; w.refresh(); QTest::qWait(10);
                 QCOMPARE(tx->isVisible(),ptt!=0); QCOMPARE(positions(),before); QCOMPARE(w.size(),size);
             }
         }
         c.demo=false; c.station.received=c.now()-3000; w.refresh(); QVERIFY(!tx->isVisible()); c.demo=true;
+    }
+    void dragAndContextMenu() {
+        QWidget first,second; first.setWindowFlags(Qt::Window|Qt::FramelessWindowHint); second.setWindowFlags(Qt::Window|Qt::FramelessWindowHint);
+        first.resize(250,120); second.resize(250,120); first.move(40,40); second.move(400,40);
+        PanelGestures firstGestures(&first),secondGestures(&second);
+        QPushButton control("Control",&first); control.setGeometry(10,10,120,40);
+        QLabel secondLabel("Support content",&second); secondLabel.setGeometry(10,10,180,40);
+        QSignalSpy clicked(&control,&QPushButton::clicked),moved(&firstGestures,&PanelGestures::moved),menus(&firstGestures,&PanelGestures::menuRequested),secondMenus(&secondGestures,&PanelGestures::menuRequested);
+        first.show(); second.show(); QTest::qWait(20);
+        auto mouse=[](QWidget *target,QEvent::Type type,QPoint global,Qt::MouseButton button,Qt::MouseButtons held) {
+            QMouseEvent event(type,target->mapFromGlobal(global),global,button,held,Qt::NoModifier); QApplication::sendEvent(target,&event);
+        };
+        auto point=control.mapToGlobal(QPoint(20,20));
+        mouse(&control,QEvent::MouseButtonPress,point,Qt::LeftButton,Qt::LeftButton);
+        mouse(&control,QEvent::MouseMove,point+QPoint(1,1),Qt::NoButton,Qt::LeftButton);
+        mouse(&control,QEvent::MouseButtonRelease,point+QPoint(1,1),Qt::LeftButton,Qt::NoButton); QCOMPARE(clicked.count(),1);
+        const auto firstBefore=first.pos(),secondBefore=second.pos();
+        mouse(&control,QEvent::MouseButtonPress,point,Qt::LeftButton,Qt::LeftButton);
+        mouse(&control,QEvent::MouseMove,point+QPoint(60,35),Qt::NoButton,Qt::LeftButton);
+        mouse(&control,QEvent::MouseButtonRelease,point+QPoint(60,35),Qt::LeftButton,Qt::NoButton);
+        QCOMPARE(first.pos(),firstBefore+QPoint(60,35)); QCOMPARE(second.pos(),secondBefore); QCOMPARE(clicked.count(),1); QCOMPARE(moved.count(),1); QVERIFY(!control.isDown());
+        point=secondLabel.mapToGlobal(QPoint(10,10));
+        mouse(&secondLabel,QEvent::MouseButtonPress,point,Qt::LeftButton,Qt::LeftButton);
+        mouse(&secondLabel,QEvent::MouseMove,point+QPoint(-30,20),Qt::NoButton,Qt::LeftButton);
+        mouse(&secondLabel,QEvent::MouseButtonRelease,point+QPoint(-30,20),Qt::LeftButton,Qt::NoButton);
+        QCOMPARE(second.pos(),secondBefore+QPoint(-30,20)); QCOMPARE(first.pos(),firstBefore+QPoint(60,35));
+        QContextMenuEvent context(QContextMenuEvent::Mouse,QPoint(10,10),control.mapToGlobal(QPoint(10,10)));
+        QApplication::sendEvent(&control,&context); QCOMPARE(menus.count(),1); QCOMPARE(secondMenus.count(),0); QCOMPARE(clicked.count(),1);
+        // Settings dialogs belong to their own window and retain normal input.
+        QDialog dialog(&first); QPushButton dialogButton("Dialog control",&dialog); QSignalSpy dialogClicked(&dialogButton,&QPushButton::clicked);
+        point=dialogButton.mapToGlobal(QPoint(5,5));
+        mouse(&dialogButton,QEvent::MouseButtonPress,point,Qt::LeftButton,Qt::LeftButton);
+        mouse(&dialogButton,QEvent::MouseMove,point+QPoint(30,0),Qt::NoButton,Qt::LeftButton);
+        mouse(&dialogButton,QEvent::MouseButtonRelease,point+QPoint(30,0),Qt::LeftButton,Qt::NoButton);
+        QCOMPARE(dialogClicked.count(),1); QCOMPARE(moved.count(),1);
     }
     void socketAndAnalyzer() {
         QTcpServer box,analyzer; QVERIFY(box.listen(QHostAddress::LocalHost)); QVERIFY(analyzer.listen(QHostAddress::LocalHost));
@@ -210,7 +249,7 @@ private slots:
     }
     void preview() {
         PanelClient c; PanelWindow w(&c); c.setDemo(); w.show(); QTest::qWait(100);
-        QVERIFY(w.width()>=370); QVERIFY(w.height()>=440);
+        QVERIFY(w.width()>=370); QVERIFY(w.height()>=390 && w.height()<440);
         const auto dir=QCoreApplication::applicationDirPath()+"/screenshots"+(qEnvironmentVariableIsSet("QT_SCALE_FACTOR") ? "/hidpi" : ""); QDir().mkpath(dir);
         QVERIFY(w.grab().save(dir+"/status-panel-rx.png"));
         w.showSupport(true); auto *support=w.findChild<SupportWindow*>(); QVERIFY(support); QTest::qWait(50);
@@ -223,6 +262,13 @@ private slots:
         QImage pair(780,qMax(w.height(),support->height()),QImage::Format_ARGB32_Premultiplied); pair.fill(QColor("#10161a"));
         { QPainter painter(&pair); painter.drawPixmap(0,0,w.grab()); painter.drawPixmap(400,0,support->grab()); }
         QVERIFY(pair.save(dir+"/status-and-support-panels.png"));
+        bool menuCaptured=false;
+        QTimer::singleShot(0,[&] {
+            auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if(menu) { QTest::qWait(20); menuCaptured=menu->grab().save(dir+"/panel-context-menu.png"); menu->close(); }
+        });
+        QContextMenuEvent menuEvent(QContextMenuEvent::Mouse,QPoint(20,20),w.mapToGlobal(QPoint(20,20)));
+        QApplication::sendEvent(&w,&menuEvent); QVERIFY(menuCaptured);
         w.showSupport(false);
         bool captured=false;
         QTimer::singleShot(0,[&] {

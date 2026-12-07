@@ -11,7 +11,7 @@ opens a serial port. No analyzer changes or extra WMV polling are required.
    driver firmware, existing Controller and EEPROM settings need no changes.
    The original Controller continues using the main Ethernet port.
 2. Extract the entire Status Panel package and run `openASC_StatusPanel.exe`.
-   Use the `...` menu to open **Connection and display settings**.
+   Right-click the panel to open **Connection and display settings**.
 3. Enter the box host/IP and second port (main port + 1, normally 64336).
 4. Enter the bus analyzer URL, for example `http://raspberrypi:8765`.
    This is the same Raspberry Pi web service used by the bus debugger.
@@ -36,7 +36,7 @@ station with a second listening operator. Enter that operator's own box host,
 second port and label. Both front panels need 2.1.6-dev or later for the status
 snapshot. The support box's main Controller port can remain connected normally.
 The support window can be moved and pinned independently; closing it stops its
-connection. It is off by default and can also be shown/hidden from the `...` menu.
+connection. It is off by default and can also be shown/hidden from the right-click menu.
 
 The main-antenna feed is the complement of the main box's **RX antenna
 combination** among the physical antennas defined in the main rotator INI.
@@ -50,9 +50,8 @@ It does not claim that a receiver is unmuted or that a relay has been measured.
 The RX ANT name and ON/OFF indicator come from the **support box**, independently
 of the main box. Live names take precedence; an optional support rotator INI
 adds fallback names. Beverage coverage/start-stop angles are not displayed.
-The main feed remains visible when
-the support operator selects a Beverage, labelled as the available feed rather
-than as the antenna currently heard. Different bands and missing status produce
+The complementary main feed remains visible alongside the support box's RX ANT
+state when the support operator selects a Beverage. Different bands and missing status produce
 explicit warnings; either connection can expire without borrowing the other's
 antenna selection. This view does not send operator commands.
 
@@ -84,7 +83,13 @@ power scales, use your normal saved Configurator INI instead.
 - Click RX ANT to select a dedicated RX antenna; ON/OFF toggles that function.
 - Click a mechanical antenna's name to set a bearing or stop it. Click an
   array antenna's name to choose a configured direction.
-- Drag the header to move the window. Pin keeps it above other applications.
+- Hold the left mouse button and drag anywhere on a panel to move that window.
+  Small mouse movements still count as a normal click; dragging from an antenna
+  or band control cancels that click so it cannot change the station selection.
+- Right-click anywhere on a panel for settings, **Keep on top**, and close.
+  The main panel's menu also contains the support-panel toggle and demo options.
+  The two windows retain independent positions and pin settings. Neither has a
+  title bar, and the support panel omits the extra explanatory caption rows.
 
 The display follows confirmed box state rather than optimistic button state.
 Controls require recent status. Actions are not replayed on reconnect, and a

@@ -20,17 +20,15 @@ class PanelWindow : public QWidget {
 public:
     explicit PanelWindow(PanelClient *client,QWidget *parent=nullptr);
     void refresh();
-    void configure();
+    void configure(bool showSupportSettings=false);
     void restore();
     void showSupport(bool visible);
 protected:
-    bool eventFilter(QObject *,QEvent *) override;
     void closeEvent(QCloseEvent *) override;
 private:
     PanelClient *client;
-    QWidget *header;
     QLabel *stationLine,*connection,*warning,*txCombo,*rxCombo,*rxName,*mode,*powerTitle,*watts;
-    QToolButton *tx,*rx,*rxAnt,*rxOn,*pin,*band;
+    QToolButton *tx,*rx,*rxAnt,*rxOn,*band;
     QVBoxLayout *txRows,*rxRows;
     PowerBar *bar;
     SupportWindow *support;
@@ -41,5 +39,6 @@ private:
     void bandMenu();
     void rxMenu();
     void pinned(bool value);
+    void panelMenu(const QPoint &globalPosition);
     void save();
 };
