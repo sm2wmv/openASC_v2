@@ -7,5 +7,6 @@ int main(int argc,char **argv) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     PanelClient client; PanelWindow window(&client);
     if(app.arguments().contains("--demo")) client.setDemo(app.arguments().contains("--tx")); else window.restore();
+    if(app.arguments().contains("--demo") && app.arguments().contains("--support")) window.showSupport(true);
     window.show(); return app.exec();
 }

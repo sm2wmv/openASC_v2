@@ -149,13 +149,15 @@ void PanelClient::recordsJson(const QJsonObject &o,int source,int scale) {
 }
 void PanelClient::setDemo(bool tx) {
     stop(); demo=true; connection="Demo · no connection";
+    layout=Layout(); rxNames={};
     station.band=3; station.address=3; station.mask=0x43; station.mode=1; station.rx=7; station.flags=7;
     station.context=1; station.segment=1; station.ptt=tx ? 4 : 0; station.received=now();
     station.bearings[0]={1,8,0,278,8,0}; station.bearings[1]={1,9,0,310,2,0}; station.bearings[2]={2,0,0,1,0,0};
     layout.antennas[3][0].name="3/3el"; layout.antennas[3][0].tower="60m";
     layout.antennas[3][1].name="2/2el"; layout.antennas[3][1].tower="Military";
     auto &array=layout.antennas[3][2]; array.name="4-SQ"; array.directionNames={"SW","NW","NE","SE"}; array.directionAngles={225,315,45,135};
-    layout.rxNames[6]="RX 310"; layout.rxRanges[6]=QStringLiteral("290–340°");
+    layout.antennas[3][3].exists=false; layout.knownAntennas[3]=15;
+    layout.rxNames[6]="RX 310";
     settings.label="B1"; power.sample(tx ? 1200 : 0,2000,12,now(),now());
     if(tx) { power.peak=1300; power.peakUntil=now()+500; }
     emit changed();

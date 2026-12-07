@@ -4,10 +4,11 @@ These are follow-up features, not additions to the current firmware rewrite.
 
 - A future Controller replacement can use movable panels for individual tasks,
   without LCD streaming. The second read/write Ethernet socket is implemented
-  as its foundation; see [ETHERNET_CONTROL.md](ETHERNET_CONTROL.md). Add the richer
-  telemetry contract, measured-power freshness and compact panel from the saved
-  DXLog research plan when that desktop work begins. The current Controller and
-  primary LCD connection remain supported.
+  as its foundation; see [ETHERNET_CONTROL.md](ETHERNET_CONTROL.md). The compact
+  Status Panel now implements richer telemetry, analyzer power and an optional
+  support-operator window; see [STATUS_PANEL.md](STATUS_PANEL.md). A full
+  Controller replacement is still future work. The current Controller and primary
+  LCD connection remain supported.
 - A possible buttonless openASC v2 box would retain radio/bus interfaces and
   autonomous sequencing/PTT protection, with external buttons and PC control.
   Local control responsiveness takes priority over remote display/update rates.
@@ -15,6 +16,12 @@ These are follow-up features, not additions to the current firmware rewrite.
 
 - Support further amateur-radio bands beyond the eleven currently implemented.
 - Add frequency slots and their associated settings/selection behavior.
+- Improve access to multiple antenna submenu types on the same band, so array
+  direction and stack phasing can be controlled independently. SJ2W currently
+  uses 40 m A4 (3/3el BOP) as a phasing variant of A1 because of the submenu
+  limitation. Review the existing per-antenna submenu storage and local/remote
+  selection paths before changing the interface; preserve old configurations.
+  The Status Panel can already group A1/A4 as one physical support-operator feed.
 - FinnPA controller improvements are a separate later project; its code remains
   untouched by the current front-panel/motherboard/driver review.
 - Protection for unexpected front-panel resets during TX is deferred. Driver PTT

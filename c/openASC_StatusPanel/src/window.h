@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "client.h"
+#include "supportwindow.h"
 #include <QWidget>
 #include <QLabel>
 #include <QToolButton>
@@ -21,16 +22,18 @@ public:
     void refresh();
     void configure();
     void restore();
+    void showSupport(bool visible);
 protected:
     bool eventFilter(QObject *,QEvent *) override;
     void closeEvent(QCloseEvent *) override;
 private:
     PanelClient *client;
     QWidget *header;
-    QLabel *stationLine,*connection,*warning,*txCombo,*rxCombo,*rxName,*rxRange,*mode,*powerTitle,*watts;
+    QLabel *stationLine,*connection,*warning,*txCombo,*rxCombo,*rxName,*mode,*powerTitle,*watts;
     QToolButton *tx,*rx,*rxAnt,*rxOn,*pin,*band;
     QVBoxLayout *txRows,*rxRows;
     PowerBar *bar;
+    SupportWindow *support;
     QString renderKey;
     void paths(QVBoxLayout *rows,int mask);
     void antennaMenu(bool receive);

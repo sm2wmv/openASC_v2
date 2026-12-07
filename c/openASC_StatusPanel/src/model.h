@@ -24,9 +24,12 @@ struct Antenna {
 };
 struct Layout {
     std::array<std::array<Antenna,4>,12> antennas{};
-    std::array<QString,12> rxNames{},rxRanges{};
+    std::array<QString,12> rxNames{};
     std::array<int,12> meter{},scale{};
+    std::array<int,12> knownAntennas{};
     void load(const QString &rotatorIni,const QString &boxIni);
+    // -1 means the layout does not fully describe this band's physical antennas.
+    int supportMask(const Station &main,int aliases=0xe4) const;
 };
 QString bandName(int band);
 struct Power {
