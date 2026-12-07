@@ -5,11 +5,13 @@ profiles, all eight sensor-v2 calibrations, and both sensor calibration-log buil
 The 21 builds use 231 repository source/header inputs. Textually included generated
 state machines are counted as inputs even though they are not compiled separately.
 
-The following 31 source/header files do not enter these builds. They are **listed,
-not deleted**. Some still document board wiring or appear in old IDE project lists;
-those references should be cleaned up if deletion is requested later.
+Of the original 31 source/header candidates, **28 were removed with the user's
+approval**. The three wiring-reference headers are retained. The lists below record
+the removed files; old IDE file lists and project references have been cleaned up.
+No QPN, generated state-machine/model, FinnPA, or wiring-header content was changed
+by this cleanup. The repeat audit now reports zero remaining removal candidates.
 
-## Old motherboard implementations: 15 files
+## Removed motherboard implementations: 14 files
 
 The current motherboard uses `controller.c`, `keyboard.c`, `ps2_decoder.c`, and the
 shared `internal_comm`, `comm_interface` and `serial_link` implementations.
@@ -29,9 +31,8 @@ Its current makefile also selects these replacements.
 * `uC/motherboard/remote_ctrl.c`
 * `uC/motherboard/remote_ctrl.h`
 * `uC/motherboard/main.h`
-* `uC/motherboard/board.h` — old pin definitions; keep as a hardware reference if useful.
 
-## Old queue declarations: 4 files
+## Removed queue declarations: 4 files
 
 The current shared serial implementations no longer include these headers.
 
@@ -40,7 +41,7 @@ The current shared serial implementations no longer include these headers.
 * `uC/internal_comm_rx_queue.h`
 * `uC/internal_comm_tx_queue.h`
 
-## Replaced sensor-v2 I2C driver: 3 files
+## Removed sensor-v2 I2C driver: 3 files
 
 ADS1115 access now uses the bounded `uC/front_panel/twi_master.c` driver with an
 ATmega32 adapter. The local copies below are no longer selected by either build path.
@@ -49,11 +50,9 @@ ATmega32 adapter. The local copies below are no longer selected by either build 
 * `uC/powermeter/sensor_unit_v2/i2c.h`
 * `uC/powermeter/sensor_unit_v2/i2cconf.h`
 
-## Unreferenced board/global headers: 9 files
+## Removed global/placeholder headers: 7 files
 
-* `uC/driver_unit_v2/board.h` — old pin definitions; potentially useful documentation.
 * `uC/driver_unit_v2/global.h`
-* `uC/general_io/board.h` — old pin definitions; potentially useful documentation.
 * `uC/general_io/global.h`
 * `uC/general_io/main.h`
 * `uC/powermeter/sensor_unit/global.h`
@@ -63,6 +62,8 @@ ATmega32 adapter. The local copies below are no longer selected by either build 
 
 ## Retained, not removal candidates
 
+* **Wiring references:** `uC/motherboard/board.h`, `uC/driver_unit_v2/board.h`, and
+  `uC/general_io/board.h` remain unchanged as hardware documentation.
 * **QPN:** `uC/qpn/include/qkn.h` and `uC/qpn/source/qkn.c` implement the alternate
   kernel. The supported boards use the cooperative runtime. Keep the vendor library
   intact; nothing under `uC/qpn` was changed in this pass.
@@ -75,8 +76,9 @@ ATmega32 adapter. The local copies below are no longer selected by either build 
   classified as unused merely because the compiler does not read them.
 * `uC/queue.c` and `queue.h` still enter supported builds; they are not unused files.
 
-The only tracked IDE cache/session files found are `uC/uC.kdevelop.pcs` and
-`uC/uC.kdevses`. Neither is needed to compile firmware. No tracked `.o`, `.elf`,
+The tracked IDE cache/session files `uC/uC.kdevelop.pcs` and `uC/uC.kdevses` were
+retained; they were not part of the 28-file removal. Neither is needed to compile
+firmware. No tracked `.o`, `.elf`,
 `.hex`, `.eep`, `.map`, `.lss`, `.sym` or `.lst` files remain in the current MCU tree.
 
 The authorized `uC/powermeter/display_unit` folder has been removed separately.

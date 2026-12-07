@@ -123,5 +123,6 @@ Physical UART timing, relays/brakes, rotator direction/limits and calibrated sen
 readings still need hardware testing. Verify the board profile and pickup calibration
 before using any development image. No hardware commands were sent during this review.
 
-See [unused-file audit](UNUSED_UC_FILES.md) for the complete list of files outside
-these builds; no additional files were deleted based on the audit.
+See [unused-file audit](UNUSED_UC_FILES.md) for the 28 obsolete files subsequently
+removed with approval. The three wiring headers, QPN, generated models and FinnPA
+were retained unchanged during that cleanup.

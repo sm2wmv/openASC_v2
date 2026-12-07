@@ -1,11 +1,9 @@
 <Project name="motherboard">
   <Folder name="Header">
     <File path="board.h" />
-    <File path="computer_comm_commands.h" />
     <File path="controller.h" />
     <File path="init.h" />
     <File path="keyboard.h" />
-    <File path="main.h" />
     <File path="usart.h" />
   </Folder>
   <Folder name="Source">
@@ -26,20 +24,6 @@
     <File path="../atomic.h" />
     <File path="../serial_avr.inc" />
     <File path="../millisecond_clock.h" />
-  </Folder>
-  <Folder name="Legacy reference (not built)">
-    <File path="computer_comm.c" />
-    <File path="computer_comm.h" />
-    <File path="computer_comm_rx_queue.c" />
-    <File path="computer_comm_rx_queue.h" />
-    <File path="computer_comm_tx_queue.c" />
-    <File path="computer_comm_tx_queue.h" />
-    <File path="computer_interface.c" />
-    <File path="computer_interface.h" />
-    <File path="ps2kbd.c" />
-    <File path="ps2kbd.h" />
-    <File path="remote_ctrl.c" />
-    <File path="remote_ctrl.h" />
   </Folder>
   <File path="makefile" />
 </Project>

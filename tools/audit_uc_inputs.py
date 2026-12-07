@@ -1,12 +1,14 @@
 """List MCU files absent from compiler dependencies; never deletes files.
 
 Run tools/build.py everything --calibration <physical pickup profile> first.
-QPN alternatives and FinnPA are explicitly retained, not deletion candidates.
+Wiring headers, QPN alternatives and FinnPA are retained, not deletion candidates.
 """
 import json
 from pathlib import Path
 import subprocess
 from build import ROOT, PRIMARY_BOARDS, PERIPHERAL_BOARDS
+
+RETAINED_WIRING = {"uC/motherboard/board.h", "uC/driver_unit_v2/board.h", "uC/general_io/board.h"}
 
 
 def audit():
@@ -38,7 +40,8 @@ def audit():
         "scope": "Current tools/build.py profiles; rebuild after source or build changes. Absence is not deletion approval.",
         "profiles": profiles,
         "compiled_inputs": sorted(inputs),
-        "unused_candidates": [p for p in absent if not p.startswith(("uC/qpn/", "uC/amplifiers/finnpa/"))],
+        "unused_candidates": [p for p in absent if p not in RETAINED_WIRING and not p.startswith(("uC/qpn/", "uC/amplifiers/finnpa/"))],
+        "retained_wiring_headers": [p for p in absent if p in RETAINED_WIRING],
         "retained_qpn_alternatives": [p for p in absent if p.startswith("uC/qpn/")],
         "finnpa_not_reviewed": [p for p in absent if p.startswith("uC/amplifiers/finnpa/")],
         "retained_models": [p for p in files if Path(p).suffix==".qm"],
@@ -48,7 +51,7 @@ def audit():
     output = ROOT/"build/uc-input-audit.json"
     output.write_text(json.dumps(result, indent=2)+"\n", encoding="utf-8")
     print(f"Checked {len(profiles)} build profiles and {len(inputs)} compiler inputs.")
-    print(f"Found {len(result['unused_candidates'])} source/header candidates; retained QPN and FinnPA separately.")
+    print(f"Found {len(result['unused_candidates'])} source/header candidates; retained wiring headers, QPN and FinnPA separately.")
     print(output)
     return result
 
