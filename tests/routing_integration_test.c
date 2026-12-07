@@ -1,6 +1,7 @@
 #include "front_panel/antenna_ctrl.h"
 #include "front_panel/output_routes.h"
 #include "front_panel/event_handler.h"
+#include "front_panel/sub_menu.h"
 #include "front_panel/eeprom.h"
 #include "front_panel/display_handler.h"
 #include "front_panel/led_control.h"
@@ -453,6 +454,31 @@ int main(void)
     fixture_ant.rotator_addr[0]=8; fixture_ant.rotator_sub_addr[0]=2;
     fixture_ant.rotator_min_heading[0]=300; fixture_ant.rotator_max_rotation[0]=360;
     antenna_ctrl_ant_read_eeprom(1);
+    /* Configured routes and editors must stay inactive while no band is selected.
+     * RX ANT is independent and must still operate, including its real output. */
+    sub_menu_load(1); n=sent_count;
+    assert(!sub_menu_get_count() && !antenna_ctrl_rotate(0,500));
+    antenna_ctrl_rotate_cw(); antenna_ctrl_rotate_ccw();
+    status.function_status=1u<<FUNC_STATUS_SUBMENU; status.knob_function=KNOB_FUNCTION_SET_SUBMENU;
+    status.sub_menu_antenna_index=3;
+    event_tx_button1_pressed(); event_tx_button2_pressed(); event_tx_button3_pressed(); event_tx_button4_pressed();
+    event_rx_button1_pressed(); event_rx_button2_pressed(); event_rx_button3_pressed(); event_rx_button4_pressed();
+    event_txrx_mode_pressed(); sub_menu_set_array_dir(0); sub_menu_activate_all(); drain();
+    assert(sent_count==n && !status.selected_ant && !status.txrx_mode && status.sub_menu_antenna_index==3);
+    {
+        char heading[3]={0,1,(char)244},direction[2]={0,0};
+        remote_control_parse_command(REMOTE_COMMAND_ROTATOR_SET_HEADING,3,heading);
+        remote_control_parse_command(REMOTE_COMMAND_ROTATOR_TURN_CW,1,heading);
+        remote_control_parse_command(REMOTE_COMMAND_ROTATOR_TURN_CCW,1,heading);
+        remote_control_parse_command(REMOTE_COMMAND_SET_ARRAY_DIR,2,direction);
+        drain(); assert(sent_count==n);
+    }
+    event_rxant_button_pressed(); drain();
+    assert(status.selected_rx_antenna==12 && (status.function_status&(1u<<FUNC_STATUS_RXANT)) && sent_count>n);
+    assert(output_route_uses(ROUTE_RX_ANT,0));
+    event_rxant_button_pressed(); drain(); assert(!status.selected_rx_antenna && !output_route_uses(ROUTE_RX_ANT,0));
+    n=sent_count; antenna_ctrl_rotate_stop(); assert(sent_count==n+1 && sent[n].cmd==BUS_CMD_ROTATOR_STOP);
+    status.selected_band=1; status.function_status=0; status.knob_function=KNOB_FUNCTION_AUTO;
     n=sent_count; assert(antenna_ctrl_rotate(0,500));
     assert(sent_count==n+1 && sent[n].to_addr==8 && sent[n].data[0]==2 && sent[n].data[1]==1 && sent[n].data[2]==244);
     bus_space=0; assert(!antenna_ctrl_rotate(0,600));

@@ -165,7 +165,7 @@ unsigned char antenna_ctrl_get_antenna_to_rotate(void) { return last_rotated_ant
 unsigned char antenna_ctrl_rotate(unsigned char index,unsigned int heading)
 {
     uint8_t address=antenna_ctrl_get_rotator_addr(index);
-    if(!address) return 0;
+    if(!status.selected_band || status.selected_band>BAND_MAX || !address) return 0;
     if(heading<current_antennas.rotator_min_heading[index] ||
        (uint32_t)heading>(uint32_t)current_antennas.rotator_min_heading[index]+current_antennas.rotator_max_rotation[index]) return 0;
     if(!rotator_command(address,current_antennas.rotator_sub_addr[index],BUS_CMD_ROTATOR_SET_ANGLE,heading)) return 0;
@@ -175,6 +175,7 @@ unsigned char antenna_ctrl_rotate(unsigned char index,unsigned int heading)
 static void rotate(uint8_t command)
 {
     uint8_t address=antenna_ctrl_get_rotator_addr(last_rotated_antenna);
+    if(command!=BUS_CMD_ROTATOR_STOP && (!status.selected_band || status.selected_band>BAND_MAX)) return;
     if(address) rotator_command(address,current_antennas.rotator_sub_addr[last_rotated_antenna],command,0);
 }
 void antenna_ctrl_rotate_cw(void) { rotate(BUS_CMD_ROTATOR_ROTATE_CW); }

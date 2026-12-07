@@ -23,6 +23,7 @@ static void antenna_button(uint8_t index,uint8_t receive)
 {
     uint8_t old,mask,bit=1u<<index,i;
     clear_screensaver_timer();
+    if(!status.selected_band || status.selected_band>BAND_MAX) return;
     if(!receive && (status.function_status&(1u<<FUNC_STATUS_SUBMENU)) && status.knob_function==KNOB_FUNCTION_SET_SUBMENU) {
         if(sub_menu_get_combination_count(index)) {
             status.sub_menu_antenna_index=index; display_handler_new_view(DISPLAY_HANDLER_VIEW_SUBMENU);

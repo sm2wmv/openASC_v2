@@ -47,8 +47,11 @@ int main(void)
         view_model_update(&m, 0, UI_VIEW_ANTENNAS); /* Band removed while sleeping. */
         frame(&m, UI_VIEW_LOGO);
     }
-    assert(view_resolve(UI_VIEW_SUBMENU_ACTIVE | UI_VIEW_ROTATOR_ACTIVE, UI_VIEW_SUBMENU) == UI_VIEW_SUBMENU);
-    assert(view_resolve(UI_VIEW_SUBMENU_ACTIVE | UI_VIEW_ROTATOR_ACTIVE, UI_VIEW_ROTATOR) == UI_VIEW_ROTATOR);
+    assert(view_resolve(UI_VIEW_HAS_BAND | UI_VIEW_SUBMENU_ACTIVE | UI_VIEW_ROTATOR_ACTIVE, UI_VIEW_SUBMENU) == UI_VIEW_SUBMENU);
+    assert(view_resolve(UI_VIEW_HAS_BAND | UI_VIEW_SUBMENU_ACTIVE | UI_VIEW_ROTATOR_ACTIVE, UI_VIEW_ROTATOR) == UI_VIEW_ROTATOR);
+    /* A retained editor cannot replace the logo once the band is None. */
+    assert(view_resolve(UI_VIEW_SUBMENU_ACTIVE | UI_VIEW_ROTATOR_ACTIVE, UI_VIEW_SUBMENU) == UI_VIEW_LOGO);
+    assert(view_resolve(UI_VIEW_SUBMENU_ACTIVE | UI_VIEW_ROTATOR_ACTIVE, UI_VIEW_ROTATOR) == UI_VIEW_LOGO);
     /* Retained editor modes cannot own the screen after RX takes knob focus. */
     assert(view_resolve(UI_VIEW_HAS_BAND | UI_VIEW_SUBMENU_ACTIVE | UI_VIEW_ROTATOR_ACTIVE, UI_VIEW_ANTENNAS) == UI_VIEW_ANTENNAS);
     assert(view_resolve(UI_VIEW_HAS_BAND | UI_VIEW_SUBMENU_ACTIVE | UI_VIEW_ROTATOR_ACTIVE | UI_VIEW_METER_ACTIVE, UI_VIEW_ANTENNAS) == UI_VIEW_POWERMETER);
