@@ -194,7 +194,7 @@ private slots:
         for(bool checked:{false,true}) {
             window.checkBoxTXRXEnabled->setChecked(checked);
             QCOMPARE(window.settingsClass.getTXRXEnabled(),checked);
-            QCOMPARE(messages(window)[2],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("09")+char(checked)));
+            QCOMPARE(messages(window)[2],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("09")+char(checked)+char(0)));
             window.comboBoxBand->setCurrentIndex(6); // This is a box policy, not a per-band option.
             QCOMPARE(window.checkBoxTXRXEnabled->isChecked(),checked);
             window.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error));
@@ -217,7 +217,7 @@ private slots:
         for(int mode=0;mode<3;++mode) {
             auto records=fixture(); auto &bad=records[CONFIG_RECORD_TXRX_POLICY<<8];
             if(mode==0) bad[3]^=1;
-            else { bad[mode==1 ? 2 : 3]=2; bad=withCrc(bad.left(4)); }
+            else { bad[mode==1 ? 2 : 3]=mode==1 ? 3 : 2; bad=withCrc(bad.left(4)); }
             QVERIFY(!ConfigDocument::decode(records,loaded,error));
         }
         FakeBox box; CommClass port(&box); SettingsReadback read(port);
@@ -225,7 +225,7 @@ private slots:
         QVERIFY(read.start()); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),1,10000);
         window.applyDocument(read.document()); QVERIFY(!window.checkBoxTXRXEnabled->isChecked());
         window.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error));
-        QCOMPARE(messages(loaded)[2],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("0900")));
+        QCOMPARE(messages(loaded)[2],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("090000")));
         FakeBox oldBox; oldBox.oldTXRX=true; CommClass oldPort(&oldBox); QSignalSpy errors(&oldPort,&CommClass::failed);
         ConfigDocument().send(oldPort); QTRY_COMPARE(errors.count(),1);
         QCOMPARE(oldBox.writes.size(),3); QVERIFY(oldPort.errorString().contains("TX/RX enable"));
@@ -235,6 +235,37 @@ private slots:
         QVERIFY(window.checkBoxTXRXEnabled->width()>=window.checkBoxTXRXEnabled->sizeHint().width());
         const QString path=QCoreApplication::applicationDirPath()+"/screenshots"; QDir().mkpath(path);
         QVERIFY(window.grab().save(path+"/txrx-option.png"));
+    }
+    void sk3wButtonsPolicy() {
+        MainWindowImpl window; QString error;
+        QVERIFY(!window.checkBoxSK3WButtons->isChecked());
+        QVERIFY(window.tabTXAntennas->isAncestorOf(window.checkBoxSK3WButtons));
+        QTemporaryDir directory; QSettings ini(directory.filePath("sk3w.ini"),QSettings::IniFormat);
+        ConfigDocument loaded;
+        for(bool checked:{true,false}) {
+            window.checkBoxSK3WButtons->setChecked(checked);
+            QCOMPARE(window.settingsClass.getSK3WButtons(),checked);
+            window.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error));
+            QCOMPARE(loaded.settingsClass.getSK3WButtons(),checked);
+            MainWindowImpl reopened; reopened.applyDocument(loaded);
+            QCOMPARE(reopened.checkBoxSK3WButtons->isChecked(),checked);
+            QCOMPARE(messages(reopened)[2],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("0901")+char(checked)));
+        }
+        ini.remove("Settings/SK3WButtons"); loaded.settingsClass.setSK3WButtons(true);
+        QVERIFY(loaded.load(ini,error)); QVERIFY(!loaded.settingsClass.getSK3WButtons());
+        ini.setValue("Settings/SK3WButtons","2"); QVERIFY(!loaded.load(ini,error));
+        QVERIFY(!loaded.settingsClass.getSK3WButtons());
+        FakeBox box; config_button_policy_encode(reinterpret_cast<uint8_t*>(box.records[CONFIG_RECORD_TXRX_POLICY<<8].data()),1,1);
+        CommClass port(&box); SettingsReadback read(port); QSignalSpy complete(&read,&SettingsReadback::completed);
+        QVERIFY(read.start()); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),1,10000);
+        window.applyDocument(read.document()); QVERIFY(window.checkBoxSK3WButtons->isChecked());
+        QVERIFY(window.checkBoxTXRXEnabled->isChecked());
+        ConfigDocument old; QVERIFY(ConfigDocument::decode(fixture(8),old,error)); QVERIFY(!old.settingsClass.getSK3WButtons());
+        window.tabWidgetSettings->setCurrentWidget(window.tabTXAntennas); window.show(); QCoreApplication::processEvents();
+        QVERIFY(window.checkBoxSK3WButtons->isVisible());
+        QVERIFY(window.checkBoxSK3WButtons->width()>=window.checkBoxSK3WButtons->sizeHint().width());
+        const QString path=QCoreApplication::applicationDirPath()+"/screenshots"; QDir().mkpath(path);
+        QVERIFY(window.grab().save(path+"/sk3w-buttons.png"));
     }
     void fiveSegmentsAnd60mRX() {
         FakeBox box;

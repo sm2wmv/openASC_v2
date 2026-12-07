@@ -25,6 +25,8 @@ static unsigned char no_poll_tx;
 static unsigned char rx_preamp,cat_usb;
 void eeprom_save_cat_options(unsigned char value,unsigned char usb) { rx_preamp=value; cat_usb=usb; ++saves; }
 static unsigned char txrx_enabled;
+static unsigned char sk3w_buttons;
+void eeprom_save_button_policy(unsigned char txrx,unsigned char sk3w) { txrx_enabled=txrx; sk3w_buttons=sk3w; ++saves; }
 void eeprom_save_txrx_enabled(unsigned char value) { txrx_enabled=value; ++saves; }
 static uint16_t meter_scales[BAND_MAX];
 void eeprom_save_meter_scales(const uint16_t *values) { memcpy(meter_scales,values,sizeof meter_scales); ++saves; }
@@ -177,7 +179,9 @@ int main(int argc,char **argv)
     ACCEPT(0x15,9,0); assert(!txrx_enabled);
     ACCEPT(0x15,9,1); assert(txrx_enabled);
     for(i=2;i<256;++i) reject(0x15,2,(uint8_t[]){9,(uint8_t)i});
-    reject(0x15,1,(uint8_t[]){9}); reject(0x15,3,(uint8_t[]){9,0,0});
+    reject(0x15,1,(uint8_t[]){9}); reject(0x15,3,(uint8_t[]){9,0,2});
+    ACCEPT(0x15,9,1,1); assert(txrx_enabled && sk3w_buttons);
+    ACCEPT(0x15,9,0,0); assert(!txrx_enabled && !sk3w_buttons);
     ACCEPT(0x15,3,0,1,25,4,0x34,0x12,3,0); assert(live.settings.amp_func_conf==0x1234);
     for(i=8;i<256;++i) reject(0x15,9,(uint8_t[]){3,(uint8_t)i,1,25,4,0x34,0x12,3,0});
     d[0]=4; accept(0x15,d,25); assert(live.settings.aux_led_func==24);

@@ -82,6 +82,8 @@ void antenna_ctrl_rx_ant_read_eeprom(void) {}
 void eeprom_get_runtime_settings(struct_runtime_settings *data) { *data=saved_runtime; }
 void eeprom_get_settings_structure(struct_setting *data) { *data=saved_settings; }
 static unsigned char saved_txrx_enabled=1;
+static unsigned char saved_sk3w_buttons;
+unsigned char eeprom_get_sk3w_buttons(void) { return saved_sk3w_buttons; }
 unsigned char eeprom_get_txrx_enabled(void) { return saved_txrx_enabled; }
 void computer_interface_activate_setup(void) { setup=1; }
 unsigned char computer_interface_is_active(void) { return setup; }
@@ -323,12 +325,14 @@ int main(void)
     for(i=0;i<2;++i) {
         saved_settings.ethernet_local_mode=i;
         saved_txrx_enabled=i;
+        saved_sk3w_buttons=i;
         saved_runtime.ethernet_local_mode=!i;
         saved_runtime.lcd_backlight_value=25+i;
         saved_runtime.radio_ptt_output=i; saved_runtime.amplifier_ptt_output=!i;
         saved_runtime.antenna_disabled[0]=1; saved_runtime.antenna_disabled[8]=2;
         application_load_settings(); assert(!setup && main_get_ethernet_local_mode()==i);
         assert(main_get_txrx_enabled()==i);
+        assert(main_get_sk3w_buttons()==i);
         runtime_settings.ethernet_local_mode=!i; runtime_settings.lcd_backlight_value=90;
         runtime_settings.radio_ptt_output=!i; runtime_settings.amplifier_ptt_output=i;
         runtime_settings.antenna_disabled[0]=15; runtime_settings.antenna_disabled[8]=15;

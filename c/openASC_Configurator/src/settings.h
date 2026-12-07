@@ -14,6 +14,8 @@ class SettingsClass {
 		void sendSettings(CommClass& serialPort);
 		bool getTXRXEnabled() const { return txrxEnabled; }
 		void setTXRXEnabled(bool enabled) { txrxEnabled=enabled; }
+        bool getSK3WButtons() const { return sk3wButtons; }
+        void setSK3WButtons(bool enabled) { sk3wButtons=enabled; }
 		
 		void setNetworkAddress(int value);
 		int getNetworkAddress();
@@ -73,6 +75,7 @@ class SettingsClass {
     void setEthernetLocalMode(bool state);
 	private:
 		bool txrxEnabled=true;
+        bool sk3wButtons=false;
 		int networkAddress;
 		bool deviceIsMaster;
 		int nrOfDevices;

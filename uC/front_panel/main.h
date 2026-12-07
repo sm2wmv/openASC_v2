@@ -421,6 +421,7 @@ unsigned char main_get_powermeter_address(unsigned char band);
 void main_set_band_change_mode(unsigned char mode);
 unsigned char main_get_default_band_change_mode(void);
 unsigned char main_get_txrx_enabled(void);
+unsigned char main_get_sk3w_buttons(void);
 unsigned char main_set_new_band(unsigned char band);
 unsigned char main_get_current_band(void);
 

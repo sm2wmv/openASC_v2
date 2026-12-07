@@ -103,7 +103,18 @@ static void txrx_policy_record(unsigned char *data)
 unsigned char eeprom_get_txrx_enabled(void)
 {
     unsigned char data[CONFIG_TXRX_POLICY_RECORD_SIZE];
-    txrx_policy_record(data); return data[3];
+    txrx_policy_record(data); return data[3]&1u;
+}
+unsigned char eeprom_get_sk3w_buttons(void)
+{
+    unsigned char data[CONFIG_TXRX_POLICY_RECORD_SIZE];
+    txrx_policy_record(data); return (data[3]>>1)&1u;
+}
+void eeprom_save_button_policy(unsigned char txrx,unsigned char sk3w)
+{
+    unsigned char data[CONFIG_TXRX_POLICY_RECORD_SIZE];
+    config_button_policy_encode(data,txrx,sk3w);
+    write_record(TXRX_POLICY_ADDRESS,data,sizeof data);
 }
 void eeprom_save_txrx_enabled(unsigned char enabled)
 {

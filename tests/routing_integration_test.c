@@ -61,6 +61,8 @@ unsigned char main_get_amp_sub_addr(void) { return 0; }
 unsigned char main_get_amp_addr(void) { return 0; }
 uint8_t main_get_ptt_interlock_input(void) { return 1; }
 static uint8_t txrx_enabled=1;
+static uint8_t sk3w_buttons;
+uint8_t main_get_sk3w_buttons(void) { return sk3w_buttons; }
 uint8_t main_get_txrx_enabled(void) { return txrx_enabled; }
 void set_knob_function(unsigned char function) { status.knob_function=function; }
 void set_tx_ant_leds(void) {}
@@ -396,6 +398,43 @@ int main(void)
             transmitting=0;
         }
     }
+    /* SK3W rolling two-press selection, through the real relay route path. */
+    sk3w_buttons=1;
+    event_tx_button2_pressed(); drain(); assert(status.selected_ant==3);
+    event_tx_button2_pressed(); drain(); assert(status.selected_ant==2);
+    event_tx_button1_pressed(); drain(); assert(status.selected_ant==3);
+    n=sent_count; event_tx_button2_pressed(); drain(); assert(status.selected_ant==3 && sent_count==n);
+    event_tx_button3_pressed(); drain(); assert(status.selected_ant==6); /* Last press, not lowest bit. */
+    event_tx_button4_pressed(); drain(); assert(status.selected_ant==12);
+    event_tx_button4_pressed(); drain(); assert(status.selected_ant==8);
+    runtime_settings.antenna_disabled[0]|=2;
+    event_tx_button2_pressed(); drain(); assert(status.selected_ant==8);
+    runtime_settings.antenna_disabled[0]&=~2u;
+    transmitting=1; event_tx_button3_pressed(); drain(); assert(status.selected_ant==8);
+    transmitting=0; event_tx_button1_pressed(); drain(); assert(status.selected_ant==9);
+    event_tx_button2_pressed(); drain(); assert(status.selected_ant==3);
+    event_tx_button2_pressed(); drain(); assert(status.selected_ant==2);
+    event_txrx_mode_pressed(); drain(); assert(status.selected_ant==0x22);
+    event_rx_button1_pressed(); drain(); assert(status.selected_ant==0x32);
+    event_rx_button1_pressed(); drain(); assert(status.selected_ant==0x12);
+    event_tx_button3_pressed(); drain(); assert(status.selected_ant==0x16);
+    event_rx_button4_pressed(); drain(); assert(status.selected_ant==0x96);
+    event_txrx_mode_pressed(); drain();
+    {
+        struct_antenna *a=antenna_ctrl_get_antenna_ptr();
+        uint16_t allowed=a->antenna_comb_allowed;
+        a->antenna_comb_allowed&=~(1u<<antenna_ctrl_get_comb_value(12));
+        event_tx_button4_pressed(); drain(); assert(status.selected_ant==8); /* Disallowed pair: clicked single. */
+        a->antenna_comb_allowed&=~(1u<<antenna_ctrl_get_comb_value(1));
+        a->antenna_comb_allowed&=~(1u<<antenna_ctrl_get_comb_value(9));
+        event_tx_button1_pressed(); drain(); assert(status.selected_ant==8); /* Both forbidden: preserve history. */
+        a->antenna_comb_allowed=allowed;
+        event_tx_button2_pressed(); drain(); assert(status.selected_ant==10);
+    }
+    band_ctrl_change_band(1); drain(); assert(status.selected_ant==1 && !status.txrx_mode);
+    event_tx_button3_pressed(); drain(); assert(status.selected_ant==5); /* Old band's history cleared. */
+    band_ctrl_change_band(1); drain(); assert(status.selected_ant==1);
+    sk3w_buttons=0;
     txrx_enabled=0; n=sent_count;
     event_txrx_mode_pressed(); drain(); assert(!status.txrx_mode && status.selected_ant==1 && sent_count==n);
     /* A disabled TX/RX policy does not disable the independent receive antennas. */

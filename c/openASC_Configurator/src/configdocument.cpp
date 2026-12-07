@@ -49,9 +49,9 @@ bool ConfigDocument::load(QSettings &s,QString &error) {
             bool ok=false; const int value=s.value(key).toString().toInt(&ok);
             if(!ok || value<0 || value>1) { error="CAT connection must be the radio connector or USB via a PC bridge."; return false; }
         }
-        if(key=="Settings/TXRXEnabled" &&
+        if((key=="Settings/TXRXEnabled" || key=="Settings/SK3WButtons") &&
             !QStringList{"true","false","0","1"}.contains(s.value(key).toString().trimmed().toLower())) {
-            error="Enable TX/RX mode must be true or false: "+key; return false;
+            error="Antenna button option must be true or false: "+key; return false;
         }
         if(key.startsWith("Settings/PowerMeterFullScale[")) {
             bool ok; const qlonglong n=s.value(key).toString().toLongLong(&ok);
@@ -180,7 +180,8 @@ void ConfigDocument::send(CommClass &port) {
     // Send extensions before station records, so older firmware can reject
     // an unsupported option without a partly updated station configuration.
     const unsigned char txrx[]={CTRL_SET_TXRX_POLICY,
-        static_cast<unsigned char>(settingsClass.getTXRXEnabled())};
+        static_cast<unsigned char>(settingsClass.getTXRXEnabled()),
+        static_cast<unsigned char>(settingsClass.getSK3WButtons())};
     port.addTXMessage(CTRL_SET_DEVICE_SETTINGS,sizeof txrx,txrx);
     unsigned char scales[1+2*CONFIG_METER_SCALE_BANDS]={CTRL_SET_POWERMETER_SCALES};
     for(int i=0;i<BAND_MAX;++i) {
@@ -243,7 +244,8 @@ bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,
     if(records.contains(CONFIG_RECORD_TXRX_POLICY<<8)) {
         const auto policy=record(CONFIG_RECORD_TXRX_POLICY);
         if(!config_txrx_policy_valid(reinterpret_cast<const uint8_t*>(policy.constData()))) valid=false;
-        s.setTXRXEnabled(byte(policy,3)!=0);
+        s.setTXRXEnabled((byte(policy,3)&1)!=0);
+        s.setSK3WButtons((byte(policy,3)&2)!=0);
     } // Older boxes always allowed TX/RX mode; keep that default.
     s.setNetworkAddress(byte(settings,2)); s.setNumberOfDevices(byte(settings,3)); s.setDeviceIsMaster(byte(settings,4)!=0);
     for(int i=0;i<21;++i) { d.extInput.setCurrSelectedButton(i); d.extInput.setButtonFunction(byte(settings,5+i)); }
