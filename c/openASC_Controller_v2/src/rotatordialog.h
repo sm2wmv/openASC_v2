@@ -75,6 +75,7 @@ private:
   int manualAntIndex = -1;
   unsigned char manualCommand = 0;
   bool targetKnown[4] = {};
+  bool targetRotationSeen[4] = {};
   HeadingAnimation headings[4];
   QElapsedTimer animationClock;
   QTimer *animationTimer;
