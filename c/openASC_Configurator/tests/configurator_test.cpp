@@ -277,6 +277,18 @@ private slots:
                 }
             }
         }
+        SubMenuImpl submenu(&window);
+        submenu.setAntenna(window.bandData[2],0);
+        submenu.show(); QCoreApplication::processEvents();
+        for (auto *mode : {submenu.radioButton4SQ,submenu.radioButtonStack}) {
+            mode->click(); QCoreApplication::processEvents();
+            QCOMPARE(submenu.tabWidgetType->currentIndex(),mode==submenu.radioButton4SQ ? 0 : 1);
+            for (auto *field : submenu.findChildren<QLineEdit *>()) {
+                if (!field->isVisible()) continue;
+                for (auto *parent=field->parentWidget(); parent && parent!=&submenu; parent=parent->parentWidget())
+                    QVERIFY2(parent->rect().contains(QRect(field->mapTo(parent,QPoint(0,0)),field->size())),qPrintable(field->objectName()));
+            }
+        }
     }
     void sk3wButtonsPolicy() {
         MainWindowImpl window; QString error;

@@ -3,6 +3,7 @@
 #include "generic.h"
 #include "appearance.h"
 #include <QMessageBox>
+#include <QTabBar>
 //
 
 
@@ -129,6 +130,18 @@ SubMenuImpl::SubMenuImpl( QWidget * parent, Qt::WindowFlags f)
 	: QDialog(parent, f)
 {
 	setupUi(this);
+
+    auto *stackLayout = new QVBoxLayout(frameStackSettings);
+    stackLayout->setContentsMargins(0,0,0,0);
+    stackLayout->addWidget(layoutWidget);
+    frameStackSettings->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Maximum);
+    verticalLayout_3->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    verticalLayout_5->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    gridLayout_2->setColumnStretch(2,1);
+    gridLayout_3->setColumnStretch(2,1);
+    // The radio buttons select the saved submenu type. A second tab selector
+    // could previously show a different editor without changing that type.
+    tabWidgetType->tabBar()->hide();
 	
     for(auto *field:findChildren<QLineEdit*>()) {
         if(field->objectName().startsWith("lineEditDirection")) field->setMaxLength(4);

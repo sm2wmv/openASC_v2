@@ -12,6 +12,12 @@ band outputs sit beside the twelve antenna rows. Antenna names have room for
 their full stored length. The unused Multiband checkboxes have been removed;
 existing files still load and their legacy flag bits are preserved on round-trip.
 This appearance update does not change the INI, EEPROM or bus formats.
+The antenna submenu uses one mode selector for both the displayed editor and
+the saved type, and its fields now follow the same layout sizing rules.
+
+For offline UI review, build the optional `configurator_preview` CMake target
+and run it with an output-directory argument. It captures all nine tabs and
+both submenu editors using synthetic settings without opening a device.
 
 INI serialization uses the computer's temporary directory, followed by an atomic
 replacement in the chosen destination folder. This avoids requesting ownership of

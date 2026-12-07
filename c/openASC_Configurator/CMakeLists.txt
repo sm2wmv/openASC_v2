@@ -34,6 +34,8 @@ set_property(SOURCE src/mainwindowimpl.cpp src/submenuimpl.cpp src/main.cpp test
     OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ui/mainwindow.ui;${CMAKE_CURRENT_SOURCE_DIR}/ui/submenu.ui")
 add_executable(openASC_Configurator WIN32 src/main.cpp)
 target_link_libraries(openASC_Configurator PRIVATE configurator_ui)
+add_executable(configurator_preview EXCLUDE_FROM_ALL tools/preview.cpp)
+target_link_libraries(configurator_preview PRIVATE configurator_ui)
 file(GLOB CONFIGURATOR_ICONS "${CMAKE_CURRENT_SOURCE_DIR}/bin/*.ico")
 foreach(icon ${CONFIGURATOR_ICONS})
     add_custom_command(TARGET openASC_Configurator POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${icon}" "$<TARGET_FILE_DIR:openASC_Configurator>")
