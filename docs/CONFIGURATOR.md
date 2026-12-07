@@ -319,7 +319,7 @@ after the device settings. Its bytes are: size LE16=8, record version=2, text ho
 100 ms units, marker hold in 100 ms units, averaging samples (1–16), CRC16 BE over
 the first six bytes. The earlier record version 1 has reserved=0 in byte 5 and
 means one sample. Both meter record versions are accepted in readback envelopes
-2–8; its internal version remains independent of the overall layout. An absent/invalid
+2–9; its internal version remains independent of the overall layout. An absent/invalid
 extension uses one-second holds and one sample; readback exports those
 effective defaults. An I2C failure still latches the normal storage fault and
 fails readback. The firmware does not write defaults merely by booting or reading.
