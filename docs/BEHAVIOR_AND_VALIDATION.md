@@ -298,6 +298,11 @@ Local and remote controls share validated actions, including delayed RX/submenu
 selection and heading limits. Deferred submenu commits apply every antenna's
 selected position, so changing focus during the knob delay cannot lose a pending
 selection. Unchanged routes do not generate redundant relay commands.
+With band None selected, SUB, Rotate, TX/RX and the four TX/RX antenna-button
+pairs are inactive. Loaded submenu or rotator data cannot open an editor or
+activate outputs through local, keypad or remote commands. Dedicated RX ANT
+selection still works; menus, band selection, the setup chord and rotator STOP
+remain available. Input, submenu, routing and display regressions cover this state.
 The Configurator's TX Antennas tab supplies a box-wide TX/RX enable policy. A
 six-byte CRC-protected EEPROM extension preserves the legacy record layout and
 defaults to enabled for old settings. The shared TX/RX action rejects entry when

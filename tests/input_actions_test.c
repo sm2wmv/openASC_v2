@@ -37,7 +37,7 @@ uint32_t event_queue_time(void) { return now; }
 unsigned char computer_interface_is_active(void) { return setup; }
 void setup_request(void) { ++setup_requests; status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS; }
 static uint8_t transmitting,rotatable=4,last_rotator,aux=EXT_CTRL_ROTATE_CW,sub_position;
-static unsigned keys,tx1,tx2,rx4,txrx,stops,critical,menu_actions,rotations,amp_messages;
+static unsigned keys,tx1,tx2,rx4,txrx,stops,critical,menu_actions,rotations,amp_messages,rx_toggles,views;
 static uint8_t last_data[4];
 static uint8_t rotator_base=30,stop_address,stop_sub,accept_rotation=1,accept_stop=1;
 unsigned char ext_key_get_assignment(unsigned char index) { assert(index<21); ++keys; return 0; }
@@ -52,7 +52,7 @@ bus_result bus_add_tx_message(uint8_t f,uint8_t t,uint8_t flags,uint8_t c,uint8_
 void clear_screensaver_timer(void) {}
 void display_handler_repaint(void) {}
 void display_handler_prev_view(void) {}
-void display_handler_new_view(unsigned int view) { (void)view; }
+void display_handler_new_view(unsigned int view) { (void)view; ++views; }
 void main_update_critical_list(void) { ++critical; }
 unsigned char main_set_new_band(unsigned char band) { assert(band<=BAND_MAX); if(transmitting) return 0; status.selected_band=band; return 1; }
 void set_knob_function(unsigned char function) { status.knob_function=function; }
@@ -68,7 +68,7 @@ void event_rx_button2_pressed(void) {}
 void event_rx_button3_pressed(void) {}
 void event_rx_button4_pressed(void) { ++rx4; }
 void event_txrx_mode_pressed(void) { ++txrx; }
-void event_rxant_button_pressed(void) {}
+void event_rxant_button_pressed(void) { ++rx_toggles; }
 void antenna_ctrl_rotate_cw(void) { ++rotations; }
 void antenna_ctrl_rotate_ccw(void) { ++rotations; }
 void antenna_ctrl_rotate_stop(void) { ++stops; }
@@ -111,6 +111,7 @@ void band_ctrl_step_segment(unsigned char next) { if(next) ++segment_next; else 
 int main(void)
 {
     unsigned i;
+    status.selected_band=1;
     PINE=3u<<6; rotary_encoder_init();
     for(i=0;i<256;++i) event_handler_process_ps2(i);
     assert(keys==21);
@@ -245,6 +246,38 @@ int main(void)
         setup=0; status.function_status=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;
         encoder_cycle(0); event_poll_inputs(); assert(status.new_band==5 && !rotary_encoder_pending());
         status.function_status=0;
+    }
+    {
+        /* Loaded antenna data must not enable band-dependent controls at None.
+         * Exercise physical presses and the same events sent by the Controller. */
+        unsigned previous_views=views,previous_rx=rx_toggles,previous_menu=menu_actions;
+        status.selected_band=0; status.function_status=1u<<FUNC_STATUS_RXANT;
+        status.knob_function=KNOB_FUNCTION_RX_ANT; main_flags=0;
+        event_sub_button_pressed(); event_process_task(EXT_CTRL_TOGGLE_SUBMENU_BUTTON);
+        event_rotate_button_pressed(); event_process_task(EXT_CTRL_TOGGLE_ROTATE_BUTTON);
+        sample(0,4); sample(1u<<FLAG_BUTTON_SUBMENU_BIT,4); sample(0,4);
+        sample(1u<<FLAG_BUTTON_ROTATE_BIT,4); sample(0,4);
+        assert(status.function_status==(1u<<FUNC_STATUS_RXANT));
+        assert(status.knob_function==KNOB_FUNCTION_RX_ANT && views==previous_views && !main_flags);
+        event_process_task(EXT_CTRL_TOGGLE_RX_ANT_MODE); assert(rx_toggles==previous_rx+1);
+        event_pulse_sensor_up(); assert(status.selected_rx_antenna==12);
+        active_band=0; i=amp_messages;
+        event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_1); assert(amp_messages==i);
+        status.current_band_portion=1; last_segment=0;
+        event_process_task(EXT_CTRL_SEL_BAND_PORTION);
+        assert(!last_segment && status.current_band_portion==1);
+        event_menu_button_pressed(); event_pulse_sensor_down(); event_pulse_button_pressed();
+        assert(menu_actions==previous_menu+2); event_menu_button_pressed();
+        status.function_status=0;
+        /* A selected band still opens both editors normally. */
+        status.selected_band=BAND_6M; rotatable=4;
+        event_process_task(EXT_CTRL_TOGGLE_SUBMENU_BUTTON);
+        assert(status.knob_function==KNOB_FUNCTION_SET_SUBMENU && (status.function_status&(1u<<FUNC_STATUS_SUBMENU)));
+        event_process_task(EXT_CTRL_TOGGLE_SUBMENU_BUTTON);
+        event_process_task(EXT_CTRL_TOGGLE_ROTATE_BUTTON);
+        assert(status.knob_function==KNOB_FUNCTION_SET_HEADING && status.antenna_to_rotate==3);
+        event_process_task(EXT_CTRL_TOGGLE_ROTATE_BUTTON);
+        status.selected_band=0; /* The setup chord must also work without a band. */
     }
     {
         uint16_t chord=(1u<<FLAG_BUTTON_ROTATE_BIT)|(1u<<FLAG_BUTTON_SUBMENU_BIT);

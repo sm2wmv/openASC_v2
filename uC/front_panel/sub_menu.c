@@ -28,7 +28,11 @@ unsigned char sub_menu_get_type(unsigned char i)
 }
 unsigned char sub_menu_get_combination_count(unsigned char i)
 {
-    unsigned char count, type = sub_menu_get_type(i);
+    unsigned char count, type;
+    /* Submenus require an active band, even if configuration is still loaded.
+     * This also rejects keypad/map commands and deferred changes at None. */
+    if(!status.selected_band || status.selected_band>BAND_MAX) return 0;
+    type = sub_menu_get_type(i);
     if (type == SUBMENU_VERT_ARRAY) { count = config[i].array.direction_count; return count <= 8 ? count : 0; }
     if (type == SUBMENU_STACK) { count = config[i].stack.comb_count; return count <= 6 ? count : 0; }
     return 0;

@@ -48,6 +48,7 @@ int main(void)
     unsigned i,n;
     struct_sub_menu_array *a;
     struct_sub_menu_stack *s;
+    status.selected_band=1;
     types[0]=SUBMENU_VERT_ARRAY; types[1]=SUBMENU_STACK;
     sub_menu_load(1);
     assert(sub_menu_get_count()==2 && sub_menu_get_combination_count(0)==8);
@@ -83,6 +84,18 @@ int main(void)
     assert(output_route_uses(ROUTE_SUBMENU2,5) && !output_route_uses(ROUTE_SUBMENU2,0));
     assert(sub_menu_get_current_pos(0)==1 && sub_menu_get_current_pos(1)==2);
     n=tx; sub_menu_activate_all(); drain(); assert(tx==n); /* No redundant relay changes. */
+    {
+        unsigned before=notifications,clears=removed;
+        status.selected_band=0;
+        assert(!sub_menu_get_count() && !sub_menu_get_combination_count(0));
+        sub_menu_pos_up(0); sub_menu_pos_down(1); sub_menu_set_current_pos(0,0);
+        sub_menu_set_array_dir(0); sub_menu_set_stack_comb(0);
+        sub_menu_send_data_to_bus(0,0); sub_menu_activate_all(); drain();
+        assert(tx==n && removed==clears && notifications==before);
+        assert(sub_menu_get_current_pos(0)==1 && sub_menu_get_current_pos(1)==2);
+        status.selected_band=BAND_MAX+1; assert(!sub_menu_get_count());
+        status.selected_band=1;
+    }
     sub_menu_load(0); assert(sub_menu_get_count()==0);
     types[2]=SUBMENU_VERT_ARRAY; sub_menu_load(1);
     sub_menu_get_array_ptr(0)->direction_count=0;

@@ -22,6 +22,10 @@
 extern unsigned int main_flags;
 static struct { uint8_t address, sub_address; } aux_rotator[2];
 static uint8_t aux_release_pending;
+static uint8_t band_selected(void)
+{
+    return status.selected_band>=1 && status.selected_band<=BAND_MAX;
+}
 void event_handler_process_ps2(unsigned char code)
 {
     static const uint8_t keys[21] PROGMEM={
@@ -56,7 +60,7 @@ void event_process_task(unsigned char task)
         sub_menu_set_stack_comb(task-EXT_CTRL_SET_STACK_COMB1); display_handler_repaint(); return;
     }
     if(task>=EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_1 && task<=EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6) {
-        if(main_get_current_band()>BAND_LEGACY_COUNT) return; /* Installed amplifiers have nine band slots. */
+        if(!band_selected() || main_get_current_band()>BAND_LEGACY_COUNT) return; /* Installed amplifiers have nine band slots. */
         amp_command(BUS_CMD_AMPLIFIER_TUNE,main_get_current_band(),task-EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_1,status.selected_ant&15u); return;
     }
     switch(task) {
@@ -94,7 +98,7 @@ void event_process_task(unsigned char task)
             main_set_new_band(status.selected_band-1u);
         break;
     case EXT_CTRL_SEL_BAND_PORTION:
-        if(!radio_get_ptt_status() && (runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL || radio_interface_get_interface()==RADIO_INTERFACE_BCD)) {
+        if(band_selected() && !radio_get_ptt_status() && (runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL || radio_interface_get_interface()==RADIO_INTERFACE_BCD)) {
             status.new_band_portion=status.current_band_portion>=band_ctrl_segment_count() ? BAND_LOW : status.current_band_portion+1u;
             status.current_band_portion=status.new_band_portion;
             band_ctrl_change_band_portion(status.current_band_portion); display_handler_repaint();
@@ -129,6 +133,7 @@ static void knob(uint8_t up)
         if(!up && status.new_band<BAND_MAX) ++status.new_band;
         break;
     case KNOB_FUNCTION_SET_HEADING:
+        if(!band_selected()) break;
         if(!(status.function_status&(1u<<FUNC_STATUS_SELECT_ANT_ROTATE)) && status.antenna_to_rotate>=1 && status.antenna_to_rotate<=4) {
             uint8_t index=status.antenna_to_rotate-1u;
             uint32_t low=antenna_ctrl_get_start_heading(index), high=low+antenna_ctrl_get_max_rotation(index);
@@ -141,6 +146,7 @@ static void knob(uint8_t up)
         }
         break;
     case KNOB_FUNCTION_SET_SUBMENU:
+        if(!band_selected()) break;
         if(!radio_get_ptt_status() && (status.function_status&(1u<<FUNC_STATUS_SUBMENU))) {
             uint8_t previous=sub_menu_get_current_pos(status.sub_menu_antenna_index);
             if(up) sub_menu_pos_up(status.sub_menu_antenna_index); else sub_menu_pos_down(status.sub_menu_antenna_index);
@@ -184,6 +190,7 @@ void event_rotate_button_pressed(void)
 {
     uint8_t i,mask=antenna_ctrl_get_rotatable(),count=0,index=0;
     clear_screensaver_timer();
+    if(!band_selected()) return;
     if((status.function_status&(1u<<FUNC_STATUS_ROTATE)) && status.knob_function==KNOB_FUNCTION_SET_HEADING) {
         status.function_status&=~((1u<<FUNC_STATUS_ROTATE)|(1u<<FUNC_STATUS_SELECT_ANT_ROTATE));
         status.antenna_to_rotate=0; led_set_rotate(LED_STATE_OFF); set_tx_ant_leds();
@@ -252,6 +259,7 @@ void event_pulse_button_pressed(void) {
     main_set_new_band(status.new_band);
   }
   else if (status.knob_function == KNOB_FUNCTION_SET_HEADING) {
+    if(!band_selected()) return;
     if (status.antenna_to_rotate != 0) {
       if(!antenna_ctrl_rotate(status.antenna_to_rotate-1,status.new_beamheading)) return;
     
@@ -346,6 +354,7 @@ void event_aux2_button_released(void) { aux_released(1); }
 
 void event_sub_button_pressed(void) {
 	clear_screensaver_timer();
+	if(!band_selected()) return;
 	
   if (sub_menu_get_count() != 0) {
     if ((status.function_status & (1<<FUNC_STATUS_SUBMENU)) == 0) {
