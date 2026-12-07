@@ -161,6 +161,14 @@ hardware qualification. No EEPROM or WMV format changes are needed.
 
 ## Last test-package changes
 
+The **2.1.8-dev** package combines the no-band antenna-control fix with the
+approved dark Controller and compact Configurator. RX ANT stays available at
+None; SUB, Rotate, TX/RX and the band's TX/RX antenna buttons are inactive.
+The Controller includes restored target markers and the aligned larger radio
+status text; its rotator window remains 800 x 600. Only a front-panel update
+is needed for the no-band fix, with no EEPROM migration or settings resend.
+See [FIRMWARE_2_1_8.md](FIRMWARE_2_1_8.md).
+
 The preceding **2.1.2-dev** package added front-panel USB CAT and MAIN RX preamp
 override/restoration for FTDX101D/MP and K3, with the independent background
 CAT Bridge, sign-in startup option and configuration pause. It also improved
