@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "appearance.h"
+#include <QtWidgets>
+#include <array>
+static void initializeAppearanceResources() { Q_INIT_RESOURCE(appearance); }
+namespace ControllerAppearance {
+void applyTheme() {
+    initializeAppearanceResources();
+    QFont font = QApplication::font();
+#ifdef Q_OS_WIN
+    font.setFamily("Segoe UI");
+#endif
+    font.setPointSizeF(10);
+    QApplication::setFont(font);
+    QApplication::setStyle(QStyleFactory::create("Fusion"));
+    QPalette p;
+    p.setColor(QPalette::AlternateBase,QColor("#1b2735"));
+    p.setColor(QPalette::ToolTipBase,QColor("#1b2735"));
+    p.setColor(QPalette::ToolTipText,QColor("#e1e8f0"));
+    p.setColor(QPalette::Window,QColor("#151e29")); p.setColor(QPalette::WindowText,QColor("#e1e8f0"));
+    p.setColor(QPalette::Base,QColor("#101923")); p.setColor(QPalette::Text,QColor("#e1e8f0"));
+    p.setColor(QPalette::Button,QColor("#29394a")); p.setColor(QPalette::ButtonText,QColor("#e1e8f0"));
+    p.setColor(QPalette::Highlight,QColor("#347ca5")); p.setColor(QPalette::HighlightedText,Qt::white);
+    p.setColor(QPalette::Light,QColor("#405268")); p.setColor(QPalette::Midlight,QColor("#354557"));
+    p.setColor(QPalette::Dark,QColor("#101923")); p.setColor(QPalette::Mid,QColor("#283746"));
+    p.setColor(QPalette::Shadow,QColor("#0a1119")); p.setColor(QPalette::Link,QColor("#82c8ed"));
+    for (auto role : {QPalette::WindowText,QPalette::Text,QPalette::ButtonText})
+        p.setColor(QPalette::Disabled,role,QColor("#8d9bac"));
+    QApplication::setPalette(p);
+    qApp->setStyleSheet(R"(
+        QAbstractButton, QLabel, QGroupBox { font-weight: bold; }
+        QFrame#frameMisc QPushButton, QFrame#frameTXRXAntButtons QPushButton { font-size: 12pt; }
+        QFrame#frameRXAntennas QPushButton { font-size: 11pt; }
+        QFrame#frameMenu QPushButton { font-size: 10pt; font-weight: normal; }
+        QFrame#frameStatus QLabel, QFrame#frameRadioInfo QLabel { font-size: 8pt; }
+        QComboBox#comboBoxBand { font-size: 10pt; font-weight: bold; }
+        QToolTip { color: #e1e8f0; background: #1b2735; border: 1px solid #405268; }
+        QPushButton[rxAntenna="true"]:checked, QPushButton#pushButtonRX:checked {
+            background: #245544; border-color: #76cfa7; color: #e8fff3; }
+        RotatorDialog QFrame#frameMain, RotatorDialog QFrame#frameLeft, RotatorDialog QFrame#frameRight {
+            border: 1px solid transparent; background: transparent; }
+        QFrame#mapControlsDivider { background: #405268; border: none; }
+        QMainWindow, QDialog { background: #151e29; }
+        QMenuBar { background: #111922; }
+        QMenuBar::item { padding: 3px 6px; background: transparent; }
+        QMenuBar::item:selected, QMenu::item:selected { background: #30475c; }
+        QMenu { background: #1b2735; border: 1px solid #405268; padding: 5px; }
+        QMenu::item { padding: 6px 24px; }
+        QFrame#frameMain { border: 0; }
+        QFrame#frameRXAntennas, QFrame#frameMisc, QFrame#frameTXRXAntButtons,
+        QFrame#frameBandInfo, QFrame#frameStatus, QFrame#frameMenu, QFrame#frameRadioInfo {
+            background: #1b2735; border: 1px solid #354557; border-radius: 4px; }
+        PanelDisplay { background: #101923; border: 1px solid #354557; }
+        QPushButton { color: #e1e8f0; background: #29394a; border: 1px solid #4a6074;
+            border-radius: 4px; padding: 0px 3px; }
+        QPushButton:hover { background: #344c63; border-color: #70c4ed; }
+        QPushButton:pressed, QPushButton:checked { background: #245c7b; border-color: #70c4ed; }
+        QPushButton:disabled { color: #8d9bac; background: #202c3a; border-color: #354250; }
+        QPushButton#pushButtonSTOP { background: #54303b; border-color: #ad6777; color: #ffccd5; }
+        QFrame#frameAnt1, QFrame#frameAnt2, QFrame#frameAnt3, QFrame#frameAnt4 {
+            background: #1b2735; border: 1px solid #354557; border-radius: 4px; }
+        QFrame#frameAnt1 QLabel { color: #e1e8f0; }
+        QFrame#frameAnt2 QLabel { color: #79b8ff; }
+        QFrame#frameAnt3 QLabel { color: #8bdb9b; }
+        QFrame#frameAnt4 QLabel { color: #f391a8; }
+        QLabel#labelMapNameAnt1, QLabel#labelMapNameRX { color: #111922; }
+        QLabel#labelMapNameAnt2 { color: blue; }
+        QLabel#labelMapNameAnt3 { color: darkGreen; }
+        QLabel#labelMapNameAnt4 { color: darkRed; }
+        QGroupBox { background: #1b2735; border: 1px solid #354557;
+            border-radius: 5px; margin-top: 12px; padding: 8px 8px 6px; }
+        QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #c5deef; }
+        QTabWidget::pane { border: 0; }
+        QTabBar::tab { background: #151e29; color: #aab9ca; padding: 7px 10px;
+            border-bottom: 2px solid transparent; }
+        QTabBar::tab:selected { background: #203042; color: #f0f6fc; border-bottom-color: #67badf; }
+        QLineEdit, QComboBox, QAbstractSpinBox { background: #101923; color: #e1e8f0;
+            border: 1px solid #405268; border-radius: 3px; padding: 2px 5px; }
+        QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus { border-color: #70c4ed; }
+        QLineEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled { color: #8d9bac; background: #202c3a; }
+        QComboBox::drop-down { width: 18px; border: 0; }
+        QComboBox::down-arrow { image: url(:/appearance/down.xpm); width: 8px; height: 5px; }
+        QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
+            subcontrol-origin: border; width: 18px; border: 0; background: #29394a; }
+        QAbstractSpinBox::up-button { subcontrol-position: top right; }
+        QAbstractSpinBox::down-button { subcontrol-position: bottom right; }
+        QAbstractSpinBox::up-arrow { image: url(:/appearance/up.xpm); width: 8px; height: 5px; }
+        QAbstractSpinBox::down-arrow { image: url(:/appearance/down.xpm); width: 8px; height: 5px; }
+        QCheckBox, QRadioButton { spacing: 6px; }
+        QCheckBox::indicator, QGroupBox::indicator { width: 13px; height: 13px;
+            border: 1px solid #6b8196; border-radius: 3px; background: #101923; }
+        QCheckBox::indicator:checked, QGroupBox::indicator:checked { background: #347ca5; image: url(:/appearance/check.xpm); }
+        QTextEdit { background: #101923; border: 1px solid #354557; }
+        QProgressBar { background: #101923; border: 1px solid #405268; color: #e1e8f0; text-align: center; }
+        QProgressBar::chunk { background: #347ca5; }
+    )");
+}
+
+const QPixmap &indicator(IndicatorColor color, bool active)
+{
+    // Generate once at 3x resolution, retaining the original 15x15 logical size.
+    // Updates reuse these implicitly shared pixmaps without disk access or painting.
+    static const std::array<QPixmap, 8> images = [] {
+        std::array<QPixmap, 8> result;
+        const QColor colors[]{QColor("#4ed68a"), QColor("#ff6b72"), QColor("#f1ce55"), QColor("#aebccc")};
+        for (int c=0; c<4; ++c) for (int state=0; state<2; ++state) {
+            auto &pixmap = result[c*2+state];
+            pixmap = QPixmap(45,45); pixmap.setDevicePixelRatio(3); pixmap.fill(Qt::transparent);
+            QPainter painter(&pixmap); painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(QPen(state ? colors[c] : colors[c].darker(170),1.4));
+            painter.setBrush(state ? QBrush(colors[c]) : Qt::NoBrush);
+            painter.drawEllipse(QRectF(2,2,11,11));
+        }
+        return result;
+    }();
+    return images[static_cast<int>(color)*2+(active ? 1 : 0)];
+}
+
+QImage mapSurface(const QImage &source,const QColor &background) {
+    // Theme the map's surrounding matte once on load, preserving the artwork.
+    if(source.isNull()) return source;
+    // Only adapt the shipped artwork. User-supplied maps retain their own colours.
+    static const QImage bundled = QImage(":/appearance/map2.png").convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    if (source != bundled) return source;
+    QImage result=source;
+    const QColor matte=source.pixelColor(0,0);
+    const double centerX=source.width()/2.0,centerY=source.height()/2.0;
+    const double radius=qMin(source.width(),source.height())*0.47;
+    for(int y=0;y<source.height();++y) for(int x=0;x<source.width();++x) {
+        const double dx=x-centerX,dy=y-centerY;
+        if(dx*dx+dy*dy<=radius*radius) continue;
+        const QColor pixel=source.pixelColor(x,y);
+        if(pixel==matte) result.setPixelColor(x,y,background);
+        else if(pixel.red()==pixel.green() && pixel.green()==pixel.blue() && pixel.red()>matte.red()) {
+            // Recompose antialiasing of the white compass text over the new matte.
+            const double ink=(pixel.red()-matte.red())/double(255-matte.red());
+            result.setPixelColor(x,y,QColor(qRound(background.red()*(1-ink)+255*ink),
+                qRound(background.green()*(1-ink)+255*ink),qRound(background.blue()*(1-ink)+255*ink)));
+        }
+    }
+    return result;
+}
+
+
+void arrangeSettings(QDialog &dialog) {
+    const auto item=[&dialog](const char *name) { return dialog.findChild<QWidget*>(name); };
+    const auto row=[](std::initializer_list<QWidget*> controls) {
+        auto *layout=new QHBoxLayout; layout->setContentsMargins(0,0,0,0); layout->setSpacing(8);
+        for(auto *control:controls) layout->addWidget(control);
+        layout->addStretch(); return layout;
+    };
+    for(auto *edit:dialog.findChildren<QLineEdit*>()) {
+        edit->setFixedSize(220,28); edit->setCursorPosition(0);
+    }
+    for(auto *spin:dialog.findChildren<QSpinBox*>()) spin->setFixedSize(82,28);
+    for(auto *combo:dialog.findChildren<QComboBox*>()) combo->setFixedSize(100,28);
+    for(auto *label:dialog.findChildren<QLabel*>()) label->setAlignment(Qt::AlignLeft|Qt::AlignVCenter);
+    for(auto *button:dialog.findChildren<QPushButton*>()) button->setFixedSize(96,30);
+    auto *tabs=dialog.findChild<QTabWidget*>("tabWidget"); tabs->setTabText(1,"Power meter");
+    for(int page=0;page<2;++page) {
+        auto *container=tabs->widget(page);
+        delete container->layout();
+        auto *stack=new QVBoxLayout(container); stack->setContentsMargins(0,8,0,0); stack->setSpacing(12);
+        auto *network=dialog.findChild<QGroupBox*>(page ? "groupBoxPowerMeterNetwork" : "groupBoxNetwork");
+        delete network->layout();
+        auto *form=new QFormLayout(network); form->setSpacing(8); form->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
+        form->addRow(item(page?"labelPowerMeterIP":"labelIP"),item(page?"lineEditPowerMeterIP":"lineEditIP"));
+        form->addRow(item(page?"labelPowerMeterPort":"labelPort"),item(page?"spinBoxPowerMeterPort":"spinBoxPort"));
+        if(!page) form->addRow(item("checkBoxActivityTimer"));
+        stack->addWidget(network);
+        auto *options=new QGroupBox(page?"Display":"Windows",container); stack->addWidget(options);
+        if(!page) {
+            auto *checks=new QVBoxLayout(options); checks->setSpacing(10);
+            for(const char *name:{"checkBoxRotatorWindowFrame","checkBoxConnectOnStartup","checkBoxRotatorWindowStartOnStop","checkBoxRotatorShowMousePointer"})
+                checks->addWidget(item(name));
+        } else {
+            auto *display=new QFormLayout(options); display->setSpacing(8);
+            display->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
+            display->addRow(item("labelPowerMeterBand"),row({item("comboBoxPowerMeterBand"),item("checkBoxPowerMeterAllBands")}));
+            display->addRow(item("labelPowerMeterAddress"),row({item("spinBoxPowerMeterAddress"),item("labelPowerMeterAddressDec")}));
+            display->addRow(item("labelPowerMeterScaling"),item("comboBoxPowerMeterScaling"));
+            display->addRow(item("labelPowerMeterUpdateRateText"),row({item("spinBoxPowerMeterUpdateRateText"),item("labelPowerMeterUpdateRateTextDec")}));
+            display->addRow(item("labelPowerMeterUpdateRateBargraph"),row({item("spinBoxPowerMeterUpdateRateBargraph"),item("labelPowerMeterUpdateRateBargraphDec")}));
+        }
+        stack->addStretch();
+    }
+    auto *buttons=dialog.findChild<QGridLayout*>("gridLayout4");
+    auto *ok=item("pushButtonOK"); auto *cancel=item("pushButtonCancel");
+    buttons->removeWidget(ok); buttons->removeWidget(cancel);
+    buttons->addWidget(ok,0,1); buttons->addWidget(cancel,0,2); buttons->setColumnStretch(0,1);
+    dialog.setMaximumSize(QWIDGETSIZE_MAX,QWIDGETSIZE_MAX);
+    dialog.resize(420,420); dialog.layout()->activate();
+}
+}

@@ -1,7 +1,10 @@
+#include "appearance.h"
 #include "../../../uC/band_plan.h"
 #include "rotatordialog.h"
 #include <cmath>
 #include <QHideEvent>
+#include <QShowEvent>
+#include <QResizeEvent>
 #include <QtMath>
 #include <QtDebug>
 #include <QGraphicsDropShadowEffect>
@@ -17,8 +20,6 @@ bool turning(unsigned char flags) {
 }
 }
 
-#define PIXMAP_GREEN_ON QCoreApplication::applicationDirPath()+"/leds/led_green_on_15x15.png"
-#define PIXMAP_GREEN_OFF QCoreApplication::applicationDirPath()+"/leds/led_green_off_15x15.png"
 
 void RotatorDialog::paintEvent(QPaintEvent *) {
     QPainter painter(this);
@@ -89,6 +90,42 @@ void RotatorDialog::hideEvent(QHideEvent *event) {
     for (auto &heading : headings) heading.finish();
     animationTimer->stop();
     QDialog::hideEvent(event);
+}
+
+void RotatorDialog::showEvent(QShowEvent *event) {
+    QDialog::showEvent(event);
+    alignControls();
+}
+
+void RotatorDialog::resizeEvent(QResizeEvent *event) {
+    QDialog::resizeEvent(event);
+    alignControls();
+}
+
+void RotatorDialog::alignControls() {
+    if (!controlsDivider) return;
+    frameRight->layout()->invalidate();
+    frameRight->layout()->activate();
+    const auto inMap = [this](QWidget *widget) { return QRect(widget->mapTo(this,QPoint()),widget->size()); };
+    // Use the column's margins so alignment is stable even when no band/antenna is selected.
+    const QRect content = frameRight->contentsRect().marginsRemoved(frameRight->layout()->contentsMargins());
+    const QRect column(frameRight->mapTo(this,content.topLeft()),content.size());
+    const int dividerX = inMap(frameRight).left()-1;
+    controlsDivider->setGeometry(dividerX,column.top()+1,1,qMax(0,column.height()-2));
+    controlsDivider->raise();
+    const int gap = column.left()-dividerX-1;
+    const int right = dividerX-gap-1;
+    const int rxOffsetX = right-inMap(pushButtonRX).right();
+    const int rxOffsetY = column.top()-inMap(pushButtonRX).top();
+    pushButtonRX->move(pushButtonRX->pos()+QPoint(rxOffsetX,rxOffsetY));
+    labelLEDRXMode->move(labelLEDRXMode->pos()+QPoint(rxOffsetX,rxOffsetY));
+    pushButtonRotateQuit->move(pushButtonRotateQuit->x(),
+        pushButtonRotateQuit->y()+column.top()-inMap(pushButtonRotateQuit).top());
+    auto *row = pushButtonReconnect->parentWidget();
+    const int rowWidth = right-inMap(row).left()+row->layout()->contentsMargins().right()+1;
+    row->resize(rowWidth,row->height());
+    row->layout()->invalidate(); row->layout()->activate();
+    row->move(row->x(),row->y()+column.bottom()-inMap(pushButtonReconnect).bottom());
 }
 
 bool RotatorDialog::event(QEvent *event) {
@@ -305,6 +342,7 @@ void RotatorDialog::loadBand(int bandIndex) {
     }
     if (!bandIndex) updateRXAntenna(0);
     setStatusPresetButtons();
+    alignControls();
     update();
 }
 
@@ -455,6 +493,7 @@ void RotatorDialog::setupLayout() {
   if (QDir::isRelativePath(resolvedImage) && !QFileInfo::exists(resolvedImage))
     resolvedImage = QDir(QCoreApplication::applicationDirPath()).filePath(resolvedImage);
   image = QImage(resolvedImage).convertToFormat(QImage::Format_ARGB32_Premultiplied, Qt::ColorOnly);
+  image = ControllerAppearance::mapSurface(image, palette().color(QPalette::Window));
 
   this->setMinimumWidth(sizeWidth+200);
   this->setMinimumHeight(sizeHeight);
@@ -498,11 +537,17 @@ void RotatorDialog::setupLayout() {
     pushButtonReconnect->setGeometry(5,sizeHeight-60+70,121,55);
   }
 
+  alignControls();
   update();
 }
 
 RotatorDialog::RotatorDialog( QWidget * parent, Qt::WindowFlags f) : QDialog(parent, f) {
   setupUi(this);
+  setStyleSheet({});
+  frameLeft->setStyleSheet({});
+  controlsDivider = new QFrame(this);
+  controlsDivider->setObjectName("mapControlsDivider");
+  controlsDivider->setAttribute(Qt::WA_TransparentForMouseEvents);
 
   imagePath = "maps/map2.png";
   sizeWidth = 600;
@@ -558,9 +603,6 @@ RotatorDialog::RotatorDialog( QWidget * parent, Qt::WindowFlags f) : QDialog(par
   labelAnt1Status->setPalette(plt);
   pushButtonAnt1->setPalette(plt);
   labelAnt1UsedBy->setPalette(plt);
-  plt.setColor(QPalette::Window, Qt::lightGray);
-  frameAnt1->setAutoFillBackground(true);
-  frameAnt1->setPalette(plt);
 
   plt.setColor(QPalette::WindowText, Qt::CURRENT_DIR_BEAMWIDTH_A2_COLOR);
   plt.setColor(QPalette::ButtonText, Qt::CURRENT_DIR_BEAMWIDTH_A2_COLOR);
@@ -571,9 +613,6 @@ RotatorDialog::RotatorDialog( QWidget * parent, Qt::WindowFlags f) : QDialog(par
   labelAnt2Status->setPalette(plt);
   labelAnt2UsedBy->setPalette(plt);
   pushButtonAnt2->setPalette(plt);
-  plt.setColor(QPalette::Window, Qt::lightGray);
-  frameAnt2->setAutoFillBackground(true);
-  frameAnt2->setPalette(plt);
 
   plt.setColor(QPalette::WindowText, Qt::CURRENT_DIR_BEAMWIDTH_A3_COLOR);
   plt.setColor(QPalette::ButtonText, Qt::CURRENT_DIR_BEAMWIDTH_A3_COLOR);
@@ -584,9 +623,6 @@ RotatorDialog::RotatorDialog( QWidget * parent, Qt::WindowFlags f) : QDialog(par
   labelAnt3Status->setPalette(plt);
   pushButtonAnt3->setPalette(plt);
   labelAnt3UsedBy->setPalette(plt);
-  plt.setColor(QPalette::Window, Qt::lightGray);
-  frameAnt3->setAutoFillBackground(true);
-  frameAnt3->setPalette(plt);
 
   plt.setColor(QPalette::WindowText, Qt::CURRENT_DIR_BEAMWIDTH_A4_COLOR);
   plt.setColor(QPalette::ButtonText, Qt::CURRENT_DIR_BEAMWIDTH_A4_COLOR);
@@ -597,9 +633,6 @@ RotatorDialog::RotatorDialog( QWidget * parent, Qt::WindowFlags f) : QDialog(par
   labelAnt4Status->setPalette(plt);
   pushButtonAnt4->setPalette(plt);
   labelAnt4UsedBy->setPalette(plt);
-  plt.setColor(QPalette::Window, Qt::lightGray);
-  frameAnt4->setAutoFillBackground(true);
-  frameAnt4->setPalette(plt);
 
   plt.setColor(QPalette::WindowText, Qt::black);
   plt.setColor(QPalette::ButtonText, Qt::CURRENT_RX_ANT_COLOR);
@@ -638,14 +671,14 @@ RotatorDialog::RotatorDialog( QWidget * parent, Qt::WindowFlags f) : QDialog(par
 
   connect(pushButtonReconnect, SIGNAL(clicked()), parent, SLOT(actionReconnect()));
 
-  labelLEDRXMode->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
+  labelLEDRXMode->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
 
   pushButtonAnt1->setChecked(true);
   pushButtonAnt2->setChecked(false);
   pushButtonAnt3->setChecked(false);
   pushButtonAnt4->setChecked(false);
 
-  pushButtonRX->setStyleSheet("QPushButton:checked { background-color: green; }");
+
 
   loadBand(0);
 
@@ -661,12 +694,12 @@ void RotatorDialog::on_pushButtonRotateQuit_clicked()
 
 void RotatorDialog::setRXAntStatus(bool state) {
   if (state) {
-    labelLEDRXMode->setPixmap(QPixmap(PIXMAP_GREEN_ON));
+    labelLEDRXMode->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, true));
   }
   else {
     currRXAntenna = 0;
     labelMapNameRX->setVisible(false);
-    labelLEDRXMode->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
+    labelLEDRXMode->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
     // The RX button selects what a map click edits. Hardware RX status must
     // not cancel that choice while the operator is about to select a beverage.
   }

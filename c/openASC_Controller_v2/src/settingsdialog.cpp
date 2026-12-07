@@ -1,4 +1,5 @@
 #include <QSignalBlocker>
+#include "appearance.h"
 #include "settingsdialog.h"
 #include "ui_settingsdialog.h"
 #include "mainwindowimpl.h"
@@ -149,6 +150,8 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
 
   if (bSaveSettings)
     saveSettings();
+
+  ControllerAppearance::arrangeSettings(*this);
 }
 
 unsigned int SettingsDialog::getPowerMeterBargraphsUpdateRate() {

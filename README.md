@@ -92,6 +92,19 @@ preserved: user commands renew the timer, display/status traffic does not.
 A separate hard-coded 15-second packet-idle disconnect was removed because an
 unchanging logo/menu legitimately produces no display frames.
 
+The Controller shares the Configurator's dark theme, with larger bold primary
+buttons and antenna/band labels, wider regular-weight menu controls, and flat
+indicators: filled means on, outlined means off. PTT is red when inhibited,
+green when transmitting and a grey outline when idle. The original main-window
+button proportions and LCD footprint are retained. The rotator keeps its 800x600
+touch layout, with aligned controls and equal spacing around a subtle divider.
+The bundled map background follows the theme; custom map artwork is unchanged.
+Requested heading markers remain visible while waiting for rotation to start.
+
+The optional `controller_preview` build target captures the real UI with synthetic
+station settings and a loopback-only fake box; it does not connect to a station.
+Run `controller_preview <output-directory>` to save screenshots of each window.
+
 Both connection settings accept a DNS hostname or a numeric IP address. Lookup
 runs asynchronously. Hover over the Connected indicator for connection details
 or errors; the main window has no status bar. Disconnect cancels a pending

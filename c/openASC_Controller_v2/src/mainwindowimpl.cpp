@@ -1,3 +1,4 @@
+#include "appearance.h"
 #include <qmessagebox.h>
 #include <qsettings.h>
 #include <qfiledialog.h>
@@ -23,13 +24,6 @@
 #include "../../../uC/band_plan.h"
 #define BAND_AUTO_INDEX (BAND_MAX+1)
 
-#define PIXMAP_BLANK QCoreApplication::applicationDirPath()+"/leds/led_blank_15x15.png"
-#define PIXMAP_RED_ON QCoreApplication::applicationDirPath()+"/leds/led_red_on_15x15.png"
-#define PIXMAP_GREEN_ON QCoreApplication::applicationDirPath()+"/leds/led_green_on_15x15.png"
-#define PIXMAP_RED_OFF QCoreApplication::applicationDirPath()+"/leds/led_red_off_15x15.png"
-#define PIXMAP_GREEN_OFF QCoreApplication::applicationDirPath()+"/leds/led_green_off_15x15.png"
-#define PIXMAP_YELLOW_ON QCoreApplication::applicationDirPath()+"/leds/led_yellow_on_15x15.png"
-#define PIXMAP_YELLOW_OFF QCoreApplication::applicationDirPath()+"/leds/led_yellow_off_15x15.png"
 
 QPalette antSelPal(QColor(Qt::darkGreen));
 QPalette antNotSelPal(QColor(Qt::white));
@@ -227,7 +221,7 @@ void MainWindowImpl::actionDisconnectTriggered() {
   powerMeterWindow->stopTimers();
   busClient->stopProcess();
 
-	labelLEDRemote->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
+	labelLEDRemote->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
 
 	TCPComm->stopConnection();
 
@@ -307,82 +301,82 @@ void MainWindowImpl::actionTerminalTriggered() {
 
 void MainWindowImpl::setLEDStatus(unsigned int led_status, unsigned char led_ptt_status) {
   if (led_ptt_status == LED_PTT_STATUS_OK) {
-		labelLEDPTT->setPixmap(QPixmap(PIXMAP_BLANK));
+		labelLEDPTT->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Neutral, false));
 	}
 	else if (led_ptt_status == LED_PTT_STATUS_INHIBIT) {
-		labelLEDPTT->setPixmap(QPixmap(PIXMAP_RED_ON));
+		labelLEDPTT->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, true));
 	}
 	else if (led_ptt_status == LED_PTT_STATUS_ACTIVE) {
-		labelLEDPTT->setPixmap(QPixmap(PIXMAP_GREEN_ON));
+		labelLEDPTT->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, true));
 	}
 
 	if (led_status & (1<<LED_STATUS_ERROR))
-		labelLEDError->setPixmap(QPixmap(PIXMAP_RED_ON));
+		labelLEDError->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, true));
 	else
-		labelLEDError->setPixmap(QPixmap(PIXMAP_RED_OFF));
+		labelLEDError->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, false));
 
 	if (led_status & (1<<LED_STATUS_TX_ANT1))
-		labelLEDTX1->setPixmap(QPixmap(PIXMAP_GREEN_ON));
+		labelLEDTX1->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, true));
 	else
-		labelLEDTX1->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
+		labelLEDTX1->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
 
 	if (led_status & (1<<LED_STATUS_TX_ANT2))
-		labelLEDTX2->setPixmap(QPixmap(PIXMAP_GREEN_ON));
+		labelLEDTX2->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, true));
 	else
-		labelLEDTX2->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
+		labelLEDTX2->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
 
 	if (led_status & (1<<LED_STATUS_TX_ANT3))
-		labelLEDTX3->setPixmap(QPixmap(PIXMAP_GREEN_ON));
+		labelLEDTX3->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, true));
 	else
-		labelLEDTX3->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
+		labelLEDTX3->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
 
 	if (led_status & (1<<LED_STATUS_TX_ANT4))
-		labelLEDTX4->setPixmap(QPixmap(PIXMAP_GREEN_ON));
+		labelLEDTX4->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, true));
 	else
-		labelLEDTX4->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
+		labelLEDTX4->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
 
 	if (led_status & (1<<LED_STATUS_RX_ANT1))
-		labelLEDRX1->setPixmap(QPixmap(PIXMAP_RED_ON));
+		labelLEDRX1->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, true));
 	else
-		labelLEDRX1->setPixmap(QPixmap(PIXMAP_RED_OFF));
+		labelLEDRX1->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, false));
 
 	if (led_status & (1<<LED_STATUS_RX_ANT2))
-		labelLEDRX2->setPixmap(QPixmap(PIXMAP_RED_ON));
+		labelLEDRX2->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, true));
 	else
-		labelLEDRX2->setPixmap(QPixmap(PIXMAP_RED_OFF));
+		labelLEDRX2->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, false));
 
 	if (led_status & (1<<LED_STATUS_RX_ANT3))
-		labelLEDRX3->setPixmap(QPixmap(PIXMAP_RED_ON));
+		labelLEDRX3->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, true));
 	else
-		labelLEDRX3->setPixmap(QPixmap(PIXMAP_RED_OFF));
+		labelLEDRX3->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, false));
 
 	if (led_status & (1<<LED_STATUS_RX_ANT4))
-		labelLEDRX4->setPixmap(QPixmap(PIXMAP_RED_ON));
+		labelLEDRX4->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, true));
 	else
-		labelLEDRX4->setPixmap(QPixmap(PIXMAP_RED_OFF));
+		labelLEDRX4->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, false));
 
 	if (led_status & (1<<LED_STATUS_AUX))
-		labelLEDAUX->setPixmap(QPixmap(PIXMAP_YELLOW_ON));
+		labelLEDAUX->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Yellow, true));
 	else
-		labelLEDAUX->setPixmap(QPixmap(PIXMAP_YELLOW_OFF));
+		labelLEDAUX->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Yellow, false));
 
 	if (led_status & (1<<LED_STATUS_ROTATING))
-		labelLEDRotating->setPixmap(QPixmap(PIXMAP_YELLOW_ON));
+		labelLEDRotating->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Yellow, true));
 	else
-		labelLEDRotating->setPixmap(QPixmap(PIXMAP_YELLOW_OFF));
+		labelLEDRotating->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Yellow, false));
 
 	if (led_status & (1<<LED_STATUS_ROTATE))
-		labelLEDRotate->setPixmap(QPixmap(PIXMAP_GREEN_ON));
+		labelLEDRotate->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, true));
 	else
-		labelLEDRotate->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
+		labelLEDRotate->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
 
 	if (led_status & (1<<LED_STATUS_TXRX))
-		labelLEDTXRX->setPixmap(QPixmap(PIXMAP_GREEN_ON));
+		labelLEDTXRX->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, true));
 	else
-		labelLEDTXRX->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
+		labelLEDTXRX->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
 
   if (led_status & (1<<LED_STATUS_RXANT)) {
-		labelLEDRXMode->setPixmap(QPixmap(PIXMAP_GREEN_ON));
+		labelLEDRXMode->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, true));
 
     if ((led_status & (1<<LED_STATUS_RXANT)) != (currStatus & (1<<LED_STATUS_RXANT))) {
       rotatorWindow->setRXAntStatus(true);
@@ -391,7 +385,7 @@ void MainWindowImpl::setLEDStatus(unsigned int led_status, unsigned char led_ptt
     }
   }
   else {
-		labelLEDRXMode->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
+		labelLEDRXMode->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
 
     if ((led_status & (1<<LED_STATUS_RXANT)) != (currStatus & (1<<LED_STATUS_RXANT))) {
       rotatorWindow->setRXAntStatus(false);
@@ -400,9 +394,9 @@ void MainWindowImpl::setLEDStatus(unsigned int led_status, unsigned char led_ptt
   }
 
 	if (led_status & (1<<LED_STATUS_SUB))
-		labelLEDSub->setPixmap(QPixmap(PIXMAP_GREEN_ON));
+		labelLEDSub->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, true));
 	else
-		labelLEDSub->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
+		labelLEDSub->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
 
   currStatus = led_status;
 }
@@ -447,7 +441,7 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
             pushButtonRXAnt[id] = button;
             button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
             button->setCheckable(true);
-            button->setStyleSheet("QPushButton:checked { background-color: green; }");
+            button->setProperty("rxAntenna", true);
             rxAntennaLayout->addWidget(button);
             connect(button, &QPushButton::clicked, this, [this, id, button] {
                 button->setChecked(currRXAntenna == id + 1);
@@ -493,7 +487,7 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
         terminalWindow->addNewMessage(message);
         break;
     case REMOTE_COMMAND_CONNECTED:
-        labelLEDRemote->setPixmap(QPixmap(PIXMAP_GREEN_ON));
+        labelLEDRemote->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, true));
         actionConnect->setEnabled(false);
         actionDisconnect->setEnabled(true);
         break;
@@ -683,23 +677,23 @@ void MainWindowImpl::resetGUI() {
   for (auto &button : pushButtonRXAnt) button = nullptr;
   frameRXAntennas->hide();
 
-  labelLEDPTT->setPixmap(QPixmap(PIXMAP_BLANK));
-  labelLEDError->setPixmap(QPixmap(PIXMAP_RED_OFF));
-  labelLEDTX1->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
-  labelLEDTX2->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
-  labelLEDTX3->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
-  labelLEDTX4->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
-  labelLEDRX1->setPixmap(QPixmap(PIXMAP_RED_OFF));
-  labelLEDRX2->setPixmap(QPixmap(PIXMAP_RED_OFF));
-  labelLEDRX3->setPixmap(QPixmap(PIXMAP_RED_OFF));
-  labelLEDRX4->setPixmap(QPixmap(PIXMAP_RED_OFF));
-  labelLEDAUX->setPixmap(QPixmap(PIXMAP_YELLOW_OFF));
-  labelLEDRotating->setPixmap(QPixmap(PIXMAP_YELLOW_OFF));
-  labelLEDRotate->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
-  labelLEDTXRX->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
-  labelLEDRXMode->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
-  labelLEDSub->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
-  labelLEDRemote->setPixmap(QPixmap(PIXMAP_GREEN_OFF));
+  labelLEDPTT->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Neutral, false));
+  labelLEDError->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, false));
+  labelLEDTX1->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
+  labelLEDTX2->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
+  labelLEDTX3->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
+  labelLEDTX4->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
+  labelLEDRX1->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, false));
+  labelLEDRX2->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, false));
+  labelLEDRX3->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, false));
+  labelLEDRX4->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Red, false));
+  labelLEDAUX->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Yellow, false));
+  labelLEDRotating->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Yellow, false));
+  labelLEDRotate->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
+  labelLEDTXRX->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
+  labelLEDRXMode->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
+  labelLEDSub->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
+  labelLEDRemote->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
 
 
 
@@ -822,6 +816,8 @@ void MainWindowImpl::selectRXAntenna(int index) {
 
 MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWindow ( parent, f ) {
 	setupUi(this);
+    frameStatus->setFixedWidth(220);
+    frameMenu->setMinimumWidth(150);
     comboBoxBand->insertItem(BAND_60M,"60m"); comboBoxBand->insertItem(BAND_6M,"6m");
 
   settingsDialog = new SettingsDialog(this);

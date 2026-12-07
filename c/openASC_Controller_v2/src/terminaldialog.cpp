@@ -89,6 +89,7 @@ terminalDialog::terminalDialog(QWidget *parent) :
 		ui(new Ui::terminalDialog)
 {
 		ui->setupUi(this);
+        for (auto *button : findChildren<QPushButton*>()) button->setMinimumSize(86,28);
 
 		connect(ui->lineEditCommand, SIGNAL(returnPressed()), this, SLOT(lineEditCommandReturnPressed()));
 		connect(ui->pushButtonSetAddress, SIGNAL(clicked()), this, SLOT(pushButtonSetAddressClicked()));

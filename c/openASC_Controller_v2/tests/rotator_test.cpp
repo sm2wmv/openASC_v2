@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <QtTest>
+#include "appearance.h"
 #include <QTcpServer>
 #include <QTemporaryDir>
 #include <QDir>
@@ -23,8 +24,10 @@ private slots:
     void initTestCase() {
 #ifdef Q_OS_WIN
         const int font = QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/segoeui.ttf");
+        QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/segoeuib.ttf");
         if (font >= 0) QApplication::setFont(QFont(QFontDatabase::applicationFontFamilies(font).first(), 11));
 #endif
+        ControllerAppearance::applyTheme();
     }
     void init() {
         previousDirectory = QDir::currentPath();
@@ -52,6 +55,39 @@ private slots:
         settings.setValue("RXAntennas/RXAnt2StartDir", 80); settings.setValue("RXAntennas/RXAnt2StopDir", 100);
     }
     void cleanup() { QVERIFY(QDir::setCurrent(previousDirectory)); directory.reset(); }
+    void themeAndTouchLayout() {
+        const QImage original=QImage(":/appearance/map2.png").convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        QVERIFY(!original.isNull());
+        const QColor background=QApplication::palette().color(QPalette::Window);
+        const QImage themed=ControllerAppearance::mapSurface(original,background);
+        QCOMPARE(themed.pixelColor(0,0),background);
+        // The circular map artwork stays byte-for-byte identical.
+        for(int y=0;y<600;++y) for(int x=0;x<600;++x)
+            if((x-300)*(x-300)+(y-300)*(y-300)<=282*282)
+                QCOMPARE(themed.pixel(x,y),original.pixel(x,y));
+        QImage custom=original; custom.setPixelColor(300,300,Qt::magenta);
+        QCOMPARE(ControllerAppearance::mapSurface(custom,background),custom);
+        RotatorDialog map; map.loadBand(3); map.show(); QCoreApplication::processEvents();
+        auto *divider=map.findChild<QFrame*>("mapControlsDivider"); QVERIFY(divider);
+        QVERIFY(qGray(map.labelMapNameAnt1->palette().color(QPalette::WindowText).rgb())<128);
+        const auto rect=[&map](QWidget *widget) { return QRect(widget->mapTo(&map,QPoint()),widget->size()); };
+        const auto bottom=rect(map.pushButtonSTOP).bottom();
+        const auto top=rect(map.pushButtonAnt1).top();
+        map.setRotatorStatusText(0,1u<<FLAG_ROTATOR_ROTATION_CCW);
+        map.setRotatorAngle(0,359); QCoreApplication::processEvents();
+        QVERIFY(map.labelAnt1Status->fontMetrics().horizontalAdvance(map.labelAnt1Status->text())<=map.labelAnt1Status->contentsRect().width());
+        for(int band:{3,0,3}) {
+            map.loadBand(band); QCoreApplication::processEvents();
+            QCOMPARE(map.size(),QSize(800,600));
+            for(auto *button:{map.pushButtonReconnect,map.pushButtonRotateCCW,map.pushButtonRotateCW})
+                QCOMPARE(rect(button).bottom(),bottom);
+            for(auto *button:{map.pushButtonRotateQuit,map.pushButtonRX}) QCOMPARE(rect(button).top(),top);
+            const int gap=rect(map.pushButtonPreset3).left()-divider->geometry().right()-1;
+            QVERIFY(gap>0);
+            for(auto *button:{map.pushButtonRX,map.pushButtonRotateCW})
+                QCOMPARE(divider->x()-rect(button).right()-1,gap);
+        }
+    }
     void interpolationTimingAndWrap() {
         HeadingAnimation h;
         h.sample(359, 0, true); QCOMPARE(h.value(0), 359.0); QVERIFY(!h.active(0));
