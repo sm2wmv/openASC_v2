@@ -68,7 +68,8 @@ Pa_setCtrlr(me, PA_CTRLR_UNUSED);</action>
       <entry brief="warmupTimerStart() ^ setOpStatus(WARMUP)">DEBUG_PRINT(&quot;Pa_Warmup/ENTRY\r\n&quot;);
 Pa_setOpStatus(me, AMP_OP_STATUS_WARMUP);
 QActive_arm((QActive *)me, cfg.warmup_timeout);</entry>
-      <exit>DEBUG_PRINT(&quot;Pa_Warmup/EXIT\r\n&quot;);</exit>
+      <exit>DEBUG_PRINT(&quot;Pa_Warmup/EXIT\r\n&quot;);
+QActive_disarm((QActive *)me);</exit>
       <tran trig="TOGGLE_MAINS" target="../../../1">
        <action>DEBUG_PRINT(&quot;Pa_Warmup/TOGGLE_MAINS\r\n&quot;);</action>
        <tran_glyph conn="87,14,3,1,-47">
@@ -123,6 +124,7 @@ Pa_setOpStatus(me, AMP_OP_STATUS_READY);</entry>
 bsp_set_pa_ptt(me-&gt;band, 1);</entry>
        <exit brief="txOff()">DEBUG_PRINT(&quot;Pa_Transmitting/EXIT\r\n&quot;);
 bsp_set_pa_ptt(me-&gt;band, 0);</exit>
+       <tran trig="Q_TIMEOUT"><action>/* Ignore a queued idle timeout during TX. */</action></tran>
        <tran trig="TX_ACTIVE_OFF" target="../../5">
         <action>DEBUG_PRINT(&quot;Pa_Transmitting/TX_ACTIVE_OFF\r\n&quot;);</action>
         <tran_glyph conn="119,39,3,1,-17">
@@ -152,7 +154,8 @@ Pa_setCtrlr(me, PA_CTRLR_UNUSED);
 if (cfg.unused_timeout &gt; 0) {
   QActive_arm((QActive *)me, cfg.unused_timeout);
 }</entry>
-       <exit>DEBUG_PRINT(&quot;Pa_Unused/EXIT\r\n&quot;);</exit>
+       <exit>DEBUG_PRINT(&quot;Pa_Unused/EXIT\r\n&quot;);
+QActive_disarm((QActive *)me);</exit>
        <tran trig="BAND_SELECTED" target="../../5">
         <action brief="setCtrlr(subaddr)">DEBUG_PRINT(&quot;Pa_unused/BAND_SELECTED\r\n&quot;);
 Pa_setCtrlr(me, Q_PAR(me));</action>
@@ -170,7 +173,8 @@ Pa_setCtrlr(me, Q_PAR(me));</action>
 if (cfg.unused_timeout &gt; 0) {
   QActive_arm((QActive *)me, cfg.unused_timeout);
 }</entry>
-       <exit>DEBUG_PRINT(&quot;Pa_Ready/EXIT\r\n&quot;);</exit>
+       <exit>DEBUG_PRINT(&quot;Pa_Ready/EXIT\r\n&quot;);
+QActive_disarm((QActive *)me);</exit>
        <tran trig="BAND_UNSELECTED" target="../../4">
         <action>DEBUG_PRINT(&quot;Pa_Ready/BAND_UNSELECTED\r\n&quot;);</action>
         <tran_glyph conn="78,42,2,0,10">
@@ -197,7 +201,8 @@ if (cfg.unused_timeout &gt; 0) {
       <entry brief="cooldownTimerStart() ^ setOpStatus(COOLDOWN)">DEBUG_PRINT(&quot;Pa_Cooldown/ENTRY\r\n&quot;);
 Pa_setOpStatus(me, AMP_OP_STATUS_COOLDOWN);
 QActive_arm((QActive *)me, cfg.cooldown_timeout);</entry>
-      <exit>DEBUG_PRINT(&quot;Pa_cooldown/EXIT\r\n&quot;);</exit>
+      <exit>DEBUG_PRINT(&quot;Pa_cooldown/EXIT\r\n&quot;);
+QActive_disarm((QActive *)me);</exit>
       <tran trig="Q_TIMEOUT" target="../../../1">
        <action>DEBUG_PRINT(&quot;Pa_Cooldown/TIMEOUT\r\n&quot;);</action>
        <tran_glyph conn="87,76,3,2,-72,-50">

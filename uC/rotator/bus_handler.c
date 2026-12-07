@@ -32,6 +32,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <misc/parse_number.h>
 
 #include <avr/io.h>
 #include <avr/pgmspace.h> 
@@ -45,6 +46,7 @@
 
 #include <delay.h>
 #include <wmv_bus/bus.h>
+#include <wmv_bus/maintenance.h>
 #include <wmv_bus/bus_ping.h>
 #include <wmv_bus/bus_commands.h>
 #include <wmv_bus/bus_ascii_cmd.h>
@@ -102,13 +104,10 @@ static int8_t handle_stopwait_cmd(uint8_t from_addr, uint8_t argc, char **argv);
  *****************************************************************************/
 
 //! Counter to keep track of the time elapsed since the last sync message was sent
-static uint16_t counter_sync = 0;
 //! Counter to keep track of when to send a ping out on the bus
-static uint16_t counter_ping_interval = 0;
 //! Currently selected rotator index for the ASCII command parser
 static uint8_t current_rot_idx = 0;
 
-static unsigned int counter_ms = 0;
 
 /******************************************************************************
  *
@@ -159,7 +158,7 @@ const char bus_ascii_cmd_help[] PROGMEM =
  *
  *****************************************************************************/
 
-void bus_handler_init() {
+void bus_handler_init(void) {
     /* Read the external address of the device */
   bus_set_address(BUS_BASE_ADDR + bsp_bus_address());
 
@@ -173,7 +172,7 @@ void bus_handler_init() {
 
     /* Initialize the communication bus */
   bus_init();
-  bus_ping_init();
+  bus_maintenance_init();
 
   if ((BUS_BASE_ADDR + bsp_bus_address()) == 0x01) {
     bus_set_is_master(1, DEF_NR_DEVICES);
@@ -187,33 +186,13 @@ void bus_handler_init() {
 }
 
 
-void bus_handler_tick(void) {
-  ++counter_sync;
-  ++counter_ping_interval;
+void bus_handler_tick(void) { bus_maintenance_tick(); }
 
-  if ((counter_ms % 100) == 0)
-    bus_ping_tick();
+void bus_handler_poll_core(void) {
+  (void)bus_maintenance_poll(DEVICE_ID_ROTATOR_UNIT);
 }
 
-
-void bus_handler_poll_core() {
-  unsigned char device_count = bus_get_device_count();
-
-  bus_check_tx_status();
-
-    /* If this device should act as master it should send out a SYNC command
-     * and also the number of devices (for the time slots) that are active on the bus */
-  if (bus_is_master()) {
-    if (counter_sync >= BUS_MASTER_SYNC_INTERVAL) {
-      bus_add_tx_message(bus_get_address(), BUS_BROADCAST_ADDR, 0,
-                         BUS_CMD_SYNC, 1, &device_count);
-      counter_sync = 0;
-    }
-  }
-}
-
-
-void bus_handler_poll() {
+void bus_handler_poll(void) {
   bus_handler_poll_core();
 
   BUS_MESSAGE msg;
@@ -221,16 +200,6 @@ void bus_handler_poll() {
     bus_parse_message(&msg);
   }
 
-  if (bus_allowed_to_send()) {
-      /* Check if a ping message should be sent out on the bus */
-    if (counter_ping_interval >= BUS_DEVICE_STATUS_MESSAGE_INTERVAL) {
-        /* Check if the device is a POS or NEG driver module */
-      unsigned char device_id = DEVICE_ID_GENERAL_IO;
-      bus_add_tx_message(bus_get_address(), BUS_BROADCAST_ADDR, 0,
-                         BUS_CMD_PING, 1, &device_id);
-      counter_ping_interval = 0;
-    }
-  }
 }
 
 
@@ -254,11 +223,10 @@ extern void rotator_direction_updated(uint8_t rot_idx, int16_t dir) {
     uint8_t data[7];
     data[0] = DEVICE_ID_ROTATOR_UNIT;
     uint16_t current_heading = range_adjust_heading(dir);
-    int16_t target_heading =
-        range_adjust_heading(rotator_target_heading(rot_idx));
+    int16_t target_heading = rotator_target_heading(rot_idx);
     if (target_heading == INT16_MAX) {
       target_heading = current_heading;
-    }
+    } else target_heading = range_adjust_heading(target_heading);
     int8_t rotate_dir = rotator_rotate_dir(rot_idx);
     uint8_t flags = 0;
     flags |= (rotate_dir == 0) << FLAG_ROTATOR_NO_ROTATION;
@@ -329,38 +297,49 @@ static int16_t range_adjust_heading(int16_t heading) {
 
 
 static int8_t handle_help_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc; (void)argv;
   bus_ascii_cmd_send_P(from_addr, bus_ascii_cmd_help);
   return 0;
 }
 
 
 static int8_t handle_ver_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc; (void)argv;
   bus_ascii_cmd_send_P(from_addr, PSTR("Ver: " VERSION "\n"));
   return 0;
 }
 
 
 static int8_t handle_calon_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc; (void)argv; (void)from_addr;
   return rotator_cal_on(current_rot_idx);
 }
 
 
 static int8_t handle_caloff_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc; (void)argv; (void)from_addr;
   return rotator_cal_off(current_rot_idx);
 }
 
 
 static int8_t handle_ccwlim_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
-  return rotator_set_ccw_limit(current_rot_idx, atoi(argv[1]));
+  (void)argc; (void)from_addr;
+  int32_t value;
+  if(!parse_number(argv[1],INT16_MIN,INT16_MAX,&value)) return -1;
+  return rotator_set_ccw_limit(current_rot_idx, value);
 }
 
 
 static int8_t handle_cwlim_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
-  return rotator_set_cw_limit(current_rot_idx, atoi(argv[1]));
+  (void)argc; (void)from_addr;
+  int32_t value;
+  if(!parse_number(argv[1],INT16_MIN,INT16_MAX,&value)) return -1;
+  return rotator_set_cw_limit(current_rot_idx, value);
 }
 
 
 static int8_t handle_dir_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc; (void)argv;
   int16_t dir = rotator_current_heading_raw(current_rot_idx);
   int16_t dir_deg = rotator_current_heading(current_rot_idx);
   if ((dir == -1) || (dir_deg == -1)) {
@@ -372,12 +351,14 @@ static int8_t handle_dir_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
 }
 
 static int8_t handle_defaults_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc; (void)argv; (void)from_addr;
   rotator_set_default_config();
   return 0;
 }
 
 
 static int8_t handle_reset_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc; (void)argv;
   bsp_failsafe_setup();
   bsp_reset();
   bus_ascii_cmd_send_P(from_addr, PSTR("RESETTING\n"));
@@ -409,8 +390,9 @@ static int8_t handle_status_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
 
 
 static int8_t handle_select_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
+  (void)argc;
   uint8_t rot_idx = argv[1][0]-'0';
-  if (rot_idx >= ROTATOR_COUNT) {
+  if (argv[1][1] || rot_idx >= ROTATOR_COUNT) {
     bus_ascii_cmd_send_P(from_addr, PSTR("*** Rotator index out of range\n"));
     return -1;
   }
@@ -421,12 +403,18 @@ static int8_t handle_select_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
 
 
 static int8_t handle_strtwait_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
-  return rotator_set_start_wait(current_rot_idx, atoi(argv[1]));
+  (void)argc; (void)from_addr;
+  int32_t value;
+  if(!parse_number(argv[1],0,UINT16_MAX,&value)) return -1;
+  return rotator_set_start_wait(current_rot_idx, value);
 }
 
 
 static int8_t handle_stopwait_cmd(uint8_t from_addr, uint8_t argc, char **argv) {
-  return rotator_set_stop_wait(current_rot_idx, atoi(argv[1]));
+  (void)argc; (void)from_addr;
+  int32_t value;
+  if(!parse_number(argv[1],0,UINT16_MAX,&value)) return -1;
+  return rotator_set_stop_wait(current_rot_idx, value);
 }
 
 
@@ -442,6 +430,16 @@ static void bus_parse_message(BUS_MESSAGE *bus_message) {
     return;
   }
 
+  if(bus_message->length > BUS_MESSAGE_DATA_SIZE) return;
+  switch(bus_message->cmd) {
+    case BUS_CMD_PING: if(!bus_message->length) return; break;
+    case BUS_CMD_NACK: if(bus_message->length!=1) return; break;
+    case BUS_CMD_ROTATOR_SET_ANGLE: if(bus_message->length!=3 || bus_message->data[0]>=ROTATOR_COUNT) return; break;
+    case BUS_CMD_ROTATOR_ROTATE_CW:
+    case BUS_CMD_ROTATOR_ROTATE_CCW:
+    case BUS_CMD_ROTATOR_STOP: if(bus_message->length!=1 || bus_message->data[0]>=ROTATOR_COUNT) return; break;
+    default: break;
+  }
   switch (bus_message->cmd) {
     case BUS_CMD_ACK: {
       bus_message_acked(bus_message->from_addr);

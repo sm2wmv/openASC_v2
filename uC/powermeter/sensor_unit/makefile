@@ -68,7 +68,7 @@ BUS_RX_QUEUE_SIZE = 10
 BUS_TX_QUEUE_SIZE = 10
 
 #Root directories
-WMV_BUS_SRC = ../../wmv_bus/bus.c ../../wmv_bus/bus_usart.c ../../wmv_bus/bus_ping.c ../../queue.c
+WMV_BUS_SRC = ../../wmv_bus/maintenance.c ../../wmv_bus/protocol.c ../../wmv_bus/bus.c ../../wmv_bus/bus_usart.c ../../wmv_bus/bus_ping.c ../../queue.c
 
 # List C source files here. (C dependencies are automatically generated.)
 SRC = $(TARGET).c a2d.c input.c init.c $(WMV_BUS_SRC) ../../delay.c

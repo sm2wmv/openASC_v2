@@ -16,7 +16,7 @@ def run_suite(compiler, name, sources, extra=()):
     env["PATH"] = str(Path(compiler).parent) + os.pathsep + env.get("PATH", "")
     subprocess.run([compiler, "-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O2", "-g",
                     "-I", str(ROOT / "uC"), *extra,
-                    *[str(ROOT / s) for s in sources], "-o", str(exe)], env=env, check=True)
+                    *[str(ROOT / s) for s in sources], "-lm", "-o", str(exe)], env=env, check=True)
     subprocess.run([str(exe)], env=env, check=True, timeout=30)
 
 
@@ -27,6 +27,7 @@ if __name__ == "__main__":
     run_suite(args.compiler, "protocol", ["uC/wmv_bus/protocol.c", "tests/protocol_test.c"])
     run_suite(args.compiler, "bus-api", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus.c", "tests/bus_api_test.c"])
     run_suite(args.compiler, "presence", ["uC/wmv_bus/bus_ping.c", "tests/presence_test.c"])
+    run_suite(args.compiler, "bus-maintenance", ["uC/wmv_bus/maintenance.c", "tests/bus_maintenance_test.c"])
     run_suite(args.compiler, "serial-link", ["uC/serial_link.c", "tests/serial_link_test.c"])
     run_suite(args.compiler, "serial-link-front", ["uC/serial_link.c", "tests/serial_link_test.c"], ["-DSL_PAYLOAD_MAX=15"])
     run_suite(args.compiler, "sequencer", ["uC/front_panel/ptt_engine.c", "tests/sequencer_test.c"])
@@ -41,6 +42,16 @@ if __name__ == "__main__":
     run_suite(args.compiler, "cat-stream", ["uC/front_panel/cat_stream.c", "tests/cat_stream_test.c"])
     run_suite(args.compiler, "setup-stream", ["uC/front_panel/setup_stream.c", "tests/setup_stream_test.c"])
     mock = ["-I", str(ROOT / "tests/avr_mock")]
+    run_suite(args.compiler, "bus-ascii", ["uC/wmv_bus/bus_ascii_cmd.c", "tests/bus_ascii_test.c"], mock)
+    run_suite(args.compiler, "rotator-state", ["tests/rotator_state_test.c", "uC/qpn/source/qepn.c", "uC/qpn/source/qfn.c", "uC/qpn/source/qfn_init.c"], [*mock, "-I", str(ROOT/"uC/qpn/include"), "-I", str(ROOT/"uC/rotator/sj2w"), "-I", str(ROOT/"uC/rotator"), "-include", str(ROOT/"tests/qpn_host.h"), "-DQ_PARAM_SIZE=2", "-DQF_MAX_ACTIVE=1"])
+    run_suite(args.compiler, "sensor-telemetry", ["tests/sensor_telemetry_test.c"])
+    for rotor in range(3):
+        run_suite(args.compiler, f"rotator-service-{rotor}", ["tests/rotator_serial_service_test.c", "uC/rotator_rs232/usart.c", "uC/rotator_rs232/rotor_protocol.c"], [*mock, f"-DROTATOR={rotor}", "-DBUS_BASE_ADDR=10"])
+    run_suite(args.compiler, "pa-controller", ["tests/pa_controller_test.c", "uC/general_io/sk3w_power_amp_ctrl/controller.c", "uC/qpn/source/qepn.c", "uC/qpn/source/qfn.c", "uC/qpn/source/qfn_init.c"], [*mock, "-I", str(ROOT/"uC/qpn/include"), "-I", str(ROOT/"uC/general_io/sk3w_power_amp_ctrl"), "-include", str(ROOT/"tests/qpn_host.h")])
+    run_suite(args.compiler, "sensor-math", ["uC/powermeter/sensor_unit/input.c", "tests/sensor_math_test.c"], mock)
+    run_suite(args.compiler, "sensor-v2-math", ["uC/powermeter/sensor_unit_v2/input.c", "tests/sensor_math_test.c"], [*mock, "-DSENSOR_V2", "-DPICKUP_UNIT_ID_2"])
+    run_suite(args.compiler, "sensor-adc", ["uC/powermeter/sensor_unit_v2/ads1115.c", "tests/ads1115_test.c"])
+    run_suite(args.compiler, "peripheral-eeprom", ["uC/misc/eeprom.c", "tests/peripheral_eeprom_test.c"], [*mock, "-I", str(ROOT/"tests/eeprom_mock")])
     run_suite(args.compiler, "ethernet-service", ["uC/front_panel/ethernet.c", "uC/front_panel/net_engine.c", "uC/front_panel/remote_stream.c", "tests/ethernet_service_test.c"], mock)
     run_suite(args.compiler, "panel-status", ["uC/front_panel/panel_status.c", "tests/panel_status_test.c"], mock)
     run_suite(args.compiler, "amplifier-bus-policy", ["uC/wmv_bus/bus.c", "uC/wmv_bus/protocol.c", "uC/front_panel/bus_service.c", "tests/amplifier_bus_policy_test.c"], mock)
@@ -51,6 +62,8 @@ if __name__ == "__main__":
         subprocess.run([str(ROOT / "build/tests" / ("switching-integration.exe" if os.name == "nt" else "switching-integration")), mode], check=True, timeout=30)
     run_suite(args.compiler, "remote-control", ["uC/front_panel/remote_control.c", "tests/remote_control_test.c"], mock)
     run_suite(args.compiler, "rotator-commands", ["uC/front_panel/rotator_commands.c", "tests/rotator_commands_test.c"])
+    run_suite(args.compiler, "rotator-heading", ["tests/rotator_heading_math_test.c"])
+    run_suite(args.compiler, "rotator-serial", ["uC/rotator_rs232/rotor_protocol.c", "tests/rotator_serial_test.c"])
     run_suite(args.compiler, "rotary-encoder", ["uC/front_panel/rotary_encoder.c", "tests/rotary_encoder_test.c"], mock)
     run_suite(args.compiler, "keyboard", ["uC/motherboard/keyboard.c", "uC/motherboard/ps2_decoder.c", "tests/keyboard_test.c"], mock)
     run_suite(args.compiler, "radio-interface", ["uC/front_panel/radio_interface.c", "uC/front_panel/cat_stream.c", "uC/front_panel/cat_preamp.c", "uC/front_panel/cat_power.c", "uC/front_panel/powermeter.c", "tests/radio_interface_test.c"], mock)
@@ -83,6 +96,13 @@ if __name__ == "__main__":
     run_suite(args.compiler, "display-integration", ["uC/front_panel/display_handler.c", "uC/front_panel/view_model.c", "uC/front_panel/powermeter.c", "uC/front_panel/glcd.c", "uC/front_panel/fonts.c", "uC/event_queue.c", "tests/display_handler_test.c"], [*mock, "-Wno-old-style-declaration"])
     run_suite(args.compiler, "avr-adapter", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_usart.c", "tests/avr_adapter_test.c"], [*mock, "-DDEVICE_TYPE_MAIN_FRONT_UNIT"])
     run_suite(args.compiler, "avr-driver-adapter", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_usart.c", "tests/avr_adapter_test.c"], [*mock, "-DDEVICE_TYPE_DRIVER_UNIT_V2"])
+    for name, definitions in [
+        ("io", ["DEVICE_TYPE_GENERAL_IO"]),
+        ("rotator", ["DEVICE_TYPE_ROTATOR_UNIT", "CLOCK_FREQ_LOW"]),
+        ("rs232", ["DEVICE_TYPE_ROTATOR_UNIT_RS232", "CLOCK_FREQ_LOW"]),
+        ("sensor", ["DEVICE_TYPE_POWERMETER_PICKUP"]),
+        ("sensor-v2", ["DEVICE_TYPE_POWERMETER_PICKUP_V2"])]:
+        run_suite(args.compiler, "avr-"+name+"-adapter", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_usart.c", "tests/avr_adapter_test.c"], [*mock, *["-D"+value for value in definitions]])
     reference = ROOT / "build/reference"
     for path in ["wmv_bus/bus.c", "wmv_bus/bus.h", "wmv_bus/bus_commands.h", "wmv_bus/bus_ping.h", "wmv_bus/bus_usart.h", "wmv_bus/global.h", "queue.c", "queue.h", "global.h", "driver_unit_v2/main.h"]:
         target = reference / path

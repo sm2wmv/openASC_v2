@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdio.h>
 typedef char prog_char;
+typedef const char *PGM_P;
 #define PROGMEM
 #define PSTR(s) (s)
 #define pgm_read_byte(p) (*(const unsigned char *)(p))
@@ -12,6 +13,7 @@ typedef char prog_char;
 #define memcmp_P memcmp
 #define strcpy_P strcpy
 #define strncpy_P strncpy
+#define strncmp_P strncmp
 #define strlen_P strlen
 #define sprintf_P sprintf
 #define snprintf_P snprintf

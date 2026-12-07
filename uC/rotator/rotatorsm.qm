@@ -167,7 +167,7 @@ bsp_rotator_apply_break(me-&gt;rot_idx);</exit>
      </tran>
      <state name="StartWait">
       <entry>DEBUG_PRINT(&quot;StartWait: ENTER\n&quot;);
-uint8_t start_wait = cfg.rot[me-&gt;rot_idx].start_wait;
+uint16_t start_wait = cfg.rot[me-&gt;rot_idx].start_wait;
 if (start_wait &gt; 0) {
   QActive_arm((QActive *)me, start_wait);
 }
@@ -192,7 +192,7 @@ else {
      </state>
      <state name="StopWait">
       <entry>DEBUG_PRINT(&quot;StopWait: ENTER\n&quot;);
-uint8_t stop_wait = cfg.rot[me-&gt;rot_idx].stop_wait;
+uint16_t stop_wait = cfg.rot[me-&gt;rot_idx].stop_wait;
 if (stop_wait &gt; 0) {
   QActive_arm((QActive *)me, stop_wait);
 }

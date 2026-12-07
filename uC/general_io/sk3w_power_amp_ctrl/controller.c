@@ -49,11 +49,8 @@ int8_t controller_set_band(uint8_t ctrlr, uint8_t fm_addr, uint8_t band) {
     return -1;
   }
   if (ctrlrs[ctrlr].band == band) {
+    ctrlrs[ctrlr].addr = band == BAND_UNDEFINED ? 0 : fm_addr;
     return 0;
-  }
-  if (ctrlrs[ctrlr].band != BAND_UNDEFINED) {
-    pa_clear_controller(ctrlrs[ctrlr].band);
-    ctrlrs[ctrlr].band = BAND_UNDEFINED;
   }
   if (band != BAND_UNDEFINED) {
     for (int i = 0; i < MAX_CONTROLLERS; ++i) {
@@ -62,6 +59,10 @@ int8_t controller_set_band(uint8_t ctrlr, uint8_t fm_addr, uint8_t band) {
       }
     }
   }
+  /* Validate ownership before releasing the old amplifier. A rejected
+   * selection must leave the currently selected band and address intact. */
+  if (ctrlrs[ctrlr].band != BAND_UNDEFINED)
+    pa_clear_controller(ctrlrs[ctrlr].band);
   ctrlrs[ctrlr].band = band;
   if (band != BAND_UNDEFINED) {
     pa_set_controller(band, ctrlr);

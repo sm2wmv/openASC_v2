@@ -17,7 +17,8 @@
 #define BUS_TIMER_VECTOR TIMER2_COMPA_vect
 #define BUS_TIMER_FLAGS TIFR2
 #define BUS_TIMER_COMPARE (1u<<OCF2A)
-#elif defined(DEVICE_TYPE_DRIVER_UNIT_V2)
+#elif defined(DEVICE_TYPE_DRIVER_UNIT_V2) || defined(DEVICE_TYPE_GENERAL_IO) || \
+      defined(DEVICE_TYPE_ROTATOR_UNIT) || defined(DEVICE_TYPE_ROTATOR_UNIT_RS232)
 #define UART_A UCSR1A
 #define UART_B UCSR1B
 #define UART_C UCSR1C
@@ -30,10 +31,34 @@
 #define BUS_TIMER_VECTOR TIMER2_COMP_vect
 #define BUS_TIMER_FLAGS TIFR
 #define BUS_TIMER_COMPARE (1u<<OCF2)
+#elif defined(DEVICE_TYPE_POWERMETER_PICKUP) || defined(DEVICE_TYPE_POWERMETER_PICKUP_V2)
+#define UART_A UCSRA
+#define UART_B UCSRB
+#define UART_C UCSRC
+#define UART_DATA UDR
+#define UART_BAUD_H UBRRH
+#define UART_BAUD_L UBRRL
+#define UART_RX_VECTOR USART_RXC_vect
+#define UART_DATA_VECTOR USART_UDRE_vect
+#define UART_TX_VECTOR USART_TXC_vect
+#define BUS_TIMER_VECTOR TIMER2_COMP_vect
+#define BUS_TIMER_FLAGS TIFR
+#define BUS_TIMER_COMPARE (1u<<OCF2)
+/* ATmega32 shares the UCSRC and UBRRH address. Select UCSRC explicitly. */
+#define UART_FORMAT_SELECT (1u<<URSEL)
 #else
 #error Unsupported openASC WMV board
 #endif
-/* USART control/status bit positions are shared by these two AVR devices. */
+#ifndef UART_FORMAT_SELECT
+#define UART_FORMAT_SELECT 0
+#endif
+/* All supported crystals yield an exact 57600 baud in normal-speed mode. */
+#ifdef CLOCK_FREQ_LOW
+#define UART_BAUD_DIVISOR 7
+#else
+#define UART_BAUD_DIVISOR 15
+#endif
+/* USART control/status bit positions are shared by these AVR devices. */
 #define UART_RX_IRQ (1U << 7)
 #define UART_TX_IRQ (1U << 6)
 #define UART_DATA_IRQ (1U << 5)
@@ -43,9 +68,9 @@ static uint8_t length, position;
 void bus_port_init(void)
 {
     UART_B = 0;
-    UART_BAUD_H = 0; UART_BAUD_L = 15; /* 14.7456 MHz, 57600 baud */
+    UART_BAUD_H = 0; UART_BAUD_L = UART_BAUD_DIVISOR;
     UART_A = (1U << 6); /* Normal speed; write one to clear TXC. */
-    UART_C = (1U << 2) | (1U << 1);
+    UART_C = UART_FORMAT_SELECT | (1U << 2) | (1U << 1);
     length = position = 0;
     UART_B = UART_ENABLE;
 }

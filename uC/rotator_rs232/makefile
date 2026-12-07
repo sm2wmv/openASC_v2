@@ -83,7 +83,7 @@ BUS_RX_QUEUE_SIZE = 8
 BUS_TX_QUEUE_SIZE = 12
 
 # WMW bus sources
-WMV_BUS_SRC = bus.c bus_usart.c bus_ping.c
+WMV_BUS_SRC = maintenance.c protocol.c bus.c bus_usart.c bus_ping.c
 
 # CLOCK_FREQ_LOW  = Clock frequency is 7.3728 MHz
 # CLOCK_FREQ_HIGH = Clock frequency is 14.7456 MHz
@@ -96,7 +96,7 @@ GLOBAL_SRC =  delay.c queue.c
 #BOARD_SRC =
 
 # Local sources
-LOCAL_SRC = $(TARGET).c init.c usart.c
+LOCAL_SRC = $(TARGET).c init.c usart.c rotor_protocol.c
 
 # List C source files here. (C dependencies are automatically generated.)
 SRC = $(LOCAL_SRC) $(BOARD_SRC) $(GLOBAL_SRC) $(WMV_BUS_SRC)

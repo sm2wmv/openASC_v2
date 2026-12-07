@@ -57,6 +57,7 @@
 #include "bsp.h"
 #include "bus_handler.h"
 #include "rotator.h"
+#include "heading_math.h"
 
 
 /******************************************************************************
@@ -259,9 +260,10 @@ int16_t rotator_current_heading_raw(uint8_t rot_idx) {
 
 int16_t rotator_target_heading(uint8_t rot_idx) {
   if (rot_idx >= ROTATOR_COUNT) {
-    return 0;
+    return INT16_MAX;
   }
   Rotator *me = &rotator_sm[rot_idx];
+  if (me->target_heading == INT16_MAX) return INT16_MAX;
   return Rotator_adc2deg(me, rotator_sm[rot_idx].target_heading);
 }
 
@@ -271,6 +273,7 @@ int8_t rotator_set_target_heading(uint8_t rot_idx, int16_t target_heading_deg) {
     return -1;
   }
   Rotator *me = &rotator_sm[rot_idx];
+  if (!is_calibrated(me)) return -1;
   RotatorConfig *conf = &cfg.rot[me->rot_idx];
 
     /* Get the current and target headings and adjust them so that they
@@ -413,7 +416,7 @@ void bsp_heading_updated(uint8_t rot_idx, uint16_t adc) {
     // Apply IIR filter
   heading = ((heading - me->prev_heading) >> 1) + me->prev_heading;
   
-  int16_t speed = HEADING_UPDATES_PER_SEC * (heading - me->prev_heading);
+  int32_t speed = (int32_t)HEADING_UPDATES_PER_SEC * ((int32_t)heading - me->prev_heading);
   me->prev_heading = heading;
   me->current_heading = heading;
 
@@ -442,7 +445,7 @@ void bsp_heading_updated(uint8_t rot_idx, uint16_t adc) {
   if (bsp_rotator_is_running(me->rot_idx)) {
       /* Check if the rotator is stuck. We require at least one
        * degree per second */
-    if (abs(speed) < me->heading_scale) {
+    if (labs(speed) < me->heading_scale) {
       if (++me->stuck_cnt >= (HEADING_UPDATES_PER_SEC * 3)) {
         me->stuck_cnt = 0;
         me->error = ROTATOR_ERROR_STUCK;
@@ -456,7 +459,7 @@ void bsp_heading_updated(uint8_t rot_idx, uint16_t adc) {
       }
       
         /* Check if the rotator is turning in the correct direction */
-      if (((me->rotate_dir ^ speed) & 0x8000) != 0) {
+      if ((me->rotate_dir < 0 && speed > 0) || (me->rotate_dir > 0 && speed < 0)) {
         if (++me->wrong_dir_cnt >= (HEADING_UPDATES_PER_SEC * 3)) {
           me->wrong_dir_cnt = 0;
           me->error = ROTATOR_ERROR_WRONG_DIR;
@@ -595,8 +598,7 @@ static uint16_t median_filter(Rotator *me, uint16_t adc) {
  * \returns Return 1 if calibrated or 0 if not
  */
 static int8_t is_calibrated(Rotator *me) {
-  RotatorConfig *conf = &cfg.rot[me->rot_idx];
-  return (conf->ccw_limit != conf->cw_limit);
+  return me->heading_scale > 0;
 }
 
 
@@ -709,14 +711,9 @@ static void Rotator_set_rotate_dir(Rotator *me, int8_t dir) {
  */
 static void Rotator_calc_heading_coeffs(Rotator *me) {
   RotatorConfig *conf = &cfg.rot[me->rot_idx];
-  if (conf->cw_limit_deg == conf->ccw_limit_deg) {
-    me->heading_scale = 0;
-    me->heading_offset = 0;
-    return;
-  }
-  me->heading_scale = (conf->cw_limit - conf->ccw_limit)
-                      / (conf->cw_limit_deg - conf->ccw_limit_deg);
-  me->heading_offset = conf->cw_limit / me->heading_scale - conf->cw_limit_deg;
+  heading_coefficients(conf->ccw_limit, conf->cw_limit,
+                       conf->ccw_limit_deg, conf->cw_limit_deg,
+                       &me->heading_scale, &me->heading_offset);
 }
 
 /**
@@ -726,7 +723,7 @@ static void Rotator_calc_heading_coeffs(Rotator *me) {
  * \returns Returns the heading value in degrees
  */
 static int16_t Rotator_adc2deg(Rotator *me, int16_t adc) {
-  return adc / me->heading_scale - me->heading_offset;
+  return heading_to_degrees(adc, me->heading_scale, me->heading_offset);
 }
 
 /**
@@ -736,7 +733,7 @@ static int16_t Rotator_adc2deg(Rotator *me, int16_t adc) {
  * \returns Returns the raw heading value
  */
 static int16_t Rotator_deg2adc(Rotator *me, int16_t deg) {
-  return (deg + me->heading_offset) * me->heading_scale;
+  return heading_to_adc(deg, me->heading_scale, me->heading_offset);
 }
 
 

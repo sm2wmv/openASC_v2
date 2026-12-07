@@ -169,7 +169,7 @@ QState Rotator_StartWait(Rotator *me) {
         /* @(/1/0/14/3/5) */
         case Q_ENTRY_SIG: {
             DEBUG_PRINT("StartWait: ENTER\n");
-            uint8_t start_wait = cfg.rot[me->rot_idx].start_wait;
+            uint16_t start_wait = cfg.rot[me->rot_idx].start_wait;
             if (start_wait > 0) {
               QActive_arm((QActive *)me, start_wait);
             }
@@ -200,7 +200,7 @@ QState Rotator_StopWait(Rotator *me) {
         /* @(/1/0/14/3/6) */
         case Q_ENTRY_SIG: {
             DEBUG_PRINT("StopWait: ENTER\n");
-            uint8_t stop_wait = cfg.rot[me->rot_idx].stop_wait;
+            uint16_t stop_wait = cfg.rot[me->rot_idx].stop_wait;
             if (stop_wait > 0) {
               QActive_arm((QActive *)me, stop_wait);
             }

@@ -1,30 +1,10 @@
-/*! \file ads1115h.h \brief ADS1115 chip interface
- * \author Mikael Larsmark, SM2WMV
- * \date 2012-02-25
- */
-//    Copyright (C) 2012  Mikael Larsmark, SM2WMV
-//
-//    This program is free software: you can redistribute it and/or modify
-//    it under the terms of the GNU General Public License as published by
-//    the Free Software Foundation, either version 3 of the License, or
-//    (at your option) any later version.
-//
-//    This program is distributed in the hope that it will be useful,
-//    but WITHOUT ANY WARRANTY; without even the implied warranty of
-//    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//    GNU General Public License for more details.
-//
-//    You should have received a copy of the GNU General Public License
-//    along with this program.  If not, see <http://www.gnu.org/licenses/>.
-
-#ifndef _ADS1115_H_
-#define _ADS1115_H_
-
-#define ADS1115_ADDR  0x90
-void ads1115_init(void);
-
-unsigned int ads1115_read_ch0(void);
-
-unsigned int ads1115_read_ch1(void);
-
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef ADS1115_H
+#define ADS1115_H
+#include <stdint.h>
+#define ADS1115_ADDR 0x48u /* Seven-bit I2C address. */
+uint8_t ads1115_start(uint8_t channel);
+/* Check conversion complete and channel identity; never return stale bytes
+ * on a bus error. Negative single-ended ADC readings are clamped to zero. */
+uint8_t ads1115_read(uint8_t channel,uint16_t *value);
 #endif
