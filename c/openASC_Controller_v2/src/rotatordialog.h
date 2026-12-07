@@ -62,6 +62,8 @@ protected:
 	void paintEvent(QPaintEvent *event);
 	void mousePressEvent ( QMouseEvent * event );
   void hideEvent(QHideEvent *event) override;
+  void showEvent(QShowEvent *event) override;
+  void resizeEvent(QResizeEvent *event) override;
   bool event(QEvent *event) override;
 private:
   QPointer<TCPClass> TCPComm;
@@ -79,6 +81,8 @@ private:
   HeadingAnimation headings[4];
   QElapsedTimer animationClock;
   QTimer *animationTimer;
+  QFrame *controlsDivider = nullptr;
+  void alignControls();
   void updateAnimation();
   bool canRotate(int index) const;
   int stopAntenna() const;

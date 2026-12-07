@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <QtTest>
+#include "appearance.h"
 #include <QTcpServer>
 #include <QTemporaryDir>
 #include <QDir>
@@ -25,17 +26,53 @@ private slots:
 #ifdef Q_OS_WIN
         // The offscreen plugin does not discover Windows system fonts itself.
         const int font = QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/segoeui.ttf");
+        QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/segoeuib.ttf");
         if (font >= 0) QApplication::setFont(QFont(QFontDatabase::applicationFontFamilies(font).first(), 11));
 #endif
-        QApplication::setStyle(QStyleFactory::create("Fusion"));
-        QPalette colors;
-        colors.setColor(QPalette::Window, QColor(53,53,53));
-        colors.setColor(QPalette::Base, QColor(42,42,42));
-        colors.setColor(QPalette::Button, QColor(53,53,53));
-        colors.setColor(QPalette::WindowText, Qt::white);
-        colors.setColor(QPalette::Text, Qt::white);
-        colors.setColor(QPalette::ButtonText, Qt::white);
-        QApplication::setPalette(colors);
+        ControllerAppearance::applyTheme();
+    }
+    void indicatorStatesAndSettingsLayout() {
+        QTemporaryDir directory; QVERIFY(directory.isValid());
+        struct RestoreDirectory { QString path=QDir::currentPath(); ~RestoreDirectory() { QDir::setCurrent(path); } } restore;
+        QVERIFY(QDir::setCurrent(directory.path()));
+        MainWindowImpl window; window.show(); QCoreApplication::processEvents();
+        const auto center=[](QLabel *label) {
+            const QImage image=label->pixmap(Qt::ReturnByValue).toImage();
+            return image.pixelColor(image.width()/2,image.height()/2);
+        };
+        window.setLEDStatus(0,LED_PTT_STATUS_OK);
+        QCOMPARE(center(window.labelLEDPTT).alpha(),0);
+        window.setLEDStatus(0,LED_PTT_STATUS_INHIBIT);
+        QCOMPARE(center(window.labelLEDPTT),QColor("#ff6b72"));
+        window.setLEDStatus(0,LED_PTT_STATUS_ACTIVE);
+        QCOMPARE(center(window.labelLEDPTT),QColor("#4ed68a"));
+        window.setLEDStatus((1u<<LED_STATUS_TX_ANT1)|(1u<<LED_STATUS_RX_ANT3)|
+                            (1u<<LED_STATUS_ROTATING)|(1u<<LED_STATUS_RXANT),LED_PTT_STATUS_OK);
+        QCOMPARE(center(window.labelLEDTX1),QColor("#4ed68a"));
+        QCOMPARE(center(window.labelLEDTX2).alpha(),0);
+        QCOMPARE(center(window.labelLEDRX3),QColor("#ff6b72"));
+        QCOMPARE(center(window.labelLEDRotating),QColor("#f1ce55"));
+        QCOMPARE(center(window.rotatorWindow->labelLEDRXMode),QColor("#4ed68a"));
+        window.setLEDStatus(0,LED_PTT_STATUS_OK);
+        QCOMPARE(center(window.rotatorWindow->labelLEDRXMode).alpha(),0);
+        QCOMPARE(center(window.labelLEDRemote).alpha(),0);
+        QVERIFY(window.pushButtonRotate->font().bold());
+        QVERIFY(window.labelBoxABand->font().bold());
+        QVERIFY(!window.pushButtonMenu->font().bold());
+        QVERIFY(window.pushButtonMenu->width()>=65);
+        QCOMPARE(window.frameStatus->width(),220);
+        auto &settings=*window.settingsDialog;
+        auto *tabs=settings.findChild<QTabWidget*>("tabWidget"); QVERIFY(tabs);
+        settings.show();
+        for(int page=0;page<tabs->count();++page) {
+            tabs->setCurrentIndex(page); QCoreApplication::processEvents();
+            for(auto *widget:settings.findChildren<QWidget*>()) {
+                if (!widget->isVisible() || !(qobject_cast<QLabel*>(widget) || qobject_cast<QAbstractButton*>(widget) ||
+                    qobject_cast<QComboBox*>(widget) || qobject_cast<QAbstractSpinBox*>(widget) || qobject_cast<QLineEdit*>(widget))) continue;
+                QVERIFY2(widget->visibleRegion().contains(widget->rect()),qPrintable(widget->objectName()));
+            }
+        }
+        QVERIFY(settings.width()<=440); QVERIFY(settings.height()<=500);
     }
     void hostnameSettingsAndCancel() {
         QTemporaryDir directory; QVERIFY(directory.isValid());

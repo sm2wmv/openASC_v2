@@ -3,11 +3,13 @@ project(openASC_Controller_v2 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/ui")
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets Network Test)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Network Test)
 add_library(controller_ui STATIC
+    src/appearance.cpp src/appearance.h appearance.qrc
     src/mainwindowimpl.cpp src/mainwindowimpl.h src/generic.cpp
     src/rotatordialog.cpp src/rotatordialog.h src/settingsdialog.cpp src/settingsdialog.h
     src/headinganimation.h
@@ -36,8 +38,8 @@ target_link_libraries(openASC_Controller_v2 PRIVATE controller_ui)
 add_executable(controller_ui_tests tests/ui_test.cpp)
 target_link_libraries(controller_ui_tests PRIVATE controller_ui Qt${QT_VERSION_MAJOR}::Test)
 add_test(NAME controller_ui COMMAND controller_ui_tests)
-set_tests_properties(controller_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
-add_test(NAME controller_ui_hidpi COMMAND controller_ui_tests connectedLayout)
+set_tests_properties(controller_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 45)
+add_test(NAME controller_ui_hidpi COMMAND controller_ui_tests connectedLayout indicatorStatesAndSettingsLayout)
 set_tests_properties(controller_ui_hidpi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.5" TIMEOUT 30)
 set_tests_properties(controller_tcp PROPERTIES TIMEOUT 45)
 add_executable(controller_rotator_tests tests/rotator_test.cpp)
@@ -46,7 +48,9 @@ add_test(NAME controller_rotator COMMAND controller_rotator_tests)
 set_tests_properties(controller_rotator PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
 add_test(NAME controller_rotator_hidpi COMMAND controller_rotator_tests)
 set_tests_properties(controller_rotator_hidpi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.5" TIMEOUT 30)
-foreach(runtime_target openASC_Controller_v2 controller_ui_tests)
+add_executable(controller_preview EXCLUDE_FROM_ALL tests/preview.cpp)
+target_link_libraries(controller_preview PRIVATE controller_ui)
+foreach(runtime_target openASC_Controller_v2 controller_ui_tests controller_rotator_tests controller_preview)
     foreach(asset_directory leds maps)
         add_custom_command(TARGET ${runtime_target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory
