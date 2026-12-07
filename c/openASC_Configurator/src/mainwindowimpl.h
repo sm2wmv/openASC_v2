@@ -88,10 +88,6 @@ private slots:
 	void comboBoxAntennaCombinationCurrentIndexChanged(int index);
 
 
-	void checkBoxMultiband1Clicked(bool state);
-	void checkBoxMultiband2Clicked(bool state);
-	void checkBoxMultiband3Clicked(bool state);
-	void checkBoxMultiband4Clicked(bool state);
 	void radioButtonAntennaDefault1Clicked(bool state);
 	void radioButtonAntennaDefault2Clicked(bool state);
 	void radioButtonAntennaDefault3Clicked(bool state);

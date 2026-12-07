@@ -37,3 +37,6 @@ SOURCES = src/main.cpp \
 
 HEADERS += src/serialports.h
 SOURCES += src/serialports.cpp
+HEADERS += src/appearance.h
+SOURCES += src/appearance.cpp
+RESOURCES += appearance.qrc

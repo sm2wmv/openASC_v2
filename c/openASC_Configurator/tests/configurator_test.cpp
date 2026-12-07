@@ -3,11 +3,14 @@
 #include <QTemporaryDir>
 #include <QBuffer>
 #include <QFontDatabase>
+#include <QScrollArea>
+#include <QScrollBar>
 #include "configdocument.h"
 #include "mainwindowimpl.h"
 #include "submenuimpl.h"
 #include "serialports.h"
 #include "generic.h"
+#include "appearance.h"
 #include "../../../uC/config_readback.h"
 #include "../../../uC/front_panel/radio_interface.h"
 #include <cstring>
@@ -184,6 +187,7 @@ private slots:
         const int font=QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/segoeui.ttf");
         if(font>=0) QApplication::setFont(QFont(QFontDatabase::applicationFontFamilies(font).first(),9));
 #endif
+        ConfiguratorAppearance::applyTheme();
     }
     void txrxEnablePolicy() {
         MainWindowImpl window; QString error;
@@ -235,6 +239,44 @@ private slots:
         QVERIFY(window.checkBoxTXRXEnabled->width()>=window.checkBoxTXRXEnabled->sizeHint().width());
         const QString path=QCoreApplication::applicationDirPath()+"/screenshots"; QDir().mkpath(path);
         QVERIFY(window.grab().save(path+"/txrx-option.png"));
+    }
+    void compactFieldsAndCompletePages() {
+        MainWindowImpl window;
+        window.show(); QCoreApplication::processEvents();
+        QVERIFY(window.findChildren<QScrollArea *>().isEmpty());
+        QVERIFY(!window.findChild<QCheckBox *>("checkBoxMultiband1"));
+        QVERIFY(window.lineEditAntennaName1->width() >=
+            window.lineEditAntennaName1->fontMetrics().horizontalAdvance("WWWWWWWWWW") + 12);
+        for (auto *combo : {window.comboBoxRadioType, window.comboBoxRadioBaudRate,
+                            window.comboBoxCATConnection, window.comboBoxRadioSenseInput}) {
+            for (int i=0; i<combo->count(); ++i)
+                QVERIFY(combo->width() >= combo->fontMetrics().horizontalAdvance(combo->itemText(i)) + 24);
+        }
+        const QList<QWidget *> fields{window.spinBoxNetworkAddress, window.spinBoxPowerMeterTextHold,
+            window.comboBoxRadioBaudRate, window.lineEditAntennaName1};
+        QList<int> widths;
+        for (auto *field : fields) {
+            widths.append(field->width());
+            QVERIFY(field->width() < window.width()/4);
+        }
+        window.resize(1500,1000); QCoreApplication::processEvents();
+        for (int i=0; i<fields.size(); ++i) QCOMPARE(fields[i]->width(),widths[i]);
+        window.resize(980,740); QCoreApplication::processEvents();
+        for (int tab=0; tab<window.tabWidgetSettings->count(); ++tab) {
+            window.tabWidgetSettings->setCurrentIndex(tab); QCoreApplication::processEvents();
+            auto *page=window.tabWidgetSettings->currentWidget();
+            for (auto *bar : page->findChildren<QScrollBar *>())
+                QVERIFY2(!bar->isVisible(),qPrintable(window.tabWidgetSettings->tabText(tab)));
+            for (auto *field : page->findChildren<QWidget *>()) {
+                if (!field->isVisible() || !(qobject_cast<QAbstractSpinBox *>(field) ||
+                    qobject_cast<QComboBox *>(field) || qobject_cast<QLineEdit *>(field) ||
+                    qobject_cast<QAbstractButton *>(field))) continue;
+                for (auto *parent=field->parentWidget(); parent && parent!=&window; parent=parent->parentWidget()) {
+                    const QRect rect(field->mapTo(parent,QPoint(0,0)),field->size());
+                    QVERIFY2(parent->rect().contains(rect),qPrintable(field->objectName()+" clipped by "+parent->objectName()));
+                }
+            }
+        }
     }
     void sk3wButtonsPolicy() {
         MainWindowImpl window; QString error;
@@ -643,11 +685,12 @@ private slots:
         const auto path=directory.filePath("saved.ini"); QVERIFY2(window.saveToFile(path,error),qPrintable(error));
         MainWindowImpl reopened; QVERIFY2(reopened.loadFromFile(path,error),qPrintable(error));
         QCOMPARE(messages(reopened),messages(d)); QCOMPARE(selectedSerialPort(reopened.comboBoxDevicePort),QString("COM5"));
-        window.show(); QVERIFY(!window.grab().isNull());
+        window.show(); QCoreApplication::processEvents(); QVERIFY(!window.grab().isNull());
         QDir().mkpath(QStringLiteral(OPENASC_ROOT "/build/configurator-release/screenshots"));
         QVERIFY(window.grab().save(QStringLiteral(OPENASC_ROOT "/build/configurator-release/screenshots/main.png")));
         for(int i=0;i<window.tabWidgetSettings->count();++i) {
             window.tabWidgetSettings->setCurrentIndex(i);
+            QCoreApplication::processEvents();
             QVERIFY(window.grab().save(QStringLiteral(OPENASC_ROOT "/build/configurator-release/screenshots/tab-%1.png").arg(i)));
         }
     }

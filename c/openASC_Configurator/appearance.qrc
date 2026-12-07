@@ -1,0 +1,7 @@
+<RCC>
+ <qresource prefix="/appearance">
+  <file alias="up.xpm">assets/up.xpm</file>
+  <file alias="down.xpm">assets/down.xpm</file>
+  <file alias="check.xpm">assets/check.xpm</file>
+ </qresource>
+</RCC>

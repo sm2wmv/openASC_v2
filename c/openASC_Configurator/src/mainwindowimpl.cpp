@@ -27,6 +27,7 @@
 #include "rxantennaclass.h"
 #include "settings.h"
 #include "serialports.h"
+#include "appearance.h"
 
 #define STATUSBAR_MESSAGE_TIME 10000
 
@@ -346,10 +347,6 @@ void MainWindowImpl::comboBoxBandCurrentIndexChanged(int index) {
 	else
 		checkBoxCombinationAllowed->setChecked(false);
 
-	checkBoxMultiband1->setChecked(bandData[comboBoxBand->currentIndex()].getAntennaMultiband(0));
-	checkBoxMultiband2->setChecked(bandData[comboBoxBand->currentIndex()].getAntennaMultiband(1));
-	checkBoxMultiband3->setChecked(bandData[comboBoxBand->currentIndex()].getAntennaMultiband(2));
-	checkBoxMultiband4->setChecked(bandData[comboBoxBand->currentIndex()].getAntennaMultiband(3));
 	
     QCheckBox *locks[]={ checkBoxBandLock160m,checkBoxBandLock80m,checkBoxBandLock40m,checkBoxBandLock30m,checkBoxBandLock20m,checkBoxBandLock17m,checkBoxBandLock15m,checkBoxBandLock12m,checkBoxBandLock10m,checkBoxBandLock60m,checkBoxBandLock6m };
     for(int i=0;i<BAND_MAX;++i) locks[i]->setChecked(bandData[index].getBandLockConf()&(1<<i));
@@ -429,22 +426,6 @@ void MainWindowImpl::lineEditAntennaName4Changed(QString str) {
 
 void MainWindowImpl::checkBoxCombinationAllowedClicked(bool state) {
 	bandData[comboBoxBand->currentIndex()].setCombinationAllowed(comboBoxAntennaCombination->currentIndex(),state);
-}
-
-void MainWindowImpl::checkBoxMultiband1Clicked(bool state) {
-	bandData[comboBoxBand->currentIndex()].setAntennaMultiband(0,state);
-}
-
-void MainWindowImpl::checkBoxMultiband2Clicked(bool state) {
-	bandData[comboBoxBand->currentIndex()].setAntennaMultiband(1,state);
-}
-
-void MainWindowImpl::checkBoxMultiband3Clicked(bool state) {
-	bandData[comboBoxBand->currentIndex()].setAntennaMultiband(2,state);
-}
-
-void MainWindowImpl::checkBoxMultiband4Clicked(bool state) {
-	bandData[comboBoxBand->currentIndex()].setAntennaMultiband(3,state);
 }
 
 void MainWindowImpl::lineEditAntennaOutputStrChanged(QString str) {
@@ -1583,10 +1564,6 @@ void MainWindowImpl::setupConnections() {
 	connect(lineEditAntennaOutputStr, SIGNAL(textChanged(QString)), this, SLOT(lineEditAntennaOutputStrChanged(QString)));	
 	connect(comboBoxAntennaCombination, SIGNAL(currentIndexChanged(int)), this, SLOT(comboBoxAntennaCombinationCurrentIndexChanged(int)));	
 	connect(checkBoxCombinationAllowed, SIGNAL(clicked(bool)), this, SLOT(checkBoxCombinationAllowedClicked(bool)));
-	connect(checkBoxMultiband1, SIGNAL(clicked(bool)), this, SLOT(checkBoxMultiband1Clicked(bool)));
-	connect(checkBoxMultiband2, SIGNAL(clicked(bool)), this, SLOT(checkBoxMultiband2Clicked(bool)));
-	connect(checkBoxMultiband3, SIGNAL(clicked(bool)), this, SLOT(checkBoxMultiband3Clicked(bool)));
-	connect(checkBoxMultiband4, SIGNAL(clicked(bool)), this, SLOT(checkBoxMultiband4Clicked(bool)));
 	
 	connect(comboBoxBand, SIGNAL(currentIndexChanged(int)), this, SLOT(comboBoxBandCurrentIndexChanged(int)));
 	
@@ -1875,4 +1852,5 @@ MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWind
         if(field->objectName().startsWith("lineEditAntennaName")) field->setMaxLength(10);
     }
     loadInitialGUIValues(); updateTransferState();
+    ConfiguratorAppearance::arrange(*this);
 }
