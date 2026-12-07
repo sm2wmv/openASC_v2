@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "supportwindow.h"
+#include "panelgestures.h"
 #include <QVBoxLayout>
 #include <QMouseEvent>
 #include <QWindow>
@@ -7,6 +8,7 @@
 #include <QScreen>
 #include <QGuiApplication>
 #include <QCloseEvent>
+#include <QMenu>
 static QLabel *textLabel(const QString &text,QWidget *parent,const QString &name={}) {
     auto *label=new QLabel(text,parent); label->setTextFormat(Qt::PlainText); label->setObjectName(name); return label;
 }
@@ -18,20 +20,12 @@ static QString boxLabel(const PanelClient &client) {
     return client.settings.label.isEmpty() ? QString("Box %1").arg(client.station.address ? QString::number(client.station.address) : "—") : client.settings.label;
 }
 SupportWindow::SupportWindow(PanelClient *client,QWidget *parent):QWidget(parent),main(client),support(this) {
-    setWindowFlags(Qt::Window|Qt::FramelessWindowHint); setWindowTitle("openASC Support Operator"); resize(380,346); setMinimumWidth(370);
+    setWindowFlags(Qt::Window|Qt::FramelessWindowHint); setWindowTitle("openASC Support Operator"); resize(380,204); setMinimumWidth(370);
     setStyleSheet("QWidget{background:#171f24;color:#e3effb;font:10pt 'Segoe UI';}"
         "QToolButton{border:0;padding:4px;color:#b8d3e9;background:transparent;}QToolButton:hover{background:#2b3842;border-radius:4px;}"
+        "QMenu{background:#232e35;border:1px solid #46535e;}QMenu::item{padding:7px 20px;}QMenu::item:selected{background:#3a515f;}"
         "QLabel#muted{color:#a6c2dd;font-size:9pt;}QLabel#feedCombo{font-size:15pt;font-weight:600;}");
     auto *outer=new QVBoxLayout(this); outer->setContentsMargins(0,0,0,0); outer->setSpacing(0);
-    header=new QWidget(this); header->setFixedHeight(45); header->setStyleSheet("background:#222c32;"); header->installEventFilter(this);
-    auto *title=new QHBoxLayout(header); title->setContentsMargins(13,0,8,0);
-    auto *brand=textLabel("openASC",header); brand->setStyleSheet("font-weight:600;"); brand->setAttribute(Qt::WA_TransparentForMouseEvents); title->addWidget(brand);
-    auto *role=textLabel("Support",header,"muted"); role->setAttribute(Qt::WA_TransparentForMouseEvents); title->addWidget(role); title->addStretch();
-    pin=new QToolButton(header); pin->setCheckable(true); pin->setCursor(Qt::PointingHandCursor); title->addWidget(pin);
-    pin->setToolTip("Keep the support panel above other applications");
-    connect(pin,&QToolButton::clicked,this,[this](bool on){pinned(on);remember();});
-    auto *close=new QToolButton(header); close->setText("×"); close->setAccessibleName("Close support panel"); close->setCursor(Qt::PointingHandCursor); title->addWidget(close);
-    connect(close,&QToolButton::clicked,this,&SupportWindow::close); outer->addWidget(header);
     auto *body=new QWidget(this); auto *content=new QVBoxLayout(body); content->setContentsMargins(15,10,15,12); content->setSpacing(10);
     auto *stationRow=new QHBoxLayout;
     stationLine=textLabel("Support box",body,"supportStation"); stationLine->setStyleSheet("font-weight:600;"); stationLine->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred); stationRow->addWidget(stationLine,1);
@@ -44,9 +38,8 @@ SupportWindow::SupportWindow(PanelClient *client,QWidget *parent):QWidget(parent
     QSizePolicy txPolicy(QSizePolicy::Fixed,QSizePolicy::Fixed); txPolicy.setRetainSizeWhenHidden(true); mainTx->setSizePolicy(txPolicy);
     mainRow->addWidget(mainTx); content->addLayout(mainRow);
     warning=textLabel("",body,"supportWarning"); warning->setWordWrap(true); warning->setStyleSheet("background:#30291c;color:#ffc64e;padding:6px;border-radius:3px;font-size:9pt;"); content->addWidget(warning);
-    auto *feedHeading=new QHBoxLayout; feedTitle=textLabel("Main-antenna feed",body,"feedTitle"); feedTitle->setStyleSheet("color:#83dfbd;font-size:9pt;"); feedHeading->addWidget(feedTitle);
-    feedState=textLabel("",body,"feedState"); feedState->setStyleSheet("color:#a6c2dd;font-size:8pt;"); feedHeading->addStretch(); feedHeading->addWidget(feedState); content->addLayout(feedHeading);
     feedCombo=textLabel("—",body,"feedCombo"); content->addWidget(feedCombo);
+    feedCombo->setToolTip("Main-antenna feed: configured main antennas minus the main box's RX combination. Main RX ANT on/off does not alter this feed.");
     for(int i=0;i<4;++i) {
         rows[i]=new QWidget(body); auto *line=new QHBoxLayout(rows[i]); line->setContentsMargins(0,0,0,0); line->setSpacing(5);
         names[i]=textLabel("",rows[i],QString("supportAntenna%1").arg(i+1)); names[i]->setStyleSheet("color:#a6c2dd;font-size:9pt;"); names[i]->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred); line->addWidget(names[i],1);
@@ -57,9 +50,20 @@ SupportWindow::SupportWindow(PanelClient *client,QWidget *parent):QWidget(parent
     auto *rxRow=new QHBoxLayout; auto *badge=textLabel("RX ANT",body); badge->setStyleSheet("color:#a6c2dd;font-size:9pt;"); rxRow->addWidget(badge);
     rxName=textLabel("—",body,"supportRxName"); rxName->setStyleSheet("font-weight:600;"); rxName->setWordWrap(true); rxRow->addWidget(rxName,1);
     rxState=textLabel("—",body,"supportRxState"); rxRow->addWidget(rxState); content->addLayout(rxRow);
-    auto *note=textLabel("Beverages are selected on the support box.",body,"muted"); note->setWordWrap(true); content->addStretch(); content->addWidget(note); outer->addWidget(body);
+    content->addStretch(); outer->addWidget(body);
+    auto *gestures=new PanelGestures(this);
+    connect(gestures,&PanelGestures::menuRequested,this,&SupportWindow::panelMenu);
+    connect(gestures,&PanelGestures::moved,this,&SupportWindow::remember);
     connect(main,&PanelClient::changed,this,&SupportWindow::refresh); connect(&support,&PanelClient::changed,this,&SupportWindow::refresh);
     pinned(main->settings.supportPinned); refresh();
+}
+void SupportWindow::panelMenu(const QPoint &position) {
+    QMenu menu(this); auto *settings=menu.addAction("Connection and display settings…");
+    auto *pin=menu.addAction("Keep on top"); pin->setCheckable(true); pin->setChecked(main->settings.supportPinned);
+    menu.addSeparator(); auto *quit=menu.addAction("Close support panel"); const auto *selected=menu.exec(position);
+    if(selected==settings) emit settingsRequested();
+    else if(selected==pin) { pinned(pin->isChecked()); remember(); }
+    else if(selected==quit) close();
 }
 void SupportWindow::start() {
     const auto &s=main->settings;
@@ -79,16 +83,12 @@ void SupportWindow::start() {
 }
 void SupportWindow::stop() { support.stop(); refresh(); }
 void SupportWindow::pinned(bool value) {
-    const bool visible=isVisible(); main->settings.supportPinned=value; pin->setChecked(value); pin->setText(value ? "Pinned" : "Pin");
+    const bool visible=isVisible(); main->settings.supportPinned=value;
     setWindowFlag(Qt::WindowStaysOnTopHint,value); if(visible) show();
 }
 void SupportWindow::remember() {
     if(main->demo) return;
     QSettings ini; ini.setValue("supportPinned",main->settings.supportPinned); if(isVisible()) ini.setValue("supportPosition",pos());
-}
-bool SupportWindow::eventFilter(QObject *watched,QEvent *event) {
-    if(watched==header && event->type()==QEvent::MouseButtonPress && static_cast<QMouseEvent*>(event)->button()==Qt::LeftButton && windowHandle()) windowHandle()->startSystemMove();
-    return QWidget::eventFilter(watched,event);
 }
 void SupportWindow::closeEvent(QCloseEvent *event) { remember(); stop(); emit dismissed(); QWidget::closeEvent(event); }
 void SupportWindow::refresh() {
@@ -101,7 +101,6 @@ void SupportWindow::refresh() {
     connection->setStyleSheet(supportFresh ? "color:#82d8b8;font-size:8pt;" : "color:#a6c2dd;font-size:8pt;");
     mainLine->setText("Main source: "+boxLabel(*main)+(mainFresh ? " · "+bandName(m.band)+" · RX "+combo(m.rxMask()) : " · unavailable"));
     mainTx->setVisible(mainFresh && m.ptt);
-    const bool sameBand=mainFresh && supportFresh && m.band && m.band==s.band;
     QStringList notices;
     if(!mainFresh) notices<<"Main-box status unavailable";
     else if(m.flags&16) notices<<"Main box is in setup / restart";
@@ -112,8 +111,6 @@ void SupportWindow::refresh() {
     else if(mainFresh && s.band!=m.band) notices<<"Main and support boxes are on different bands";
     warning->setText(notices.join("\n")); warning->setVisible(!notices.isEmpty());
     feedCombo->setText(mask>=0 ? combo(mask) : "—");
-    feedState->setText(!supportFresh ? "Available feed" : s.flags&1 ? "RX ANT selected" : sameBand ? "RX ANT off" : "Available feed");
-    feedTitle->setToolTip("Configured main antennas minus the main box's RX combination. Main RX ANT on/off does not alter this feed.");
     for(int i=0;i<4;++i) {
         const bool selected=mask>=0 && (mask&(1<<i)); rows[i]->setVisible(selected); if(!selected) continue;
         const auto &a=main->layout.antennas[m.band][i]; const auto &b=m.bearings[i];

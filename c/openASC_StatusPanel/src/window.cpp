@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "window.h"
+#include "panelgestures.h"
 #include "../../../uC/remote_commands.h"
 #include "../../../uC/ext_events.h"
 #include <QPainter>
@@ -55,7 +56,7 @@ void PowerBar::paintEvent(QPaintEvent *) {
     }
 }
 PanelWindow::PanelWindow(PanelClient *c,QWidget *parent):QWidget(parent),client(c) {
-    setWindowFlags(Qt::Window|Qt::FramelessWindowHint); setWindowTitle("openASC Status Panel"); resize(380,454); setMinimumWidth(370);
+    setWindowFlags(Qt::Window|Qt::FramelessWindowHint); setWindowTitle("openASC Status Panel"); resize(380,409); setMinimumWidth(370);
     setStyleSheet("QWidget{background:#171f24;color:#e3effb;font:10pt 'Segoe UI';}"
         "QToolButton{border:0;padding:4px;color:#b8d3e9;background:transparent;}QToolButton:hover{background:#2b3842;border-radius:4px;}"
         "QLabel#combo{font-size:15pt;font-weight:600;}QLabel#muted{color:#a6c2dd;font-size:9pt;}"
@@ -68,24 +69,6 @@ PanelWindow::PanelWindow(PanelClient *c,QWidget *parent):QWidget(parent),client(
         "QTabBar::tab:disabled{background:#202930;color:#84939e;}"
         "QToolButton#badge{min-width:42px;border-radius:5px;font-size:9pt;background:#253039;}");
     auto *outer=new QVBoxLayout(this); outer->setContentsMargins(0,0,0,0); outer->setSpacing(0);
-    header=new QWidget(this); header->setStyleSheet("background:#222c32;"); header->setFixedHeight(45); header->installEventFilter(this);
-    auto *title=new QHBoxLayout(header); title->setContentsMargins(13,0,8,0);
-    auto *brand=label("openASC",header); brand->setStyleSheet("font-weight:600;"); brand->setAttribute(Qt::WA_TransparentForMouseEvents);
-    title->addWidget(brand); auto *status=label("Status",header,"muted"); status->setAttribute(Qt::WA_TransparentForMouseEvents); title->addWidget(status); title->addStretch();
-    pin=button("Pinned",header); pin->setCheckable(true); pin->setToolTip("Keep this window above other applications"); title->addWidget(pin);
-    connect(pin,&QToolButton::clicked,this,[this](bool on){pinned(on);save();});
-    auto *menu=button("...",header); menu->setAccessibleName("Panel menu"); title->addWidget(menu);
-    connect(menu,&QToolButton::clicked,this,[this,menu] {
-        QMenu m; auto *settings=m.addAction("Connection and display settings…");
-        auto *supportAction=m.addAction("Support operator panel"); supportAction->setCheckable(true); supportAction->setChecked(client->settings.supportEnabled);
-        auto *demoAction=m.addAction("Preview receiving"); auto *demoTx=m.addAction("Preview transmitting");
-        m.addSeparator(); auto *quit=m.addAction("Close"); const auto *selected=m.exec(menu->mapToGlobal(QPoint(0,menu->height())));
-        if(selected==settings) configure();
-        else if(selected==supportAction) showSupport(supportAction->isChecked());
-        else if(selected==demoAction || selected==demoTx) { client->setDemo(selected==demoTx); if(client->settings.supportEnabled) support->start(); }
-        else if(selected==quit) close();
-    });
-    outer->addWidget(header);
     auto *body=new QWidget(this); auto *content=new QVBoxLayout(body); content->setContentsMargins(15,10,15,12); content->setSpacing(10);
     auto *stationRow=new QHBoxLayout; stationLine=label("Box",body); stationLine->setStyleSheet("font-weight:600;"); stationRow->addWidget(stationLine);
     band=button("None",body); connect(band,&QToolButton::clicked,this,&PanelWindow::bandMenu); stationRow->addWidget(band);
@@ -108,7 +91,23 @@ PanelWindow::PanelWindow(PanelClient *c,QWidget *parent):QWidget(parent),client(
     bar=new PowerBar(client,body); content->addWidget(bar); outer->addWidget(body);
     support=new SupportWindow(client,this);
     connect(support,&SupportWindow::dismissed,this,[this]{showSupport(false);});
+    connect(support,&SupportWindow::settingsRequested,this,[this]{configure(true);});
+    auto *gestures=new PanelGestures(this);
+    connect(gestures,&PanelGestures::menuRequested,this,&PanelWindow::panelMenu);
+    connect(gestures,&PanelGestures::moved,this,&PanelWindow::save);
     connect(client,&PanelClient::changed,this,&PanelWindow::refresh); pinned(client->settings.pinned); refresh();
+}
+void PanelWindow::panelMenu(const QPoint &position) {
+    QMenu menu(this); auto *settings=menu.addAction("Connection and display settings…");
+    auto *pin=menu.addAction("Keep on top"); pin->setCheckable(true); pin->setChecked(client->settings.pinned);
+    auto *supportAction=menu.addAction("Support operator panel"); supportAction->setCheckable(true); supportAction->setChecked(client->settings.supportEnabled);
+    menu.addSeparator(); auto *demoAction=menu.addAction("Preview receiving"); auto *demoTx=menu.addAction("Preview transmitting");
+    menu.addSeparator(); auto *quit=menu.addAction("Close"); const auto *selected=menu.exec(position);
+    if(selected==settings) configure();
+    else if(selected==pin) { pinned(pin->isChecked()); save(); }
+    else if(selected==supportAction) showSupport(supportAction->isChecked());
+    else if(selected==demoAction || selected==demoTx) { client->setDemo(selected==demoTx); if(client->settings.supportEnabled) support->start(); }
+    else if(selected==quit) close();
 }
 void PanelWindow::showSupport(bool visible) {
     client->settings.supportEnabled=visible;
@@ -116,12 +115,8 @@ void PanelWindow::showSupport(bool visible) {
     else { support->remember(); support->stop(); support->hide(); }
     save();
 }
-bool PanelWindow::eventFilter(QObject *watched,QEvent *event) {
-    if(watched==header && event->type()==QEvent::MouseButtonPress && static_cast<QMouseEvent*>(event)->button()==Qt::LeftButton && windowHandle()) windowHandle()->startSystemMove();
-    return QWidget::eventFilter(watched,event);
-}
 void PanelWindow::pinned(bool value) {
-    const bool visible=isVisible(); client->settings.pinned=value; pin->setChecked(value); pin->setText(value ? "Pinned" : "Pin");
+    const bool visible=isVisible(); client->settings.pinned=value;
     setWindowFlag(Qt::WindowStaysOnTopHint,value); if(visible) show();
 }
 void PanelWindow::paths(QVBoxLayout *rows,int mask) {
@@ -250,9 +245,10 @@ void PanelWindow::directionMenu(int i) {
     }
     m.exec(QCursor::pos());
 }
-void PanelWindow::configure() {
+void PanelWindow::configure(bool showSupportSettings) {
     QDialog d(this); d.setWindowTitle("Status Panel settings"); d.setMinimumWidth(540); auto *outer=new QVBoxLayout(&d);
     QTabWidget tabs(&d); QWidget mainPage,supportPage; tabs.addTab(&mainPage,"Main station"); tabs.addTab(&supportPage,"Support operator"); outer->addWidget(&tabs);
+    tabs.setCurrentIndex(showSupportSettings ? 1 : 0);
     auto *form=new QFormLayout(&mainPage); auto *supportPageLayout=new QVBoxLayout(&supportPage);
     QLineEdit host(client->settings.host),name(client->settings.label),url(client->settings.analyzer.toString()),rotator(client->settings.rotatorIni),box(client->settings.boxIni);
     QSpinBox port,hold,samples; port.setRange(1,65535); port.setValue(client->settings.port); hold.setRange(0,10000); hold.setSingleStep(100); hold.setSuffix(" ms"); hold.setValue(client->settings.hold); samples.setRange(1,16); samples.setValue(client->settings.samples);
