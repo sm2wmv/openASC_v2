@@ -18,6 +18,11 @@
 #include <QMessageBox>
 #include <QCloseEvent>
 #include <QPushButton>
+#include <QGroupBox>
+#include <QComboBox>
+#include <QTableWidget>
+#include <QHeaderView>
+#include <QTabWidget>
 #include <cmath>
 static QToolButton *button(const QString &text,QWidget *parent) {
     auto *b=new QToolButton(parent); b->setText(text); b->setCursor(Qt::PointingHandCursor); return b;
@@ -55,7 +60,7 @@ PanelWindow::PanelWindow(PanelClient *c,QWidget *parent):QWidget(parent),client(
         "QToolButton{border:0;padding:4px;color:#b8d3e9;background:transparent;}QToolButton:hover{background:#2b3842;border-radius:4px;}"
         "QLabel#combo{font-size:15pt;font-weight:600;}QLabel#muted{color:#a6c2dd;font-size:9pt;}"
         "QMenu{background:#232e35;border:1px solid #46535e;}QMenu::item{padding:7px 20px;}QMenu::item:selected{background:#3a515f;}"
-        "QLineEdit,QSpinBox{background:#253039;padding:5px;border:1px solid #50616d;}QPushButton{padding:6px 12px;}"
+        "QLineEdit,QSpinBox,QComboBox{background:#253039;padding:5px;border:1px solid #50616d;}QPushButton{padding:6px 12px;}"
         "QToolButton#badge{min-width:42px;border-radius:5px;font-size:9pt;background:#253039;}");
     auto *outer=new QVBoxLayout(this); outer->setContentsMargins(0,0,0,0); outer->setSpacing(0);
     header=new QWidget(this); header->setStyleSheet("background:#222c32;"); header->setFixedHeight(45); header->installEventFilter(this);
@@ -67,9 +72,13 @@ PanelWindow::PanelWindow(PanelClient *c,QWidget *parent):QWidget(parent),client(
     auto *menu=button("...",header); menu->setAccessibleName("Panel menu"); title->addWidget(menu);
     connect(menu,&QToolButton::clicked,this,[this,menu] {
         QMenu m; auto *settings=m.addAction("Connection and display settings…");
+        auto *supportAction=m.addAction("Support operator panel"); supportAction->setCheckable(true); supportAction->setChecked(client->settings.supportEnabled);
         auto *demoAction=m.addAction("Preview receiving"); auto *demoTx=m.addAction("Preview transmitting");
         m.addSeparator(); auto *quit=m.addAction("Close"); const auto *selected=m.exec(menu->mapToGlobal(QPoint(0,menu->height())));
-        if(selected==settings) configure(); else if(selected==demoAction) client->setDemo(); else if(selected==demoTx) client->setDemo(true); else if(selected==quit) close();
+        if(selected==settings) configure();
+        else if(selected==supportAction) showSupport(supportAction->isChecked());
+        else if(selected==demoAction || selected==demoTx) { client->setDemo(selected==demoTx); if(client->settings.supportEnabled) support->start(); }
+        else if(selected==quit) close();
     });
     outer->addWidget(header);
     auto *body=new QWidget(this); auto *content=new QVBoxLayout(body); content->setContentsMargins(15,10,15,12); content->setSpacing(10);
@@ -86,13 +95,21 @@ PanelWindow::PanelWindow(PanelClient *c,QWidget *parent):QWidget(parent),client(
     path(rx,rxCombo,rxRows,"RX"); connect(rx,&QToolButton::clicked,this,[this]{antennaMenu(true);});
     mode=label("Shared TX/RX",body,"muted"); mode->setAlignment(Qt::AlignRight); content->addWidget(mode);
     auto *rxRow=new QHBoxLayout; rxRow->setSpacing(12); rxAnt=button("RX ANT",body); rxAnt->setObjectName("badge"); rxAnt->setFixedWidth(52); rxRow->addWidget(rxAnt);
-    auto *names=new QVBoxLayout; rxName=label("None",body); rxName->setStyleSheet("font-weight:600;"); rxRange=label("",body,"muted"); names->addWidget(rxName); names->addWidget(rxRange); rxRow->addLayout(names,1);
+    rxName=label("None",body); rxName->setStyleSheet("font-weight:600;"); rxRow->addWidget(rxName,1);
     rxOn=button("OFF",body); rxRow->addWidget(rxOn); content->addLayout(rxRow); content->addStretch(); separator();
     connect(rxAnt,&QToolButton::clicked,this,&PanelWindow::rxMenu);
     connect(rxOn,&QToolButton::clicked,this,[this]{client->sendCommand(REMOTE_COMMAND_BUTTON_EVENT,QByteArray(1,char(EXT_CTRL_TOGGLE_RX_ANT_MODE)));});
     auto *powerRow=new QHBoxLayout; powerTitle=label("Output power / Peak",body,"muted"); watts=label("— W",body); powerRow->addWidget(powerTitle); powerRow->addStretch(); powerRow->addWidget(watts); content->addLayout(powerRow);
     bar=new PowerBar(client,body); content->addWidget(bar); outer->addWidget(body);
+    support=new SupportWindow(client,this);
+    connect(support,&SupportWindow::dismissed,this,[this]{showSupport(false);});
     connect(client,&PanelClient::changed,this,&PanelWindow::refresh); pinned(client->settings.pinned); refresh();
+}
+void PanelWindow::showSupport(bool visible) {
+    client->settings.supportEnabled=visible;
+    if(visible) { support->start(); support->show(); }
+    else { support->remember(); support->stop(); support->hide(); }
+    save();
 }
 bool PanelWindow::eventFilter(QObject *watched,QEvent *event) {
     if(watched==header && event->type()==QEvent::MouseButtonPress && static_cast<QMouseEvent*>(event)->button()==Qt::LeftButton && windowHandle()) windowHandle()->startSystemMove();
@@ -162,7 +179,7 @@ void PanelWindow::refresh() {
     QString name=fresh && rxIndex>=0 && rxIndex<12 ? client->layout.rxNames[rxIndex] : QString();
     if(name.isEmpty() && fresh && rxIndex>=0 && rxIndex<12) name=client->rxNames[rxIndex];
     if(name.isEmpty()) name=fresh && s.rx ? QString("RX %1").arg(s.rx) : "None";
-    rxName->setText(name); rxRange->setText(fresh && rxIndex>=0 && rxIndex<12 ? client->layout.rxRanges[rxIndex] : "");
+    rxName->setText(name);
     rxOn->setText(fresh && (s.flags&1) ? "ON" : "OFF"); rxOn->setStyleSheet((s.flags&1) ? "background:#253e33;color:#9ce3bf;" : "");
     for(auto *b:{tx,rx,rxAnt,rxOn}) b->setEnabled(client->ready());
     const bool meterFresh=client->demo || client->power.fresh(now);
@@ -229,7 +246,9 @@ void PanelWindow::directionMenu(int i) {
     m.exec(QCursor::pos());
 }
 void PanelWindow::configure() {
-    QDialog d(this); d.setWindowTitle("Status Panel settings"); auto *form=new QFormLayout(&d);
+    QDialog d(this); d.setWindowTitle("Status Panel settings"); d.setMinimumWidth(540); auto *outer=new QVBoxLayout(&d);
+    QTabWidget tabs(&d); QWidget mainPage,supportPage; tabs.addTab(&mainPage,"Main station"); tabs.addTab(&supportPage,"Support operator"); outer->addWidget(&tabs);
+    auto *form=new QFormLayout(&mainPage); auto *supportPageLayout=new QVBoxLayout(&supportPage);
     QLineEdit host(client->settings.host),name(client->settings.label),url(client->settings.analyzer.toString()),rotator(client->settings.rotatorIni),box(client->settings.boxIni);
     QSpinBox port,hold,samples; port.setRange(1,65535); port.setValue(client->settings.port); hold.setRange(0,10000); hold.setSingleStep(100); hold.setSuffix(" ms"); hold.setValue(client->settings.hold); samples.setRange(1,16); samples.setValue(client->settings.samples);
     host.setPlaceholderText("Box hostname or IP"); url.setPlaceholderText("http://raspberrypi:8765");
@@ -237,32 +256,67 @@ void PanelWindow::configure() {
     auto fileRow=[&](const QString &title,QLineEdit &edit) { auto *row=new QHBoxLayout; row->addWidget(&edit); auto *pick=button("Browse…",&d); row->addWidget(pick); form->addRow(title,row); connect(pick,&QToolButton::clicked,&d,[&d,&edit]{const auto path=QFileDialog::getOpenFileName(&d,"Open settings",edit.text(),"INI files (*.ini)"); if(!path.isEmpty()) edit.setText(path);}); };
     fileRow("Rotator names / directions INI",rotator); fileRow("Configurator INI (custom scales)",box);
     form->addRow("Peak hold",&hold); form->addRow("Bar averaging (samples)",&samples);
+    QGroupBox supportGroup("Enable support operator panel",&supportPage); supportGroup.setCheckable(true); supportGroup.setChecked(client->settings.supportEnabled); supportPageLayout->addWidget(&supportGroup); supportPageLayout->addStretch();
+    auto *supportForm=new QFormLayout(&supportGroup);
+    QLineEdit supportHost(client->settings.supportHost),supportLabel(client->settings.supportLabel),supportIni(client->settings.supportRotatorIni);
+    QSpinBox supportPort; supportPort.setRange(1,65535); supportPort.setValue(client->settings.supportPort);
+    supportHost.setPlaceholderText("Support box hostname or IP"); supportLabel.setPlaceholderText("For example B2");
+    supportForm->addRow("Support box",&supportHost); supportForm->addRow("Second socket port",&supportPort); supportForm->addRow("Box label",&supportLabel);
+    auto *supportFile=new QHBoxLayout; supportFile->addWidget(&supportIni); auto *supportBrowse=button("Browse…",&supportGroup); supportFile->addWidget(supportBrowse); supportForm->addRow("RX names INI",supportFile);
+    connect(supportBrowse,&QToolButton::clicked,&d,[&]{const auto path=QFileDialog::getOpenFileName(&d,"Support antenna layout",supportIni.text(),"INI files (*.ini)"); if(!path.isEmpty()) supportIni.setText(path);});
+    auto *supportHint=new QLabel("The main box supplies the complementary antenna feed. The support box supplies its own RX ANT selection. Both use their second socket. Load a main layout that defines the antennas for each band.",&supportGroup); supportHint->setWordWrap(true); supportHint->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Minimum); supportForm->addRow(supportHint);
+    auto aliases=client->settings.supportAliases;
+    auto *mapping=new QPushButton("Main antenna feed mapping…",&supportGroup); mapping->setObjectName("feedMapping"); supportForm->addRow(mapping);
+    connect(mapping,&QPushButton::clicked,&d,[&] {
+        QDialog mapDialog(&d); mapDialog.setWindowTitle("Main antenna feed mapping"); auto *layout=new QVBoxLayout(&mapDialog);
+        auto *help=new QLabel("Antennas using the same physical feed must share a selection below. For example, set A4 to A1 when A4 is the BOP setting of A1.",&mapDialog); help->setWordWrap(true); layout->addWidget(help);
+        QTableWidget table(11,4,&mapDialog); table.setHorizontalHeaderLabels({"Main A1","Main A2","Main A3","Main A4"});
+        table.horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch); table.verticalHeader()->setDefaultSectionSize(34); table.setMinimumSize(420,404);
+        const std::array<int,11> bands{1,2,10,3,4,5,6,7,8,9,11};
+        for(int r=0;r<11;++r) {
+            table.setVerticalHeaderItem(r,new QTableWidgetItem(bandName(bands[r])));
+            for(int i=0;i<4;++i) { auto *select=new QComboBox(&table); select->addItems({"A1","A2","A3","A4"}); select->setCurrentIndex((aliases[bands[r]]>>(2*i))&3); table.setCellWidget(r,i,select); }
+        }
+        layout->addWidget(&table); QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&mapDialog); layout->addWidget(&buttons);
+        connect(&buttons,&QDialogButtonBox::accepted,&mapDialog,&QDialog::accept); connect(&buttons,&QDialogButtonBox::rejected,&mapDialog,&QDialog::reject);
+        if(mapDialog.exec()==QDialog::Accepted) for(int r=0;r<11;++r) { aliases[bands[r]]=0; for(int i=0;i<4;++i) aliases[bands[r]]|=qobject_cast<QComboBox*>(table.cellWidget(r,i))->currentIndex()<<(2*i); }
+    });
     auto *hint=new QLabel("Power comes from the Raspberry Pi analyzer, using the pickup selected by the box. Scale follows the pickup unless a custom band scale is loaded from the Configurator INI.",&d); hint->setWordWrap(true); form->addRow(hint);
-    QDialogButtonBox buttons(QDialogButtonBox::Save|QDialogButtonBox::Cancel); form->addRow(&buttons);
+    QDialogButtonBox buttons(QDialogButtonBox::Save|QDialogButtonBox::Cancel); outer->addWidget(&buttons);
     connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
     connect(&buttons,&QDialogButtonBox::accepted,&d,[&] {
         const QUrl endpoint(url.text().trimmed());
         if(host.text().trimmed().isEmpty() || (!url.text().trimmed().isEmpty() && (!endpoint.isValid() || endpoint.host().isEmpty() || (endpoint.scheme()!="http" && endpoint.scheme()!="https")))) {
             QMessageBox::warning(&d,"Connection settings","Enter a box host and an HTTP or HTTPS analyzer URL, or leave the analyzer blank."); return;
         }
+        if(supportGroup.isChecked() && (supportHost.text().trimmed().isEmpty() || (supportHost.text().trimmed().compare(host.text().trimmed(),Qt::CaseInsensitive)==0 && supportPort.value()==port.value()))) {
+            QMessageBox::warning(&d,"Support connection","Enter the support box's own host and second port. The two panels cannot share the same socket endpoint."); return;
+        }
         d.accept();
     });
     if(d.exec()!=QDialog::Accepted) return;
     PanelSettings s=client->settings; s.host=host.text().trimmed(); s.port=port.value(); s.label=name.text(); s.analyzer=QUrl(url.text().trimmed()); s.rotatorIni=rotator.text(); s.boxIni=box.text(); s.hold=hold.value(); s.samples=samples.value();
-    renderKey.clear(); client->start(s); save();
+    s.supportEnabled=supportGroup.isChecked(); s.supportHost=supportHost.text().trimmed(); s.supportPort=supportPort.value(); s.supportLabel=supportLabel.text(); s.supportRotatorIni=supportIni.text();
+    s.supportAliases=aliases;
+    support->stop(); renderKey.clear(); client->start(s); showSupport(s.supportEnabled);
 }
 void PanelWindow::save() {
     if(client->demo) return;
     QSettings ini; const auto &s=client->settings;
     ini.setValue("host",s.host); ini.setValue("port",s.port); ini.setValue("label",s.label); ini.setValue("analyzer",s.analyzer);
     ini.setValue("rotatorIni",s.rotatorIni); ini.setValue("boxIni",s.boxIni); ini.setValue("hold",s.hold); ini.setValue("samples",s.samples); ini.setValue("pinned",s.pinned); ini.setValue("position",pos());
+    ini.setValue("supportEnabled",s.supportEnabled); ini.setValue("supportHost",s.supportHost); ini.setValue("supportPort",s.supportPort); ini.setValue("supportLabel",s.supportLabel); ini.setValue("supportRotatorIni",s.supportRotatorIni); ini.setValue("supportPinned",s.supportPinned);
+    for(int b=1;b<12;++b) ini.setValue(QString("supportAliases/%1").arg(b),s.supportAliases[b]);
 }
 void PanelWindow::restore() {
     QSettings ini; PanelSettings s;
     s.host=ini.value("host").toString(); s.port=ini.value("port",64336).toInt(); s.label=ini.value("label").toString(); s.analyzer=ini.value("analyzer").toUrl();
     s.rotatorIni=ini.value("rotatorIni").toString(); s.boxIni=ini.value("boxIni").toString(); s.hold=ini.value("hold",500).toInt(); s.samples=ini.value("samples",1).toInt(); s.pinned=ini.value("pinned",true).toBool();
+    s.supportEnabled=ini.value("supportEnabled",false).toBool(); s.supportHost=ini.value("supportHost").toString(); s.supportPort=ini.value("supportPort",64336).toInt(); s.supportLabel=ini.value("supportLabel").toString(); s.supportRotatorIni=ini.value("supportRotatorIni").toString(); s.supportPinned=ini.value("supportPinned",true).toBool();
+    for(int b=1;b<12;++b) s.supportAliases[b]=qBound(0,ini.value(QString("supportAliases/%1").arg(b),0xe4).toInt(),255);
     client->start(s); pinned(s.pinned);
+    if(s.supportEnabled) { support->start(); support->show(); }
     const QPoint point=ini.value("position",QPoint(100,100)).toPoint();
     for(auto *screen:QGuiApplication::screens()) if(screen->availableGeometry().contains(QRect(point,QSize(100,45)))) { move(point); break; }
 }
-void PanelWindow::closeEvent(QCloseEvent *event) { save(); client->stop(); QWidget::closeEvent(event); }
+void PanelWindow::closeEvent(QCloseEvent *event) { support->remember(); save(); support->stop(); support->hide(); client->stop(); QWidget::closeEvent(event); }

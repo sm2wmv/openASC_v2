@@ -3,6 +3,11 @@
 #include <QtTest>
 #include <QDir>
 #include <QFontDatabase>
+#include <QPainter>
+#include <QDialog>
+#include <QTabWidget>
+#include <QGroupBox>
+#include <QPushButton>
 #include <QTcpServer>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -11,6 +16,7 @@
 #include <QTemporaryDir>
 #include <memory>
 #include "../../../uC/panel_protocol.h"
+#include "../../../uC/remote_commands.h"
 static QByteArray sampleState(const QByteArray &session,int band=3,int context=1,int meter=12) {
     QByteArray d(PANEL_STATUS_SIZE,0); d[0]=1; d.replace(1,4,session);
     d[5]=char(band); d[6]=3; d[7]=char(0x43); d[9]=1; d[10]=7; d[11]=7;
@@ -61,6 +67,64 @@ private slots:
         Layout l; l.load(rot,box); QCOMPARE(l.antennas[3][0].name,QString("3/3el")); QCOMPARE(l.antennas[3][0].tower,QString("60m"));
         QCOMPARE(l.antennas[3][2].directionAngles[1],315); QCOMPARE(l.rxNames[11],QString("North")); QCOMPARE(l.meter[10],42); QCOMPARE(l.scale[10],10000);
         QCOMPARE(l.scale[9],0); // A reflected-power protection limit is never a display scale.
+        Station s; s.band=3; s.mask=0x43; s.flags=2;
+        QCOMPARE(l.supportMask(s),-1); // Incomplete layout must not invent an A4 feed.
+        { QSettings r(rot,QSettings::IniFormat); for(int i=1;i<=4;++i) r.setValue(QString("40m/Ant/%1/Exist").arg(i),i<4); }
+        l.load(rot,box); QCOMPARE(l.supportMask(s),3);
+    }
+    void supportFeedMapping() {
+        Layout l; Station s; s.band=3; s.mask=0x43; s.flags=2;
+        l.knownAntennas[3]=15; l.antennas[3][3].exists=false;
+        QCOMPARE(l.supportMask(s),3); // Main A3 leaves A1 + A2 for support.
+        s.flags|=1; QCOMPARE(l.supportMask(s),3); // Main Beverage on leaves the feed alone.
+        s.ptt=4; QCOMPARE(l.supportMask(s),3); // TX never substitutes the TX combination.
+        s.flags=0; QCOMPARE(l.supportMask(s),4); // Shared TX/RX follows the low nibble.
+        s.flags=2; s.mask=0x77; QCOMPARE(l.supportMask(s),0);
+        s.mask=0x03; QCOMPARE(l.supportMask(s),7);
+        s.mask=0x83; QCOMPARE(l.supportMask(s),-1); // Selected antenna missing from layout.
+        QCOMPARE(l.supportMask(s,0x24),6); // A4 aliases A1, even if its own map slot is hidden.
+        l.antennas[3][3].exists=true;
+        s.mask=0x43; QCOMPARE(l.supportMask(s,0x24),3); // Never show A4 as an extra physical feed.
+        s.mask=0x83; QCOMPARE(l.supportMask(s,0x24),6);
+        s.mask=0x13; QCOMPARE(l.supportMask(s,0x24),6);
+        s.mask=0x93; QCOMPARE(l.supportMask(s,0x24),6); // Both variants selected still consume one feed.
+        s.mask=0x43; QCOMPARE(l.supportMask(s,0x27),3); // Reciprocal A1/A4 aliases form one group.
+        s.band=10; QCOMPARE(l.supportMask(s),-1);
+        s.band=0; QCOMPARE(l.supportMask(s),0);
+    }
+    void supportUsesTwoBoxes() {
+        QTcpServer mainBox,supportBox; QVERIFY(mainBox.listen(QHostAddress::LocalHost)); QVERIFY(supportBox.listen(QHostAddress::LocalHost));
+        PanelClient c; PanelSettings cfg; cfg.host="127.0.0.1"; cfg.port=mainBox.serverPort(); cfg.label="B1";
+        cfg.supportHost="127.0.0.1"; cfg.supportPort=supportBox.serverPort(); cfg.supportLabel="B2";
+        c.start(cfg); c.layout.knownAntennas[3]=15; c.layout.antennas[3][3].exists=false;
+        SupportWindow w(&c); w.start(); w.show();
+        QTRY_VERIFY(mainBox.hasPendingConnections()); QTRY_VERIFY(supportBox.hasPendingConnections());
+        QScopedPointer<QTcpSocket> primary(mainBox.nextPendingConnection()),secondary(supportBox.nextPendingConnection());
+        QTRY_COMPARE(primary->bytesAvailable(),qint64(10)); QTRY_COMPARE(secondary->bytesAvailable(),qint64(10));
+        const auto mainSession=primary->readAll().mid(5,4),supportSession=secondary->readAll().mid(5,4);
+        auto mainState=sampleState(mainSession),own=sampleState(supportSession);
+        own[6]=4; own[7]=char(0x11); own[10]=0; own[11]=2;
+        primary->write(framed(mainState)); secondary->write(framed(own));
+        const QByteArray name=QByteArray(1,char(1))+"Support Bev 80";
+        secondary->write(QByteArray::fromHex("fefe")+char(REMOTE_COMMAND_RX_ANT_INFO)+char(0)+char(name.size())+name+char(0xfd));
+        auto *feed=w.findChild<QLabel*>("feedCombo"),*rx=w.findChild<QLabel*>("supportRxName"),*state=w.findChild<QLabel*>("supportRxState"),*warning=w.findChild<QLabel*>("supportWarning");
+        QVERIFY(feed && rx && state && warning);
+        QTRY_COMPARE(feed->text(),QString("A1 + A2")); QTRY_COMPARE(rx->text(),QString("Support Bev 80")); QCOMPARE(state->text(),QString("OFF"));
+        own[10]=1; secondary->write(framed(own)); QTRY_COMPARE(state->text(),QString("ON")); QCOMPARE(feed->text(),QString("A1 + A2"));
+        mainState[10]=6; primary->write(framed(mainState)); QTRY_COMPARE(c.station.flags,6); QCOMPARE(feed->text(),QString("A1 + A2"));
+        mainState[7]=char(0x33); primary->write(framed(mainState)); QTRY_COMPARE(feed->text(),QString("A3")); QCOMPARE(state->text(),QString("ON"));
+        own[5]=5; secondary->write(framed(own)); QTRY_VERIFY(warning->text().contains("different bands")); QCOMPARE(feed->text(),QString("A3"));
+        c.station.received=c.now()-3000; w.refresh(); QCOMPARE(feed->text(),QString("—")); QCOMPARE(rx->text(),QString("Support Bev 80"));
+        primary->write(framed(mainState)); QTRY_COMPARE(feed->text(),QString("A3"));
+        secondary->disconnectFromHost(); QTRY_VERIFY(!w.supportClient()->ready()); w.refresh(); QCOMPARE(state->text(),QString("—")); QCOMPARE(feed->text(),QString("A3"));
+        QCOMPARE(primary->bytesAvailable(),qint64(0)); // No extra main-box connection, command or poll.
+        c.demo=true; w.close(); c.stop(); // Never write user preferences from the test.
+    }
+    void supportRejectsSameEndpoint() {
+        QTcpServer box; QVERIFY(box.listen(QHostAddress::LocalHost)); PanelClient c;
+        c.settings.host="127.0.0.1"; c.settings.port=box.serverPort(); c.settings.supportHost=c.settings.host; c.settings.supportPort=c.settings.port;
+        SupportWindow w(&c); w.start(); QTest::qWait(50); QVERIFY(!box.hasPendingConnections());
+        QVERIFY(w.findChild<QLabel*>("supportWarning")->text().contains("same endpoint"));
     }
     void socketAndAnalyzer() {
         QTcpServer box,analyzer; QVERIFY(box.listen(QHostAddress::LocalHost)); QVERIFY(analyzer.listen(QHostAddress::LocalHost));
@@ -127,6 +191,30 @@ private slots:
         QVERIFY(w.width()>=370); QVERIFY(w.height()>=440);
         const auto dir=QCoreApplication::applicationDirPath()+"/screenshots"+(qEnvironmentVariableIsSet("QT_SCALE_FACTOR") ? "/hidpi" : ""); QDir().mkpath(dir);
         QVERIFY(w.grab().save(dir+"/status-panel-rx.png"));
+        w.showSupport(true); auto *support=w.findChild<SupportWindow*>(); QVERIFY(support); QTest::qWait(50);
+        QVERIFY(support->grab().save(dir+"/support-panel-feed.png"));
+        support->supportClient()->station.flags|=1; support->refresh(); QTest::qWait(50);
+        QVERIFY(support->grab().save(dir+"/support-panel-beverage.png"));
+        // A genuine pair of Qt windows, rendered side by side for the preview.
+        QImage pair(780,qMax(w.height(),support->height()),QImage::Format_ARGB32_Premultiplied); pair.fill(QColor("#10161a"));
+        { QPainter painter(&pair); painter.drawPixmap(0,0,w.grab()); painter.drawPixmap(400,0,support->grab()); }
+        QVERIFY(pair.save(dir+"/status-and-support-panels.png"));
+        w.showSupport(false);
+        bool captured=false;
+        QTimer::singleShot(0,[&] {
+            auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(dialog) {
+                QTest::qWait(20); captured=dialog->grab().save(dir+"/status-panel-settings.png") && dialog->height()<=600;
+                dialog->findChild<QTabWidget*>()->setCurrentIndex(1); dialog->findChild<QGroupBox*>()->setChecked(true); QTest::qWait(20);
+                captured=captured && dialog->grab().save(dir+"/support-panel-settings.png");
+                QTimer::singleShot(0,[&] {
+                    auto *mapping=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    if(mapping) { QTest::qWait(20); captured=captured && mapping->grab().save(dir+"/support-panel-mapping.png") && mapping->height()<=600; mapping->reject(); }
+                });
+                dialog->findChild<QPushButton*>("feedMapping")->click(); dialog->reject();
+            }
+        });
+        w.configure(); QVERIFY(captured);
         c.setDemo(true); QTest::qWait(100); QVERIFY(w.grab().save(dir+"/status-panel-tx.png"));
         c.stop(); w.refresh(); QTest::qWait(50); QVERIFY(w.grab().save(dir+"/status-panel-offline.png"));
     }

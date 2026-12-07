@@ -84,8 +84,11 @@ def main():
         (output / "docs").mkdir()
         for name in ("STATUS_PANEL.md", "ETHERNET_CONTROL.md", "WMV_PROTOCOL.md", "DRIVER_UNIT_V2.md"):
             shutil.copy2(ROOT / "docs" / name, output / "docs" / name)
+        (output / "examples").mkdir()
+        for name in ("rotator_settings_sample.ini", "support_rotator_settings_sample.ini"):
+            shutil.copy2(ROOT / "c/openASC_StatusPanel/examples" / name, output / "examples" / name)
         (output / "validation").mkdir()
-        for name in ("status-panel-host.log", "status-panel-avr.log", "status-panel-ctest.log", "status-panel-tests.txt"):
+        for name in ("status-panel-host.log", "status-panel-avr.log", "status-panel-ctest.log", "status-panel-tests.txt", "status-panel-hidpi-tests.txt"):
             raw = (ROOT / "build" / name).read_bytes()
             text = raw.decode("utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig", errors="replace")
             text = re.sub(r"openASC_radio[^\s\"']*\.ini(?:\.bin)?", "private-station-example.ini.bin", text)
@@ -104,7 +107,10 @@ def main():
         (output / "BUILD_INFO.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
         (output / "README-FIRST.txt").write_text(
             f"openASC Status Panel test package / front-panel {version}\nSource: {revision}\n\n"
-            "1. Update only the front panel with firmware/front_panel.hex.\n"
+            "1. Each box used by the panels needs front-panel 2.1.6-dev or later.\n"
+            "   If already running the previous Status Panel package's 2.1.6-dev,\n"
+            "   no firmware update is needed; the included firmware is unchanged.\n"
+            "   Otherwise update the front panel with firmware/front_panel.hex.\n"
             "   Motherboard, drivers and existing Controller need no update.\n"
             "   EEPROM settings are unchanged from 2.1.5; no settings resend.\n"
             "2. Extract all files and run openASC_StatusPanel.exe. Qt DLLs are included.\n"
@@ -114,12 +120,18 @@ def main():
             "   This is the existing bus debugger service; no second USB port is opened.\n"
             "5. Load your rotator_settings.ini for antenna/tower names and array directions.\n"
             "   Optionally load the Configurator INI for custom per-band meter scales.\n\n"
+            "Optional: enable the support operator panel and enter its own box host\n"
+            "and second port. That box also needs this front-panel firmware.\n"
+            "Its RX ANT selection is independent of the complementary main-antenna\n"
+            "feed. Configure A4 -> A1 for the 40m BOP variant in feed mapping.\n"
+            "The examples folder contains display layouts, not box configurations.\n\n"
             "The panel uses the box's selected pickup address and reads its measured\n"
             "power from the analyzer. No power polls are sent to the box or WMV bus.\n"
             "Click TX/RX, RX ANT, antenna names or the band field to access controls.\n"
             "Pin keeps the window on top; drag the header to move it.\n"
             "The existing Controller continues using the original main socket.\n\n"
-            "For a disconnected preview, run with --demo or --demo --tx. Demo sends\n"
+            "For a disconnected preview, run with --demo, --demo --tx or\n"
+            "--demo --support. Demo sends\n"
             "no commands and makes no network connections. Private station settings\n"
             "are not included. Do not copy just the executable without its DLLs.\n\n"
             "Tests use fake box/analyzer endpoints. Physical station qualification\n"
@@ -132,7 +144,10 @@ def main():
         assert info["source_commit"] == revision
         smoke = (output / "validation/native-startup.txt").read_text(encoding="utf-8-sig")
         assert "PASS: Status Panel" in smoke and str(output) in smoke
-        assert not list(output.rglob("*.ini")) and not list(output.rglob("*.bin"))
+        expected_ini = {output / "examples" / name for name in ("rotator_settings_sample.ini", "support_rotator_settings_sample.ini")}
+        assert set(output.rglob("*.ini")) == expected_ini and not list(output.rglob("*.bin"))
+        for path in expected_ini:
+            assert sha(path) == sha(ROOT / "c/openASC_StatusPanel/examples" / path.name), "Unexpected example INI contents"
         assert sha(output / "openASC_StatusPanel.exe") == sha(ROOT / "build/status-panel/openASC_StatusPanel.exe")
         assert sha(output / "firmware/front_panel.hex") == info["firmware_sha256"]
         info["validation"]["native_startup"] = "passed: Windows event loop and packaged DLLs, demo mode only"

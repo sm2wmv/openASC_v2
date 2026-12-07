@@ -16,7 +16,7 @@ opens a serial port. No analyzer changes or extra WMV polling are required.
 4. Enter the bus analyzer URL, for example `http://raspberrypi:8765`.
    This is the same Raspberry Pi web service used by the bus debugger.
 5. Optionally select your Controller's `rotator_settings.ini` for antenna names,
-   tower labels, fixed bearings, switched-array directions and RX coverage.
+   tower labels, fixed bearings, switched-array directions and RX names.
    The file is read without modification. RX names also arrive from the box.
 6. If using custom power scales, select the matching Configurator INI.
    `Settings/PowerMeterFullScale[n]` supplies the per-band scale; otherwise
@@ -28,6 +28,51 @@ Window position, pin state and connection/display preferences are saved in the
 application's own per-user settings. Station INIs are not bundled. The demo
 menu or `--demo` / `--demo --tx` displays synthetic data and connects to nothing;
 its connection indicator explicitly says Demo.
+
+## Optional support operator panel
+
+Enable **Support operator panel** in Connection and display settings for a
+station with a second listening operator. Enter that operator's own box host,
+second port and label. Both front panels need 2.1.6-dev or later for the status
+snapshot. The support box's main Controller port can remain connected normally.
+The support window can be moved and pinned independently; closing it stops its
+connection. It is off by default and can also be shown/hidden from the `...` menu.
+
+The main-antenna feed is the complement of the main box's **RX antenna
+combination** among the physical antennas defined in the main rotator INI.
+For example, main RX A3 (4-SQ) leaves A1 + A2 (3/3el + 2/2el). Changing the main
+box's separate RX ANT/Beverage switch does **not** change this feed. During TX,
+the panel keeps showing the receive feed and explicitly marks main transmission.
+It does not claim that a receiver is unmuted or that a relay has been measured.
+
+The RX ANT name and ON/OFF indicator come from the **support box**, independently
+of the main box. Live names take precedence; an optional support rotator INI
+adds fallback names. Beverage coverage/start-stop angles are not displayed.
+The main feed remains visible when
+the support operator selects a Beverage, labelled as the available feed rather
+than as the antenna currently heard. Different bands and missing status produce
+explicit warnings; either connection can expire without borrowing the other's
+antenna selection. This view does not send operator commands.
+
+Use **Main antenna feed mapping** for alternate settings of one physical feed.
+Normally each A1–A4 maps to itself. For SJ2W's 40 m 3/3el BOP, set **A4 to A1**:
+selecting either A1 or A4 consumes that same feed, and it is listed only once
+when available. Mapping is saved per band in the panel's own preferences. It
+does not modify firmware configuration, antenna names or relay assignments.
+The main layout must explicitly define all four `Exist` values for each band;
+an incomplete or inconsistent layout shows an unavailable feed rather than
+inventing an additional antenna.
+
+The main connection is shared with the existing status panel. Only the support
+box gets an additional subscription, using its existing bounded snapshot rate;
+there are no extra WMV bus queries or additional analyzer/power requests.
+`--demo --support` previews both windows without opening any connections.
+
+Example layout files are in `c/openASC_StatusPanel/examples`. They are display
+examples, **not Configurator files to send to a box**. The main example describes
+40 m, including the A4 BOP variant; select the A4-to-A1 mapping above. Add other
+bands using their Controller group names (`160m`, `80m`, `60m`, etc.). For custom
+power scales, use your normal saved Configurator INI instead.
 
 ## Controls
 

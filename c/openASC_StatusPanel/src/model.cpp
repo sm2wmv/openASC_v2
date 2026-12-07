@@ -36,6 +36,7 @@ void Layout::load(const QString &rotatorIni,const QString &boxIni) {
         for(int b=1;b<12;++b) for(int i=0;i<4;++i) {
             auto &a=antennas[b][i]; const auto prefix=bandName(b)+"/Ant/"+QString::number(i+1)+"/";
             a.name=ini.value(prefix+"Name").toString(); a.exists=ini.value(prefix+"Exist",true).toBool();
+            if(ini.contains(prefix+"Exist")) knownAntennas[b]|=1<<i;
             a.fixed=ini.value(prefix+"AntennaFixed",false).toBool(); a.fixedHeading=ini.value(prefix+"AntennaFixedAngle",0).toInt();
             const int tower=ini.value(prefix+"RotatorIndex",0).toInt();
             if(tower>0) a.tower=ini.value("Towers/Rotator"+QString::number(tower)+"Name").toString();
@@ -48,7 +49,6 @@ void Layout::load(const QString &rotatorIni,const QString &boxIni) {
         for(int i=0;i<12;++i) {
             const auto prefix="RXAntennas/RXAnt"+QString::number(i+1);
             rxNames[i]=ini.value(prefix+"Name").toString();
-            if(ini.contains(prefix+"StartDir")) rxRanges[i]=QStringLiteral("%1–%2°").arg(ini.value(prefix+"StartDir").toInt()).arg(ini.value(prefix+"StopDir").toInt());
         }
     }
     if(!boxIni.isEmpty()) {
@@ -60,6 +60,25 @@ void Layout::load(const QString &rotatorIni,const QString &boxIni) {
             if(tail==QString("powermeterfullscale[%1]").arg(b-1)) scale[b]=qBound(0,ini.value(key).toInt(),65535);
         }
     }
+}
+int Layout::supportMask(const Station &main,int aliases) const {
+    if(main.band==0) return 0;
+    if(main.band<0 || main.band>=12 || knownAntennas[main.band]!=15 || aliases<0 || aliases>255) return -1;
+    // Equivalence groups handle alternate phasing/switch settings of one feed.
+    // Merge the whole group, so chains and reciprocal choices are also safe.
+    std::array<int,4> group{0,1,2,3},representative{-1,-1,-1,-1};
+    for(int i=0;i<4;++i) {
+        const int from=group[i],to=group[(aliases>>(2*i))&3];
+        for(auto &g:group) if(g==from) g=to;
+    }
+    for(int i=0;i<4;++i) if(antennas[main.band][i].exists && representative[group[i]]<0) representative[group[i]]=i;
+    int used=0,result=0;
+    for(int i=0;i<4;++i) if(main.rxMask()&(1<<i)) {
+        if(representative[group[i]]<0) return -1;
+        used|=1<<group[i];
+    }
+    for(int g=0;g<4;++g) if(representative[g]>=0 && !(used&(1<<g))) result|=1<<representative[g];
+    return result;
 }
 void Power::clear() { valid=false; received=-1; peakUntil=0; value=peak=average=0; history.clear(); }
 void Power::sample(double watts,int range,int address,qint64 stamp,qint64 now) {

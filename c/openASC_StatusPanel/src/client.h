@@ -14,6 +14,10 @@ struct PanelSettings {
     int port=64336,hold=500,samples=1;
     QUrl analyzer;
     bool pinned=true;
+    QString supportHost,supportLabel,supportRotatorIni;
+    int supportPort=64336;
+    bool supportEnabled=false,supportPinned=true;
+    std::array<int,12> supportAliases=[] { std::array<int,12> a; a.fill(0xe4); return a; }();
 };
 class PanelClient : public QObject {
     Q_OBJECT
