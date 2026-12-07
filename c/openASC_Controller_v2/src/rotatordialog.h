@@ -13,6 +13,9 @@
 #include <QColor>
 #include <QBrush>
 #include <QSettings>
+#include <QElapsedTimer>
+#include <QPointer>
+#include "headinganimation.h"
 
 #include "tcpclass.h"
 
@@ -41,7 +44,6 @@ class RotatorDialog : public QDialog, public Ui::Dialog
 Q_OBJECT
 public:
     RotatorDialog( QWidget * parent = 0, Qt::WindowFlags f = {} );
-	QPainter painter;
 	void setTargetDir(int antIndex, int targetAngle);
 	void setAntName(int antIndex, QString name);
 	void loadBand(int bandIndex);
@@ -55,23 +57,36 @@ public:
   void setRXAntStatus(bool state);
   void updateRXAntenna(int index);
   void setAntennaUsedBy(qint8 antIndex, QString text);
+  void stopManualRotation();
 protected:
 	void paintEvent(QPaintEvent *event);
 	void mousePressEvent ( QMouseEvent * event );
-	QSettings settings;
+  void hideEvent(QHideEvent *event) override;
+  bool event(QEvent *event) override;
 private:
-	TCPClass *TCPComm = nullptr;
-	void loadMap(QString path);
+  QPointer<TCPClass> TCPComm;
 	QString imagePath;
 	int currAzimuthAngle[4] = {};
 	int targetAzimuthAngle[4] = {};
   int antCount = 0;
   int currAntIndex = -1;
   int lastAntIndex = -1;
+  int lastRotatedAntIndex = -1;
+  int manualAntIndex = -1;
+  unsigned char manualCommand = 0;
+  bool targetKnown[4] = {};
+  HeadingAnimation headings[4];
+  QElapsedTimer animationClock;
+  QTimer *animationTimer;
+  void updateAnimation();
+  bool canRotate(int index) const;
+  int stopAntenna() const;
+  void selectAntenna(int index);
+  void startManualRotation(unsigned char command);
+  void releaseManualRotation(unsigned char command);
 	int sizeWidth;
 	int sizeHeight;
 	QImage image;
-	unsigned char rotationEventStatus;
 	QString bandName;
 	QString antName[4];
   int rxAntStartDir[12] = {};
@@ -96,7 +111,6 @@ private:
   void selectRXAnt(int index);
   int convRXAnt(int heading);
   int currRXAntenna=0;
-  int rxAntennaCalcWidth(int index);
   int rxAntennaCalcAngle(int index);
 private slots:
     void on_pushButtonRotateQuit_clicked();

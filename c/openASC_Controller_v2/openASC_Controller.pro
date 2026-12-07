@@ -44,3 +44,4 @@ HEADERS += src/hostsocket.h
 SOURCES += src/hostsocket.cpp
 HEADERS += src/paneldisplay.h
 SOURCES += src/paneldisplay.cpp
+HEADERS += src/headinganimation.h

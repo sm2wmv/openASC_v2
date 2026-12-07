@@ -10,6 +10,7 @@ find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Network Test)
 add_library(controller_ui STATIC
     src/mainwindowimpl.cpp src/mainwindowimpl.h src/generic.cpp
     src/rotatordialog.cpp src/rotatordialog.h src/settingsdialog.cpp src/settingsdialog.h
+    src/headinganimation.h
     src/terminaldialog.cpp src/terminaldialog.h src/tcpclass.cpp src/tcpclass.h
     src/hostsocket.cpp src/hostsocket.h
     src/paneldisplay.cpp src/paneldisplay.h
@@ -39,6 +40,12 @@ set_tests_properties(controller_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offsc
 add_test(NAME controller_ui_hidpi COMMAND controller_ui_tests connectedLayout)
 set_tests_properties(controller_ui_hidpi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.5" TIMEOUT 30)
 set_tests_properties(controller_tcp PROPERTIES TIMEOUT 45)
+add_executable(controller_rotator_tests tests/rotator_test.cpp)
+target_link_libraries(controller_rotator_tests PRIVATE controller_ui Qt${QT_VERSION_MAJOR}::Test)
+add_test(NAME controller_rotator COMMAND controller_rotator_tests)
+set_tests_properties(controller_rotator PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+add_test(NAME controller_rotator_hidpi COMMAND controller_rotator_tests)
+set_tests_properties(controller_rotator_hidpi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.5" TIMEOUT 30)
 foreach(runtime_target openASC_Controller_v2 controller_ui_tests)
     foreach(asset_directory leds maps)
         add_custom_command(TARGET ${runtime_target} POST_BUILD

@@ -270,6 +270,7 @@ void MainWindowImpl::actionConnectTriggered() {
 
 void MainWindowImpl::comboBoxBandIndexChanged(int index) {
     if (!TCPComm->isConnected()) return;
+    rotatorWindow->stopManualRotation();
     if (index >= 0 && index <= BAND_MAX)
         TCPComm->addTXMessage(REMOTE_COMMAND_SET_NEW_BAND, static_cast<unsigned char>(index));
     else if (index == BAND_AUTO_INDEX)
@@ -498,8 +499,8 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
         break;
     case REMOTE_COMMAND_ROTATOR_SET_HEADING:
         if (len < 4 || byte(3) >= 4) return;
-        rotatorWindow->setRotatorAngle(byte(3), (unsigned(byte(4)) << 8) | byte(5));
         rotatorWindow->setRotatorStatusText(byte(3), byte(6));
+        rotatorWindow->setRotatorAngle(byte(3), (unsigned(byte(4)) << 8) | byte(5));
         break;
     case REMOTE_COMMAND_BAND_INFO:
         if (len < 12) return;

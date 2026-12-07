@@ -531,7 +531,7 @@ private slots:
             sendStatus(antenna);
             QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
             QCoreApplication::processEvents();
-            QCOMPARE(window.rotatorWindow->labelMapNameRX->text(), QString("RX%1\u00b0").arg(antenna));
+            QCOMPARE(window.rotatorWindow->labelMapNameRX->text(), QString("RX%1").arg(antenna));
             QVERIFY(window.rotatorWindow->labelMapNameRX->isVisible());
             const auto geometry=window.rotatorWindow->labelMapNameRX->geometry();
             QVERIFY(geometry!=previousLabel); previousLabel=geometry;
@@ -543,7 +543,7 @@ private slots:
         QVERIFY(window.rotatorWindow->pushButtonRX->isChecked());
         QTest::mouseClick(window.rotatorWindow->pushButtonRX, Qt::LeftButton);
         QVERIFY(!window.rotatorWindow->pushButtonRX->isChecked());
-        QCOMPARE(window.rotatorWindow->labelMapNameRX->text(), QStringLiteral("RX12\u00b0"));
+        QCOMPARE(window.rotatorWindow->labelMapNameRX->text(), QStringLiteral("RX12"));
         QVERIFY(!window.TCPComm->transmitMsg()); QCOMPARE(peer->bytesAvailable(), qint64(0));
         sendStatus(0);
         QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
