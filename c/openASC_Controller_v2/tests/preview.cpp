@@ -104,6 +104,7 @@ int main(int argc,char **argv) {
         peer->write(data); peer->flush(); until([&]{return w.TCPComm->rxQueueSize()>=12;});
         while(w.TCPComm->rxQueueSize()) w.timerPollRXQueueUpdate();
         capture(w,outputPath+"/01-main-window.png");
+        capture(*w.frameRadioInfo,outputPath+"/08-radio-status.png");
         if(w.size()!=QSize(566,600)) qFatal("Main window size changed");
         if(w.pushButtonRotate->height()!=70 || w.pushButtonTX1->height()!=90 ||
            w.frameDisplay->height()!=94 || w.frameDisplay->contentsRect().width()<347)

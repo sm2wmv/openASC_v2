@@ -100,6 +100,8 @@ button proportions and LCD footprint are retained. The rotator keeps its 800x600
 touch layout, with aligned controls and equal spacing around a subtle divider.
 The bundled map background follows the theme; custom map artwork is unchanged.
 Requested heading markers remain visible while waiting for rotation to start.
+Radio status uses 10-point bold text in shared rows and columns; the bottom panel
+retains its 56-pixel height and band changes do not move the labels sideways.
 
 The optional `controller_preview` build target captures the real UI with synthetic
 station settings and a loopback-only fake box; it does not connect to a station.
