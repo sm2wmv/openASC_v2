@@ -5,7 +5,7 @@ It can load INI files, program successive boxes without restarting, and read a
 box's stored configuration into the GUI. File > Save then saves those values to
 an INI file. It does not flash firmware.
 
-The desktop editor uses a dark theme. Numeric inputs fit their maximum value,
+The desktop editor uses a dark theme and opens at 860 pixels wide. Numeric inputs fit their maximum value,
 units and special values; dropdowns fit their choices. Extra window space stays
 outside the inputs. All tabs use layouts and fit without page scrollbars; RX
 band outputs sit beside the twelve antenna rows. Antenna names have room for
@@ -16,8 +16,10 @@ The antenna submenu uses one mode selector for both the displayed editor and
 the saved type, and its fields now follow the same layout sizing rules.
 
 For offline UI review, build the optional `configurator_preview` CMake target
-and run it with an output-directory argument. It captures all nine tabs and
+and run it with an output-directory argument. It captures all eight tabs and
 both submenu editors using synthetic settings without opening a device.
+The unused Debug tab is removed; transfer messages remain in the status bar and
+errors still appear in dialogs.
 
 INI serialization uses the computer's temporary directory, followed by an atomic
 replacement in the chosen destination folder. This avoids requesting ownership of

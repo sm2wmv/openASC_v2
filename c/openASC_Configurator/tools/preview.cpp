@@ -114,10 +114,8 @@ int main(int argc, char **argv)
     window.comboBoxPowerMeterBand->setCurrentIndex(2);
     window.comboBoxRadioBaudRate->setCurrentIndex(window.comboBoxRadioBaudRate->findText("38400"));
     window.comboBoxRotators->setCurrentIndex(1);
-    window.pushButtonDebug->setChecked(true);
-    window.addDebugLine("Preview: no device connected. The values shown are examples.");
     const QStringList names{"01-overview","02-radio-features","03-tx-antennas","04-rx-antennas",
-        "05-sequencer","06-rotators","07-external-control","08-misc","09-debug"};
+        "05-sequencer","06-rotators","07-external-control","08-misc"};
     for (int i=0; i<window.tabWidgetSettings->count(); ++i) {
         window.tabWidgetSettings->setCurrentIndex(i);
         if (!capture(window,output.filePath(names[i]+".png"))) return 2;
@@ -125,8 +123,8 @@ int main(int argc, char **argv)
     for (int antenna : {2,0}) {
         SubMenuImpl submenu(&window);
         submenu.setAntenna(window.bandData[2],antenna);
-        if (!capture(submenu,output.filePath(antenna==2 ? "10-vertical-array.png" : "11-stack.png"))) return 3;
+        if (!capture(submenu,output.filePath(antenna==2 ? "09-vertical-array.png" : "10-stack.png"))) return 3;
     }
-    QTextStream(stdout) << "Saved all nine tabs and both antenna submenus to " << output.absolutePath() << '\n';
+    QTextStream(stdout) << "Saved all eight tabs and both antenna submenus to " << output.absolutePath() << '\n';
     return 0;
 }

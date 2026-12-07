@@ -4145,38 +4145,7 @@ a function to it</string>
         </layout>
        </widget>
       </widget>
-      <widget class="QWidget" name="tabDebug">
-       <attribute name="title">
-        <string>Debug</string>
-       </attribute>
-       <layout class="QVBoxLayout" name="verticalLayout_10">
-        <item>
-         <widget class="QFrame" name="frameDebug">
-          <property name="frameShape">
-           <enum>QFrame::StyledPanel</enum>
-          </property>
-          <property name="frameShadow">
-           <enum>QFrame::Raised</enum>
-          </property>
-          <layout class="QVBoxLayout" name="verticalLayout_11">
-           <item>
-            <widget class="QListWidget" name="listWidgetDebug"/>
-           </item>
-           <item>
-            <widget class="QPushButton" name="pushButtonDebug">
-             <property name="text">
-              <string>Debug</string>
-             </property>
-             <property name="checkable">
-              <bool>true</bool>
-             </property>
-            </widget>
-           </item>
-          </layout>
-         </widget>
-        </item>
-       </layout>
-      </widget>
+
      </widget>
     </item>
    </layout>
@@ -4392,8 +4361,6 @@ a function to it</string>
   <tabstop>radioButtonPTTInterlockNone</tabstop>
   <tabstop>radioButtonPTTInterlockInput1</tabstop>
   <tabstop>radioButtonPTTInterlockInput2</tabstop>
-  <tabstop>listWidgetDebug</tabstop>
-  <tabstop>pushButtonDebug</tabstop>
   <tabstop>radioButtonPTTInterlockInput4</tabstop>
   <tabstop>radioButtonPTTInterlockInput5</tabstop>
   <tabstop>radioButtonPTTInterlockInput6</tabstop>
