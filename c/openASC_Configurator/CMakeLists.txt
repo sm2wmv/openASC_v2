@@ -4,9 +4,12 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
+set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/ui")
 find_package(Qt6 REQUIRED COMPONENTS Widgets Network SerialPort Test)
 add_library(configurator_ui STATIC
+    appearance.qrc
+    src/appearance.cpp src/appearance.h
     src/serialports.cpp src/serialports.h
     src/mainwindowimpl.cpp src/mainwindowimpl.h
     src/generic.cpp src/generic.h
@@ -45,4 +48,8 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/configurator_test.cpp")
     target_compile_definitions(configurator_tests PRIVATE OPENASC_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../..")
     add_test(NAME configurator COMMAND configurator_tests)
     set_tests_properties(configurator PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+    add_test(NAME configurator_ui_hidpi COMMAND configurator_tests compactFieldsAndCompletePages
+        fullReadGuiIniAndWriteRoundTrip radioPowerAndStatusFeatures)
+    set_tests_properties(configurator_ui_hidpi PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.5" TIMEOUT 60)
 endif()

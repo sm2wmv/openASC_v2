@@ -5,6 +5,14 @@ It can load INI files, program successive boxes without restarting, and read a
 box's stored configuration into the GUI. File > Save then saves those values to
 an INI file. It does not flash firmware.
 
+The desktop editor uses a dark theme. Numeric inputs fit their maximum value,
+units and special values; dropdowns fit their choices. Extra window space stays
+outside the inputs. All tabs use layouts and fit without page scrollbars; RX
+band outputs sit beside the twelve antenna rows. Antenna names have room for
+their full stored length. The unused Multiband checkboxes have been removed;
+existing files still load and their legacy flag bits are preserved on round-trip.
+This appearance update does not change the INI, EEPROM or bus formats.
+
 INI serialization uses the computer's temporary directory, followed by an atomic
 replacement in the chosen destination folder. This avoids requesting ownership of
 a temporary directory on a Windows network share. A failed save keeps the existing

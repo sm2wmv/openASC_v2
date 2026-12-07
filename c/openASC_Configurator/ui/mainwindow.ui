@@ -1301,13 +1301,6 @@
              </property>
             </widget>
            </item>
-           <item row="1" column="3">
-            <widget class="QCheckBox" name="checkBoxMultiband1">
-             <property name="text">
-              <string>Multiband</string>
-             </property>
-            </widget>
-           </item>
            <item row="1" column="6">
             <widget class="QComboBox" name="comboBoxAntennaRotator1">
              <property name="minimumSize">
@@ -1343,13 +1336,6 @@
                <width>100</width>
                <height>16777215</height>
               </size>
-             </property>
-            </widget>
-           </item>
-           <item row="2" column="3">
-            <widget class="QCheckBox" name="checkBoxMultiband2">
-             <property name="text">
-              <string>Multiband</string>
              </property>
             </widget>
            </item>
@@ -1391,13 +1377,6 @@
              </property>
             </widget>
            </item>
-           <item row="3" column="3">
-            <widget class="QCheckBox" name="checkBoxMultiband3">
-             <property name="text">
-              <string>Multiband</string>
-             </property>
-            </widget>
-           </item>
            <item row="3" column="6">
             <widget class="QComboBox" name="comboBoxAntennaRotator3">
              <property name="minimumSize">
@@ -1433,13 +1412,6 @@
                <width>100</width>
                <height>16777215</height>
               </size>
-             </property>
-            </widget>
-           </item>
-           <item row="4" column="3">
-            <widget class="QCheckBox" name="checkBoxMultiband4">
-             <property name="text">
-              <string>Multiband</string>
              </property>
             </widget>
            </item>
@@ -4387,10 +4359,6 @@ a function to it</string>
   <tabstop>radioButtonAntennaDefault2</tabstop>
   <tabstop>radioButtonAntennaDefault3</tabstop>
   <tabstop>radioButtonAntennaDefault4</tabstop>
-  <tabstop>checkBoxMultiband1</tabstop>
-  <tabstop>checkBoxMultiband2</tabstop>
-  <tabstop>checkBoxMultiband3</tabstop>
-  <tabstop>checkBoxMultiband4</tabstop>
   <tabstop>checkBoxSubMenuEnabledAnt1</tabstop>
   <tabstop>checkBoxSubMenuEnabledAnt2</tabstop>
   <tabstop>checkBoxSubMenuEnabledAnt3</tabstop>

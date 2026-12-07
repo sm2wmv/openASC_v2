@@ -1,6 +1,7 @@
 #include "submenuimpl.h"
 #include "bandclass.h"
 #include "generic.h"
+#include "appearance.h"
 #include <QMessageBox>
 //
 
@@ -135,6 +136,7 @@ SubMenuImpl::SubMenuImpl( QWidget * parent, Qt::WindowFlags f)
     }
     spinBoxDirCount->setMinimum(0); spinBoxStackPositions->setMinimum(0);
     setupConnections();
+    ConfiguratorAppearance::sizeFields(this);
 }
 //
 
