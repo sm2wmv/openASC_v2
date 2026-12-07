@@ -174,6 +174,26 @@ removed from the INI file when settings are saved. The rotator window and its
 800x600 touch layout are unchanged. Connected-layout tests exercise zero, eight
 and twelve RX antennas, radio activity and an unavailable power meter.
 
+The Controller map interpolates mechanical-rotator bearings at approximately
+30 frames/second toward each received position. Numeric bearings remain the
+latest raw report, including overlap beyond 360 degrees. Interpolation follows
+the measured report interval (100–1500 ms), takes the short path through north,
+and never extrapolates beyond received data. First samples, stopped rotators
+and reports after a gap longer than three seconds snap to the reported bearing.
+Vertical arrays and RX selections change immediately. Animation stops while the
+map is hidden or once it reaches the last report; it sends no additional traffic.
+
+Stop addresses the selected rotator, or the last rotator actually commanded
+when no mechanical rotator is selected. Merely selecting another antenna does
+not replace that remembered target. CW/CCW release retains the antenna from the
+press, including selection timeout or a change of selection while held. Hiding
+or deactivating the map also releases manual rotation. Band changes and reconnects
+clear remembered indices because the legacy commands address antennas within
+the current band. RX map edit mode is independent of the reported RX ANT state.
+Tests cover these command sequences, interpolation timing/wraparound, missing
+RX ranges, north-crossing RX and array selection, invalid clicks, retained map
+dimensions and normal/high-DPI rendering. Physical rotator testing remains pending.
+
 ## PTT sequencing
 
 Four dedicated deadlines control radio PTT, amplifier PTT, inhibit polarity and
