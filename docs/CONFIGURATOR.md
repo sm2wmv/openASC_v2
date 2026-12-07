@@ -50,12 +50,12 @@ While the amplifier reports mains OFF, only its power-on action is sent; segment
 standby/reset, band and terminal commands to it are blocked. The selected antenna
 is included with each explicit segment command while mains is ON.
 
-Readback supports versions 1–8. Layout 6 adds 60 m, 6 m, one to five segments
+Readback supports versions 1–9. Layout 6 adds 60 m, 6 m, one to five segments
 per band, and the 60 m RX band route. In **TX Antennas**, select the band and set
 **Segments in use** to 1–5. Frequency limits and relay outputs share one table;
 inactive rows retain their values. See [Bands and segments](BANDS_AND_SEGMENTS.md).
 
-Sending settings requires the matching **2.1.3-dev / readback 8** front-panel
+Sending settings requires the matching **readback 9 / SK3W-buttons** front-panel
 firmware. A read-only capability check rejects older firmware before any writes.
 A full configuration upload is required when upgrading from a pre-layout-6
 release. Existing layout-6 settings remain valid; the CAT options default
@@ -186,14 +186,35 @@ The Controller greys out TX/RX when the box reports it disabled. Separate RX
 antenna selections 1–12 and RX ANT remain available. Existing PTT/interlock
 requirements still apply when the option is enabled.
 
-The setup command is `0x15`, payload `[0x09, enabled]`, where enabled is 0 or 1.
-It is sent after the layout check and table creation. Normal setup exit/restart
-applies the policy.
+The setup command is `0x15`, payload `[0x09, enabled, sk3w]`, with each option
+encoded as 0 or 1. The previous `[0x09, enabled]` form is still accepted and
+disables SK3W behavior. It is sent after the layout check and table creation.
+Normal setup exit/restart applies the policy.
 
 The six-byte EEPROM record uses addresses 8217–8222: size LE16=6, record
-version=1, enabled (0/1), CRC16 BE over the first four bytes. Missing or damaged
+version=2, flags (bit 0 TX/RX enabled, bit 1 SK3W buttons), CRC16 BE over the first
+four bytes. Version-1 records with enabled=0/1 remain valid. Missing or damaged
 records preserve the previous enabled behavior without writing EEPROM; an I2C
 failure still faults. Readback exports the effective value.
+
+## SK3W antenna buttons
+
+Enable **SK3W buttons** on the **TX Antennas** tab to use the two most recent
+accepted antenna-button presses on each TX/RX row. For example, with A1 selected,
+pressing A2 selects A1+A2. Pressing A2 again selects A2 alone. A1, A2, A3 in order
+ends with A2+A3. There is no double-click timing limit.
+
+TX and RX rows have independent histories. The option also applies to keypad and
+Controller commands that invoke those antenna buttons. It does not change the
+separate RX antenna selections 1–12. TX/PTT guards, disabled antennas and allowed
+combinations remain enforced. If a pair is forbidden, the clicked antenna alone
+is used when permitted; a rejected press does not alter the history. Band changes
+start a new history using that band's selected/default antenna.
+
+This box-wide option is stored in `Settings/SK3WButtons`. Old INIs and old EEPROM
+records default to off. The existing six-byte extension is reused: EEPROM layout
+6 and its occupied size do not change. Only the setup/readback capability version
+increases to 9; WMV bus messages and driver firmware requirements are unchanged.
 
 ## CAT connection and RX preamp
 
@@ -251,14 +272,14 @@ protection. Allocation, physical layout version 6 and the ready marker remain
 unchanged. No complete configuration resend is needed just to boot this firmware
 over an existing layout-6 configuration.
 
-## Readback protocol, versions 1–8
+## Readback protocol, versions 1–9
 
 This is the dedicated serial setup protocol, **not WMV bus traffic**. Framing is
 unchanged: `FE FE command length8 payload FD`. Binary payloads may contain FE/FD.
 
 | Command | Request payload | Successful reply payload |
 | --- | --- | --- |
-| `0x20` READ_INFO | Empty | Version=8, chunk=32, bands=11, RX=12, TX=4, record kinds=14; fourteen big-endian 16-bit sizes; CRC16. Versions 1/2/3/4 have eight/nine/ten/eleven kinds; versions 5/6 have twelve, version 7 has thirteen. |
+| `0x20` READ_INFO | Empty | Version=9, chunk=32, bands=11, RX=12, TX=4, record kinds=14; fourteen big-endian 16-bit sizes; CRC16. Versions 1/2/3/4 have eight/nine/ten/eleven kinds; versions 5/6 have twelve, version 7 has thirteen. |
 | `0x21` READ_RECORD | Kind8, index8, offset16 big-endian, count8 | Echo of five request bytes, requested record bytes, CRC16 |
 
 Both replies use the request command. Errors use the existing `0xFB` NACK. CRC is
@@ -279,7 +300,7 @@ byte first. The largest reply payload is 39 bytes and its frame is 44 bytes.
 | 9 | Meter display settings (readback version 2) | 8 | 0 |
 | 10 | Radio TX polling policy (readback version 3) | 6 | 0 |
 | 11 | Per-band meter scales (readback version 4) | 27 (legacy 23) | 0 |
-| 12 | TX/RX enable policy (readback version 5) | 6 | 0 |
+| 12 | TX/RX enable policy (version 5), plus SK3W buttons (version 9) | 6 | 0 |
 | 13 | CAT connection and MAIN preamp options (readback version 7) | 6 | 0 |
 | 14 | Radio power and status durations (readback version 8) | 19 | 0 |
 

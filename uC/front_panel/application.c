@@ -29,7 +29,9 @@ unsigned int main_flags;
 static struct_setting settings;
 static uint16_t rejected_band_locks;
 static unsigned char txrx_enabled=1;
+static unsigned char sk3w_buttons;
 unsigned char main_get_txrx_enabled(void) { return txrx_enabled; }
+unsigned char main_get_sk3w_buttons(void) { return sk3w_buttons; }
 
 void clear_screensaver_timer(void) {
 	runtime.counter_screensaver_timeout = 0;
@@ -459,6 +461,7 @@ void application_load_settings(void)
     eeprom_get_runtime_settings(&runtime_settings);
     eeprom_get_settings_structure(&settings); sequencer_load_eeprom();
     txrx_enabled=eeprom_get_txrx_enabled();
+    sk3w_buttons=eeprom_get_sk3w_buttons();
     ptt=sequencer_get_ptt_ptr();
     /* Old record-size fields were not consistently initialized, so validate
      * values without imposing a new EEPROM format/signature. */

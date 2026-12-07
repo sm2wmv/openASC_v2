@@ -213,7 +213,8 @@ static uint8_t settings(uint8_t n,const uint8_t *d)
         if(n!=5) return 0;
         s->powermeter_update_rate_text=word(d+1); s->powermeter_update_rate_bargraph=word(d+3); return 1;
     case 9:
-        if(n!=2 || d[1]>1) return 0;
+        if((n!=2 && n!=3) || d[1]>1 || (n==3 && d[2]>1)) return 0;
+        if(n==3) { eeprom_save_button_policy(d[1],d[2]); return eeprom_is_healthy(); }
         eeprom_save_txrx_enabled(d[1]); return eeprom_is_healthy();
     default: return 0;
     }

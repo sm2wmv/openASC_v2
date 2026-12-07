@@ -1251,6 +1251,12 @@
              </property>
             </widget>
            </item>
+           <item row="1" column="2">
+            <widget class="QCheckBox" name="checkBoxSK3WButtons">
+             <property name="text"><string>SK3W buttons</string></property>
+             <property name="toolTip"><string>For each TX/RX antenna row, select the last two pressed antennas. Press the same button twice consecutively to select only that antenna. Applies on all bands, using the panel, keypad or Controller. Configured antenna combination restrictions still apply.</string></property>
+            </widget>
+           </item>
           </layout>
          </item>
          <item>

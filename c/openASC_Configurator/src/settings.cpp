@@ -39,6 +39,7 @@ SettingsClass::SettingsClass() {
 void SettingsClass::writeSettings(QSettings& settings) {
 	settings.beginGroup("Settings");
     settings.setValue("TXRXEnabled",txrxEnabled);
+    settings.setValue("SK3WButtons",sk3wButtons);
     for(int i=0;i<BAND_MAX;++i) settings.setValue(QString("PowerMeterFullScale[%1]").arg(i),powerMeterFullScale[i]);
 
 	settings.setValue("networkAddress",networkAddress);
@@ -87,6 +88,8 @@ void SettingsClass::loadSettings(QSettings& settings) {
 	settings.beginGroup("Settings");
     const auto txrx=settings.value("TXRXEnabled",true).toString().trimmed().toLower();
     txrxEnabled=txrx!="false" && txrx!="0";
+    const auto sk3w=settings.value("SK3WButtons",false).toString().trimmed().toLower();
+    sk3wButtons=sk3w=="true" || sk3w=="1";
     for(int i=0;i<BAND_MAX;++i) powerMeterFullScale[i]=settings.value(QString("PowerMeterFullScale[%1]").arg(i),0).toUInt();
 
 	networkAddress = settings.value("networkAddress",networkAddress).toInt();

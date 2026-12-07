@@ -86,6 +86,13 @@ int main(void)
         config_txrx_policy_encode(record,2); assert(!config_txrx_policy_valid(record));
         memcpy(memory+extension,record,6); assert(eeprom_get_txrx_enabled()==1);
         eeprom_save_txrx_enabled(1); assert(eeprom_get_txrx_enabled()==1);
+        assert(!eeprom_get_sk3w_buttons()); /* Existing version-1 records. */
+        eeprom_save_button_policy(1,1); assert(eeprom_get_txrx_enabled() && eeprom_get_sk3w_buttons());
+        assert(eeprom_read_config_chunk(CONFIG_RECORD_TXRX_POLICY,0,0,6,record));
+        assert(config_txrx_policy_valid(record) && record[2]==2 && record[3]==3);
+        eeprom_save_button_policy(0,1); assert(!eeprom_get_txrx_enabled() && eeprom_get_sk3w_buttons());
+        eeprom_save_button_policy(1,0); assert(eeprom_get_txrx_enabled() && !eeprom_get_sk3w_buttons());
+        memset(memory+extension,255,6); assert(eeprom_get_txrx_enabled() && !eeprom_get_sk3w_buttons());
         unavailable=1; assert(!eeprom_read_config_chunk(CONFIG_RECORD_TXRX_POLICY,0,0,6,part));
         assert(!eeprom_is_healthy()); unavailable=0; eeprom_read_table();
     }

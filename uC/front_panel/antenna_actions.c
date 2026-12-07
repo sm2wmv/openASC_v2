@@ -8,6 +8,11 @@
 #include "sub_menu.h"
 #include "led_control.h"
 #include "display_handler.h"
+static uint8_t last_button[2], button_mask[2];
+void event_reset_antenna_buttons(void)
+{
+    last_button[0]=last_button[1]=button_mask[0]=button_mask[1]=0;
+}
 static uint8_t usable(uint8_t index)
 {
     return status.selected_band && status.selected_band<=BAND_MAX && index<4 &&
@@ -35,14 +40,26 @@ static void antenna_button(uint8_t index,uint8_t receive)
     }
     if(receive && !status.txrx_mode) return;
     old=receive ? status.selected_ant>>4 : status.selected_ant&15u;
-    mask=(old^bit)&(uint8_t)~runtime_settings.antenna_disabled[status.selected_band-1u];
-    if(!antenna_ctrl_comb_allowed(mask)) {
+    if(main_get_sk3w_buttons()) {
+        /* Defaults and non-button selection changes establish a new history.
+         * Each row tracks its last accepted press, including a press that
+         * changes the order but leaves the same pair selected. */
+        if(button_mask[receive]!=old) last_button[receive]=old&(uint8_t)(0u-old);
+        mask=(bit|last_button[receive])&(uint8_t)~runtime_settings.antenna_disabled[status.selected_band-1u];
+        if(!antenna_ctrl_comb_allowed(mask)) mask=bit;
+        if(!antenna_ctrl_comb_allowed(mask)) return;
+        last_button[receive]=bit; button_mask[receive]=mask;
+    } else {
+      event_reset_antenna_buttons();
+      mask=(old^bit)&(uint8_t)~runtime_settings.antenna_disabled[status.selected_band-1u];
+      if(!antenna_ctrl_comb_allowed(mask)) {
         mask=(old&bit) ? 0 : bit;
         if(!antenna_ctrl_comb_allowed(mask)) {
             /* Legacy fallback to antenna 1, but only when configured and allowed. */
             if(receive || (old&bit) || !usable(0) || !antenna_ctrl_comb_allowed(1)) return;
             mask=1;
         }
+      }
     }
     if(mask==old) return;
     if(receive) {
@@ -76,10 +93,13 @@ void event_txrx_mode_pressed(void)
     if(status.txrx_mode) {
         status.function_status|=1u<<FUNC_STATUS_TXRX_MODE;
         status.selected_ant=(status.selected_ant&15u)|((status.selected_ant&15u)<<4);
+        last_button[1]=last_button[0]; button_mask[1]=status.selected_ant>>4;
+        if(!(last_button[1]&button_mask[1])) last_button[1]=button_mask[1]&(uint8_t)(0u-button_mask[1]);
         antenna_ctrl_enable_txrx_mode();
     } else {
         status.function_status&=~(1u<<FUNC_STATUS_TXRX_MODE);
         status.selected_ant&=15u; antenna_ctrl_disable_txrx_mode();
+        last_button[1]=button_mask[1]=0;
     }
     led_set_txrx(status.txrx_mode ? LED_STATE_ON : LED_STATE_OFF);
     for(i=0;i<4;++i) led_set_rx_ant(i+1u,(status.selected_ant&(1u<<(i+4u))) ? LED_STATE_ON : LED_STATE_OFF);

@@ -139,6 +139,7 @@ void antenna_ctrl_select_default_ant(void)
 void antenna_ctrl_ant_read_eeprom(unsigned char band)
 {
     uint8_t i;
+    event_reset_antenna_buttons();
     direction_seen=0; ++band_context;
     if(band && band<=BAND_MAX) eeprom_get_antenna_data(&current_antennas,band);
     else memset(&current_antennas,0,sizeof current_antennas);
