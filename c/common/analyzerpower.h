@@ -13,6 +13,7 @@ class Analyzer : public QObject {
     Q_OBJECT
 public:
     explicit Analyzer(QObject *parent=nullptr);
+    ~Analyzer() override;
     void start(const QUrl &url,int pickup,int fullScale=0);
     void stop();
     bool active() const { return running; }
