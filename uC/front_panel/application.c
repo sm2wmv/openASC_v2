@@ -2,6 +2,7 @@
  * Copyright (C) 2008 Mikael Larsmark, SM2WMV.
  * Application state and policy. Drivers and input handlers use this interface.
  */
+#include "amplifier_presets.h"
 #include <stdio.h>
 #include <string.h>
 #include <avr/io.h>
@@ -274,7 +275,7 @@ void main_update_ptt_status(void) {
 	if (error_handler_is_ptt_locked() == 1) {
 		state = 3;
 	}
-    if (cat_power_inhibited() || computer_interface_is_active() || !eeprom_is_healthy() || bus_ping_capacity_exceeded() ||
+    if (amplifier_presets_inhibited() || cat_power_inhibited() || computer_interface_is_active() || !eeprom_is_healthy() || bus_ping_capacity_exceeded() ||
         (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) state = 3;
 	if (state == 0) {
 		main_set_inhibit_state(INHIBIT_OK_TO_SEND);

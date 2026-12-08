@@ -20,6 +20,7 @@
 //    You should have received a copy of the GNU General Public License
 //    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+#include "usart.h"
 #include <avr/io.h>
 #include <avr/interrupt.h>
 #include <stdio.h>
@@ -38,7 +39,7 @@ void usart0_init(unsigned int baudrate) {
 	/* Set frame format: 8data, no parity & 1 stop bits */
 	UCSR0C = (1<<UCSZ01) | (1<<UCSZ00);
 	/* Enable receiver and transmitter */
-	UCSR0B = (1<<RXEN0) | (1<<TXEN0) | (1<<RXCIE0);
+	UCSR0B = (1<<RXEN0) | (1<<TXEN0);
 }
 
 /*! \brief Send a character to the USART0
@@ -129,7 +130,7 @@ void usart1_init(unsigned int baudrate, unsigned char stopbits) {
  * Send a single character to the USART used for the communication bus
  * \param data The character you want to send
  */
-unsigned char usart1_transmit(char  data ) {
+unsigned char usart1_transmit(unsigned char data) {
 	/* Wait for empty transmit buffer */
 	while (!( UCSR1A & (1<<UDRE1)));
 	/* Put data into buffer, sends the data */
@@ -173,7 +174,7 @@ unsigned char usart1_receive_loopback(void ) {
 	while (!(UCSR1A & (1<<RXC1)));
 	/* Get and return received data from buffer */
 	rbuff = UDR1;
-	usart0_transmit(rbuff);
+	usart1_transmit(rbuff);
 	return rbuff;
 }
 
@@ -206,15 +207,15 @@ void usart3_init(unsigned int baudrate, unsigned char stopbits) {
 	else if (stopbits == 2)
 		UCSR3C |= (1<<USBS3);
 	
-	/* Enable receiver, transmitter and RX interrupt */
-	UCSR3B = (1<<RXEN3) | (1<<TXEN3) | (1<<RXCIE3);
+	/* Polling API: no RX interrupt handler is installed on this UART. */
+	UCSR3B = (1<<RXEN3) | (1<<TXEN3);
 }
 
 /*! \brief Send a character to the USART3
  * Send a single character to the USART used for the communication bus
  * \param data The character you want to send
  */
-unsigned char usart3_transmit(char  data ) {
+unsigned char usart3_transmit(unsigned char data) {
 	/* Wait for empty transmit buffer */
 	while (!( UCSR3A & (1<<UDRE3)));
 	/* Put data into buffer, sends the data */
@@ -258,7 +259,7 @@ unsigned char usart3_receive_loopback(void ) {
 	while (!(UCSR3A & (1<<RXC3)));
 	/* Get and return received data from buffer */
 	rbuff = UDR3;
-	usart0_transmit(rbuff);
+	usart3_transmit(rbuff);
 	return rbuff;
 }
 

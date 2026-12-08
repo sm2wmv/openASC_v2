@@ -2,6 +2,7 @@
  * Copyright (C) 2008 Mikael Larsmark, SM2WMV.
  * Local buttons, keypad and remote actions share the same bounded handlers.
  */
+#include "amplifier_presets.h"
 #include <avr/pgmspace.h>
 #include "event_handler.h"
 #include "main.h"
@@ -45,8 +46,9 @@ static void amp_command(uint8_t command,uint8_t band,uint8_t segment,uint8_t ant
     uint8_t data[4]={0,band,segment,antenna};
     if(!main_get_amp_ctrl_enabled() || !address) return;
     data[0]=main_get_amp_sub_addr();
-    bus_add_tx_message(bus_get_address(),address,WMV_ACK_REQUEST,command,
-                       command==BUS_CMD_AMPLIFIER_TUNE ? 4 : 1,data);
+    if(bus_add_tx_message(bus_get_address(),address,WMV_ACK_REQUEST,command,
+                       command==BUS_CMD_AMPLIFIER_TUNE ? 4 : 1,data)==WMV_OK && command==BUS_CMD_AMPLIFIER_TUNE)
+        amplifier_presets_manual_recall();
 }
 void event_process_task(unsigned char task)
 {

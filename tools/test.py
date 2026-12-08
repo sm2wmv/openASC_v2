@@ -42,6 +42,12 @@ if __name__ == "__main__":
     run_suite(args.compiler, "cat-stream", ["uC/front_panel/cat_stream.c", "tests/cat_stream_test.c"])
     run_suite(args.compiler, "setup-stream", ["uC/front_panel/setup_stream.c", "tests/setup_stream_test.c"])
     mock = ["-I", str(ROOT / "tests/avr_mock")]
+    run_suite(args.compiler, "finnpa-presets", ["uC/amplifiers/finnpa/ctrl_board/presets.c", "tests/finnpa_presets_test.c"], mock)
+    run_suite(args.compiler, "finnpa-uart", ["uC/amplifiers/finnpa/ctrl_board/usart.c", "tests/finnpa_uart_test.c"], mock)
+    run_suite(args.compiler, "finnpa", ["uC/amplifiers/finnpa/ctrl_board/"+s+".c" for s in ("controller", "presets", "ext_control", "motor_control")]+["tests/finnpa_test.c"], mock)
+    run_suite(args.compiler, "amplifier-presets", ["uC/front_panel/amplifier_presets.c", "tests/amplifier_presets_test.c"], mock)
+    run_suite(args.compiler, "avr-finnpa-adapter", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_usart.c", "tests/avr_adapter_test.c"], [*mock, "-DDEVICE_TYPE_AMP_CTRL_BOARD2"])
+
     run_suite(args.compiler, "bus-ascii", ["uC/wmv_bus/bus_ascii_cmd.c", "tests/bus_ascii_test.c"], mock)
     run_suite(args.compiler, "rotator-state", ["tests/rotator_state_test.c", "uC/qpn/source/qepn.c", "uC/qpn/source/qfn.c", "uC/qpn/source/qfn_init.c"], [*mock, "-I", str(ROOT/"uC/qpn/include"), "-I", str(ROOT/"uC/rotator/sj2w"), "-I", str(ROOT/"uC/rotator"), "-include", str(ROOT/"tests/qpn_host.h"), "-DQ_PARAM_SIZE=2", "-DQF_MAX_ACTIVE=1"])
     run_suite(args.compiler, "sensor-telemetry", ["tests/sensor_telemetry_test.c"])
@@ -68,7 +74,7 @@ if __name__ == "__main__":
     run_suite(args.compiler, "keyboard", ["uC/motherboard/keyboard.c", "uC/motherboard/ps2_decoder.c", "tests/keyboard_test.c"], mock)
     run_suite(args.compiler, "radio-interface", ["uC/front_panel/radio_interface.c", "uC/front_panel/cat_stream.c", "uC/front_panel/cat_preamp.c", "uC/front_panel/cat_power.c", "uC/front_panel/powermeter.c", "tests/radio_interface_test.c"], mock)
     run_suite(args.compiler, "eeprom-records", ["uC/front_panel/eeprom.c", "tests/eeprom_records_test.c"], mock)
-    run_suite(args.compiler, "application", ["uC/front_panel/application.c", "uC/front_panel/sequencer.c", "uC/front_panel/ptt_engine.c", "uC/front_panel/event_handler.c", "uC/wmv_bus/bus_ping.c", "tests/application_test.c", "uC/front_panel/errors.c"], mock)
+    run_suite(args.compiler, "application", ["uC/front_panel/application.c", "uC/front_panel/amplifier_presets.c", "uC/front_panel/sequencer.c", "uC/front_panel/ptt_engine.c", "uC/front_panel/event_handler.c", "uC/wmv_bus/bus_ping.c", "tests/application_test.c", "uC/front_panel/errors.c"], mock)
     run_suite(args.compiler, "leds", ["uC/front_panel/led_control.c", "tests/led_test.c"], mock)
     run_suite(args.compiler, "inputs", ["uC/front_panel/input_actions.c", "uC/front_panel/rotary_encoder.c", "tests/input_actions_test.c"], mock)
     run_suite(args.compiler, "station-status", ["uC/front_panel/station_status.c", "uC/wmv_bus/bus_ping.c", "tests/station_status_test.c"], mock)

@@ -197,6 +197,7 @@
 #define AMP_RESET_ENABLED           3
 //! The amplifier need to have a TUNE button pushed before changing band
 #define AMP_TUNE_ENABLED            4
+#define AMP_ANTENNA_PRESETS_ENABLED  5
 
 //! Status field is disabled
 #define STATUS_FIELD_NONE                           0

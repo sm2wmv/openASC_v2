@@ -397,6 +397,19 @@ old-file defaults, all three readback versions, corrupt/unknown policy records,
 and early NACK before station writes. Offscreen screenshot checks on Windows can use
 `QT_QPA_FONTDIR=C:/Windows/Fonts` so controls render with installed fonts.
 
+The amplifier panel's **Antenna presets** checkbox is off by default. It uses
+bit 5 of the existing `AmpFuncStatus` word, so the INI, upload and readback use
+the existing settings layout. Unchecked preserves existing preset selection.
+Checked recalls the amplifier's preset when the TX combination of A1-A4 changes
+on the current band, retaining the amplifier's segment. RX selections and
+submenu combinations do not select separate presets. Band changes retain their
+existing behavior; explicit segment buttons remain available. No commands are
+sent to an off amplifier. The original FinnPA four-byte tune command is used;
+an amplifier firmware upgrade is not required to understand this option.
+Separate stored values still depend on the installed amplifier firmware's
+preset storage support. The EEPROM/motor/sequencing repairs in this review take
+effect only after updating FinnPA itself.
+
 The first panel test should verify readback/save/reload, two consecutive uploads,
 an upload after reconnecting another box, and the reported upload times for
 unchanged and edited settings. Software tests do not establish physical serial,

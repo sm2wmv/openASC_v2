@@ -385,6 +385,31 @@ private slots:
             QVERIFY(oldPort.errorString().contains("No settings have been written"));
         }
     }
+    void amplifierAntennaPresets() {
+        MainWindowImpl window; QString error;
+        QVERIFY(!window.settingsClass.getAmpFuncStatus(5));
+        QVERIFY(!window.checkBoxAmplifierAntennaPresets->isChecked());
+        QVERIFY(window.groupBoxAmplifierControl->isAncestorOf(window.checkBoxAmplifierAntennaPresets));
+        window.groupBoxAmplifierControl->setChecked(true);
+        const auto baseline=messages(window);
+        window.checkBoxAmplifierAntennaPresets->click();
+        QVERIFY(window.settingsClass.getAmpFuncStatus(5));
+        QTemporaryDir directory; QSettings ini(directory.filePath("antenna-presets.ini"),QSettings::IniFormat);
+        window.save(ini); ConfigDocument loaded;
+        QVERIFY2(loaded.load(ini,error),qPrintable(error)); QVERIFY(loaded.settingsClass.getAmpFuncStatus(5));
+        QCOMPARE(messages(loaded),messages(window));
+        window.checkBoxAmplifierAntennaPresets->click(); QCOMPARE(messages(window),baseline);
+        window.checkBoxAmplifierAntennaPresets->click(); QCOMPARE(messages(window),messages(loaded));
+        auto records=fixture(); auto &settings=records[CONFIG_RECORD_SETTINGS<<8];
+        putWord(settings,93,0x20); // Existing amplifier-functions word; no new EEPROM field.
+        QVERIFY2(ConfigDocument::decode(records,loaded,error),qPrintable(error));
+        window.applyDocument(loaded); QVERIFY(window.checkBoxAmplifierAntennaPresets->isChecked());
+        window.checkBoxAmplifierAntennaPresets->click(); QVERIFY(!window.settingsClass.getAmpFuncStatus(5));
+        exportFrames("amplifier-antenna-presets",messages(loaded));
+        window.tabWidgetSettings->setCurrentWidget(window.tabExternalInput); window.show(); QCoreApplication::processEvents();
+        QVERIFY(window.checkBoxAmplifierAntennaPresets->isVisible());
+        QVERIFY(window.rect().contains(window.checkBoxAmplifierAntennaPresets->mapTo(&window,window.checkBoxAmplifierAntennaPresets->rect().bottomRight())));
+    }
     void radioPreampAndUSBConnection() {
         MainWindowImpl window; QString error;
         QCOMPARE(window.radioInterface.getRXPreamp(),0); QCOMPARE(window.radioInterface.getCATConnection(),0);

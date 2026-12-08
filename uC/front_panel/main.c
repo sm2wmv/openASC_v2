@@ -6,6 +6,7 @@
 #include <avr/interrupt.h>
 #include <avr/wdt.h>
 #include "application.h"
+#include "amplifier_presets.h"
 #include "main.h"
 #include "runtime.h"
 #include "board.h"
@@ -124,6 +125,7 @@ static void poll_normal(void)
             main_flags&=~(1u<<FLAG_POLL_RADIO); band_ctrl_sync_radio(); radio_poll_status();
         }
         poll_inputs();
+        amplifier_presets_poll();
         if(ethernet_is_active() && remote_control_status_changed()) remote_control_send_status();
     }
     if((online || setup_requested()) && bus_allowed_to_send() &&

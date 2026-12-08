@@ -20,358 +20,93 @@
 //    You should have received a copy of the GNU General Public License
 //    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-#include <stdio.h>
-#include <stdlib.h>
 #include <avr/io.h>
-#include <avr/interrupt.h>
 #include <string.h>
-
 #include "a2d.h"
 #include "motor_control.h"
-#include "main.h"
 #include "ext_control.h"
-
-//! Variable which contains the current information of the stepper motor, positions etc
-static struct_stepper_motor stepper_motor[3];
-
-//! milli-second counter
-static unsigned int counter_ms = 0;
-
-static unsigned int motor_limit_cw[3] = {MOTOR1_LIMIT_CW,MOTOR2_LIMIT_CW,MOTOR3_LIMIT_CW};
-static unsigned int motor_limit_ccw[3] = {MOTOR1_LIMIT_CCW,MOTOR2_LIMIT_CCW,MOTOR3_LIMIT_CCW};
-
-static unsigned int ad_chk_val=0;
-
-/*! \brief Motor control init */
-void motor_control_init(void) {
-  for (unsigned char i=0;i<3;i++) {
-    stepper_motor[i].current_pos = 0;
-    stepper_motor[i].target_pos = 0;
-    stepper_motor[i].current_tick = 0;
-    stepper_motor[i].current_phase = 0;
-    stepper_motor[i].current_dir = MOTOR_DIR_NONE;
-		stepper_motor[i].step_count = 0;
-  }
+typedef struct {
+    uint16_t position,target,best,last_progress;
+    uint8_t phase,direction,result;
+} motor_state;
+static motor_state motors[MOTOR_COUNT];
+static const uint16_t low[MOTOR_COUNT]={MOTOR1_LIMIT_CW,MOTOR2_LIMIT_CW};
+static const uint16_t high[MOTOR_COUNT]={MOTOR1_LIMIT_CCW,MOTOR2_LIMIT_CCW};
+static const uint8_t phases[8]={1,3,2,6,4,12,8,9};
+static void output(uint8_t motor,uint8_t pattern)
+{
+    if(!motor) PORTL=(PORTL&0xc3u)|(pattern<<2);
+    else {
+        PORTL=(PORTL&0x3fu)|((pattern&3u)<<6);
+        PORTD=(PORTD&0xcfu)|((pattern&12u)<<2);
+    }
 }
-
-/*! \brief This function will make the stepper motor to go to a certain position 
- *  \param motor_index Which motor we wish to control
- *  \param pos Which position we wish to head to */
-void motor_control_goto(unsigned char motor_index, unsigned int pos) {
-  if (motor_index < 3) {
-	
-    #ifdef DEBUG
-      printf("GOTO[%i]: %i\n",motor_index,pos);
-    #endif
-		
-		if (motor_index == 0)
-      stepper_motor[motor_index].current_pos = a2dConvert10bit(1);
-    else if (motor_index == 1)
-      stepper_motor[motor_index].current_pos = a2dConvert10bit(0);
-		
-    if (stepper_motor[motor_index].current_pos != pos) {
-      stepper_motor[motor_index].current_tick = 0;
-      stepper_motor[motor_index].target_pos = pos;
-			stepper_motor[motor_index].step_count = 0;
-      
-      if (stepper_motor[motor_index].target_pos > stepper_motor[motor_index].current_pos) {
-        #ifdef DEBUG
-          printf("MOTOR[%i] >> GOTO: %i -> DIR CCW\n",motor_index,pos);
-        #endif
-				
-        stepper_motor[motor_index].current_dir = MOTOR_DIR_CCW;
-        stepper_motor[motor_index].current_phase = 7;
-      }
-      else if (stepper_motor[motor_index].target_pos < stepper_motor[motor_index].current_pos) {
-        #ifdef DEBUG
-          printf("MOTOR[%i] >> GOTO: %i -> DIR CW\n",motor_index,pos);
-        #endif
-        
-				stepper_motor[motor_index].current_dir = MOTOR_DIR_CW;
-        stepper_motor[motor_index].current_phase = 0;
-      }
-      else
-        printf("NONE\n");
-      
-      stepper_motor[motor_index].next_tick = stepper_motor[motor_index].current_tick + MOTOR_CONTROL_STEP_DELAY;
-    } 
-  }
+void motor_control_stepper_off(uint8_t motor)
+{
+    if(motor>=MOTOR_COUNT) return;
+    motors[motor].direction=MOTOR_DIR_NONE; motors[motor].result=MOTOR_IDLE; output(motor,0);
 }
-
-/*! \brief This function will return the current position of a stepper motor
- *  \param motor_index Which motor we wish to get the position from
- *  \return The current position of the specified motor */
-unsigned int motor_control_get_pos(unsigned char motor_index) {
-  if (motor_index < 3)
-    return(stepper_motor[motor_index].current_pos);
-
-  return(0);
+static void finish(uint8_t motor,uint8_t result)
+{ motor_control_stepper_off(motor); motors[motor].result=result; }
+uint8_t motor_control_position_valid(uint8_t motor,uint16_t position)
+{ return motor<MOTOR_COUNT && position>low[motor] && position<high[motor]; }
+uint8_t motor_control_feedback_valid(void)
+{
+    uint8_t i;
+    for(i=0;i<MOTOR_COUNT;++i) if(motors[i].position<low[i] || motors[i].position>high[i]) return 0;
+    return 1;
 }
-
-void __inline__ motor_control_step_motor1(void) {
-  switch(stepper_motor[0].current_phase) {
-    case 0:
-      PORTL |= (1<<2);
-      PORTL &= ~(1<<3);
-      PORTL &= ~(1<<4);
-      PORTL &= ~(1<<5);
-      break;
-    case 1:
-      PORTL |= (1<<2);
-      PORTL |= (1<<3);
-      PORTL &= ~(1<<4);
-      PORTL &= ~(1<<5);
-      break;
-    case 2:
-      PORTL &= ~(1<<2);
-      PORTL |= (1<<3);
-      PORTL &= ~(1<<4);
-      PORTL &= ~(1<<5);
-      break;
-    case 3:
-      PORTL &= ~(1<<2);
-      PORTL |= (1<<3);
-      PORTL |= (1<<4);
-      PORTL &= ~(1<<5);
-      break;
-    case 4:
-      PORTL &= ~(1<<2);
-      PORTL &= ~(1<<3);
-      PORTL |= (1<<4);
-      PORTL &= ~(1<<5);
-      break;
-    case 5:
-      PORTL &= ~(1<<2);
-      PORTL &= ~(1<<3);
-      PORTL |= (1<<4);
-      PORTL |= (1<<5);
-      break;
-    case 6:
-      PORTL &= ~(1<<2);
-      PORTL &= ~(1<<3);
-      PORTL &= ~(1<<4);
-      PORTL |= (1<<5);
-      break;
-    case 7:
-      PORTL |= (1<<2);
-      PORTL &= ~(1<<3);
-      PORTL &= ~(1<<4);
-      PORTL |= (1<<5);
-      break;
-    default:
-      break;
-  }
+static void sample(void)
+{
+    /* One owner of the ADC. In particular, no conversions in timer ISRs. */
+    motors[0].position=a2dConvert10bit(1);
+    motors[1].position=a2dConvert10bit(0);
+    if(motor_control_feedback_valid()) ext_control_out_of_bounds_deactive();
+    else ext_control_out_of_bounds_active();
 }
-
-/* PL0 - Output - Driver 4 Phase
- * PL1 - Output - Driver 4 D2
- * PL2 - Output - Driver 1 D2     *
- * PL3 - Output - Driver 1 Phase  *
- * PL4 - Output - Driver 1 D1     *
- * PL5 - Output - Driver 2 D0     *
- * PL6 - Output - Driver 1 D0
- * PL7 - Output - Driver 2 D1 */
-
-void __inline__ motor_control_step_motor2(void) {
-  switch(stepper_motor[1].current_phase) {
-    case 0:
-      PORTL |= (1<<6);
-      PORTL &= ~(1<<7);
-      PORTD &= ~(1<<4);
-      PORTD &= ~(1<<5);
-      break;
-    case 1:
-      PORTL |= (1<<6);
-      PORTL |= (1<<7);
-      PORTD &= ~(1<<4);
-      PORTD &= ~(1<<5);
-      break;
-    case 2:
-      PORTL &= ~(1<<6);
-      PORTL |= (1<<7);
-      PORTD &= ~(1<<4);
-      PORTD &= ~(1<<5);
-      break;
-    case 3:
-      PORTL &= ~(1<<6);
-      PORTL |= (1<<7);
-      PORTD |= (1<<4);
-      PORTD &= ~(1<<5);
-      break;
-    case 4:
-      PORTL &= ~(1<<6);
-      PORTL &= ~(1<<7);
-      PORTD |= (1<<4);
-      PORTD &= ~(1<<5);
-      break;
-    case 5:
-      PORTL &= ~(1<<6);
-      PORTL &= ~(1<<7);
-      PORTD |= (1<<4);
-      PORTD |= (1<<5);
-      break;
-    case 6:
-      PORTL &= ~(1<<6);
-      PORTL &= ~(1<<7);
-      PORTD &= ~(1<<4);
-      PORTD |= (1<<5);
-      break;
-    case 7:
-      PORTL |= (1<<6);
-      PORTL &= ~(1<<7);
-      PORTD &= ~(1<<4);
-      PORTD |= (1<<5);
-      break;
-    default:
-      break;
-  }  
+void motor_control_init(void)
+{
+    memset(motors,0,sizeof motors); output(0,0); output(1,0); sample();
 }
-
-void __inline__ motor_control_step_motor3(void) {
-  
+uint8_t motor_control_goto(uint8_t motor,uint16_t target,uint16_t now)
+{
+    motor_state *m;
+    if(motor>=MOTOR_COUNT) return 0;
+    m=&motors[motor];
+    m->position=a2dConvert10bit(motor==0 ? 1 : 0);
+    if(!motor_control_position_valid(motor,target) || m->position<low[motor] || m->position>high[motor]) {
+        finish(motor,MOTOR_FAULT); return 0;
+    }
+    m->target=target; m->best=m->position; m->last_progress=now;
+    if(m->position==target) { finish(motor,MOTOR_DONE); return 1; }
+    m->direction=target>m->position ? MOTOR_DIR_CCW : MOTOR_DIR_CW;
+    m->result=MOTOR_MOVING; return 1;
 }
-
-/*! \brief This function is called from the main loop, and is called as often as possible */
-void motor_control_process(void) {
-  for (unsigned char i=0;i<2;i++) {
-    if (stepper_motor[i].current_tick >= stepper_motor[i].next_tick) {
-      //TODO: POLL the A/D value and compare it to the target position
-			if (i == 0)
-        stepper_motor[i].current_pos = a2dConvert10bit(1);
-      else if (i==1)
-        stepper_motor[i].current_pos = a2dConvert10bit(0);
-
-			if (((stepper_motor[i].current_dir == MOTOR_DIR_CW) && (stepper_motor[i].current_pos >= stepper_motor[i].target_pos)) || ((stepper_motor[i].current_dir == MOTOR_DIR_CCW) && (stepper_motor[i].current_pos <= stepper_motor[i].target_pos))) {
-				//Set when the next step should occur
-				stepper_motor[i].next_tick += MOTOR_CONTROL_STEP_DELAY;
-				
-        if (stepper_motor[i].current_dir == MOTOR_DIR_CCW) {
-          if (stepper_motor[i].current_pos < motor_limit_ccw[i]) {
-            if (stepper_motor[i].current_phase > 0)
-              stepper_motor[i].current_phase--;
-            else
-              stepper_motor[i].current_phase = 7;
-          }
-          else {
-            motor_control_stepper_off(i);
-            
-            #ifdef DEBUG
-              printf("MOTOR[%i] >> END LIMIT REACHED CCW\n",i);
-            #endif
-          }
+void motor_control_jog(uint8_t motor,uint8_t direction,uint16_t now)
+{
+    if(motor>=MOTOR_COUNT) return;
+    if(direction==MOTOR_DIR_CW) motor_control_goto(motor,low[motor]+5u,now);
+    else if(direction==MOTOR_DIR_CCW) motor_control_goto(motor,high[motor]-5u,now);
+    else motor_control_stepper_off(motor);
+}
+uint16_t motor_control_get_curr_pos(uint8_t motor) { return motor<MOTOR_COUNT ? motors[motor].position : 0; }
+uint8_t motor_control_result(uint8_t motor) { return motor<MOTOR_COUNT ? motors[motor].result : MOTOR_FAULT; }
+void motor_control_process(uint16_t now)
+{
+    uint8_t i;
+    sample();
+    for(i=0;i<MOTOR_COUNT;++i) {
+        motor_state *m=&motors[i];
+        if(m->result!=MOTOR_MOVING) continue;
+        if(m->position<low[i] || m->position>high[i]) { finish(i,MOTOR_FAULT); continue; }
+        if((m->direction==MOTOR_DIR_CW && m->position<=m->target) ||
+           (m->direction==MOTOR_DIR_CCW && m->position>=m->target)) { finish(i,MOTOR_DONE); continue; }
+        if((m->direction==MOTOR_DIR_CW && m->position<m->best) ||
+           (m->direction==MOTOR_DIR_CCW && m->position>m->best)) {
+            m->best=m->position; m->last_progress=now;
         }
-				else if (stepper_motor[i].current_dir == MOTOR_DIR_CW) {
-          if (stepper_motor[i].current_pos > motor_limit_cw[i]) {
-            if (stepper_motor[i].current_phase < 7)
-              stepper_motor[i].current_phase++;
-            else
-              stepper_motor[i].current_phase = 0;
-          }
-          else {
-            motor_control_stepper_off(i);
-            
-            #ifdef DEBUG
-              printf("MOTOR[%i] >> END LIMIT REACHED CW\n",i);
-            #endif
-          }
-				}
-				
-				if (stepper_motor[i].current_dir != MOTOR_DIR_NONE) {
-
-          if ((stepper_motor[i].current_pos > motor_limit_cw[i]) && (stepper_motor[i].current_pos < motor_limit_ccw[i])) {
-            if (i == 0)
-              motor_control_step_motor1();
-            else if (i == 1)
-              motor_control_step_motor2();
-            else if (i == 2)
-              motor_control_step_motor3();
-          }
-          else {
-            motor_control_stepper_off(i);
-
-            #ifdef DEBUG
-              printf("MOTOR[%i] >> END LIMIT REACHED\n",i,stepper_motor[i].current_pos);
-            #endif
-          }
-        }
-				
-				stepper_motor[i].next_tick = stepper_motor[i].current_tick + MOTOR_CONTROL_STEP_DELAY;
-			}
-			else {
-				if (stepper_motor[i].current_dir != MOTOR_DIR_NONE) {			
-					motor_control_stepper_off(i);
-
-          main_update_tune_sequence_status(i);
-          
-          #ifdef DEBUG
-            printf("MOTOR[%i] >> DONE: %i\n",i,stepper_motor[i].current_pos);
-          #endif
-				}
-			}
-		}
-  }
-}
-
-void motor_control_stepper_turn_cw(unsigned char index) {
-   motor_control_goto(index,MOTOR1_LIMIT_CW+5);
-}
-
-void motor_control_stepper_turn_ccw(unsigned char index) {
-  motor_control_goto(index,MOTOR1_LIMIT_CCW-5);
-}
-
-void motor_control_stepper_off(unsigned char index) {	
-  stepper_motor[index].current_dir = MOTOR_DIR_NONE;
-  
-  if (index == 0) {
-		PORTL &= ~(1<<2);
-		PORTL &= ~(1<<3);
-		PORTL &= ~(1<<4);
-		PORTL &= ~(1<<5);
-	}
-	
-  if (index == 1) {
-    PORTL &= ~(1<<6);
-    PORTL &= ~(1<<7);
-    PORTD &= ~(1<<4);
-    PORTD &= ~(1<<5);
-  }
-}
-
-unsigned int motor_control_get_curr_pos(unsigned char motor_index){
-	return(stepper_motor[motor_index].current_pos);
-}
-
-/*! \brief This function should be called each ms */
-void motor_control_tick(void) {
-  counter_ms++;
-  
-  stepper_motor[0].current_tick++;
-  stepper_motor[1].current_tick++;
-  stepper_motor[2].current_tick++;
-}
-
-void motor_control_set_phase(unsigned char motor_index, unsigned char phase) {
-	stepper_motor[motor_index].current_phase = phase;
-}
-
-void motor_control_check_out_of_bounds(void) {	
-	unsigned char state_active = 0;
-	
-	ad_chk_val = a2dConvert10bit(1);
-	
-	if ((ad_chk_val > motor_limit_ccw[0]) || (ad_chk_val < motor_limit_cw[0])) {
-		state_active = 1;
-	}
-	
-	ad_chk_val = a2dConvert10bit(0);
-	
-	if ((ad_chk_val > motor_limit_ccw[1]) || (ad_chk_val < motor_limit_cw[1])) {
-		state_active = 1;
-	}	
-	
-	if (state_active)
-		ext_control_out_of_bounds_active();
-	else
-		ext_control_out_of_bounds_deactive();
+        if((uint16_t)(now-m->last_progress)>=MOTOR_STALL_MS) { finish(i,MOTOR_FAULT); continue; }
+        m->phase=(m->phase+(m->direction==MOTOR_DIR_CW ? 1u : 7u))&7u;
+        output(i,phases[m->phase]);
+    }
 }

@@ -4,7 +4,7 @@
 #include <avr/io.h>
 #include <avr/interrupt.h>
 #include "bus_port.h"
-#if defined(DEVICE_TYPE_MAIN_FRONT_UNIT)
+#if defined(DEVICE_TYPE_MAIN_FRONT_UNIT) || defined(DEVICE_TYPE_AMP_CTRL_BOARD2)
 #define UART_A UCSR2A
 #define UART_B UCSR2B
 #define UART_C UCSR2C

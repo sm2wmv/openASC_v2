@@ -3870,6 +3870,12 @@ a function to it</string>
            </property>
           </widget>
          </item>
+         <item>
+          <widget class="QCheckBox" name="checkBoxAmplifierAntennaPresets">
+           <property name="text"><string>Antenna presets</string></property>
+           <property name="toolTip"><string>Recall the amplifier's preset when the TX combination of A1-A4 changes. Keeps its current band segment. Uses the existing FinnPA tune command; submenu combinations do not select separate presets. Unchecked preserves the existing preset selection behavior.</string></property>
+          </widget>
+         </item>
         </layout>
        </widget>
        <widget class="QGroupBox" name="groupBoxEthernet">
@@ -4407,6 +4413,7 @@ a function to it</string>
   <tabstop>checkBoxAmplifierBandControl</tabstop>
   <tabstop>checkBoxAmplifierReset</tabstop>
   <tabstop>checkBoxAmplifierTune</tabstop>
+  <tabstop>checkBoxAmplifierAntennaPresets</tabstop>
   <tabstop>groupBoxEthernet</tabstop>
   <tabstop>lineEditEthernetIP</tabstop>
   <tabstop>lineEditEthernetSubmask</tabstop>

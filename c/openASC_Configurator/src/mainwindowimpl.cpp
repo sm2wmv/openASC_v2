@@ -265,6 +265,7 @@ void MainWindowImpl::loadInitialGUIValues() {
 	checkBoxAmplifierBandControl->setChecked(settingsClass.getAmpFuncStatus(2));
 	checkBoxAmplifierReset->setChecked(settingsClass.getAmpFuncStatus(3));
 	checkBoxAmplifierTune->setChecked(settingsClass.getAmpFuncStatus(4));
+    checkBoxAmplifierAntennaPresets->setChecked(settingsClass.getAmpFuncStatus(5));
 
     groupBoxEthernet->setChecked(settingsClass.getEthernetEnabled());
     lineEditEthernetIP->setText(settingsClass.getEthernetIPAddr());
@@ -1734,6 +1735,7 @@ void MainWindowImpl::setupConnections() {
 	connect(checkBoxAmplifierPowerControl, SIGNAL(clicked(bool)), this, SLOT(checkBoxAmplifierPowerControlClicked(bool)));
 	connect(checkBoxAmplifierStandbyControl, SIGNAL(clicked(bool)), this, SLOT(checkBoxAmplifierStandbyControlClicked(bool)));
 	connect(checkBoxAmplifierTune, SIGNAL(clicked(bool)), this, SLOT(checkBoxAmplifierTuneClicked(bool)));
+    connect(checkBoxAmplifierAntennaPresets, &QCheckBox::clicked, this, [this](bool checked) { settingsClass.setAmpFuncStatus(5,checked); });
 	connect(checkBoxAmplifierBandControl, SIGNAL(clicked(bool)), this, SLOT(checkBoxAmplifierBandControlClicked(bool)));
 	connect(checkBoxAmplifierReset, SIGNAL(clicked(bool)), this, SLOT(checkBoxAmplifierResetClicked(bool)));
 

@@ -1,5 +1,6 @@
 unsigned char band_ctrl_segment_count(void) { return 2; }
 #include "front_panel/application.h"
+#include "front_panel/amplifier_presets.h"
 #include "front_panel/main.h"
 #include "front_panel/runtime.h"
 #include "front_panel/sequencer.h"
@@ -71,6 +72,7 @@ void display_handler_set_status_field_text(unsigned char length,char *text) { (v
 unsigned char antenna_ctrl_get_antenna_to_rotate(void) { return 255; }
 char *antenna_ctrl_get_antenna_text(unsigned char index) { (void)index; return ""; }
 uint8_t bus_allowed_to_send(void) { return 0; }
+uint8_t bus_tx_idle(void) { return 1; }
 uint8_t bus_tx_available(void) { return 0; }
 void main_update_mainbox_list(unsigned char address) { (void)address; }
 bus_result bus_add_tx_message(uint8_t f,uint8_t t,uint8_t flags,uint8_t c,uint8_t n,const uint8_t *d)
@@ -197,7 +199,15 @@ int main(void)
     event_bus_parse_message(message); assert(status.amp_antenna_known); check(INHIBIT_NOT_OK_TO_SEND);
     message.length=4; event_bus_parse_message(message); assert(status.amp_antenna_comb==2);
     message.length=6; message.data[5]=1; event_bus_parse_message(message);
-    check(INHIBIT_OK_TO_SEND); settings->amp_ctrl_enabled=0;
+    check(INHIBIT_OK_TO_SEND);
+    /* With old five-byte amplifier status, opt-in recall must inhibit from
+     * the instant of a selection change, before the foreground sends it. */
+    status.amp_antenna_known=0;
+    settings->amp_func_conf=1u<<AMP_ANTENNA_PRESETS_ENABLED;
+    amplifier_presets_manual_recall(); status.selected_ant=2;
+    check(INHIBIT_NOT_OK_TO_SEND);
+    settings->amp_func_conf=0; check(INHIBIT_OK_TO_SEND);
+    amplifier_presets_poll(); status.selected_ant=1; settings->amp_ctrl_enabled=0;
     {
         unsigned before=redraws;
         visible_view=DISPLAY_HANDLER_VIEW_MENU; menu_position=MENU_POS_BACKLIGHT_LEVEL;

@@ -16,19 +16,12 @@
 //*****************************************************************************
 
 #include <avr/io.h>
-#include <avr/signal.h>
 #include <avr/interrupt.h>
 
 #include "../../../global.h"
 #include "../../../avrlibdefs.h"
 #include "../../../avrlibtypes.h"
 #include "a2d.h"
-
-// global variables
-
-//! Software flag used to indicate when
-/// the a2d conversion is complete.
-volatile unsigned char a2dCompleteFlag;
 
 // functions
 
@@ -41,10 +34,8 @@ void a2dInit(void)
 	a2dSetReference(ADC_REFERENCE);	// set default reference
 	cbi(ADMUX, ADLAR);				// set to right-adjusted result
 
-	sbi(ADCSR, ADIE);				// enable ADC interrupts
+	cbi(ADCSR, ADIE);				// foreground conversions, no ADC interrupt
 
-	a2dCompleteFlag = 0;		// clear conversion complete flag
-	sei();							// turn on interrupts (if not already on)
 }
 
 // turn off a2d converter
@@ -82,27 +73,26 @@ void a2dStartConvert(void)
 // return TRUE if conversion is complete
 u08 a2dIsComplete(void)
 {
-	return bit_is_set(ADCSR, ADSC);
+	return bit_is_clear(ADCSR, ADSC);
 }
 
 // Perform a 10-bit conversion
 // starts conversion, waits until conversion is done, and returns result
 unsigned short a2dConvert10bit(unsigned char ch)
 {
-	a2dCompleteFlag = 0;				// clear conversion complete flag
 	outb(ADMUX, (inb(ADMUX) & ~ADC_MUX_MASK) | (ch & ADC_MUX_MASK));	// set channel
 	sbi(ADCSR, ADIF);						// clear hardware "conversion complete" flag 
 	sbi(ADCSR, ADSC);						// start conversion
-	//while(!a2dCompleteFlag);				// wait until conversion complete
-	//while( bit_is_clear(ADCSR, ADIF) );		// wait until conversion complete
 	while( bit_is_set(ADCSR, ADSC) );		// wait until conversion complete
 
 	// CAUTION: MUST READ ADCL BEFORE ADCH!!!
-	return (inb(ADCL) | (inb(ADCH)<<8));	// read ADC (full 10 bits);
+	return a2dGet10bitVal();
 }
 
 unsigned int a2dGet10bitVal(void) {
-	return(inb(ADCL) | (inb(ADCH)<<8));
+	unsigned char low=inb(ADCL);
+	unsigned char high=inb(ADCH);
+	return (unsigned int)low | ((unsigned int)high<<8);
 }
 
 // Perform a 8-bit conversion.
@@ -111,12 +101,5 @@ unsigned char a2dConvert8bit(unsigned char ch)
 {
 	// do 10-bit conversion and return highest 8 bits
 	return a2dConvert10bit(ch)>>2;			// return ADC MSB byte
-}
-
-//! Interrupt handler for ADC complete interrupt.
-SIGNAL(SIG_ADC)
-{
-	// set the a2d conversion flag to indicate "complete"
-	a2dCompleteFlag = 1;
 }
 

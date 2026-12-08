@@ -9,11 +9,11 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-FRONT = "main application input_actions station_status shutdown runtime init usart ks0108 glcd glcd_mirror fonts view_model remote_stream net_engine radio_interface cat_stream cat_preamp cat_power frequency_display setup_stream configuration route_codec output_routes sequencer ptt_engine led_control interrupt_handler eeprom ds1307 computer_interface antenna_ctrl antenna_actions rotator_commands band_ctrl eeprom_m24 menu rotary_encoder event_handler remote_control sub_menu powermeter errors display_handler ethernet ethernet_io panel_status bus_service".split()
+FRONT = "main application amplifier_presets input_actions station_status shutdown runtime init usart ks0108 glcd glcd_mirror fonts view_model remote_stream net_engine radio_interface cat_stream cat_preamp cat_power frequency_display setup_stream configuration route_codec output_routes sequencer ptt_engine led_control interrupt_handler eeprom ds1307 computer_interface antenna_ctrl antenna_actions rotator_commands band_ctrl eeprom_m24 menu rotary_encoder event_handler remote_control sub_menu powermeter errors display_handler ethernet ethernet_io panel_status bus_service".split()
 PRIMARY_BOARDS = ["front_panel", "motherboard", "driver_unit_v2"]
 PERIPHERAL_BOARDS = ["rotator_sj2w", "rotator_sj2w_genio", "rotator_sk3w",
                      "rotator_rs232_alfaspid", "rotator_rs232_prosistel", "rotator_rs232_green_heron",
-                     "general_io_sk3w", "sensor_unit", "sensor_unit_v2"]
+                     "general_io_sk3w", "sensor_unit", "sensor_unit_v2", "finnpa"]
 BUS_SOURCES = "wmv_bus/maintenance wmv_bus/bus wmv_bus/bus_usart wmv_bus/bus_ping wmv_bus/protocol".split()
 QPN_SOURCES = "qpn/source/qepn qpn/source/qfn qpn/source/qfn_init".split()
 CALIBRATIONS = ["PICKUP_UNIT_ID_1", "PICKUP_UNIT_ID_2", *["PICKUP_UNIT_ID_SK3W_"+band for band in ("160M", "80M", "40M", "20M", "15M", "10M")]]
@@ -68,6 +68,11 @@ def build(board, compiler, calibration=None, calibration_log=False):
         definitions = ["DEVICE_TYPE_ROTATOR_UNIT_RS232", "CLOCK_FREQ_LOW", "BUS_BASE_ADDR=10",
                        "BUS_RX_QUEUE_SIZE=8", "BUS_TX_QUEUE_SIZE=12", "ALFASPID=0", "PROSISTEL=1", "GREEN_HERON=2",
                        "ROTATOR="+board[len("rotator_rs232_"):].upper()]
+    elif board == "finnpa":
+        mcu = "atmega2560"
+        sources = ["amplifiers/finnpa/ctrl_board/"+name for name in "main controller presets init usart motor_control a2d ext_control".split()] + BUS_SOURCES
+        includes = [ROOT/"uC/amplifiers/finnpa/ctrl_board", ROOT/"uC"]
+        definitions = "DEVICE_TYPE_AMP_CTRL_BOARD2 CLOCK_FREQ_HIGH BUS_BASE_ADDR=0 BUS_RX_QUEUE_SIZE=8 BUS_TX_QUEUE_SIZE=12".split()
     elif board == "general_io_sk3w":
         mcu = "atmega128"
         sources = ["general_io/sk3w_power_amp_ctrl/"+name for name in "main controller pa bus_handler bsp config".split()]

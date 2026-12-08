@@ -2,6 +2,7 @@
  * Copyright (C) 2008 Mikael Larsmark, SM2WMV.
  * Foreground message dispatch. Validate payloads before touching application state.
  */
+#include "amplifier_presets.h"
 #include "event_handler.h"
 #include "main.h"
 #include "board.h"
@@ -150,6 +151,7 @@ void event_bus_parse_message(BUS_MESSAGE message)
         status.amp_flags=data[1]; status.amp_op_status=data[2]; status.amp_band=data[3]; status.amp_segment=data[4];
         status.amp_antenna_known=message.length>=6;
         status.amp_antenna_comb=status.amp_antenna_known ? data[5] : 0;
+        amplifier_presets_status_received();
         main_update_ptt_status();
         if(i) {
             main_update_status_field();

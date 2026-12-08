@@ -1,3 +1,4 @@
+void amplifier_presets_manual_recall(void) {}
 static unsigned char active_segments=2;
 unsigned char band_ctrl_segment_count(void) { return active_segments; }
 #include "front_panel/event_handler.h"

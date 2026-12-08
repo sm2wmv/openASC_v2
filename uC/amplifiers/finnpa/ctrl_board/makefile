@@ -72,16 +72,16 @@ BUS_RX_QUEUE_SIZE = 20
 BUS_TX_QUEUE_SIZE = 20
 
 # WMW bus sources
-WMV_BUS_SRC = bus.c bus_usart.c bus_ping.c
+WMV_BUS_SRC = bus.c bus_usart.c bus_ping.c protocol.c maintenance.c
 
 # Global sources
-GLOBAL_SRC =  i2c.c delay.c queue.c event_queue.c
+GLOBAL_SRC =
 
 # Board related sources
 #BOARD_SRC =
 
 # Local sources
-LOCAL_SRC = $(TARGET).c init.c usart.c motor_control.c a2d.c ext_control.c
+LOCAL_SRC = $(TARGET).c controller.c presets.c init.c usart.c motor_control.c a2d.c ext_control.c
 
 # List C source files here. (C dependencies are automatically generated.)
 SRC = $(LOCAL_SRC) $(BOARD_SRC) $(GLOBAL_SRC) $(WMV_BUS_SRC)
