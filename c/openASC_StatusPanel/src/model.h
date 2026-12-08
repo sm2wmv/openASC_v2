@@ -4,7 +4,7 @@
 #include <QElapsedTimer>
 #include <QStringList>
 #include <array>
-#include <deque>
+#include "../../common/powermeter.h"
 struct Bearing { int kind=0,address=0,sub=0,value=0,flags=0,age=255; };
 struct Station {
     int band=0,address=0,mask=0,ptt=0,mode=0,flags=0,rx=0,context=0,segment=0,meter=0;
@@ -32,14 +32,4 @@ struct Layout {
     int supportMask(const Station &main,int aliases=0xe4) const;
 };
 QString bandName(int band);
-struct Power {
-    bool valid=false;
-    double value=0,peak=0,average=0;
-    int scale=0,source=0,hold=500,samples=1;
-    qint64 received=-1,peakUntil=0;
-    std::deque<double> history;
-    void clear();
-    void sample(double watts,int range,int address,qint64 sampleTime,qint64 now);
-    bool fresh(qint64 now) const { return valid && now-received<2000; }
-    double held(qint64 now) const { return now<peakUntil ? peak : value; }
-};
+using Power=PowerMeter::Power;

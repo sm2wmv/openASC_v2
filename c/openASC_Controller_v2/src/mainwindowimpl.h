@@ -11,6 +11,7 @@
 #include "keypad.h"
 #include "powermeterdialog.h"
 #include "wmvbusclient.h"
+#include "../../common/analyzerpower.h"
 
 #include <QtNetwork>
 #include <QTcpSocket>
@@ -75,6 +76,11 @@ private:
   int timerConnectionTimeoutCounter = 0;
   unsigned int currStatus = 0;
   int currRXAntenna = 0;
+  PowerMeter::Analyzer *powerAnalyzer;
+  QString powerContext;
+  QElapsedTimer powerStatusAge,legacyAttempt;
+  void updatePowerMeter();
+  void stopPowerMeter();
   QString translateBoxName(int radioIndex);
 private slots:
 public slots:

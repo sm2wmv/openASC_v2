@@ -5,6 +5,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 find_package(Qt6 REQUIRED COMPONENTS Widgets Network Test)
 add_library(status_panel STATIC src/model.cpp src/client.cpp src/window.cpp src/supportwindow.cpp src/panelgestures.cpp
+    ../common/powermeter.cpp ../common/powerbar.cpp ../common/analyzerpower.cpp ../common/analyzerpower.h
     ../openASC_Controller_v2/src/hostsocket.cpp)
 target_include_directories(status_panel PUBLIC src ../openASC_Controller_v2/src)
 target_link_libraries(status_panel PUBLIC Qt6::Widgets Qt6::Network)

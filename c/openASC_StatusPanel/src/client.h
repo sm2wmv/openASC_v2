@@ -3,12 +3,9 @@
 #include "model.h"
 #include "hostsocket.h"
 #include "tcpframing.h"
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QPointer>
+#include "../../common/analyzerpower.h"
 #include <QTimer>
 #include <QUrl>
-#include <QJsonObject>
 struct PanelSettings {
     QString host,label,rotatorIni,boxIni;
     int port=64336,hold=500,samples=1;
@@ -42,18 +39,13 @@ private:
     TCPFrameDecoder decoder;
     QElapsedTimer clock;
     QTimer tick,retry;
-    QNetworkAccessManager http;
-    QPointer<QNetworkReply> reply;
+    PowerMeter::Analyzer analyzer;
     QByteArray session;
-    bool enabled=false,apiReady=false;
-    int retryDelay=1000,apiDelay=1000,generation=0;
-    qint64 connectedAt=0,nextApi=0,nextStation=0,cursor=0,anchor=0;
-    double serverTime=0;
-    QString apiSource;
+    bool enabled=false;
+    int retryDelay=1000,generation=0;
+    qint64 connectedAt=0;
     void connectBox();
     void receive();
     void resetMeter();
     void pollAnalyzer();
-    void stationJson(const QJsonObject &object);
-    void recordsJson(const QJsonObject &object,int source,int scale);
 };

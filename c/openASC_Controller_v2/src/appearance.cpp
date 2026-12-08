@@ -279,9 +279,29 @@ void arrangeSettings(QDialog &dialog) {
         auto *network=dialog.findChild<QGroupBox*>(page ? "groupBoxPowerMeterNetwork" : "groupBoxNetwork");
         delete network->layout();
         auto *form=new QFormLayout(network); form->setSpacing(8); form->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
-        form->addRow(item(page?"labelPowerMeterIP":"labelIP"),item(page?"lineEditPowerMeterIP":"lineEditIP"));
-        form->addRow(item(page?"labelPowerMeterPort":"labelPort"),item(page?"spinBoxPowerMeterPort":"spinBoxPort"));
-        if(!page) form->addRow(item("checkBoxActivityTimer"));
+        if(page) {
+            network->setTitle("Power source");
+            auto *source=dialog.findChild<QComboBox*>("powerMeterSource"); source->setFixedWidth(220);
+            form->addRow("Source:",source);
+            auto *urlLabel=new QLabel("Analyzer URL:",network);
+            form->addRow(urlLabel,item("powerMeterAnalyzerUrl"));
+            form->addRow(item("labelPowerMeterIP"),item("lineEditPowerMeterIP"));
+            form->addRow(item("labelPowerMeterPort"),item("spinBoxPowerMeterPort"));
+            const auto updateSource=[form,source,url=item("powerMeterAnalyzerUrl"),host=item("lineEditPowerMeterIP"),port=item("spinBoxPowerMeterPort")] {
+                const auto visible=[form](QWidget *field,bool shown) {
+                    field->setVisible(shown);
+                    if(auto *label=form->labelForField(field)) label->setVisible(shown);
+                };
+                visible(url,source->currentIndex()==0);
+                visible(host,source->currentIndex()==1);
+                visible(port,source->currentIndex()==1);
+            };
+            QObject::connect(source,&QComboBox::currentIndexChanged,network,updateSource); updateSource();
+        } else {
+            form->addRow(item("labelIP"),item("lineEditIP"));
+            form->addRow(item("labelPort"),item("spinBoxPort"));
+            form->addRow(item("checkBoxActivityTimer"));
+        }
         stack->addWidget(network);
         auto *options=new QGroupBox(page?"Display":"Windows",container); stack->addWidget(options);
         if(!page) {
@@ -294,8 +314,10 @@ void arrangeSettings(QDialog &dialog) {
             display->addRow(item("labelPowerMeterBand"),row({item("comboBoxPowerMeterBand"),item("checkBoxPowerMeterAllBands")}));
             display->addRow(item("labelPowerMeterAddress"),row({item("spinBoxPowerMeterAddress"),item("labelPowerMeterAddressDec")}));
             display->addRow(item("labelPowerMeterScaling"),item("comboBoxPowerMeterScaling"));
-            display->addRow(item("labelPowerMeterUpdateRateText"),row({item("spinBoxPowerMeterUpdateRateText"),item("labelPowerMeterUpdateRateTextDec")}));
-            display->addRow(item("labelPowerMeterUpdateRateBargraph"),row({item("spinBoxPowerMeterUpdateRateBargraph"),item("labelPowerMeterUpdateRateBargraphDec")}));
+            for(const char *name:{"labelPowerMeterUpdateRateText","labelPowerMeterUpdateRateBargraph","labelPowerMeterUpdateRateTextDec","labelPowerMeterUpdateRateBargraphDec"}) item(name)->hide();
+            display->addRow("Update (ms):",row({new QLabel("Text",options),item("spinBoxPowerMeterUpdateRateText"),new QLabel("Bar",options),item("spinBoxPowerMeterUpdateRateBargraph")}));
+            display->addRow("Peak hold:",row({item("powerMeterPeakHold"),new QLabel("ms",options)}));
+            display->addRow("Averaging:",row({item("powerMeterAveraging"),new QLabel("samples",options)}));
         }
         stack->addStretch();
     }

@@ -101,6 +101,10 @@ while the station is receiving; shared rotators identify all affected slots.
 
 ## Power and freshness
 
+The analyzer client, peak/averaging model and bar renderer are shared with the
+[Controller power meter](CONTROLLER_POWER_METER.md). The Status Panel retains
+its own connection settings and second-socket pickup selection.
+
 The analyzer is queried asynchronously, with one outstanding bounded HTTP
 request. `/api/station` supplies capture state, clock and cursor; filtered
 `/api/records` supplies each retained valid `0x70` sample from the selected

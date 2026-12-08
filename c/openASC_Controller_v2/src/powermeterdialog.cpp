@@ -1,120 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "powermeterdialog.h"
-#include "ui_powermeterdialog.h"
-#include "stdio.h"
+#include "../../common/powerbar.h"
+#include <QLabel>
+#include <QLocale>
+#include <QVBoxLayout>
+#include <QShowEvent>
 
-QMutex mutex;
-
-pickupStatusStruct pickupStatus;
-
-PowerMeterDialog::PowerMeterDialog(QWidget *parent) : QDialog(parent),ui(new Ui::PowerMeterDialog) {
-  ui->setupUi(this);
-
-  pickupStatus.type = 255;
-
-  timerUpdateBargraphs = new QTimer(this);
-  timerUpdateText = new QTimer(this);
-
-  connect(timerUpdateBargraphs, SIGNAL(timeout()), this, SLOT(timerUpdateBargraphsUpdate()));
-  connect(timerUpdateText, SIGNAL(timeout()), this, SLOT(timerUpdateTextUpdate()));
+PowerMeterDialog::PowerMeterDialog(QWidget *parent):QDialog(parent) {
+    setWindowTitle(tr("openASC Power meter")); setObjectName("powerMeterDialog");
+    setStyleSheet("QDialog#powerMeterDialog{background:#151e29;}"
+        "QLabel{background:transparent;color:#e3effb;}"
+        "QLabel[meterMuted=\"true\"]{color:#a6c2dd;font-size:9pt;font-weight:400;}"
+        "QLabel#labelFwdValue{font-size:20pt;font-weight:700;}"
+        "QLabel#labelRefValue,QLabel#labelSWRValue{font-size:12pt;font-weight:600;}");
+    auto *layout=new QVBoxLayout(this); layout->setContentsMargins(15,10,15,12); layout->setSpacing(6);
+    auto label=[this](const QString &text,const char *name,bool muted=false) {
+        auto *l=new QLabel(text,this); l->setObjectName(name); l->setTextFormat(Qt::PlainText);
+        l->setProperty("meterMuted",muted); return l;
+    };
+    context=label(tr("No band selected"),"meterContext",true); layout->addWidget(context);
+    auto *forward=new QHBoxLayout;
+    forward->addWidget(label(tr("Output power / Peak"),"forwardTitle",true)); forward->addStretch();
+    forwardValue=label(QString(),"labelFwdValue"); forward->addWidget(forwardValue); layout->addLayout(forward);
+    forwardBar=new PowerMeter::Bar(this); forwardBar->setObjectName("forwardBar"); layout->addWidget(forwardBar);
+    auto *separator=new QWidget(this); separator->setFixedHeight(1); separator->setStyleSheet("background:#34424b;"); layout->addWidget(separator);
+    auto *reverse=new QHBoxLayout;
+    reverse->addWidget(label(tr("Reflected"),"reflectedTitle",true)); reflectedValue=label(QString(),"labelRefValue"); reverse->addWidget(reflectedValue);
+    reverse->addStretch(); reverse->addWidget(label(tr("SWR"),"swrTitle",true)); swrValue=label(QString(),"labelSWRValue"); reverse->addWidget(swrValue);
+    layout->addLayout(reverse); reflectedBar=new PowerMeter::Bar(this); reflectedBar->setObjectName("reflectedBar"); layout->addWidget(reflectedBar);
+    forwardBar->setToolTip(tr("Live power with sample averaging. The light marker and power number hold the sampled peak."));
+    clock.start(); textTimer.setInterval(100); barTimer.setInterval(100);
+    connect(&textTimer,&QTimer::timeout,this,&PowerMeterDialog::timerUpdateTextUpdate);
+    connect(&barTimer,&QTimer::timeout,this,&PowerMeterDialog::timerUpdateBargraphsUpdate);
+    resize(410,225); clear();
 }
-
-PowerMeterDialog::~PowerMeterDialog() {
-  delete ui;
+void PowerMeterDialog::setTimers(unsigned int text,unsigned int bar) {
+    textTimer.setInterval(int(qBound(50u,text,1000u))); barTimer.setInterval(int(qBound(50u,bar,1000u)));
 }
-
-void PowerMeterDialog::timerUpdateBargraphsUpdate() {
-  mutex.lock();
-  if (pickupStatus.fwdPower > (unsigned int)(ui->progressBarFwd->maximum()))
-    ui->progressBarFwd->setValue(ui->progressBarFwd->maximum());
-  else
-    ui->progressBarFwd->setValue(pickupStatus.fwdPower);
-
-  if (pickupStatus.refPower > (unsigned int)(ui->progressBarRef->maximum()))
-    ui->progressBarRef->setValue(ui->progressBarRef->maximum());
-  else
-    ui->progressBarRef->setValue(pickupStatus.refPower);
-
-  mutex.unlock();
+void PowerMeterDialog::configure(int hold,int samples) {
+    hold=qBound(0,hold,10000); samples=qBound(1,samples,16);
+    if(power.hold==hold && power.samples==samples) return;
+    power.hold=hold; power.samples=samples; clear();
 }
-
+void PowerMeterDialog::startTimers() { textTimer.start(); barTimer.start(); }
+void PowerMeterDialog::stopTimers() { textTimer.stop(); barTimer.stop(); clear(); }
+void PowerMeterDialog::clear() { power.clear(); timerUpdateTextUpdate(); timerUpdateBargraphsUpdate(); }
+void PowerMeterDialog::setContext(const QString &band,int address,int scale) {
+    pickup=address; fullScale=scale>0 ? scale : 2000;
+    context->setText(address>0 ? tr("%1  ·  Pickup %2").arg(band).arg(address) : band);
+    clear();
+}
+void PowerMeterDialog::setSourceStatus(const QString &text) { sourceStatus=text; context->setToolTip(text); }
+void PowerMeterDialog::sample(int forward,int reflected,int swr,int scale,int address,qint64 age) {
+    if(address!=pickup || !pickup || age<0 || age>=2000) return;
+    const auto now=clock.elapsed(); power.sample(forward,scale,address,now-age,now,reflected,swr);
+}
 void PowerMeterDialog::timerUpdateTextUpdate() {
-  mutex.lock();
-  ui->labelFwdValue->setText(QString::number(pickupStatus.fwdPower)+"W");
-  ui->labelRefValue->setText(QString::number(pickupStatus.refPower)+"W");
-
-  char str[10];
-  sprintf((char *)str,"%i.%02i:1",(pickupStatus.vswr/100),(pickupStatus.vswr%100));
-
-  ui->labelSWRValue->setText(QString(str));
-
-  mutex.unlock();
+    const bool valid=power.fresh(clock.elapsed());
+    const QLocale numbers(QLocale::English);
+    forwardValue->setText(valid ? numbers.toString(qRound(power.held(clock.elapsed())))+" W" : QString::fromUtf8("— W"));
+    reflectedValue->setText(valid ? numbers.toString(qRound(power.reflected))+" W" : QString::fromUtf8("— W"));
+    swrValue->setText(valid && power.value>0 && power.swr>=100 ? QString::number(power.swr/100.)+":1" : QString::fromUtf8("—:1"));
+    context->setToolTip(valid ? sourceStatus : tr("No fresh power sample. %1").arg(sourceStatus));
 }
-
-void PowerMeterDialog::setTimers(unsigned int timerText, unsigned int timerBargraph) {
-  iTimerTextUpdateRate = timerText;
-  iTimerBargraphsUpdateRate = timerBargraph;
+void PowerMeterDialog::timerUpdateBargraphsUpdate() {
+    const bool valid=power.fresh(clock.elapsed()); const int scale=power.valid ? power.scale : fullScale;
+    forwardBar->setValues(scale,power.average,power.held(clock.elapsed()),valid);
+    reflectedBar->setValues(qMax(1,scale/10),power.reflected,0,valid);
 }
-
-void PowerMeterDialog::startTimers() {
-  timerUpdateBargraphs->setInterval(iTimerBargraphsUpdateRate);
-  timerUpdateText->setInterval(iTimerTextUpdateRate);
-
-  timerUpdateBargraphs->start();
-  timerUpdateText->start();
-}
-
-void PowerMeterDialog::stopTimers() {
-  timerUpdateBargraphs->stop();
-  timerUpdateText->stop();
-}
-
-void PowerMeterDialog::setValues(unsigned char type, unsigned int fwdPower, unsigned int refPower, unsigned int vSWR) {
-  mutex.lock();
-
-  if (type != pickupStatus.type) {
-    pickupStatus.type = type;
-
-    rescaleMeters(type);
-  }
-
-  pickupStatus.fwdPower = fwdPower;
-  pickupStatus.refPower = refPower;
-  pickupStatus.vswr = vSWR;
-
-  mutex.unlock();
-}
-
-void PowerMeterDialog::rescaleMeters(unsigned char type) {
-  if (type == PICKUP_TYPE_150W) {
-    ui->progressBarFwd->setMaximum(150);
-    ui->progressBarRef->setMaximum(15);
-  }
-  else if (type == PICKUP_TYPE_1000W) {
-    ui->progressBarFwd->setMaximum(1000);
-    ui->progressBarRef->setMaximum(100);
-  }
-  else if (type == PICKUP_TYPE_1500W) {
-    ui->progressBarFwd->setMaximum(1500);
-    ui->progressBarRef->setMaximum(150);
-  }
-  else if (type == PICKUP_TYPE_2000W) {
-    ui->progressBarFwd->setMaximum(2000);
-    ui->progressBarRef->setMaximum(200);
-  }
-  else if (type == PICKUP_TYPE_3000W) {
-    ui->progressBarFwd->setMaximum(3000);
-    ui->progressBarRef->setMaximum(300);
-  }
-  else if (type == PICKUP_TYPE_5000W) {
-    ui->progressBarFwd->setMaximum(5000);
-    ui->progressBarRef->setMaximum(500);
-  }
-  else if (type == PICKUP_TYPE_10000W) {
-    ui->progressBarFwd->setMaximum(10000);
-    ui->progressBarRef->setMaximum(1000);
-  }
-  else if (type == PICKUP_TYPE_15000W) {
-    ui->progressBarFwd->setMaximum(15000);
-    ui->progressBarRef->setMaximum(1500);
-  }
-}
+void PowerMeterDialog::showEvent(QShowEvent *e) { timerUpdateTextUpdate(); timerUpdateBargraphsUpdate(); QDialog::showEvent(e); }

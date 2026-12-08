@@ -4,7 +4,6 @@
 #include <QSettings>
 #include <QtMath>
 #include <algorithm>
-#include <numeric>
 static int byte(const QByteArray &d,int i) { return quint8(d[i]); }
 static int word(const QByteArray &d,int i) { return (byte(d,i)<<8)|byte(d,i+1); }
 QString bandName(int b) {
@@ -79,14 +78,4 @@ int Layout::supportMask(const Station &main,int aliases) const {
     }
     for(int g=0;g<4;++g) if(representative[g]>=0 && !(used&(1<<g))) result|=1<<representative[g];
     return result;
-}
-void Power::clear() { valid=false; received=-1; peakUntil=0; value=peak=average=0; history.clear(); }
-void Power::sample(double watts,int range,int address,qint64 stamp,qint64 now) {
-    if(!qIsFinite(watts) || watts<0 || watts>65535 || range<=0 || address<=0 || address>=255 || stamp>now || now-stamp>=2000) return;
-    if(source!=address || scale!=range || !fresh(now)) { clear(); source=address; scale=range; }
-    if(received>=0 && stamp<received) return;
-    if(!valid || watts>=peak || stamp>=peakUntil) { peak=watts; peakUntil=stamp+hold; }
-    value=watts; received=stamp; valid=true;
-    history.push_back(watts); while(history.size()>size_t(qBound(1,samples,16))) history.pop_front();
-    average=std::accumulate(history.begin(),history.end(),0.0)/history.size();
 }

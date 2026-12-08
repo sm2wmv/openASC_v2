@@ -218,8 +218,7 @@ void MainWindowImpl::actionDisconnectTriggered() {
   timerPollRXQueue->stop();
   timerActivity->stop();
 
-  powerMeterWindow->stopTimers();
-  busClient->stopProcess();
+  stopPowerMeter();
 
 	labelLEDRemote->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
 
@@ -254,12 +253,38 @@ void MainWindowImpl::actionConnectTriggered() {
   if (currBand > 0 && currBand <= BAND_MAX)
     rotatorWindow->loadBand(currBand);
 
-  if (settingsDialog->getPowerMeterEnabled()) {
-    busClient->initClient(14, settingsDialog->getPowerMeterNetworkIPAddress(),settingsDialog->getPowerMeterNetworkPort());
+  stopPowerMeter();
+}
 
-    powerMeterWindow->setTimers(500,200);
-    powerMeterWindow->startTimers();
-  }
+void MainWindowImpl::stopPowerMeter() {
+    powerStatusAge.invalidate(); powerContext.clear();
+    powerAnalyzer->stop(); busClient->stopProcess(); powerMeterWindow->stopTimers();
+    powerMeterWindow->setContext(tr("No band selected"),0);
+}
+void MainWindowImpl::updatePowerMeter() {
+    const bool ready=TCPComm->isConnected() && powerStatusAge.isValid() && powerStatusAge.elapsed()<15000;
+    const int band=ready && currBand>0 && currBand<=BAND_MAX ? currBand : 0;
+    const int pickup=band && settingsDialog->getPowerMeterEnabled() ? settingsDialog->getPowerMeterPickupAddr(band-1) : 0;
+    const auto source=settingsDialog->getPowerMeterSource();
+    const int scale=band ? PowerMeter::pickupScale(int(settingsDialog->getPowerMeterPickupType(band-1))-1) : 0;
+    const QString key=QString("%1/%2/%3/%4").arg(band).arg(pickup).arg(scale).arg(source);
+    if(powerContext!=key) {
+        powerContext=key; powerAnalyzer->stop(); busClient->stopProcess(); powerMeterWindow->stopTimers();
+        powerMeterWindow->setTimers(settingsDialog->getPowerMeterTextUpdateRate(),settingsDialog->getPowerMeterBargraphsUpdateRate());
+        powerMeterWindow->configure(settingsDialog->getPowerMeterPeakHold(),settingsDialog->getPowerMeterAveraging());
+        powerMeterWindow->setContext(!settingsDialog->getPowerMeterEnabled() ? tr("Power meter disabled") :
+            !band ? tr("No band selected") : !pickup ? tr("%1 · No pickup configured").arg(getBandName(band)) : getBandName(band),pickup,scale);
+        legacyAttempt.invalidate();
+        if(pickup) powerMeterWindow->startTimers();
+    }
+    if(!pickup) return;
+    if(source==SettingsDialog::AnalyzerSource) {
+        powerAnalyzer->start(settingsDialog->getPowerMeterAnalyzerUrl(),pickup,scale);
+        powerMeterWindow->setSourceStatus(powerAnalyzer->status());
+    } else if(!busClient->isConnected() && !busClient->isConnecting() && (!legacyAttempt.isValid() || legacyAttempt.elapsed()>=5000)) {
+        legacyAttempt.start();
+        busClient->initClient(14,settingsDialog->getPowerMeterNetworkIPAddress(),settingsDialog->getPowerMeterNetworkPort());
+    }
 }
 
 void MainWindowImpl::comboBoxBandIndexChanged(int index) {
@@ -402,18 +427,19 @@ void MainWindowImpl::setLEDStatus(unsigned int led_status, unsigned char led_ptt
 }
 
 void MainWindowImpl::timerPollRXQueueUpdate(void) {
-    if (busClient->isConnected()) {
+    if (TCPComm->isConnected() && busClient->isConnected()) {
         busClient->receiveMsg();
-        if (busClient->messageInRXQueue()) {
+        for(int count=0;count<64 && busClient->messageInRXQueue();++count) {
             const BUS_MESSAGE message = busClient->getMessageInRXQueue();
             const int band = currBand - 1;
             if (band >= 0 && band < BAND_MAX && message.cmd == BUS_CMD_POWERMETER_STATUS &&
-                message.length >= 7 && message.from_addr == settingsDialog->getPowerMeterPickupAddr(band)) {
+                message.length == 7 && message.from_addr == settingsDialog->getPowerMeterPickupAddr(band)) {
                 const int configuredType = settingsDialog->getPowerMeterPickupType(band);
-                powerMeterWindow->setValues(configuredType ? configuredType - 1 : message.data[0],
+                powerMeterWindow->sample(
                     message.data[2] + (message.data[1] << 8),
                     message.data[4] + (message.data[3] << 8),
-                    message.data[6] + (message.data[5] << 8));
+                    message.data[6] + (message.data[5] << 8),
+                    PowerMeter::pickupScale(configuredType ? configuredType-1 : message.data[0]),message.from_addr);
             }
         }
     }
@@ -460,6 +486,7 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
     }
     case REMOTE_COMMAND_STATUS: {
         if (len < 5) return;
+        powerStatusAge.restart();
         const bool txrxEnabled=len<7 || (byte(9)&1);
         pushButtonTXRXMode->setEnabled(txrxEnabled);
         pushButtonTXRXMode->setToolTip(txrxEnabled ? QString() : tr("TX/RX mode is disabled in this box's configuration."));
@@ -470,6 +497,7 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
             currBand = band;
             updateAntInfo();
         }
+        updatePowerMeter();
         {
             const QSignalBlocker blocker(comboBoxBand);
             comboBoxBand->setItemText(BAND_AUTO_INDEX, tr("Auto (%1)").arg(getBandName(band)));
@@ -848,6 +876,20 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
   TCPComm = new TCPClass(this);
 
   busClient = new WMVBusClient(this);
+  powerAnalyzer = new PowerMeter::Analyzer(this);
+  connect(powerAnalyzer,&PowerMeter::Analyzer::sampleReceived,powerMeterWindow,&PowerMeterDialog::sample);
+  connect(powerAnalyzer,&PowerMeter::Analyzer::readingsCleared,powerMeterWindow,&PowerMeterDialog::clear);
+  connect(powerAnalyzer,&PowerMeter::Analyzer::statusChanged,powerMeterWindow,&PowerMeterDialog::setSourceStatus);
+  connect(busClient,&WMVBusClient::connectionStatusChanged,this,[this](const QString &message) {
+      if(settingsDialog->getPowerMeterSource()!=SettingsDialog::LegacyGateway) return;
+      powerMeterWindow->setSourceStatus(message);
+      if(!busClient->isConnected()) powerMeterWindow->clear();
+  });
+  connect(settingsDialog,&SettingsDialog::settingsApplied,this,[this] {
+      powerContext.clear(); updatePowerMeter();
+  });
+  auto *powerWatch=new QTimer(this); powerWatch->setInterval(100);
+  connect(powerWatch,&QTimer::timeout,this,&MainWindowImpl::updatePowerMeter); powerWatch->start();
 
   labelLEDRemote->setToolTip(tr("Disconnected"));
   const auto showConnectionStatus = [this](const QString &message) {

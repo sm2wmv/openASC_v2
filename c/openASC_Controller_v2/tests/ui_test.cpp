@@ -176,6 +176,7 @@ private slots:
             settings.setValue("Settings/powerMeterEnabled", true);
             settings.setValue("Settings/powerMeterNetworkIPAddress", "127.0.0.1");
             settings.setValue("Settings/powerMeterNetworkPort", refusedPort);
+            settings.setValue("Settings/PickupAddr2",12);
             settings.setValue("Settings/BoxANetworkAddr", 10);
             settings.setValue("Settings/BoxBNetworkAddr", 20);
             settings.setValue("Settings/BoxCNetworkAddr", 30);
@@ -197,8 +198,11 @@ private slots:
         window.actionConnectTriggered();
         QTRY_VERIFY(window.TCPComm->isConnected());
         QTRY_VERIFY(server.hasPendingConnections());
-        QTRY_COMPARE(meterErrors.count(), 1);
         QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        // The meter now waits for a confirmed band and a configured pickup.
+        QCOMPARE(meterErrors.count(),0);
+        peer->write(frame(REMOTE_COMMAND_STATUS,QByteArray::fromHex("0000000301")));
+        QTRY_COMPARE(meterErrors.count(), 1);
         // Inspect the complete batch before the UI timer can consume it.
         // Otherwise fast hosts may empty the queue before QTRY observes it.
         for (auto *timer : window.findChildren<QTimer*>()) timer->stop();

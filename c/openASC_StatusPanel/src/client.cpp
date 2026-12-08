@@ -2,15 +2,15 @@
 #include "client.h"
 #include "../../../uC/panel_protocol.h"
 #include "../../../uC/remote_commands.h"
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QRandomGenerator>
-#include <QUrlQuery>
-#include <cmath>
-#include <memory>
-PanelClient::PanelClient(QObject *parent):QObject(parent),socket(this),http(this) {
+PanelClient::PanelClient(QObject *parent):QObject(parent),socket(this),analyzer(this) {
     clock.start(); tick.setInterval(100); retry.setSingleShot(true);
+    connect(&analyzer,&PowerMeter::Analyzer::sampleReceived,this,[this](int f,int r,int swr,int scale,int source,qint64 age) {
+        if(!ready()) return;
+        const auto time=now(); power.sample(f,scale,source,time-age,time,r,swr); emit changed();
+    });
+    connect(&analyzer,&PowerMeter::Analyzer::readingsCleared,this,[this] { power.clear(); emit changed(); });
+    connect(&analyzer,&PowerMeter::Analyzer::statusChanged,this,[this](const QString &text) { meterStatus=text; emit changed(); });
     connect(&retry,&QTimer::timeout,this,&PanelClient::connectBox);
     connect(&socket,&QTcpSocket::connected,this,[this] {
         retry.stop(); retryDelay=1000; decoder.reset(); station=Station(); rxNames={}; resetMeter();
@@ -52,8 +52,7 @@ void PanelClient::stop() {
 }
 void PanelClient::connectBox() { if(enabled) socket.openHost(settings.host,settings.port); }
 void PanelClient::resetMeter() {
-    ++generation; if(reply) { reply->abort(); reply.clear(); }
-    power.clear(); apiReady=false; cursor=0; nextStation=nextApi=0; apiDelay=1000;
+    ++generation; analyzer.stop(); power.clear();
     meterStatus=settings.analyzer.isEmpty() ? "Analyzer not configured" : "Waiting for analyzer";
 }
 void PanelClient::receive() {
@@ -82,70 +81,8 @@ void PanelClient::sendCommand(quint8 cmd,const QByteArray &payload) {
     socket.write(frame); // Only a current click is sent. Never queue actions for a reconnect.
 }
 void PanelClient::pollAnalyzer() {
-    if(reply || !ready() || settings.analyzer.isEmpty() || now()<nextApi) return;
-    const bool stationRequest=!apiReady || now()>=nextStation;
-    const int source=station.meter;
-    const int scale=layout.scale[station.band];
-    if(!stationRequest && !source) { meterStatus="No pickup mapped for this band"; return; }
-    QUrl url=settings.analyzer;
-    url.setPath(stationRequest ? "/api/station" : "/api/records"); url.setQuery(QString());
-    if(!stationRequest) {
-        QUrlQuery q; q.addQueryItem("after",QString::number(cursor)); q.addQueryItem("source",QString::number(source));
-        q.addQueryItem("command","112"); q.addQueryItem("status","valid"); q.addQueryItem("limit","256"); url.setQuery(q);
-    }
-    QNetworkRequest request(url); request.setTransferTimeout(2000);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
-    auto *r=http.get(request); reply=r; r->setReadBufferSize(262144);
-    const int requestGeneration=generation;
-    auto body=std::make_shared<QByteArray>();
-    connect(r,&QNetworkReply::readyRead,this,[r,body] {
-        body->append(r->readAll()); if(body->size()>262144) r->abort();
-    });
-    connect(r,&QNetworkReply::finished,this,[this,r,body,requestGeneration,stationRequest,source,scale] {
-        if(reply==r) reply.clear();
-        r->deleteLater();
-        if(requestGeneration!=generation) return;
-        body->append(r->readAll()); QJsonParseError error; const auto document=QJsonDocument::fromJson(*body,&error);
-        if(r->error()!=QNetworkReply::NoError || r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200 ||
-           body->size()>262144 || error.error!=QJsonParseError::NoError || !document.isObject()) {
-            meterStatus="Bus analyzer unavailable"; power.clear(); apiReady=false;
-            nextApi=now()+apiDelay; apiDelay=qMin(apiDelay*2,10000); return;
-        }
-        nextApi=now()+100; apiDelay=1000;
-        if(stationRequest) stationJson(document.object()); else recordsJson(document.object(),source,scale);
-        emit changed();
-    });
-}
-void PanelClient::stationJson(const QJsonObject &o) {
-    nextStation=now()+1000;
-    if(o["mode"].toString()!="live" || o["state"].toString()!="live" || !o["as_of"].isDouble() || !o["total"].isDouble()) {
-        apiReady=false; power.clear(); nextApi=now()+1000; meterStatus="Analyzer is not capturing live traffic"; return;
-    }
-    const auto total=qint64(o["total"].toDouble()); const auto source=o["source"].toString();
-    if(!apiReady || total<cursor || source!=apiSource) { cursor=total; power.clear(); }
-    apiReady=true; apiSource=source; serverTime=o["as_of"].toDouble(); anchor=now();
-    meterStatus="Waiting for pickup samples";
-}
-void PanelClient::recordsJson(const QJsonObject &o,int source,int scale) {
-    if(!o["records"].isArray() || !o["cursor"].isDouble()) { apiReady=false; power.clear(); return; }
-    const auto next=qint64(o["cursor"].toDouble());
-    if(next<cursor || o["missed"].toDouble()>0) { power.clear(); apiReady=false; nextStation=0; meterStatus="Analyzer capture gap"; return; }
-    static const int ranges[]={150,1000,1500,2000,3000,5000,10000,15000};
-    const double serverNow=serverTime+double(now()-anchor)/1000.;
-    qint64 previous=cursor;
-    for(const auto &value:o["records"].toArray()) {
-        const auto r=value.toObject(); const auto data=r["payload"].toArray();
-        const auto id=qint64(r["id"].toDouble());
-        if(id<=previous || id>next) continue;
-        previous=id;
-        if(r["source"].toInt()!=source || r["command"].toInt()!=112 || r["status"].toString()!="valid" || data.size()!=7 || !r["timestamp"].isDouble()) continue;
-        bool valid=true; for(const auto &b:data) if(!b.isDouble() || b.toInt(-1)<0 || b.toInt()>255 || b.toDouble()!=b.toInt()) valid=false;
-        const int type=data[0].toInt(); const double age=(serverNow-r["timestamp"].toDouble())*1000.;
-        if(!valid || age < -500 || age>=2000 || (!scale && type>=8)) continue;
-        const int watts=(data[1].toInt()<<8)|data[2].toInt();
-        power.sample(watts,scale ? scale : ranges[type],source,now()-qMax<qint64>(0,qint64(age)),now());
-    }
-    cursor=next; meterStatus=power.fresh(now()) ? QString("Pickup %1 · sampled peak").arg(source) : "Waiting for fresh pickup data";
+    if(ready() && !settings.analyzer.isEmpty()) analyzer.start(settings.analyzer,station.meter,layout.scale[station.band]);
+    else analyzer.stop();
 }
 void PanelClient::setDemo(bool tx) {
     stop(); demo=true; connection="Demo · no connection";

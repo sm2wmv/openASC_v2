@@ -13,8 +13,7 @@ FORMS = ui/mainwindow.ui \
     ui/rotatorwindow.ui \
     ui/settingsdialog.ui \
     ui/terminaldialog.ui \
-    ui/keypad.ui \
-    ui/powermeterdialog.ui
+    ui/keypad.ui
 HEADERS = src/mainwindowimpl.h \
     src/generic.h \
     src/main.h \
@@ -49,3 +48,6 @@ HEADERS += src/headinganimation.h
 HEADERS += src/appearance.h
 SOURCES += src/appearance.cpp
 RESOURCES += appearance.qrc
+
+HEADERS += ../common/powermeter.h ../common/powerbar.h ../common/analyzerpower.h
+SOURCES += ../common/powermeter.cpp ../common/powerbar.cpp ../common/analyzerpower.cpp
