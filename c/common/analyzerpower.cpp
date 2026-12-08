@@ -15,6 +15,11 @@ static bool integer(const QJsonValue &v,qint64 &result) {
 Analyzer::Analyzer(QObject *parent):QObject(parent),http(this) {
     clock.start(); tick.setInterval(100); connect(&tick,&QTimer::timeout,this,&Analyzer::poll);
 }
+Analyzer::~Analyzer() {
+    // Cancel callbacks before members (including reply/clock/state) are destroyed.
+    tick.stop(); ++generation;
+    if(reply) { reply->disconnect(this); reply->abort(); }
+}
 void Analyzer::setStatus(const QString &text) { if(message!=text) { message=text; emit statusChanged(message); } }
 void Analyzer::reset() {
     ++generation;

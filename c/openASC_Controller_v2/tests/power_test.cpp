@@ -110,6 +110,23 @@ private slots:
         for(const auto &sample:samples) { QCOMPARE(sample[3].toInt(),3000); QCOMPARE(sample[4].toInt(),13); }
         client.stop(); const int count=samples.count(); QTest::qWait(250); QCOMPARE(samples.count(),count); QVERIFY(!client.active());
     }
+    void cancelPendingRequest() {
+        QTcpServer stalled; QVERIFY(stalled.listen(QHostAddress::LocalHost));
+        const QUrl url(QString("http://127.0.0.1:%1").arg(stalled.serverPort()));
+        auto *closing=new PowerMeter::Analyzer;
+        closing->start(url,12); QTRY_VERIFY(stalled.hasPendingConnections()); QScopedPointer<QTcpSocket> first(stalled.nextPendingConnection());
+        QTRY_VERIFY(first->bytesAvailable()>0); delete closing;
+        QTRY_COMPARE(first->state(),QAbstractSocket::UnconnectedState);
+
+        PowerMeter::Analyzer client; client.start(url,12); QTRY_VERIFY(stalled.hasPendingConnections());
+        QScopedPointer<QTcpSocket> previous(stalled.nextPendingConnection()); QTRY_VERIFY(previous->bytesAvailable()>0);
+        AnalyzerServer next; next.records=[&](const QUrl &) { return next.batch({next.record(13,250)}); };
+        QSignalSpy samples(&client,&PowerMeter::Analyzer::sampleReceived);
+        client.start(next.url(),13); QTRY_VERIFY(!samples.empty());
+        QTRY_COMPARE(previous->state(),QAbstractSocket::UnconnectedState);
+        for(const auto &sample:samples) QCOMPARE(sample[4].toInt(),13);
+        client.stop();
+    }
     void settingsAndBandChanges() {
         WorkingDirectory dir; AnalyzerServer api; QTcpServer box; QVERIFY(box.listen(QHostAddress::LocalHost));
         api.records=[&](const QUrl &url) { const int source=QUrlQuery(url).queryItemValue("source").toInt(); return api.batch({api.record(source,source==12 ? 800 : 400)}); };
