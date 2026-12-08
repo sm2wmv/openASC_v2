@@ -258,6 +258,20 @@ private slots:
             QVERIFY2(button->visibleRegion().contains(button->rect()), qPrintable(button->text()));
         }
         const auto inWindow = [&window](QWidget *widget) { return QRect(widget->mapTo(&window, QPoint()), widget->size()); };
+        const QPair<QLabel*,QPushButton*> indicatorButtons[]{
+            {window.labelLEDRotate,window.pushButtonRotate},{window.labelLEDTXRX,window.pushButtonTXRXMode},
+            {window.labelLEDRXMode,window.pushButtonRXAntEnable},{window.labelLEDSub,window.pushButtonSub},
+            {window.labelLEDTX1,window.pushButtonTX1},{window.labelLEDTX2,window.pushButtonTX2},
+            {window.labelLEDTX3,window.pushButtonTX3},{window.labelLEDTX4,window.pushButtonTX4},
+            {window.labelLEDRX1,window.pushButtonRX1},{window.labelLEDRX2,window.pushButtonRX2},
+            {window.labelLEDRX3,window.pushButtonRX3},{window.labelLEDRX4,window.pushButtonRX4}
+        };
+        for(const auto &pair:indicatorButtons) {
+            const auto indicator=inWindow(pair.first),button=inWindow(pair.second);
+            QCOMPARE(indicator.height(),15);
+            QCOMPARE(button.top()-indicator.bottom()-1,4);
+            QCOMPARE(indicator.center().x(),button.center().x());
+        }
         QVERIFY(inWindow(window.frameMisc).bottom() < inWindow(window.frameDisplay).top());
         QVERIFY(inWindow(window.frameDisplay).bottom() < inWindow(window.frameTXRXAntButtons).top());
         QVERIFY(inWindow(window.frameTXRXAntButtons).bottom() < inWindow(window.frameMenu).top());

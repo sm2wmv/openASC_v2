@@ -3,6 +3,47 @@
 #include <QtWidgets>
 #include <array>
 static void initializeAppearanceResources() { Q_INIT_RESOURCE(appearance); }
+namespace {
+class ButtonShadow final : public QGraphicsDropShadowEffect {
+public:
+    explicit ButtonShadow(QPushButton *button) : QGraphicsDropShadowEffect(button), button(button) {
+        setColor(QColor(3,8,15,60));
+        connect(button,&QPushButton::pressed,this,[this] { refresh(); });
+        connect(button,&QPushButton::released,this,[this] { refresh(); });
+        connect(button,&QPushButton::toggled,this,[this] { refresh(); });
+        button->installEventFilter(this);
+        refresh();
+    }
+protected:
+    bool eventFilter(QObject *,QEvent *event) override {
+        // Rotation cancellation also resets setDown() without emitting released.
+        if(event->type()==QEvent::EnabledChange || event->type()==QEvent::Paint) refresh();
+        return false;
+    }
+private:
+    void refresh() {
+        const bool inset=button->isDown() || button->isChecked();
+        const int next=(button->isEnabled() ? 1 : 0) | (inset ? 2 : 0);
+        if(next==state) return;
+        state=next;
+        setBlurRadius(inset ? 1 : 3);
+        setOffset(0,inset ? 0 : 1);
+        setEnabled(button->isEnabled());
+    }
+    QPushButton *button;
+    int state=-1;
+};
+class ControllerStyle final : public QProxyStyle {
+public:
+    ControllerStyle() : QProxyStyle(QStyleFactory::create("Fusion")) {}
+    void polish(QWidget *widget) override {
+        QProxyStyle::polish(widget);
+        // Polish covers dialogs and RX buttons created after the connection.
+        if(auto *button=qobject_cast<QPushButton*>(widget))
+            if(!button->graphicsEffect()) button->setGraphicsEffect(new ButtonShadow(button));
+    }
+};
+}
 namespace ControllerAppearance {
 void applyTheme() {
     initializeAppearanceResources();
@@ -12,7 +53,7 @@ void applyTheme() {
 #endif
     font.setPointSizeF(10);
     QApplication::setFont(font);
-    QApplication::setStyle(QStyleFactory::create("Fusion"));
+    QApplication::setStyle(new ControllerStyle);
     QPalette p;
     p.setColor(QPalette::AlternateBase,QColor("#1b2735"));
     p.setColor(QPalette::ToolTipBase,QColor("#1b2735"));
@@ -36,8 +77,6 @@ void applyTheme() {
         QFrame#frameRadioInfo QLabel { font-size: 10pt; }
         QComboBox#comboBoxBand { font-size: 10pt; font-weight: bold; }
         QToolTip { color: #e1e8f0; background: #1b2735; border: 1px solid #405268; }
-        QPushButton[rxAntenna="true"]:checked, QPushButton#pushButtonRX:checked {
-            background: #245544; border-color: #76cfa7; color: #e8fff3; }
         RotatorDialog QFrame#frameMain, RotatorDialog QFrame#frameLeft, RotatorDialog QFrame#frameRight {
             border: 1px solid transparent; background: transparent; }
         QFrame#mapControlsDivider { background: #405268; border: none; }
@@ -52,12 +91,57 @@ void applyTheme() {
         QFrame#frameBandInfo, QFrame#frameStatus, QFrame#frameMenu, QFrame#frameRadioInfo {
             background: #1b2735; border: 1px solid #354557; border-radius: 4px; }
         PanelDisplay { background: #101923; border: 1px solid #354557; }
-        QPushButton { color: #e1e8f0; background: #29394a; border: 1px solid #4a6074;
-            border-radius: 4px; padding: 0px 3px; }
-        QPushButton:hover { background: #344c63; border-color: #70c4ed; }
-        QPushButton:pressed, QPushButton:checked { background: #245c7b; border-color: #70c4ed; }
-        QPushButton:disabled { color: #8d9bac; background: #202c3a; border-color: #354250; }
-        QPushButton#pushButtonSTOP { background: #54303b; border-color: #ad6777; color: #ffccd5; }
+        QPushButton {
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #394e62, stop:1 #314457);
+            color: #ecf2f8;
+            border-top: 1px solid #566b7e;
+            border-left: 1px solid #42586d;
+            border-right: 1px solid #42586d;
+            border-bottom: 1px solid #293e52;
+            border-radius: 4px; padding: 0px 3px;
+        }
+        QPushButton:hover {
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #435a70, stop:1 #3b5369);
+            border-top-color: #7095b0; border-left-color: #587d99;
+            border-right-color: #587d99; border-bottom-color: #36546d;
+        }
+        QPushButton:pressed, QPushButton:checked {
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #285875, stop:1 #2a5d7b);
+            border-top: 1px solid #244258; border-left: 1px solid #3c6682;
+            border-right: 1px solid #3c6682; border-bottom: 1px solid #50809c;
+            color: #f0f8ff;
+        }
+        QPushButton[rxAntenna="true"]:checked, QPushButton#pushButtonRX:checked {
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #2a5847, stop:1 #2e5e4d);
+            border-top: 1px solid #2b493a; border-left: 1px solid #48705b;
+            border-right: 1px solid #48705b; border-bottom: 1px solid #5b8b73;
+            color: #e8fff3;
+        }
+        QPushButton:disabled {
+            background: #263341; color: #8d9bac;
+            border-top: 1px solid #3c4a59; border-left: 1px solid #354454;
+            border-right: 1px solid #354454; border-bottom: 1px solid #24313f;
+        }
+        QPushButton#pushButtonSTOP {
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #68414d, stop:1 #5c3642);
+            border-top: 1px solid #8e6874; border-left: 1px solid #795261;
+            border-right: 1px solid #795261; border-bottom: 1px solid #442b36;
+            color: #ffdae2;
+        }
+        QPushButton#pushButtonSTOP:hover {
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #7b505d, stop:1 #6f4552);
+            border-top-color: #ae7f8e;
+        }
+        QPushButton#pushButtonSTOP:pressed {
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #57323f, stop:1 #603c48);
+            border-top: 1px solid #442b36; border-bottom: 1px solid #8e6874;
+        }
+
         QFrame#frameAnt1, QFrame#frameAnt2, QFrame#frameAnt3, QFrame#frameAnt4 {
             background: #1b2735; border: 1px solid #354557; border-radius: 4px; }
         QFrame#frameAnt1 QLabel { color: #e1e8f0; }

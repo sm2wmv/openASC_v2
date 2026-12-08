@@ -174,6 +174,14 @@ removed from the INI file when settings are saved. The rotator window and its
 800x600 touch layout are unchanged. Connected-layout tests exercise zero, eight
 and twelve RX antennas, radio activity and an unavailable power meter.
 
+Controller buttons use the approved solid blue-grey gradient with soft edges
+and a faint shadow. Pressed/selected buttons sit flatter, while disabled buttons
+have no shadow. The style also covers RX buttons created after connecting.
+All three main-window control rows use 15-pixel indicator cells and the same
+four-pixel gap to their buttons. Extra vertical space separates the TX and RX
+rows rather than stretching the LED-to-button gaps. Normal and 150% layout
+checks preserve the LCD, button heights and 800x600 rotator window.
+
 The Controller map interpolates mechanical-rotator bearings at approximately
 30 frames/second toward each received position. Numeric bearings remain the
 latest raw report, including overlap beyond 360 degrees. Interpolation follows
