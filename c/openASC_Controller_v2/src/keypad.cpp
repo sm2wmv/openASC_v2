@@ -1,6 +1,4 @@
 #include "keypad.h"
-#include "windowcontrols.h"
-#include <QToolButton>
 #include "ui_keypad.h"
 
 #include "../../../uC/remote_commands.h"
@@ -142,10 +140,6 @@ Keypad::Keypad(QWidget *parent) :
     ui(new Ui::Keypad)
 {
     ui->setupUi(this);
-    ui->gridLayout_13->removeWidget(ui->pushButtonExt0);
-    auto *bottomLeft=new QHBoxLayout; bottomLeft->setSpacing(6);
-    bottomLeft->addWidget(ui->pushButtonExt0,1); bottomLeft->addWidget(WindowControls::closeButton(this));
-    ui->gridLayout_13->addLayout(bottomLeft,5,0,1,2);
 
     connect(ui->pushButtonExt0, SIGNAL(clicked()), this, SLOT(pushButtonExt0Pressed()));
     connect(ui->pushButtonExt1, SIGNAL(clicked()), this, SLOT(pushButtonExt1Pressed()));

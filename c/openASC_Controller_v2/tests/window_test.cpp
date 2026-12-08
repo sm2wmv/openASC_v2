@@ -13,11 +13,18 @@ static void mouse(QWidget *target,QEvent::Type type,const QPoint &global,Qt::Mou
     QMouseEvent e(type,target->mapFromGlobal(global),target->window()->mapFromGlobal(global),global,button,buttons,Qt::NoModifier);
     QApplication::sendEvent(target,&e);
 }
-static void drag(QWidget *target,const QPoint &local,const QPoint &delta) {
+static void drag(QWidget *target,const QPoint &local,const QPoint &delta,int hold=0) {
     const auto global=target->mapToGlobal(local);
     mouse(target,QEvent::MouseButtonPress,global,Qt::LeftButton,Qt::LeftButton);
+    if(hold) QTest::qWait(hold);
     mouse(target,QEvent::MouseMove,global+delta,Qt::NoButton,Qt::LeftButton);
     mouse(target,QEvent::MouseButtonRelease,global+delta,Qt::LeftButton,Qt::NoButton);
+}
+static QMenu *contextMenu(QWidget *window) {
+    QContextMenuEvent event(QContextMenuEvent::Mouse,QPoint(40,20),window->mapToGlobal(QPoint(40,20)));
+    QApplication::sendEvent(window,&event);
+    for(auto *menu:window->findChildren<QMenu*>("windowContextMenu")) if(menu->isVisible()) return menu;
+    return nullptr;
 }
 class WindowTest : public QObject {
     Q_OBJECT
@@ -38,54 +45,154 @@ private slots:
     void cleanup() { QVERIFY(QDir::setCurrent(previous)); directory.reset(); }
     void framesCloseAndMenus() {
         MainWindowImpl w; w.show();
-        for(auto *window:QList<QWidget*>{&w,w.rotatorWindow,w.powerMeterWindow,w.keypadWindow,w.terminalWindow,w.settingsDialog})
-            QVERIFY(window->windowFlags().testFlag(Qt::FramelessWindowHint));
+        const QList<QWidget*> windows{&w,w.rotatorWindow,w.powerMeterWindow,w.keypadWindow,w.terminalWindow,w.settingsDialog};
+        for(auto *window:windows) QVERIFY(!window->windowFlags().testFlag(Qt::FramelessWindowHint));
+        for(int i=0;i<SettingsDialog::FrameCount;++i) w.settingsDialog->setWindowFrame(SettingsDialog::FrameWindow(i),false);
+        for(auto *window:windows) QVERIFY(window->windowFlags().testFlag(Qt::FramelessWindowHint));
         QCOMPARE(w.rotatorWindow->size(),QSize(800,600)); QCOMPARE(w.size(),QSize(566,600));
         QVERIFY(!w.findChild<QToolButton*>("closeWindowButton",Qt::FindDirectChildrenOnly));
-        auto *quit=w.findChild<QAction*>("actionQuit"); QVERIFY(quit); QVERIFY(w.menuNetwork->actions().contains(quit));
+        auto *quit=w.findChild<QAction*>("actionQuit"); QVERIFY(quit); QVERIFY(!w.menuNetwork->actions().contains(quit));
+        const auto actions=w.menubar->actions(); QCOMPARE(actions.last(),quit);
+        QVERIFY(actions.size()>1); QCOMPARE(actions[actions.size()-2]->menu()->title(),QString("Windows"));
         for(auto *window:QList<QWidget*>{w.powerMeterWindow,w.keypadWindow,w.terminalWindow,w.settingsDialog}) {
             window->show(); QCoreApplication::processEvents();
-            auto *close=window->findChild<QToolButton*>("closeWindowButton"); QVERIFY(close); QCOMPARE(close->size(),QSize(32,32));
-            QVERIFY(close->visibleRegion().contains(close->rect()));
-            QTest::mouseClick(close,Qt::LeftButton); QVERIFY(!window->isVisible()); QVERIFY(w.isVisible());
+            QVERIFY(!window->findChild<QToolButton*>("closeWindowButton"));
+            auto *menu=contextMenu(window); QVERIFY(menu);
+            QCOMPARE(menu->actions().first()->text(),QString("Close"));
+            menu->actions().first()->trigger(); menu->hide();
+            QVERIFY(!window->isVisible()); QVERIFY(w.isVisible());
         }
         w.rotatorWindow->show(); QTest::mouseClick(w.rotatorWindow->pushButtonRotateQuit,Qt::LeftButton);
         QVERIFY(!w.rotatorWindow->isVisible()); QVERIFY(w.isVisible());
         w.actionPowerMeterTriggered(); QVERIFY(w.powerMeterWindow->isVisible());
-        QContextMenuEvent context(QContextMenuEvent::Mouse,QPoint(40,20),w.powerMeterWindow->mapToGlobal(QPoint(40,20)));
-        QApplication::sendEvent(w.powerMeterWindow,&context);
-        auto *menu=w.powerMeterWindow->findChild<QMenu*>("windowContextMenu"); QVERIFY(menu); QVERIFY(menu->isVisible());
-        QCOMPARE(menu->actions().last(),quit); QCOMPARE(menu->actions().first()->text(),QString("Close window"));
+        auto *menu=contextMenu(w.powerMeterWindow); QVERIFY(menu);
+        QCOMPARE(menu->actions().last(),quit); QCOMPARE(menu->actions().first()->text(),QString("Close"));
         menu->actions().first()->trigger(); menu->hide(); QVERIFY(!w.powerMeterWindow->isVisible());
         w.settingsDialog->show(); auto *hold=w.settingsDialog->findChild<QSpinBox*>("powerMeterPeakHold"); hold->setValue(2000);
-        QTest::mouseClick(w.settingsDialog->findChild<QToolButton*>("closeWindowButton"),Qt::LeftButton);
+        w.settingsDialog->close();
         QCOMPARE(hold->value(),500); // Closing settings is Cancel, never Apply.
     }
+    void independentBordersAndSavedPreferences() {
+        {
+            MainWindowImpl w; w.show();
+            const QList<QWidget*> windows{&w,w.rotatorWindow,w.powerMeterWindow,w.keypadWindow,w.terminalWindow,w.settingsDialog};
+            for(auto *window:windows) window->show();
+            QCoreApplication::processEvents();
+            for(int i=0;i<windows.size();++i) {
+                const auto geometry=windows[i]->geometry();
+                w.settingsDialog->setWindowFrame(SettingsDialog::FrameWindow(i),false);
+                QCoreApplication::processEvents();
+                for(int j=0;j<windows.size();++j) {
+                    QCOMPARE(windows[j]->windowFlags().testFlag(Qt::FramelessWindowHint),i==j);
+                    QVERIFY(windows[j]->isVisible());
+                }
+                QCOMPARE(windows[i]->geometry(),geometry);
+                QCOMPARE(w.rotatorWindow->size(),QSize(800,600)); QCOMPARE(w.size(),QSize(566,600));
+                w.settingsDialog->setWindowFrame(SettingsDialog::FrameWindow(i),true);
+            }
+            auto *main=w.settingsDialog->findChild<QCheckBox*>("frameMainWindow");
+            auto *rotator=w.settingsDialog->findChild<QCheckBox*>("frameRotatorWindow");
+            QVERIFY(main); QVERIFY(rotator);
+            main->setChecked(false); rotator->setChecked(false); w.settingsDialog->reject();
+            QVERIFY(main->isChecked()); QVERIFY(rotator->isChecked());
+            QVERIFY(!w.windowFlags().testFlag(Qt::FramelessWindowHint));
+            w.settingsDialog->show(); main->setChecked(false); rotator->setChecked(false);
+            QTest::mouseClick(w.settingsDialog->findChild<QPushButton*>("pushButtonOK"),Qt::LeftButton);
+            QVERIFY(w.windowFlags().testFlag(Qt::FramelessWindowHint));
+            QVERIFY(w.rotatorWindow->windowFlags().testFlag(Qt::FramelessWindowHint));
+            // A context change must not save unrelated, unconfirmed settings edits.
+            auto *host=w.settingsDialog->findChild<QLineEdit*>("lineEditIP"); const auto savedHost=w.settingsDialog->getNetworkIPAddress();
+            host->setText("unconfirmed.example");
+            QContextMenuEvent context(QContextMenuEvent::Mouse,QPoint(40,20),w.powerMeterWindow->mapToGlobal(QPoint(40,20)));
+            QApplication::sendEvent(w.powerMeterWindow,&context);
+            auto *menu=w.powerMeterWindow->findChild<QMenu*>("windowContextMenu"); QVERIFY(menu);
+            auto *toggle=menu->findChild<QAction*>("toggleWindowFrame"); QVERIFY(toggle); QVERIFY(toggle->isChecked());
+            toggle->trigger(); menu->hide();
+            QVERIFY(w.powerMeterWindow->windowFlags().testFlag(Qt::FramelessWindowHint));
+            QVERIFY(!w.keypadWindow->windowFlags().testFlag(Qt::FramelessWindowHint));
+            QCOMPARE(w.settingsDialog->getNetworkIPAddress(),savedHost);
+            QSettings saved("settings.ini",QSettings::IniFormat); QCOMPARE(saved.value("Settings/networkIPAddress").toString(),savedHost);
+            QCOMPARE(host->text(),QString("unconfirmed.example")); w.settingsDialog->reject(); QCOMPARE(host->text(),savedHost);
+        }
+        MainWindowImpl restarted;
+        const QList<QWidget*> windows{&restarted,restarted.rotatorWindow,restarted.powerMeterWindow,restarted.keypadWindow,restarted.terminalWindow,restarted.settingsDialog};
+        for(int i=0;i<windows.size();++i) {
+            QCOMPARE(restarted.settingsDialog->getWindowFrame(SettingsDialog::FrameWindow(i)),i>=3);
+            QCOMPARE(windows[i]->windowFlags().testFlag(Qt::FramelessWindowHint),i<3);
+        }
+    }
+    void legacyRotatorPreference() {
+        { QSettings saved("settings.ini",QSettings::IniFormat); saved.setValue("Settings/frameRotatorWindow",false); }
+        MainWindowImpl w;
+        QVERIFY(w.rotatorWindow->windowFlags().testFlag(Qt::FramelessWindowHint));
+        for(auto *window:QList<QWidget*>{&w,w.powerMeterWindow,w.keypadWindow,w.terminalWindow,w.settingsDialog})
+            QVERIFY(!window->windowFlags().testFlag(Qt::FramelessWindowHint));
+    }
+    void draggingAndClicks_data() {
+        QTest::addColumn<bool>("border"); QTest::newRow("bordered")<<true; QTest::newRow("frameless")<<false;
+    }
     void draggingAndClicks() {
-        MainWindowImpl w; w.show(); QCoreApplication::processEvents();
+        QFETCH(bool,border);
+        MainWindowImpl w;
+        for(int i=0;i<SettingsDialog::FrameCount;++i) w.settingsDialog->setWindowFrame(SettingsDialog::FrameWindow(i),border);
+        w.show(); QCoreApplication::processEvents();
         const auto start=w.pos(),rotatorStart=w.rotatorWindow->pos(); const QPoint delta(60,40);
         QSignalSpy clicked(w.pushButtonTX1,&QPushButton::clicked);
         drag(w.pushButtonTX1,w.pushButtonTX1->rect().center(),delta);
+        QCOMPARE(w.pos(),start); QCOMPARE(clicked.count(),0); // Quick movements never move or activate a button.
+        drag(w.pushButtonTX1,w.pushButtonTX1->rect().center(),delta,2050);
         QCOMPARE(w.pos(),start+delta); QCOMPARE(clicked.count(),0); QCOMPARE(w.rotatorWindow->pos(),rotatorStart);
         QVERIFY(!w.pushButtonTX1->isDown()); QTest::mouseClick(w.pushButtonTX1,Qt::LeftButton); QCOMPARE(clicked.count(),1);
-        const auto before=w.pos(); drag(w.frameDisplay,w.frameDisplay->rect().center(),QPoint(-30,20)); QCOMPARE(w.pos(),before+QPoint(-30,20));
+        const auto before=w.pos(); drag(w.frameDisplay,w.frameDisplay->rect().center(),QPoint(-30,20),2050); QCOMPARE(w.pos(),before+QPoint(-30,20));
         w.powerMeterWindow->show(); QCoreApplication::processEvents(); auto *bar=w.powerMeterWindow->findChild<QWidget*>("forwardBar"); QVERIFY(bar);
-        const auto powerStart=w.powerMeterWindow->pos(); drag(bar,bar->rect().center(),delta); QCOMPARE(w.powerMeterWindow->pos(),powerStart+delta);
+        const auto powerStart=w.powerMeterWindow->pos(); drag(bar,bar->rect().center(),delta,2050); QCOMPARE(w.powerMeterWindow->pos(),powerStart+delta);
         w.settingsDialog->show(); auto *url=w.settingsDialog->findChild<QLineEdit*>("lineEditIP");
         const auto settingsStart=w.settingsDialog->pos(); drag(url,url->rect().center(),delta); QCOMPARE(w.settingsDialog->pos(),settingsStart);
         w.keypadWindow->show(); QCoreApplication::processEvents(); auto *key=w.keypadWindow->findChild<QPushButton*>("pushButtonExt1");
         QSignalSpy keypadClicked(key,&QPushButton::clicked); const auto keypadStart=w.keypadWindow->pos();
-        drag(key,key->rect().center(),delta); QCOMPARE(keypadClicked.count(),0); QCOMPARE(w.keypadWindow->pos(),keypadStart+delta);
+        drag(key,key->rect().center(),delta,2050); QCOMPARE(keypadClicked.count(),0); QCOMPARE(w.keypadWindow->pos(),keypadStart+delta);
         QTest::mouseClick(key,Qt::LeftButton); QCOMPARE(keypadClicked.count(),1);
+    }
+    void holdContextMenuTakesPriority() {
+        MainWindowImpl w; w.show(); QCoreApplication::processEvents();
+        const auto original=w.pos(),point=w.frameDisplay->mapToGlobal(w.frameDisplay->rect().center());
+        mouse(w.frameDisplay,QEvent::MouseButtonPress,point,Qt::LeftButton,Qt::LeftButton);
+        QTest::qWait(2050); // A stationary hold arms movement but does not grab touch input.
+        QVERIFY(QWidget::mouseGrabber()!=&w);
+        auto *menu=contextMenu(&w); QVERIFY(menu);
+        mouse(w.frameDisplay,QEvent::MouseButtonRelease,point,Qt::LeftButton,Qt::NoButton);
+        QCOMPARE(w.pos(),original); menu->hide();
+        mouse(w.frameDisplay,QEvent::MouseMove,point+QPoint(30,40),Qt::NoButton,Qt::LeftButton);
+        QCOMPARE(w.pos(),original);
+    }
+    void rotatorCloseHoldAndCancel() {
+        MainWindowImpl w; w.show(); auto &map=*w.rotatorWindow; map.show(); QCoreApplication::processEvents();
+        auto *quit=w.findChild<QAction*>("actionQuit"); QVERIFY(quit);
+        disconnect(quit,&QAction::triggered,&w,&QWidget::close); // Observe the actual quit action without exiting QtTest.
+        QSignalSpy requested(quit,&QAction::triggered); auto *button=map.pushButtonRotateQuit;
+        QCOMPARE(button->text(),QString("Close")); QVERIFY(button->isVisible());
+        QTest::mouseClick(button,Qt::LeftButton); QVERIFY(!map.isVisible()); QCOMPARE(requested.count(),0);
+        map.show(); QCoreApplication::processEvents();
+        QTest::mousePress(button,Qt::LeftButton); QTest::qWait(2800); QCOMPARE(requested.count(),0);
+        QTRY_COMPARE_WITH_TIMEOUT(requested.count(),1,1000);
+        QTest::mouseRelease(button,Qt::LeftButton); QVERIFY(map.isVisible()); // No ordinary Close after a quit hold.
+        QTest::mousePress(button,Qt::LeftButton); QTest::qWait(100);
+        auto *menu=contextMenu(&map); QVERIFY(menu); QTest::qWait(3100); QCOMPARE(requested.count(),1);
+        QTest::mouseRelease(button,Qt::LeftButton); menu->hide(); QVERIFY(map.isVisible());
+        QTest::mousePress(button,Qt::LeftButton); QEvent deactivate(QEvent::WindowDeactivate); QApplication::sendEvent(&map,&deactivate);
+        QTest::qWait(3100); QTest::mouseRelease(button,Qt::LeftButton); QCOMPARE(requested.count(),1); QVERIFY(map.isVisible());
     }
     void mapDragDoesNotRotate() {
         QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
         MainWindowImpl w; w.TCPComm->connectToHost("127.0.0.1",server.serverPort());
         QTRY_VERIFY(w.TCPComm->isConnected()); QTRY_VERIFY(server.hasPendingConnections()); QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        w.settingsDialog->setWindowFrame(SettingsDialog::RotatorFrame,false);
         auto &map=*w.rotatorWindow; map.loadBand(3); map.show(); QCoreApplication::processEvents();
         map.pushButtonAnt1Clicked(); const auto original=map.pos();
         drag(map.imageLabel,QPoint(450,300),QPoint(55,35));
-        QCOMPARE(map.pos(),original+QPoint(55,35)); QVERIFY(!w.TCPComm->transmitMsg()); QCOMPARE(peer->bytesAvailable(),qint64(0));
+        drag(map.imageLabel,QPoint(450,300),QPoint(55,35),2050);
+        drag(map.imageLabel,QPoint(450,300),QPoint(),2050); // A held context gesture must not become a map tap on release.
+        QCOMPARE(map.pos(),original); QVERIFY(!w.TCPComm->transmitMsg()); QCOMPARE(peer->bytesAvailable(),qint64(0));
         QTest::mouseClick(map.imageLabel,Qt::LeftButton,Qt::NoModifier,QPoint(450,300));
         QVERIFY(w.TCPComm->transmitMsg()); QTRY_VERIFY(peer->bytesAvailable()>0);
         const auto heading=peer->readAll(); QCOMPARE(quint8(heading[2]),quint8(REMOTE_COMMAND_ROTATOR_SET_HEADING));

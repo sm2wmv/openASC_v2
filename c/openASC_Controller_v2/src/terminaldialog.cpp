@@ -1,6 +1,4 @@
 #include "terminaldialog.h"
-#include "windowcontrols.h"
-#include <QToolButton>
 #include "ui_terminaldialog.h"
 #include <QColor>
 
@@ -93,7 +91,6 @@ terminalDialog::terminalDialog(QWidget *parent) :
 		ui->setupUi(this);
         for (auto *button : findChildren<QPushButton*>()) button->setMinimumSize(86,28);
 
-    ui->gridLayout->addWidget(WindowControls::closeButton(this),0,6);
 		connect(ui->lineEditCommand, SIGNAL(returnPressed()), this, SLOT(lineEditCommandReturnPressed()));
 		connect(ui->pushButtonSetAddress, SIGNAL(clicked()), this, SLOT(pushButtonSetAddressClicked()));
 		connect(ui->pushButtonClear, SIGNAL(clicked()), this, SLOT(pushButtonClearClicked()));

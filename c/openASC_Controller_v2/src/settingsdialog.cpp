@@ -1,10 +1,12 @@
 #include <QSignalBlocker>
 #include "appearance.h"
-#include "windowcontrols.h"
-#include <QToolButton>
 #include "settingsdialog.h"
 #include "ui_settingsdialog.h"
 #include "mainwindowimpl.h"
+namespace {
+const char *frameKeys[]{"frameMainWindow","frameRotatorWindow","framePowerMeterWindow","frameKeypadWindow","frameTerminalWindow","frameSettingsWindow"};
+const char *frameNames[]{"Main window","Rotator","Power meter","Keypad","Terminal","Settings"};
+}
 
 SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::SettingsDialog) {
   m_ui->setupUi(this);
@@ -127,6 +129,11 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
   analyzerUrl=settings.value("PowerMeterAnalyzerUrl").toString().trimmed();
   peakHold=qBound(0,settings.value("PowerMeterPeakHold",500).toInt(),10000);
   averaging=qBound(1,settings.value("PowerMeterAveraging",1).toInt(),16);
+  for(int i=0;i<FrameCount;++i) {
+    windowFrames[i]=settings.value(frameKeys[i],true).toBool();
+    frameControls[i]=new QCheckBox(tr(frameNames[i]),this);
+    frameControls[i]->setObjectName(frameKeys[i]); frameControls[i]->setChecked(windowFrames[i]);
+  }
   settings.endGroup();
 
   for(int i=0;i<BAND_MAX;++i) { savedPickupAddr[i]=cPickupAddr[i]; savedPickupType[i]=cPickupType[i]; }
@@ -169,7 +176,6 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
     saveSettings();
 
   ControllerAppearance::arrangeSettings(*this);
-  m_ui->tabWidget->setCornerWidget(WindowControls::closeButton(this));
 }
 
 unsigned int SettingsDialog::getPowerMeterBargraphsUpdateRate() {
@@ -225,6 +231,7 @@ void SettingsDialog::saveSettings() {
   iBargraphsUpdateRate = m_ui->spinBoxPowerMeterUpdateRateBargraph->value();
   iTextUpdateRate = m_ui->spinBoxPowerMeterUpdateRateText->value();
   powerMeterAllBands = m_ui->checkBoxPowerMeterAllBands->isChecked();
+  for(int i=0;i<FrameCount;++i) windowFrames[i]=frameControls[i]->isChecked();
   for(int i=0;i<BAND_MAX;++i) { savedPickupAddr[i]=cPickupAddr[i]; savedPickupType[i]=cPickupType[i]; }
 
 	settings.beginGroup("Settings");
@@ -254,7 +261,7 @@ void SettingsDialog::saveSettings() {
 	settings.setValue("terminalWindowOpen",terminalWindowOpen);
   settings.setValue("powerMeterWindowOpen",powerMeterWindowOpen);
 
-  settings.remove("frameRotatorWindow"); // All Controller windows are now frameless.
+  for(int i=0;i<FrameCount;++i) settings.setValue(frameKeys[i],windowFrames[i]);
   settings.setValue("frameRotatorWindowStartOnTop",frameRotatorWindowStartOnTop);
   settings.setValue("connectOnStart",connectOnStart);
   settings.setValue("activityTimer",activityTimer);
@@ -288,7 +295,17 @@ void SettingsDialog::saveSettings() {
   settings.remove("glcdPosYOffset");
 
   settings.endGroup();
+  emit windowFramesChanged();
   emit settingsApplied();
+}
+
+void SettingsDialog::setWindowFrame(FrameWindow window,bool visible) {
+  if(window<0 || window>=FrameCount) return;
+  windowFrames[window]=visible; frameControls[window]->setChecked(visible);
+  // A context-menu change only saves this preference, never pending settings edits.
+  QSettings settings("settings.ini",QSettings::IniFormat);
+  settings.setValue(QString("Settings/")+frameKeys[window],visible);
+  emit windowFramesChanged();
 }
 
 bool SettingsDialog::getConnectOnStart() {
@@ -310,6 +327,7 @@ void SettingsDialog::btnCancelClicked() {
 }
 
 void SettingsDialog::restoreControls() {
+  for(int i=0;i<FrameCount;++i) frameControls[i]->setChecked(windowFrames[i]);
   m_ui->lineEditIP->setText(strNetworkIPAddress); m_ui->spinBoxPort->setValue(iNetworkPort);
   m_ui->lineEditPowerMeterIP->setText(strPowerMeterNetworkIPAddress); m_ui->spinBoxPowerMeterPort->setValue(iPowerMeterNetworkPort);
   m_ui->groupBoxPowerMeterNetwork->setChecked(bPowerMeterEnabled);

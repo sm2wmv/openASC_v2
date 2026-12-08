@@ -58,6 +58,7 @@ public:
   void updateRXAntenna(int index);
   void setAntennaUsedBy(qint8 antIndex, QString text);
   void stopManualRotation();
+  void cancelCloseHold();
 protected:
 	void paintEvent(QPaintEvent *event);
 	void mousePressEvent ( QMouseEvent * event );
@@ -65,6 +66,7 @@ protected:
   void showEvent(QShowEvent *event) override;
   void resizeEvent(QResizeEvent *event) override;
   bool event(QEvent *event) override;
+  bool eventFilter(QObject *watched,QEvent *event) override;
 private:
   QPointer<TCPClass> TCPComm;
 	QString imagePath;
@@ -82,6 +84,8 @@ private:
   QElapsedTimer animationClock;
   QTimer *animationTimer;
   QFrame *controlsDivider = nullptr;
+  QTimer closeHoldTimer;
+  bool closeClickSuppressed=false;
   void alignControls();
   void updateAnimation();
   bool canRotate(int index) const;
@@ -122,6 +126,7 @@ private slots:
     void on_pushButtonRX_clicked(bool checked);
 
 signals:
+    void quitRequested();
     void signalSelectRXAntenna(int index);
 public slots:
 	void pushButtonAnt1Clicked();

@@ -994,11 +994,19 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
 
     auto *quitAction=new QAction(tr("&Quit"),this); quitAction->setObjectName("actionQuit");
     quitAction->setShortcut(QKeySequence::Quit); quitAction->setShortcutContext(Qt::ApplicationShortcut);
-    menuNetwork->addSeparator(); menuNetwork->addAction(quitAction);
+    menubar->addAction(quitAction);
     connect(quitAction,&QAction::triggered,this,&QWidget::close);
-    for(auto *window:QList<QWidget*>{this,rotatorWindow,powerMeterWindow,keypadWindow,terminalWindow,settingsDialog}) {
-        auto *controls=new WindowControls(window,quitAction,window==this);
+    connect(rotatorWindow,&RotatorDialog::quitRequested,quitAction,&QAction::trigger);
+    const QList<QWidget*> framedWindows{this,rotatorWindow,powerMeterWindow,keypadWindow,terminalWindow,settingsDialog};
+    for(int i=0;i<framedWindows.size();++i) {
+        auto *window=framedWindows[i]; const auto id=SettingsDialog::FrameWindow(i);
+        auto *controls=new WindowControls(window,quitAction,window==this,settingsDialog->getWindowFrame(id));
         connect(controls,&WindowControls::menuOpening,rotatorWindow,&RotatorDialog::stopManualRotation);
+        connect(controls,&WindowControls::menuOpening,rotatorWindow,&RotatorDialog::cancelCloseHold);
+        connect(controls,&WindowControls::frameChanged,settingsDialog,[this,id](bool visible) { settingsDialog->setWindowFrame(id,visible); });
+        connect(settingsDialog,&SettingsDialog::windowFramesChanged,controls,[this,controls,id] {
+            if(!quitting) controls->setFrameVisible(settingsDialog->getWindowFrame(id));
+        });
     }
     setGeometry(QRect(settingsDialog->getPosMainWindowX(),settingsDialog->getPosMainWindowY(),566,600));
 	keypadWindow->setGeometry(QRect(settingsDialog->getPosKeypadWindowX(),settingsDialog->getPosKeypadWindowY(),keypadWindow->width(),keypadWindow->height()));

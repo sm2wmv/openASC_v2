@@ -120,6 +120,10 @@ int main(int argc,char **argv) {
         auto *tabs=w.settingsDialog->findChild<QTabWidget*>("tabWidget");
         for(int i=0;i<tabs->count();++i) { tabs->setCurrentIndex(i); capture(*w.settingsDialog,outputPath+QString("/0%1-settings.png").arg(i+3)); }
         w.settingsDialog->hide();
+        // Settings captures show the bordered defaults; these examples show the
+        // optional frameless controls without changing the saved station setup.
+        for(int i=0;i<SettingsDialog::FrameCount;++i) w.settingsDialog->setWindowFrame(SettingsDialog::FrameWindow(i),false);
+        capture(map,outputPath+"/02-rotator-window.png"); map.hide();
         w.powerMeterWindow->setContext("40m",12,2000);
         w.powerMeterWindow->sample(1300,14,124,2000,12);
         w.powerMeterWindow->sample(800,14,130,2000,12);
@@ -133,8 +137,7 @@ int main(int argc,char **argv) {
         capture(*w.terminalWindow,outputPath+"/05-terminal.png"); w.terminalWindow->hide();
         capture(*w.keypadWindow,outputPath+"/06-keypad.png"); w.keypadWindow->hide();
         pttSamples(w,leds,outputPath+"/07-ptt-states.png");
-        w.menuNetwork->popup(w.menubar->mapToGlobal(QPoint(0,w.menubar->height())));
-        capture(*w.menuNetwork,outputPath+"/11-network-menu.png"); w.menuNetwork->hide();
+        capture(*w.menubar,outputPath+"/11-menu-bar.png");
         QContextMenuEvent context(QContextMenuEvent::Mouse,QPoint(40,20),w.powerMeterWindow->mapToGlobal(QPoint(40,20)));
         w.powerMeterWindow->show(); QApplication::sendEvent(w.powerMeterWindow,&context);
         if(auto *menu=w.powerMeterWindow->findChild<QMenu*>("windowContextMenu")) { capture(*menu,outputPath+"/12-window-menu.png"); menu->hide(); }
