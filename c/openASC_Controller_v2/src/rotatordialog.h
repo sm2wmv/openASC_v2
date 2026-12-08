@@ -122,7 +122,6 @@ private slots:
     void on_pushButtonRX_clicked(bool checked);
 
 signals:
-    void quitProgram();
     void signalSelectRXAntenna(int index);
 public slots:
 	void pushButtonAnt1Clicked();

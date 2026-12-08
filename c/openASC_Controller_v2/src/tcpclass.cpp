@@ -9,6 +9,9 @@ TCPClass::TCPClass(QObject *parent) : QObject(parent), client(new HostSocket(thi
         clearQueues(); emit connectionError(message);
     });
     connect(client, &QTcpSocket::disconnected, this, &TCPClass::clearQueues);
+    connect(client,&QTcpSocket::disconnected,this,[this] {
+        if(finishing) { finishing=false; emit shutdownFinished(); }
+    });
     connect(client, &QTcpSocket::readyRead, this, &TCPClass::receiveMsg);
 }
 void TCPClass::clearQueues() { decoder.reset(); txQueue.clear(); rxQueue.clear(); }
@@ -21,6 +24,18 @@ bool TCPClass::isConnected() const { return client->state() == QAbstractSocket::
 bool TCPClass::isConnecting() const
 { return client->isConnecting(); }
 void TCPClass::stopConnection() { client->closeHost(); clearQueues(); }
+void TCPClass::finishConnection() {
+    if(finishing) return;
+    if(!isConnected()) { stopConnection(); emit shutdownFinished(); return; }
+    finishing=true;
+    // Let the final manual-rotation STOP reach the socket before destroying it.
+    while(transmitMsg()) {}
+    client->disconnectFromHost();
+    QTimer::singleShot(500,this,[this] {
+        if(!finishing) return;
+        finishing=false; stopConnection(); emit shutdownFinished();
+    });
+}
 unsigned int TCPClass::rxQueueSize() const { return unsigned(rxQueue.size()); }
 QByteArray TCPClass::getMessage() { return rxQueue.isEmpty() ? QByteArray() : rxQueue.dequeue(); }
 void TCPClass::receiveMsg()

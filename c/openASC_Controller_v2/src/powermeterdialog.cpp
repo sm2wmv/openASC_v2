@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "powermeterdialog.h"
+#include "windowcontrols.h"
+#include <QToolButton>
 #include "../../common/powerbar.h"
 #include <QLabel>
 #include <QLocale>
@@ -18,7 +20,8 @@ PowerMeterDialog::PowerMeterDialog(QWidget *parent):QDialog(parent) {
         auto *l=new QLabel(text,this); l->setObjectName(name); l->setTextFormat(Qt::PlainText);
         l->setProperty("meterMuted",muted); return l;
     };
-    context=label(tr("No band selected"),"meterContext",true); layout->addWidget(context);
+    context=label(tr("No band selected"),"meterContext",true);
+    auto *top=new QHBoxLayout; top->addWidget(context); top->addStretch(); top->addWidget(WindowControls::closeButton(this)); layout->addLayout(top);
     auto *forward=new QHBoxLayout;
     forward->addWidget(label(tr("Output power / Peak"),"forwardTitle",true)); forward->addStretch();
     forwardValue=label(QString(),"labelFwdValue"); forward->addWidget(forwardValue); layout->addLayout(forward);

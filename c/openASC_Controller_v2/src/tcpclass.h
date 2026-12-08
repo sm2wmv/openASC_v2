@@ -20,9 +20,11 @@ public:
     void addTXMessage(unsigned char cmd, unsigned char data);
     void addTXMessage(unsigned char cmd);
     void stopConnection();
+    void finishConnection();
     void receiveMsg();
     bool transmitMsg();
 signals:
+    void shutdownFinished();
     void protocolError(const QString &message);
     void connectionStatusChanged(const QString &message);
     void connectionError(const QString &message);
@@ -31,5 +33,6 @@ private:
     HostSocket *client;
     TCPFrameDecoder decoder;
     QQueue<QByteArray> txQueue, rxQueue;
+    bool finishing=false;
 };
 #endif

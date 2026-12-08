@@ -133,6 +133,12 @@ int main(int argc,char **argv) {
         capture(*w.terminalWindow,outputPath+"/05-terminal.png"); w.terminalWindow->hide();
         capture(*w.keypadWindow,outputPath+"/06-keypad.png"); w.keypadWindow->hide();
         pttSamples(w,leds,outputPath+"/07-ptt-states.png");
+        w.menuNetwork->popup(w.menubar->mapToGlobal(QPoint(0,w.menubar->height())));
+        capture(*w.menuNetwork,outputPath+"/11-network-menu.png"); w.menuNetwork->hide();
+        QContextMenuEvent context(QContextMenuEvent::Mouse,QPoint(40,20),w.powerMeterWindow->mapToGlobal(QPoint(40,20)));
+        w.powerMeterWindow->show(); QApplication::sendEvent(w.powerMeterWindow,&context);
+        if(auto *menu=w.powerMeterWindow->findChild<QMenu*>("windowContextMenu")) { capture(*menu,outputPath+"/12-window-menu.png"); menu->hide(); }
+        w.powerMeterWindow->hide();
         w.TCPComm->stopConnection();
     }
     QDir::setCurrent(previous);

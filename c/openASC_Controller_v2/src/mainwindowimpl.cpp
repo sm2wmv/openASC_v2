@@ -1,4 +1,5 @@
 #include "appearance.h"
+#include "windowcontrols.h"
 #include <qmessagebox.h>
 #include <qsettings.h>
 #include <qfiledialog.h>
@@ -214,6 +215,7 @@ void MainWindowImpl::actionSettingsEditTriggered() {
 }
 
 void MainWindowImpl::actionDisconnectTriggered() {
+  if(quitting) return;
   timerPollStatus->stop();
   timerPollRXQueue->stop();
   timerActivity->stop();
@@ -233,6 +235,7 @@ void MainWindowImpl::actionDisconnectTriggered() {
 }
 
 void MainWindowImpl::actionConnectTriggered() {
+  if(quitting) return;
   actionConnect->setEnabled(false);
   actionDisconnect->setEnabled(true); // Lookup/connection attempts can be cancelled too.
   TCPComm->connectToHost(settingsDialog->getNetworkIPAddress(),settingsDialog->getNetworkPort());
@@ -262,6 +265,7 @@ void MainWindowImpl::stopPowerMeter() {
     powerMeterWindow->setContext(tr("No band selected"),0);
 }
 void MainWindowImpl::updatePowerMeter() {
+    if(quitting) return;
     const bool ready=TCPComm->isConnected() && powerStatusAge.isValid() && powerStatusAge.elapsed()<15000;
     const int band=ready && currBand>0 && currBand<=BAND_MAX ? currBand : 0;
     const int pickup=band && settingsDialog->getPowerMeterEnabled() ? settingsDialog->getPowerMeterPickupAddr(band-1) : 0;
@@ -636,7 +640,13 @@ void MainWindowImpl::updateBandInfo() {
 }
 
 void MainWindowImpl::quitProgram() {
-    qDebug() << "Quitting";
+    if(quitting) return;
+    quitting=true;
+    qApp->setQuitOnLastWindowClosed(false);
+    timerPollStatus->stop(); timerPollRXQueue->stop(); timerActivity->stop();
+    stopPowerMeter();
+    rotatorWindow->stopManualRotation();
+    settingsDialog->reject(); // Quit must not apply unconfirmed edits.
     settingsDialog->setPosMainWindowX(geometry().x());
     settingsDialog->setPosMainWindowY(geometry().y());
     settingsDialog->setPosKeypadWindowX(keypadWindow->geometry().x());
@@ -655,9 +665,8 @@ void MainWindowImpl::quitProgram() {
 
     settingsDialog->saveSettings();
 
-    TCPComm->stopConnection();
-
-    QApplication::quit();
+    connect(TCPComm,&TCPClass::shutdownFinished,qApp,&QApplication::quit,Qt::QueuedConnection);
+    TCPComm->finishConnection();
 }
 
 void MainWindowImpl::closeEvent ( QCloseEvent * event ) {
@@ -855,10 +864,7 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
   terminalWindow = new terminalDialog(this);
   terminalWindow->hide();
 
-  if (settingsDialog->getFrameRotatorWindow())
-    rotatorWindow = new RotatorDialog(this);
-  else
-    rotatorWindow = new RotatorDialog(this,Qt::FramelessWindowHint);
+  rotatorWindow = new RotatorDialog(this);
 
 	rotatorWindow->hide();
 
@@ -964,7 +970,6 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
 	connect(pushButtonMenuRight, SIGNAL(clicked()), this, SLOT(pushButtonMenuRightClicked()));
   connect(pushButtonSub, SIGNAL(clicked()), this, SLOT(pushButtonSubClicked()));
 
-  connect(rotatorWindow, SIGNAL(quitProgram()), this, SLOT(quitProgram()));
   connect(rotatorWindow, SIGNAL(signalSelectRXAntenna(int)), this, SLOT(selectRXAntenna(int)));
 
   //Set the default pixmaps
@@ -987,6 +992,14 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
 //    pushButtonRXAnt12->hide();
 
 
+    auto *quitAction=new QAction(tr("&Quit"),this); quitAction->setObjectName("actionQuit");
+    quitAction->setShortcut(QKeySequence::Quit); quitAction->setShortcutContext(Qt::ApplicationShortcut);
+    menuNetwork->addSeparator(); menuNetwork->addAction(quitAction);
+    connect(quitAction,&QAction::triggered,this,&QWidget::close);
+    for(auto *window:QList<QWidget*>{this,rotatorWindow,powerMeterWindow,keypadWindow,terminalWindow,settingsDialog}) {
+        auto *controls=new WindowControls(window,quitAction,window==this);
+        connect(controls,&WindowControls::menuOpening,rotatorWindow,&RotatorDialog::stopManualRotation);
+    }
     setGeometry(QRect(settingsDialog->getPosMainWindowX(),settingsDialog->getPosMainWindowY(),566,600));
 	keypadWindow->setGeometry(QRect(settingsDialog->getPosKeypadWindowX(),settingsDialog->getPosKeypadWindowY(),keypadWindow->width(),keypadWindow->height()));
 	rotatorWindow->setGeometry(QRect(settingsDialog->getPosRotatorWindowX(),settingsDialog->getPosRotatorWindowY(),rotatorWindow->width(),rotatorWindow->height()));
