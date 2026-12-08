@@ -306,7 +306,7 @@ void arrangeSettings(QDialog &dialog) {
         auto *options=new QGroupBox(page?"Display":"Windows",container); stack->addWidget(options);
         if(!page) {
             auto *checks=new QVBoxLayout(options); checks->setSpacing(10);
-            for(const char *name:{"checkBoxRotatorWindowFrame","checkBoxConnectOnStartup","checkBoxRotatorWindowStartOnStop","checkBoxRotatorShowMousePointer"})
+            for(const char *name:{"checkBoxConnectOnStartup","checkBoxRotatorWindowStartOnStop","checkBoxRotatorShowMousePointer"})
                 checks->addWidget(item(name));
         } else {
             auto *display=new QFormLayout(options); display->setSpacing(8);

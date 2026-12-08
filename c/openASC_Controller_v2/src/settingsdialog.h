@@ -64,7 +64,6 @@ public:
   int getPowerMeterPeakHold() const { return peakHold; }
   int getPowerMeterAveraging() const { return averaging; }
 
-  bool getFrameRotatorWindow();
   bool getConnectOnStart();
   bool getFrameRotatorWindowStartOnTop();
 
@@ -120,7 +119,6 @@ private:
 	bool terminalWindowOpen;
   bool powerMeterWindowOpen;
 
-  bool frameRotatorWindow;
   bool frameRotatorWindowStartOnTop;
   bool connectOnStart;
 

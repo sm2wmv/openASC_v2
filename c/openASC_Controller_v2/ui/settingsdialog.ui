@@ -117,13 +117,6 @@
        <item>
         <layout class="QVBoxLayout" name="verticalLayout4">
          <item>
-          <widget class="QCheckBox" name="checkBoxRotatorWindowFrame">
-           <property name="text">
-            <string>Rotator window frame visible (reboot)</string>
-           </property>
-          </widget>
-         </item>
-         <item>
           <widget class="QCheckBox" name="checkBoxConnectOnStartup">
            <property name="text">
             <string>Connect on startup</string>

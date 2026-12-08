@@ -11,6 +11,7 @@ find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Network Test)
 add_library(controller_ui STATIC
     ../common/powermeter.cpp ../common/powerbar.cpp ../common/analyzerpower.cpp ../common/analyzerpower.h
     src/appearance.cpp src/appearance.h appearance.qrc
+    src/windowcontrols.cpp src/windowcontrols.h
     src/mainwindowimpl.cpp src/mainwindowimpl.h src/generic.cpp
     src/rotatordialog.cpp src/rotatordialog.h src/settingsdialog.cpp src/settingsdialog.h
     src/headinganimation.h
@@ -57,6 +58,12 @@ add_test(NAME controller_power COMMAND controller_power_tests)
 set_tests_properties(controller_power PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 40)
 add_test(NAME controller_power_hidpi COMMAND controller_power_tests meterWindowAndFreshness legacySettingsRemainLegacy)
 set_tests_properties(controller_power_hidpi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.5" TIMEOUT 30)
+add_executable(controller_window_tests tests/window_test.cpp)
+target_link_libraries(controller_window_tests PRIVATE controller_ui Qt${QT_VERSION_MAJOR}::Test)
+add_test(NAME controller_windows COMMAND controller_window_tests)
+set_tests_properties(controller_windows PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 35)
+add_test(NAME controller_windows_hidpi COMMAND controller_window_tests)
+set_tests_properties(controller_windows_hidpi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.5" TIMEOUT 35)
 foreach(runtime_target openASC_Controller_v2 controller_ui_tests controller_rotator_tests controller_preview)
     foreach(asset_directory leds maps)
         add_custom_command(TARGET ${runtime_target} POST_BUILD

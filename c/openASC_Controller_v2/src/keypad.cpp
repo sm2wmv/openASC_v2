@@ -1,4 +1,6 @@
 #include "keypad.h"
+#include "windowcontrols.h"
+#include <QToolButton>
 #include "ui_keypad.h"
 
 #include "../../../uC/remote_commands.h"
@@ -140,30 +142,34 @@ Keypad::Keypad(QWidget *parent) :
     ui(new Ui::Keypad)
 {
     ui->setupUi(this);
+    ui->gridLayout_13->removeWidget(ui->pushButtonExt0);
+    auto *bottomLeft=new QHBoxLayout; bottomLeft->setSpacing(6);
+    bottomLeft->addWidget(ui->pushButtonExt0,1); bottomLeft->addWidget(WindowControls::closeButton(this));
+    ui->gridLayout_13->addLayout(bottomLeft,5,0,1,2);
 
-    connect(ui->pushButtonExt0, SIGNAL(pressed()), this, SLOT(pushButtonExt0Pressed()));
-    connect(ui->pushButtonExt1, SIGNAL(pressed()), this, SLOT(pushButtonExt1Pressed()));
-    connect(ui->pushButtonExt2, SIGNAL(pressed()), this, SLOT(pushButtonExt2Pressed()));
-    connect(ui->pushButtonExt3, SIGNAL(pressed()), this, SLOT(pushButtonExt3Pressed()));
-    connect(ui->pushButtonExt4, SIGNAL(pressed()), this, SLOT(pushButtonExt4Pressed()));
-    connect(ui->pushButtonExt5, SIGNAL(pressed()), this, SLOT(pushButtonExt5Pressed()));
-    connect(ui->pushButtonExt6, SIGNAL(pressed()), this, SLOT(pushButtonExt6Pressed()));
-    connect(ui->pushButtonExt7, SIGNAL(pressed()), this, SLOT(pushButtonExt7Pressed()));
-    connect(ui->pushButtonExt8, SIGNAL(pressed()), this, SLOT(pushButtonExt8Pressed()));
-    connect(ui->pushButtonExt9, SIGNAL(pressed()), this, SLOT(pushButtonExt9Pressed()));
+    connect(ui->pushButtonExt0, SIGNAL(clicked()), this, SLOT(pushButtonExt0Pressed()));
+    connect(ui->pushButtonExt1, SIGNAL(clicked()), this, SLOT(pushButtonExt1Pressed()));
+    connect(ui->pushButtonExt2, SIGNAL(clicked()), this, SLOT(pushButtonExt2Pressed()));
+    connect(ui->pushButtonExt3, SIGNAL(clicked()), this, SLOT(pushButtonExt3Pressed()));
+    connect(ui->pushButtonExt4, SIGNAL(clicked()), this, SLOT(pushButtonExt4Pressed()));
+    connect(ui->pushButtonExt5, SIGNAL(clicked()), this, SLOT(pushButtonExt5Pressed()));
+    connect(ui->pushButtonExt6, SIGNAL(clicked()), this, SLOT(pushButtonExt6Pressed()));
+    connect(ui->pushButtonExt7, SIGNAL(clicked()), this, SLOT(pushButtonExt7Pressed()));
+    connect(ui->pushButtonExt8, SIGNAL(clicked()), this, SLOT(pushButtonExt8Pressed()));
+    connect(ui->pushButtonExt9, SIGNAL(clicked()), this, SLOT(pushButtonExt9Pressed()));
 
-    connect(ui->pushButtonExtA, SIGNAL(pressed()), this, SLOT(pushButtonExtAPressed()));
-    connect(ui->pushButtonExtB, SIGNAL(pressed()), this, SLOT(pushButtonExtBPressed()));
-    connect(ui->pushButtonExtC, SIGNAL(pressed()), this, SLOT(pushButtonExtCPressed()));
-    connect(ui->pushButtonExtD, SIGNAL(pressed()), this, SLOT(pushButtonExtDPressed()));
-    connect(ui->pushButtonExtE, SIGNAL(pressed()), this, SLOT(pushButtonExtEPressed()));
-    connect(ui->pushButtonExtF, SIGNAL(pressed()), this, SLOT(pushButtonExtFPressed()));
-    connect(ui->pushButtonExtG, SIGNAL(pressed()), this, SLOT(pushButtonExtGPressed()));
+    connect(ui->pushButtonExtA, SIGNAL(clicked()), this, SLOT(pushButtonExtAPressed()));
+    connect(ui->pushButtonExtB, SIGNAL(clicked()), this, SLOT(pushButtonExtBPressed()));
+    connect(ui->pushButtonExtC, SIGNAL(clicked()), this, SLOT(pushButtonExtCPressed()));
+    connect(ui->pushButtonExtD, SIGNAL(clicked()), this, SLOT(pushButtonExtDPressed()));
+    connect(ui->pushButtonExtE, SIGNAL(clicked()), this, SLOT(pushButtonExtEPressed()));
+    connect(ui->pushButtonExtF, SIGNAL(clicked()), this, SLOT(pushButtonExtFPressed()));
+    connect(ui->pushButtonExtG, SIGNAL(clicked()), this, SLOT(pushButtonExtGPressed()));
 
-    connect(ui->pushButtonExtE1, SIGNAL(pressed()), this, SLOT(pushButtonExtE1Pressed()));
-    connect(ui->pushButtonExtE2, SIGNAL(pressed()), this, SLOT(pushButtonExtE2Pressed()));
-    connect(ui->pushButtonExtE3, SIGNAL(pressed()), this, SLOT(pushButtonExtE3Pressed()));
-    connect(ui->pushButtonExtE4, SIGNAL(pressed()), this, SLOT(pushButtonExtE4Pressed()));
+    connect(ui->pushButtonExtE1, SIGNAL(clicked()), this, SLOT(pushButtonExtE1Pressed()));
+    connect(ui->pushButtonExtE2, SIGNAL(clicked()), this, SLOT(pushButtonExtE2Pressed()));
+    connect(ui->pushButtonExtE3, SIGNAL(clicked()), this, SLOT(pushButtonExtE3Pressed()));
+    connect(ui->pushButtonExtE4, SIGNAL(clicked()), this, SLOT(pushButtonExtE4Pressed()));
 
 
     QSettings settings("settings.ini",QSettings::IniFormat,0);

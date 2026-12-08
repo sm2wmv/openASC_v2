@@ -48,6 +48,8 @@ HEADERS += src/headinganimation.h
 HEADERS += src/appearance.h
 SOURCES += src/appearance.cpp
 RESOURCES += appearance.qrc
+HEADERS += src/windowcontrols.h
+SOURCES += src/windowcontrols.cpp
 
 HEADERS += ../common/powermeter.h ../common/powerbar.h ../common/analyzerpower.h
 SOURCES += ../common/powermeter.cpp ../common/powerbar.cpp ../common/analyzerpower.cpp

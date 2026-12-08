@@ -76,6 +76,7 @@ private:
   int timerConnectionTimeoutCounter = 0;
   unsigned int currStatus = 0;
   int currRXAntenna = 0;
+  bool quitting=false;
   PowerMeter::Analyzer *powerAnalyzer;
   QString powerContext;
   QElapsedTimer powerStatusAge,legacyAttempt;

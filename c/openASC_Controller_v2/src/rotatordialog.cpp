@@ -665,6 +665,12 @@ RotatorDialog::RotatorDialog( QWidget * parent, Qt::WindowFlags f) : QDialog(par
   connect(pushButtonSTOP, SIGNAL(clicked()), this, SLOT(pushButtonSTOPClicked()));
 
   connect(pushButtonRotateCCW, SIGNAL(pressed()), this, SLOT(pushButtonRotateCCWPressed()));
+  pushButtonRotateCCW->setProperty("windowDragBlocked",true);
+  pushButtonRotateCW->setProperty("windowDragBlocked",true);
+  pushButtonRotateQuit->setText(QString::fromUtf8("×"));
+  pushButtonRotateQuit->setToolTip(tr("Close rotator window"));
+  pushButtonRotateQuit->setAccessibleName(tr("Close rotator window"));
+  pushButtonRotateQuit->setProperty("windowDragBlocked",true);
   connect(pushButtonRotateCW, SIGNAL(pressed()), this, SLOT(pushButtonRotateCWPressed()));
   connect(pushButtonRotateCCW, SIGNAL(released()), this, SLOT(pushButtonRotateCCWReleased()));
   connect(pushButtonRotateCW, SIGNAL(released()), this, SLOT(pushButtonRotateCWReleased()));
@@ -689,7 +695,7 @@ RotatorDialog::RotatorDialog( QWidget * parent, Qt::WindowFlags f) : QDialog(par
 
 void RotatorDialog::on_pushButtonRotateQuit_clicked()
 {
-    emit quitProgram();
+    close();
 }
 
 void RotatorDialog::setRXAntStatus(bool state) {

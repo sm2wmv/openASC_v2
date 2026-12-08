@@ -102,6 +102,17 @@ button proportions and LCD footprint are retained. The rotator keeps its 800x600
 touch layout, with aligned controls and equal spacing around a subtle divider.
 The bundled map background follows the theme; custom map artwork is unchanged.
 Requested heading markers remain visible while waiting for rotation to start.
+Controller windows have no native frame. Hold the left mouse button and drag the
+background, LCD, map or meter to move a window; dragging an ordinary button does
+not click it. Map taps select a heading on release. Text fields, dropdowns and
+CW/CCW retain their normal interactions. The rotator stays 800x600.
+Auxiliary windows have a touch-friendly X that closes only that window; reopen
+them from Windows. The main window has no X: use **Network > Quit**, Ctrl+Q or
+the background's right-click **Quit** menu to exit the application. The same
+context menu on auxiliary windows offers Close window and Quit. Closing settings
+discards unconfirmed edits. Quit releases manual rotation and allows its final
+STOP to leave the TCP socket before shutdown. The old rotator-frame option is
+removed; saved window positions and visibility remain in the Controller INI.
 Radio status uses 10-point bold text in shared rows and columns; the bottom panel
 retains its 56-pixel height and band changes do not move the labels sideways.
 

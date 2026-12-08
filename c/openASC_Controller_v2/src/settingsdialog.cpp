@@ -1,5 +1,7 @@
 #include <QSignalBlocker>
 #include "appearance.h"
+#include "windowcontrols.h"
+#include <QToolButton>
 #include "settingsdialog.h"
 #include "ui_settingsdialog.h"
 #include "mainwindowimpl.h"
@@ -41,7 +43,6 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
     keypadWindowOpen = settings.value("keypadWindowOpen").toBool();
     powerMeterWindowOpen = settings.value("powerMeterWindowOpen").toBool();
 
-    frameRotatorWindow = settings.value("frameRotatorWindow").toBool();
     frameRotatorWindowStartOnTop = settings.value("frameRotatorWindowStartOnTop").toBool();
     connectOnStart = settings.value("connectOnStart").toBool();
     activityTimer = settings.value("activityTimer").toBool();
@@ -91,7 +92,6 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
     terminalWindowOpen = false;
     rotatorWindowOpen = false;
     keypadWindowOpen = false;
-    frameRotatorWindow = true;
     frameRotatorWindowStartOnTop = false;
     connectOnStart = false;
     activityTimer = true;
@@ -151,7 +151,6 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
   m_ui->lineEditPowerMeterIP->setText(strPowerMeterNetworkIPAddress);
   m_ui->spinBoxPort->setValue(iNetworkPort);
   m_ui->spinBoxPowerMeterPort->setValue(iPowerMeterNetworkPort);
-  m_ui->checkBoxRotatorWindowFrame->setChecked(frameRotatorWindow);
   m_ui->checkBoxRotatorWindowStartOnStop->setChecked(frameRotatorWindowStartOnTop);
   m_ui->checkBoxConnectOnStartup->setChecked(connectOnStart);
   m_ui->checkBoxActivityTimer->setChecked(activityTimer);
@@ -170,6 +169,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
     saveSettings();
 
   ControllerAppearance::arrangeSettings(*this);
+  m_ui->tabWidget->setCornerWidget(WindowControls::closeButton(this));
 }
 
 unsigned int SettingsDialog::getPowerMeterBargraphsUpdateRate() {
@@ -188,9 +188,6 @@ SettingsDialog::~SettingsDialog() {
   delete m_ui;
 }
 
-bool SettingsDialog::getFrameRotatorWindow() {
-  return(frameRotatorWindow);
-}
 
 bool SettingsDialog::getActivityTimer() {
   return(activityTimer);
@@ -221,7 +218,6 @@ void SettingsDialog::saveSettings() {
   strNetworkIPAddress = m_ui->lineEditIP->text().trimmed();
   m_ui->lineEditIP->setText(strNetworkIPAddress);
   iNetworkPort = m_ui->spinBoxPort->value();
-  frameRotatorWindow = m_ui->checkBoxRotatorWindowFrame->isChecked();
   frameRotatorWindowStartOnTop = m_ui->checkBoxRotatorWindowStartOnStop->isChecked();
   connectOnStart = m_ui->checkBoxConnectOnStartup->isChecked();
   activityTimer = m_ui->checkBoxActivityTimer->isChecked();
@@ -258,7 +254,7 @@ void SettingsDialog::saveSettings() {
 	settings.setValue("terminalWindowOpen",terminalWindowOpen);
   settings.setValue("powerMeterWindowOpen",powerMeterWindowOpen);
 
-  settings.setValue("frameRotatorWindow",frameRotatorWindow);
+  settings.remove("frameRotatorWindow"); // All Controller windows are now frameless.
   settings.setValue("frameRotatorWindowStartOnTop",frameRotatorWindowStartOnTop);
   settings.setValue("connectOnStart",connectOnStart);
   settings.setValue("activityTimer",activityTimer);
@@ -323,7 +319,6 @@ void SettingsDialog::restoreControls() {
   m_ui->checkBoxPowerMeterAllBands->setChecked(powerMeterAllBands);
   for(int i=0;i<BAND_MAX;++i) { cPickupAddr[i]=savedPickupAddr[i]; cPickupType[i]=savedPickupType[i]; }
   on_comboBoxPowerMeterBand_currentIndexChanged(m_ui->comboBoxPowerMeterBand->currentIndex());
-  m_ui->checkBoxRotatorWindowFrame->setChecked(frameRotatorWindow);
   m_ui->checkBoxRotatorWindowStartOnStop->setChecked(frameRotatorWindowStartOnTop);
   m_ui->checkBoxConnectOnStartup->setChecked(connectOnStart); m_ui->checkBoxActivityTimer->setChecked(activityTimer);
   m_ui->checkBoxRotatorShowMousePointer->setChecked(showMousePointer);
