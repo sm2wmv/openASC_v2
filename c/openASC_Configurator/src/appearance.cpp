@@ -97,6 +97,16 @@ void applyTheme()
         QCheckBox::indicator:checked, QGroupBox::indicator:checked {
             background: #347ca5; image: url(:/appearance/check.xpm); }
         QCheckBox::indicator:disabled, QGroupBox::indicator:disabled { border-color: #455667; }
+        QRadioButton::indicator { width: 14px; height: 14px; border-radius: 8px;
+            border: 1px solid #6b8196; background: #101923; }
+        QRadioButton::indicator:checked {
+            background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
+                stop:0 #ffffff, stop:0.43 #ffffff, stop:0.52 #347ca5, stop:1 #347ca5); }
+        QRadioButton::indicator:hover, QRadioButton::indicator:focus { border-color: #70c4ed; }
+        QRadioButton::indicator:disabled { border-color: #455667; background: #202c3a; }
+        QRadioButton::indicator:checked:disabled {
+            background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
+                stop:0 #8d9bac, stop:0.43 #8d9bac, stop:0.52 #29394a, stop:1 #29394a); }
         QHeaderView::section { background: #253649; color: #d3e2ef;
             border: 0; border-right: 1px solid #354557; padding: 5px 7px; }
         QTableWidget { background: #101923; alternate-background-color: #1b2735;
