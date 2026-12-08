@@ -163,6 +163,8 @@ void applyTheme() {
             border: 1px solid #405268; border-radius: 3px; padding: 2px 5px; }
         QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus { border-color: #70c4ed; }
         QLineEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled { color: #8d9bac; background: #202c3a; }
+        QAbstractSpinBox QLineEdit, QComboBox QLineEdit {
+            background: transparent; border: 0; border-radius: 0; padding: 0; }
         QComboBox::drop-down { width: 18px; border: 0; }
         QComboBox::down-arrow { image: url(:/appearance/down.xpm); width: 8px; height: 5px; }
         QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
@@ -265,6 +267,9 @@ void arrangeSettings(QDialog &dialog) {
         layout->addStretch(); return layout;
     };
     for(auto *edit:dialog.findChildren<QLineEdit*>()) {
+        // Embedded editors use their spin box/combo's content rectangle.
+        // Forcing the outer control's height on them clips and lowers the text.
+        if(qobject_cast<QAbstractSpinBox*>(edit->parentWidget()) || qobject_cast<QComboBox*>(edit->parentWidget())) continue;
         edit->setFixedSize(220,28); edit->setCursorPosition(0);
     }
     for(auto *spin:dialog.findChildren<QSpinBox*>()) spin->setFixedSize(82,28);
