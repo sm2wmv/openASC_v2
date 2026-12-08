@@ -62,14 +62,14 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
     bandInfoBoxAddr[4] = settings.value("BoxENetworkAddr").toInt();
     bandInfoBoxAddr[5] = settings.value("BoxFNetworkAddr").toInt();
 
-    for(int i=0;i<BAND_MAX;++i) cPickupAddr[i]=settings.value(QString("PickupAddr%1").arg(i),0).toUInt();
+    for(int i=0;i<BAND_MAX;++i) cPickupAddr[i]=qBound(0,settings.value(QString("PickupAddr%1").arg(i),0).toInt(),254);
 
-    for(int i=0;i<BAND_MAX;++i) cPickupType[i]=settings.value(QString("PickupType%1").arg(i),0).toUInt();
+    for(int i=0;i<BAND_MAX;++i) cPickupType[i]=qBound(0,settings.value(QString("PickupType%1").arg(i),0).toInt(),8);
 
     powerMeterAllBands = settings.value("PowerMeterAllBands").toBool();
 
-    iBargraphsUpdateRate = settings.value("BargraphsUpdateRate").toInt();
-    iTextUpdateRate = settings.value("TextUpdateRate").toInt();
+    iBargraphsUpdateRate = qBound(50,settings.value("BargraphsUpdateRate",100).toInt(),1000);
+    iTextUpdateRate = qBound(50,settings.value("TextUpdateRate",100).toInt(),1000);
   }
   else {
     strNetworkIPAddress = "127.0.0.1";
@@ -116,13 +116,31 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
 
     powerMeterAllBands = true;
 
-    iBargraphsUpdateRate = 500;
-    iTextUpdateRate = 200;
+    iBargraphsUpdateRate = 100;
+    iTextUpdateRate = 100;
 
     bSaveSettings = true;
   }
 
+  // Preserve working TCP installations; new installations use the Pi analyzer.
+  powerSource=settings.value("PowerMeterSource",bPowerMeterEnabled ? "gateway" : "analyzer").toString()=="gateway" ? LegacyGateway : AnalyzerSource;
+  analyzerUrl=settings.value("PowerMeterAnalyzerUrl").toString().trimmed();
+  peakHold=qBound(0,settings.value("PowerMeterPeakHold",500).toInt(),10000);
+  averaging=qBound(1,settings.value("PowerMeterAveraging",1).toInt(),16);
   settings.endGroup();
+
+  for(int i=0;i<BAND_MAX;++i) { savedPickupAddr[i]=cPickupAddr[i]; savedPickupType[i]=cPickupType[i]; }
+  powerSourceControl=new QComboBox(this); powerSourceControl->setObjectName("powerMeterSource");
+  powerSourceControl->addItems({tr("Raspberry Pi analyzer"),tr("Legacy bus gateway")}); powerSourceControl->setCurrentIndex(powerSource);
+  analyzerControl=new QLineEdit(analyzerUrl,this); analyzerControl->setObjectName("powerMeterAnalyzerUrl");
+  analyzerControl->setPlaceholderText("http://pi-host:port");
+  analyzerControl->setToolTip(tr("The same HTTP or HTTPS address used by the Status Panel for the bus analyzer. Reads captured traffic only."));
+  peakControl=new QSpinBox(this); peakControl->setObjectName("powerMeterPeakHold"); peakControl->setRange(0,10000); peakControl->setSingleStep(100); peakControl->setValue(peakHold);
+  peakControl->setToolTip(tr("Hold the sampled peak number and marker. Zero disables peak hold; the filled bar remains live."));
+  averagingControl=new QSpinBox(this); averagingControl->setObjectName("powerMeterAveraging"); averagingControl->setRange(1,16); averagingControl->setValue(averaging);
+  averagingControl->setToolTip(tr("Average this many samples for the filled bar. Peak hold uses the unaveraged samples."));
+  m_ui->spinBoxPowerMeterAddress->setMaximum(254);
+  for(auto *spin:{m_ui->spinBoxPowerMeterUpdateRateText,m_ui->spinBoxPowerMeterUpdateRateBargraph}) { spin->setRange(50,1000); spin->setSingleStep(50); }
 
   if (activityTimerTimeoutLimit <= 0)
     activityTimerTimeoutLimit = 1800;
@@ -195,6 +213,8 @@ void SettingsDialog::saveSettings() {
 	QSettings settings("settings.ini",QSettings::IniFormat,0);
 
   bPowerMeterEnabled = m_ui->groupBoxPowerMeterNetwork->isChecked();
+  powerSource=PowerSource(powerSourceControl->currentIndex()); analyzerUrl=analyzerControl->text().trimmed();
+  analyzerControl->setText(analyzerUrl); peakHold=peakControl->value(); averaging=averagingControl->value();
   strPowerMeterNetworkIPAddress = m_ui->lineEditPowerMeterIP->text().trimmed();
   m_ui->lineEditPowerMeterIP->setText(strPowerMeterNetworkIPAddress);
   iPowerMeterNetworkPort = m_ui->spinBoxPowerMeterPort->value();
@@ -209,6 +229,7 @@ void SettingsDialog::saveSettings() {
   iBargraphsUpdateRate = m_ui->spinBoxPowerMeterUpdateRateBargraph->value();
   iTextUpdateRate = m_ui->spinBoxPowerMeterUpdateRateText->value();
   powerMeterAllBands = m_ui->checkBoxPowerMeterAllBands->isChecked();
+  for(int i=0;i<BAND_MAX;++i) { savedPickupAddr[i]=cPickupAddr[i]; savedPickupType[i]=cPickupType[i]; }
 
 	settings.beginGroup("Settings");
 
@@ -217,6 +238,9 @@ void SettingsDialog::saveSettings() {
   settings.setValue("powerMeterNetworkIPAddress",strPowerMeterNetworkIPAddress);
   settings.setValue("powerMeterNetworkPort",iPowerMeterNetworkPort);
   settings.setValue("powerMeterEnabled",bPowerMeterEnabled);
+  settings.setValue("PowerMeterSource",powerSource==AnalyzerSource ? "analyzer" : "gateway");
+  settings.setValue("PowerMeterAnalyzerUrl",analyzerUrl);
+  settings.setValue("PowerMeterPeakHold",peakHold); settings.setValue("PowerMeterAveraging",averaging);
 
 	settings.setValue("mainWindowPosX",mainWindowPosX);
 	settings.setValue("mainWindowPosY",mainWindowPosY);
@@ -268,6 +292,7 @@ void SettingsDialog::saveSettings() {
   settings.remove("glcdPosYOffset");
 
   settings.endGroup();
+  emit settingsApplied();
 }
 
 bool SettingsDialog::getConnectOnStart() {
@@ -285,8 +310,25 @@ void SettingsDialog::btnOKClicked() {
 }
 
 void SettingsDialog::btnCancelClicked() {
-  this->hide();
+  reject();
 }
+
+void SettingsDialog::restoreControls() {
+  m_ui->lineEditIP->setText(strNetworkIPAddress); m_ui->spinBoxPort->setValue(iNetworkPort);
+  m_ui->lineEditPowerMeterIP->setText(strPowerMeterNetworkIPAddress); m_ui->spinBoxPowerMeterPort->setValue(iPowerMeterNetworkPort);
+  m_ui->groupBoxPowerMeterNetwork->setChecked(bPowerMeterEnabled);
+  powerSourceControl->setCurrentIndex(powerSource); analyzerControl->setText(analyzerUrl);
+  peakControl->setValue(peakHold); averagingControl->setValue(averaging);
+  m_ui->spinBoxPowerMeterUpdateRateBargraph->setValue(iBargraphsUpdateRate); m_ui->spinBoxPowerMeterUpdateRateText->setValue(iTextUpdateRate);
+  m_ui->checkBoxPowerMeterAllBands->setChecked(powerMeterAllBands);
+  for(int i=0;i<BAND_MAX;++i) { cPickupAddr[i]=savedPickupAddr[i]; cPickupType[i]=savedPickupType[i]; }
+  on_comboBoxPowerMeterBand_currentIndexChanged(m_ui->comboBoxPowerMeterBand->currentIndex());
+  m_ui->checkBoxRotatorWindowFrame->setChecked(frameRotatorWindow);
+  m_ui->checkBoxRotatorWindowStartOnStop->setChecked(frameRotatorWindowStartOnTop);
+  m_ui->checkBoxConnectOnStartup->setChecked(connectOnStart); m_ui->checkBoxActivityTimer->setChecked(activityTimer);
+  m_ui->checkBoxRotatorShowMousePointer->setChecked(showMousePointer);
+}
+void SettingsDialog::reject() { restoreControls(); QDialog::reject(); }
 
 QString SettingsDialog::getNetworkIPAddress(void) {
 	return(strNetworkIPAddress);
@@ -433,11 +475,11 @@ bool SettingsDialog::getPowerMeterEnabled() {
 }
 
 unsigned char SettingsDialog::getPowerMeterPickupType(unsigned char band) {
-  return band < BAND_MAX ? cPickupType[band] : 0;
+  return band < BAND_MAX ? savedPickupType[band] : 0;
 }
 
 unsigned char SettingsDialog::getPowerMeterPickupAddr(unsigned char band) {
-  return band < BAND_MAX ? cPickupAddr[band] : 0;
+  return band < BAND_MAX ? savedPickupAddr[band] : 0;
 }
 
 //
@@ -448,7 +490,7 @@ void SettingsDialog::on_pushButtonOK_clicked() {
 }
 
 void SettingsDialog::on_pushButtonCancel_clicked() {
-  this->hide();
+  reject();
 }
 
 void SettingsDialog::on_comboBoxPowerMeterBand_currentIndexChanged(int index) {

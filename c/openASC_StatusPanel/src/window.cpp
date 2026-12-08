@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "window.h"
 #include "panelgestures.h"
+#include "../../common/powerbar.h"
 #include "../../../uC/remote_commands.h"
 #include "../../../uC/ext_events.h"
 #include <QPainter>
@@ -38,22 +39,8 @@ static QLabel *label(const QString &text,QWidget *parent,const QString &name={})
 PowerBar::PowerBar(PanelClient *c,QWidget *parent):QWidget(parent),client(c) { setFixedHeight(49); }
 void PowerBar::paintEvent(QPaintEvent *) {
     QPainter p(this); const auto &m=client->power; const bool valid=client->demo || m.fresh(client->now());
-    const int scale=m.scale>0 ? m.scale : 2000; const double w=width()-2.;
-    p.setFont(QFont("Segoe UI",8)); p.setPen(QColor("#a6c2dd"));
-    for(int i=0;i<=4;++i) {
-        const auto text=QLocale(QLocale::English).toString(scale*i/4)+(i==4 ? " W" : "");
-        int x=int(w*i/4); const int tw=p.fontMetrics().horizontalAdvance(text);
-        p.drawText(qBound(0,x-tw/2,width()-tw),12,text); p.setPen(QColor("#546772")); p.drawLine(x,17,x,22); p.setPen(QColor("#a6c2dd"));
-    }
-    const int lit=valid ? qBound(0,int(std::ceil(m.average*80/scale)),80) : 0;
     const double held=client->demo && client->station.ptt ? 1300 : m.held(client->now());
-    const int peak=valid && held>0 ? qBound(0,int(std::ceil(held*80/scale))-1,79) : -1;
-    for(int i=0;i<80;++i) {
-        QColor color(i>=72 ? "#ef6459" : i>=60 ? "#eeb64d" : "#8ab66e");
-        if(i>=lit) color=QColor(i>=72 ? "#342724" : i>=60 ? "#343023" : "#29352a");
-        p.fillRect(QRectF(1+i*w/80.,27,qMax(1.,w/80.-1),15),color);
-        if(i==peak) p.fillRect(QRectF(1+i*w/80.,26,qMax(1.,w/80.-1),17),QColor("#e9eed2"));
-    }
+    PowerMeter::paintBar(p,size(),m.scale>0 ? m.scale : 2000,m.average,held,valid);
 }
 PanelWindow::PanelWindow(PanelClient *c,QWidget *parent):QWidget(parent),client(c) {
     setWindowFlags(Qt::Window|Qt::FramelessWindowHint); setWindowTitle("openASC Status Panel"); resize(380,409); setMinimumWidth(370);

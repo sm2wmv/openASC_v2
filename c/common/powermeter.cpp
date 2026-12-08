@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "powermeter.h"
+#include <numeric>
+namespace PowerMeter {
+int pickupScale(int type) {
+    static const int ranges[]{150,1000,1500,2000,3000,5000,10000,15000};
+    return type>=0 && type<8 ? ranges[type] : 0;
+}
+void Power::clear() {
+    valid=false; received=-1; peakUntil=0; value=peak=average=reflected=0; swr=0; history.clear();
+}
+void Power::sample(double watts,int range,int address,qint64 stamp,qint64 now,double reverse,int vswr) {
+    if(!qIsFinite(watts) || watts<0 || watts>65535 || !qIsFinite(reverse) || reverse<0 || reverse>65535 ||
+       vswr<0 || vswr>65535 || range<=0 || address<=0 || address>=255 || stamp>now || now-stamp>=2000) return;
+    if(source!=address || scale!=range || !fresh(now)) { clear(); source=address; scale=range; }
+    if(valid && stamp<received) return;
+    if(!valid || watts>=peak || stamp>=peakUntil) { peak=watts; peakUntil=stamp+qBound(0,hold,10000); }
+    value=watts; received=stamp; valid=true; reflected=reverse; swr=vswr;
+    history.push_back(watts); while(history.size()>size_t(qBound(1,samples,16))) history.pop_front();
+    average=std::accumulate(history.begin(),history.end(),0.0)/history.size();
+}
+}

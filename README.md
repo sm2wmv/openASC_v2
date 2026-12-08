@@ -12,6 +12,8 @@ menus, the setup dispatcher and radio/CAT service. Application policy, input
 handling and shutdown now have separate foreground services and integration tests.
 The Qt Controller v2 supports Qt 5/6; it builds with Qt 6.5 and has socket and UI
 regression tests, including DNS lookup and cancellation.
+Its [power meter](docs/CONTROLLER_POWER_METER.md) reads the Raspberry Pi bus
+analyzer and shares the Status Panel's segmented display, peak hold and averaging.
 The Qt 6 Configurator supports repeat programming, serial-port discovery and
 reading stored front-panel settings into its GUI for saving to INI files. See
 [Configurator usage, protocol and builds](docs/CONFIGURATOR.md).

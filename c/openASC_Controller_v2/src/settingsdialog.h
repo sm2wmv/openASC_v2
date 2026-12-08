@@ -3,6 +3,7 @@
 #include "../../../uC/band_plan.h"
 
 #include <QDialog>
+#include <QUrl>
 
 #include <QMainWindow>
 #include <qsettings.h>
@@ -57,6 +58,11 @@ public:
   bool getPowerMeterWindowOpen();
 
   bool getPowerMeterEnabled();
+  enum PowerSource { AnalyzerSource=0, LegacyGateway=1 };
+  PowerSource getPowerMeterSource() const { return powerSource; }
+  QUrl getPowerMeterAnalyzerUrl() const { return QUrl(analyzerUrl); }
+  int getPowerMeterPeakHold() const { return peakHold; }
+  int getPowerMeterAveraging() const { return averaging; }
 
   bool getFrameRotatorWindow();
   bool getConnectOnStart();
@@ -77,6 +83,8 @@ public:
   unsigned char getPowerMeterPickupType(unsigned char band);
 
   void saveSettings();
+signals:
+  void settingsApplied();
 protected:
 	virtual void changeEvent(QEvent *e);
 private:
@@ -86,6 +94,12 @@ private:
   unsigned int iNetworkPort;
   unsigned int iPowerMeterNetworkPort;
   bool bPowerMeterEnabled = false;
+  PowerSource powerSource=AnalyzerSource;
+  QString analyzerUrl;
+  int peakHold=500,averaging=1;
+  QComboBox *powerSourceControl;
+  QLineEdit *analyzerControl;
+  QSpinBox *peakControl,*averagingControl;
 
   unsigned int iBargraphsUpdateRate;
   unsigned int iTextUpdateRate;
@@ -116,11 +130,14 @@ private:
 
   unsigned char cPickupAddr[BAND_MAX]{};
   unsigned char cPickupType[BAND_MAX]{};
+  unsigned char savedPickupAddr[BAND_MAX]{},savedPickupType[BAND_MAX]{};
+  void restoreControls();
   bool powerMeterAllBands;
 
   QString bandInfoBoxName[6];
   int bandInfoBoxAddr[6];
 public slots:
+  void reject() override;
 	void groupboxNetworkClicked(bool state);
 	void btnOKClicked();
 	void btnCancelClicked();

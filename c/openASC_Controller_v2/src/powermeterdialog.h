@@ -1,60 +1,35 @@
-#ifndef POWERMETERDIALOG_H
-#define POWERMETERDIALOG_H
-
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include "../../common/powermeter.h"
 #include <QDialog>
-#include <QMutex>
+#include <QElapsedTimer>
 #include <QTimer>
-
-/*! 150w pickup configuration */
-#define PICKUP_TYPE_150W		0
-/*! 1000w pickup configuration */
-#define PICKUP_TYPE_1000W		1
-/*! 1500w pickup configuration */
-#define PICKUP_TYPE_1500W		2
-/*! 2000w pickup configuration */
-#define PICKUP_TYPE_2000W		3
-/*! 3000w pickup configuration */
-#define PICKUP_TYPE_3000W		4
-/*! 5000w pickup configuration */
-#define PICKUP_TYPE_5000W		5
-/*! 10000w pickup configuration */
-#define PICKUP_TYPE_10000W	6
-/*! 15000w pickup configuration */
-#define PICKUP_TYPE_15000W	7
-
-typedef struct {
-  unsigned char type;
-  unsigned int fwdPower;
-  unsigned int refPower;
-  unsigned int vswr;
-  unsigned int maxPower;
-} pickupStatusStruct;
-
-namespace Ui {
-class PowerMeterDialog;
-}
-
-class PowerMeterDialog : public QDialog
-{
-  Q_OBJECT
-
+class QLabel;
+namespace PowerMeter { class Bar; }
+class PowerMeterDialog : public QDialog {
+    Q_OBJECT
 public:
-  explicit PowerMeterDialog(QWidget *parent = 0);
-  ~PowerMeterDialog();
-  void setValues(unsigned char type, unsigned int fwdPower, unsigned int refPower, unsigned int vSWR);
-  void setTimers(unsigned int timerText, unsigned int timerBargraph);
-  void stopTimers();
-  void startTimers();
-  void rescaleMeters(unsigned char type);
-private:
-  Ui::PowerMeterDialog *ui;
-  unsigned int iTimerTextUpdateRate;
-  unsigned int iTimerBargraphsUpdateRate;
-  QTimer *timerUpdateBargraphs;
-  QTimer *timerUpdateText;
+    explicit PowerMeterDialog(QWidget *parent=nullptr);
+    void setTimers(unsigned int text,unsigned int bargraph);
+    void configure(int hold,int samples);
+    void startTimers();
+    void stopTimers();
+    void clear();
+    void setContext(const QString &band,int pickup,int scale=0);
+    void setSourceStatus(const QString &text);
+    void sample(int forward,int reflected,int swr,int scale,int pickup,qint64 age=0);
+    const PowerMeter::Power &reading() const { return power; }
 public slots:
-  void timerUpdateBargraphsUpdate();
-  void timerUpdateTextUpdate();
+    void timerUpdateBargraphsUpdate();
+    void timerUpdateTextUpdate();
+protected:
+    void showEvent(QShowEvent *) override;
+private:
+    PowerMeter::Power power;
+    QElapsedTimer clock;
+    QTimer textTimer,barTimer;
+    QLabel *forwardValue,*reflectedValue,*swrValue,*context;
+    PowerMeter::Bar *forwardBar,*reflectedBar;
+    QString sourceStatus;
+    int pickup=0,fullScale=2000;
 };
-
-#endif // POWERMETERDIALOG_H

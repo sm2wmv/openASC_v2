@@ -68,7 +68,7 @@ def main():
     plugins = args.qt_bin.resolve().parent / "plugins"
     for name in ("platforms/qwindows.dll", "imageformats/qgif.dll", "imageformats/qico.dll",
                  "imageformats/qjpeg.dll", "styles/qwindowsvistastyle.dll",
-                 "networkinformation/qnetworklistmanager.dll"):
+                 "networkinformation/qnetworklistmanager.dll", "tls/qschannelbackend.dll"):
         target = output / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(plugins / name, target)
@@ -87,7 +87,9 @@ def main():
         "Keep the DLLs, platforms, leds and maps folders beside the EXE. Qt installation is not required.\n"
         "In Settings > Network, enter your panel hostname or IP address and its TCP port.\n"
         "DNS lookup is automatic; Disconnect cancels a lookup or connection attempt.\n"
-        "The optional power-meter gateway accepts hostnames too.\n"
+        "In Settings > Power meter, select Raspberry Pi analyzer and enter its HTTP/HTTPS address.\n"
+        "Map the pickup address for each band (or All bands), then set peak hold and averaging.\n"
+        "The legacy TCP bus gateway remains available for existing installations.\n"
         "The configurable user-inactivity disconnect remains enabled by default.\n\n"
         "Settings are saved locally in settings.ini and rotator_settings.ini.\n"
         "This package contains no station configuration or credentials.\n"

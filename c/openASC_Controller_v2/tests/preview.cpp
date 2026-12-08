@@ -120,6 +120,12 @@ int main(int argc,char **argv) {
         auto *tabs=w.settingsDialog->findChild<QTabWidget*>("tabWidget");
         for(int i=0;i<tabs->count();++i) { tabs->setCurrentIndex(i); capture(*w.settingsDialog,outputPath+QString("/0%1-settings.png").arg(i+3)); }
         w.settingsDialog->hide();
+        w.powerMeterWindow->setContext("40m",12,2000);
+        w.powerMeterWindow->sample(1300,14,124,2000,12);
+        w.powerMeterWindow->sample(800,14,130,2000,12);
+        w.powerMeterWindow->timerUpdateTextUpdate(); w.powerMeterWindow->timerUpdateBargraphsUpdate();
+        capture(*w.powerMeterWindow,outputPath+"/09-power-meter.png");
+        w.powerMeterWindow->clear(); capture(*w.powerMeterWindow,outputPath+"/10-power-meter-offline.png"); w.powerMeterWindow->hide();
         auto *terminal=w.terminalWindow->findChild<QTextEdit*>("textEdit");
         terminal->setTextColor(QColor("#82c8ed")); terminal->append("openASC Controller - example terminal");
         terminal->setTextColor(QColor("#e1e8f0")); terminal->append("Box B1: 40m\nRX antenna: Bev 40 deg\nTarget heading: 310 degrees");

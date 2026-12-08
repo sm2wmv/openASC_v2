@@ -9,6 +9,7 @@ set(CMAKE_AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/ui")
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets Network Test)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Network Test)
 add_library(controller_ui STATIC
+    ../common/powermeter.cpp ../common/powerbar.cpp ../common/analyzerpower.cpp ../common/analyzerpower.h
     src/appearance.cpp src/appearance.h appearance.qrc
     src/mainwindowimpl.cpp src/mainwindowimpl.h src/generic.cpp
     src/rotatordialog.cpp src/rotatordialog.h src/settingsdialog.cpp src/settingsdialog.h
@@ -50,6 +51,12 @@ add_test(NAME controller_rotator_hidpi COMMAND controller_rotator_tests)
 set_tests_properties(controller_rotator_hidpi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.5" TIMEOUT 30)
 add_executable(controller_preview EXCLUDE_FROM_ALL tests/preview.cpp)
 target_link_libraries(controller_preview PRIVATE controller_ui)
+add_executable(controller_power_tests tests/power_test.cpp)
+target_link_libraries(controller_power_tests PRIVATE controller_ui Qt${QT_VERSION_MAJOR}::Test)
+add_test(NAME controller_power COMMAND controller_power_tests)
+set_tests_properties(controller_power PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 40)
+add_test(NAME controller_power_hidpi COMMAND controller_power_tests meterWindowAndFreshness legacySettingsRemainLegacy)
+set_tests_properties(controller_power_hidpi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.5" TIMEOUT 30)
 foreach(runtime_target openASC_Controller_v2 controller_ui_tests controller_rotator_tests controller_preview)
     foreach(asset_directory leds maps)
         add_custom_command(TARGET ${runtime_target} POST_BUILD
