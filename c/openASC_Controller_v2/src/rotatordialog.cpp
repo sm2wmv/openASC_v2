@@ -86,6 +86,7 @@ void RotatorDialog::updateAnimation() {
 }
 
 void RotatorDialog::hideEvent(QHideEvent *event) {
+    cancelCloseHold();
     stopManualRotation();
     for (auto &heading : headings) heading.finish();
     animationTimer->stop();
@@ -129,8 +130,19 @@ void RotatorDialog::alignControls() {
 }
 
 bool RotatorDialog::event(QEvent *event) {
-    if (event->type() == QEvent::WindowDeactivate) stopManualRotation();
+    if (event->type() == QEvent::WindowDeactivate) { stopManualRotation(); cancelCloseHold(); }
     return QDialog::event(event);
+}
+
+void RotatorDialog::cancelCloseHold() {
+    closeHoldTimer.stop(); closeClickSuppressed=true;
+    if(pushButtonRotateQuit) pushButtonRotateQuit->setDown(false);
+}
+
+bool RotatorDialog::eventFilter(QObject *watched,QEvent *event) {
+    if(watched==pushButtonRotateQuit && (event->type()==QEvent::Leave || event->type()==QEvent::Hide ||
+        (event->type()==QEvent::EnabledChange && !pushButtonRotateQuit->isEnabled()))) cancelCloseHold();
+    return QDialog::eventFilter(watched,event);
 }
 
 void RotatorDialog::setRotatorStatusText(unsigned char index, unsigned char status) {
@@ -667,10 +679,20 @@ RotatorDialog::RotatorDialog( QWidget * parent, Qt::WindowFlags f) : QDialog(par
   connect(pushButtonRotateCCW, SIGNAL(pressed()), this, SLOT(pushButtonRotateCCWPressed()));
   pushButtonRotateCCW->setProperty("windowDragBlocked",true);
   pushButtonRotateCW->setProperty("windowDragBlocked",true);
-  pushButtonRotateQuit->setText(QString::fromUtf8("×"));
-  pushButtonRotateQuit->setToolTip(tr("Close rotator window"));
+  pushButtonRotateQuit->setText(tr("Close"));
+  pushButtonRotateQuit->setToolTip(tr("Close this window. Hold for 3 seconds to quit the Controller."));
   pushButtonRotateQuit->setAccessibleName(tr("Close rotator window"));
   pushButtonRotateQuit->setProperty("windowDragBlocked",true);
+  imageLabel->parentWidget()->setProperty("windowNoMove",true);
+  closeHoldTimer.setSingleShot(true); closeHoldTimer.setInterval(3000); closeHoldTimer.setTimerType(Qt::PreciseTimer);
+  pushButtonRotateQuit->installEventFilter(this);
+  connect(pushButtonRotateQuit,&QPushButton::pressed,this,[this] { closeClickSuppressed=false; closeHoldTimer.start(); });
+  connect(pushButtonRotateQuit,&QPushButton::released,&closeHoldTimer,&QTimer::stop);
+  connect(&closeHoldTimer,&QTimer::timeout,this,[this] {
+      if(pushButtonRotateQuit->isDown() && isVisible() && !QApplication::activePopupWidget()) {
+          closeClickSuppressed=true; emit quitRequested();
+      }
+  });
   connect(pushButtonRotateCW, SIGNAL(pressed()), this, SLOT(pushButtonRotateCWPressed()));
   connect(pushButtonRotateCCW, SIGNAL(released()), this, SLOT(pushButtonRotateCCWReleased()));
   connect(pushButtonRotateCW, SIGNAL(released()), this, SLOT(pushButtonRotateCWReleased()));
@@ -695,7 +717,7 @@ RotatorDialog::RotatorDialog( QWidget * parent, Qt::WindowFlags f) : QDialog(par
 
 void RotatorDialog::on_pushButtonRotateQuit_clicked()
 {
-    close();
+    if(!closeClickSuppressed) close();
 }
 
 void RotatorDialog::setRXAntStatus(bool state) {

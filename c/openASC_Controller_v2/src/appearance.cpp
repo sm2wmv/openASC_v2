@@ -300,15 +300,12 @@ void arrangeSettings(QDialog &dialog) {
         } else {
             form->addRow(item("labelIP"),item("lineEditIP"));
             form->addRow(item("labelPort"),item("spinBoxPort"));
+            form->addRow(item("checkBoxConnectOnStartup"));
             form->addRow(item("checkBoxActivityTimer"));
         }
         stack->addWidget(network);
-        auto *options=new QGroupBox(page?"Display":"Windows",container); stack->addWidget(options);
-        if(!page) {
-            auto *checks=new QVBoxLayout(options); checks->setSpacing(10);
-            for(const char *name:{"checkBoxConnectOnStartup","checkBoxRotatorWindowStartOnStop","checkBoxRotatorShowMousePointer"})
-                checks->addWidget(item(name));
-        } else {
+        if(page) {
+            auto *options=new QGroupBox("Display",container); stack->addWidget(options);
             auto *display=new QFormLayout(options); display->setSpacing(8);
             display->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
             display->addRow(item("labelPowerMeterBand"),row({item("comboBoxPowerMeterBand"),item("checkBoxPowerMeterAllBands")}));
@@ -321,6 +318,16 @@ void arrangeSettings(QDialog &dialog) {
         }
         stack->addStretch();
     }
+    auto *windows=new QWidget(tabs); windows->setObjectName("windowsPage"); tabs->addTab(windows,"Windows");
+    auto *windowLayout=new QVBoxLayout(windows); windowLayout->setContentsMargins(0,8,0,0); windowLayout->setSpacing(12);
+    auto *frames=new QGroupBox("Show window borders",windows); windowLayout->addWidget(frames);
+    auto *frameLayout=new QGridLayout(frames); frameLayout->setSpacing(12);
+    const char *names[]{"frameMainWindow","frameRotatorWindow","framePowerMeterWindow","frameKeypadWindow","frameTerminalWindow","frameSettingsWindow"};
+    for(int i=0;i<6;++i) frameLayout->addWidget(item(names[i]),i/2,i%2);
+    auto *options=new QGroupBox("Rotator",windows); windowLayout->addWidget(options);
+    auto *checks=new QVBoxLayout(options); checks->setSpacing(10);
+    for(const char *name:{"checkBoxRotatorWindowStartOnStop","checkBoxRotatorShowMousePointer"}) checks->addWidget(item(name));
+    windowLayout->addStretch();
     auto *buttons=dialog.findChild<QGridLayout*>("gridLayout4");
     auto *ok=item("pushButtonOK"); auto *cancel=item("pushButtonCancel");
     buttons->removeWidget(ok); buttons->removeWidget(cancel);

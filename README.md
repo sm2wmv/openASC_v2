@@ -102,17 +102,28 @@ button proportions and LCD footprint are retained. The rotator keeps its 800x600
 touch layout, with aligned controls and equal spacing around a subtle divider.
 The bundled map background follows the theme; custom map artwork is unchanged.
 Requested heading markers remain visible while waiting for rotation to start.
-Controller windows have no native frame. Hold the left mouse button and drag the
-background, LCD, map or meter to move a window; dragging an ordinary button does
-not click it. Map taps select a heading on release. Text fields, dropdowns and
-CW/CCW retain their normal interactions. The rotator stays 800x600.
-Auxiliary windows have a touch-friendly X that closes only that window; reopen
-them from Windows. The main window has no X: use **Network > Quit**, Ctrl+Q or
-the background's right-click **Quit** menu to exit the application. The same
-context menu on auxiliary windows offers Close window and Quit. Closing settings
+Controller windows have native borders by default. **Settings > Edit > Windows**
+lets you independently choose borders for the main window, rotator, power meter,
+keypad, terminal and settings. The background's right-click **Show window border**
+option changes just that window immediately. Preferences are saved in the
+Controller INI; existing explicit rotator-border preferences are retained.
+Hold the left mouse button for two seconds before dragging the background, LCD,
+meter or an ordinary button to move a window. An early drag cancels the gesture;
+dragging never clicks a button. The map area cannot move the window. Map taps
+select a heading on release. Text fields, dropdowns and CW/CCW retain their
+normal interactions. A press-and-hold context menu takes priority over movement
+and Close timers. Native title bars retain normal operating-system behavior.
+The rotator stays 800x600. Its **Close** button closes that window on a normal
+click; a continuous three-second hold quits the Controller. Moving off Close,
+hiding or deactivating the window, or opening a menu cancels the hold.
+Auxiliary windows offer **Close** in their background's right-click menu; reopen
+them from Windows. There are no small in-window X buttons. Use **Quit** beside
+Windows on the menu bar, Ctrl+Q or the background's right-click **Quit** menu to
+exit the application. The power meter omits the band/pickup header to save height;
+source details remain available in its tooltip. Closing settings
 discards unconfirmed edits. Quit releases manual rotation and allows its final
-STOP to leave the TCP socket before shutdown. The old rotator-frame option is
-removed; saved window positions and visibility remain in the Controller INI.
+STOP to leave the TCP socket before shutdown. Saved window positions and
+visibility remain in the Controller INI.
 Radio status uses 10-point bold text in shared rows and columns; the bottom panel
 retains its 56-pixel height and band changes do not move the labels sideways.
 

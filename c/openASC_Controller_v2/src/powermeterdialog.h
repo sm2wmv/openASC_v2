@@ -28,8 +28,8 @@ private:
     PowerMeter::Power power;
     QElapsedTimer clock;
     QTimer textTimer,barTimer;
-    QLabel *forwardValue,*reflectedValue,*swrValue,*context;
+    QLabel *forwardValue,*reflectedValue,*swrValue;
     PowerMeter::Bar *forwardBar,*reflectedBar;
-    QString sourceStatus;
+    QString sourceStatus,contextText;
     int pickup=0,fullScale=2000;
 };

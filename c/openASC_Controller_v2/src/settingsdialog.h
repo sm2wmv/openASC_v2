@@ -63,6 +63,9 @@ public:
   QUrl getPowerMeterAnalyzerUrl() const { return QUrl(analyzerUrl); }
   int getPowerMeterPeakHold() const { return peakHold; }
   int getPowerMeterAveraging() const { return averaging; }
+  enum FrameWindow { MainFrame,RotatorFrame,MeterFrame,KeypadFrame,TerminalFrame,SettingsFrame,FrameCount };
+  bool getWindowFrame(FrameWindow window) const { return window>=0 && window<FrameCount ? windowFrames[window] : true; }
+  void setWindowFrame(FrameWindow window,bool visible);
 
   bool getConnectOnStart();
   bool getFrameRotatorWindowStartOnTop();
@@ -84,6 +87,7 @@ public:
   void saveSettings();
 signals:
   void settingsApplied();
+  void windowFramesChanged();
 protected:
 	virtual void changeEvent(QEvent *e);
 private:
@@ -99,6 +103,8 @@ private:
   QComboBox *powerSourceControl;
   QLineEdit *analyzerControl;
   QSpinBox *peakControl,*averagingControl;
+  bool windowFrames[FrameCount]{true,true,true,true,true,true};
+  QCheckBox *frameControls[FrameCount]{};
 
   unsigned int iBargraphsUpdateRate;
   unsigned int iTextUpdateRate;

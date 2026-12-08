@@ -10,17 +10,31 @@ QPoint globalPoint(QMouseEvent *e) {
 #endif
 }
 }
-WindowControls::WindowControls(QWidget *widget,QAction *quitAction,bool isMain):QObject(widget),window(widget),quit(quitAction),mainWindow(isMain) {
-    window->setWindowFlag(Qt::FramelessWindowHint,true);
+WindowControls::WindowControls(QWidget *widget,QAction *quitAction,bool isMain,bool frameVisible):QObject(widget),window(widget),quit(quitAction),mainWindow(isMain) {
+    holdTimer.setSingleShot(true); holdTimer.setInterval(2000); holdTimer.setTimerType(Qt::PreciseTimer);
+    connect(&holdTimer,&QTimer::timeout,this,[this] {
+        if(!candidate || !pressedWidget || !window->isVisible() || QApplication::activePopupWidget()) return;
+        for(auto *w=pressedWidget.data();w;w=w->parentWidget()) {
+            if(w->property("windowNoMove").toBool()) { suppressRelease=true; cancel(); return; }
+            if(w==window) break;
+        }
+        armed=true;
+        if(button) button->setDown(false);
+        // Do not grab a stationary touch: Windows may still generate a context menu.
+    });
+    setFrameVisible(frameVisible);
     qApp->installEventFilter(this);
 }
-QToolButton *WindowControls::closeButton(QWidget *window) {
-    auto *b=new QToolButton(window); b->setObjectName("closeWindowButton"); b->setText(QString::fromUtf8("×"));
-    b->setAccessibleName(tr("Close window")); b->setToolTip(tr("Close this window"));
-    b->setFixedSize(32,32); b->setProperty("windowDragBlocked",true); b->setCursor(Qt::PointingHandCursor);
-    b->setStyleSheet("QToolButton{color:#c5deef;background:transparent;border:0;border-radius:4px;font-size:18pt;font-weight:400;}"
-        "QToolButton:hover{background:#68414d;color:#ffffff;}QToolButton:pressed{background:#884a58;color:#ffffff;}");
-    connect(b,&QToolButton::clicked,window,&QWidget::close); return b;
+void WindowControls::setFrameVisible(bool visible) {
+    // Keep the content in place; the native title bar extends outside this rect.
+    const bool shown=window->isVisible(); const auto geometry=window->geometry();
+    const auto state=window->windowState();
+    const bool changed=window->windowFlags().testFlag(Qt::FramelessWindowHint)==visible;
+    if(changed) { cancel(); window->setWindowFlag(Qt::FramelessWindowHint,!visible); }
+    if(changed) {
+        window->setGeometry(geometry);
+        if(shown) { window->setWindowState(state); window->show(); window->setGeometry(geometry); }
+    }
 }
 bool WindowControls::ownsInput(QWidget *widget) const {
     for(auto *w=widget;w && w!=window;w=w->parentWidget()) {
@@ -31,14 +45,19 @@ bool WindowControls::ownsInput(QWidget *widget) const {
     return false;
 }
 void WindowControls::cancel() {
+    holdTimer.stop();
     if(button) button->setDown(false);
-    button.clear(); pressedWidget.clear(); candidate=dragging=deferred=false;
+    button.clear(); pressedWidget.clear(); candidate=armed=dragging=deferred=false;
     if(QWidget::mouseGrabber()==window) window->releaseMouse();
 }
 void WindowControls::menu(const QPoint &global) {
     cancel(); emit menuOpening();
     auto *m=new QMenu(window); m->setObjectName("windowContextMenu");
-    if(!mainWindow) { m->addAction(tr("Close window"),window,&QWidget::close); m->addSeparator(); }
+    if(!mainWindow) { m->addAction(tr("Close"),window,&QWidget::close); m->addSeparator(); }
+    auto *frame=m->addAction(tr("Show window border")); frame->setObjectName("toggleWindowFrame"); frame->setCheckable(true);
+    frame->setChecked(!window->windowFlags().testFlag(Qt::FramelessWindowHint));
+    connect(frame,&QAction::toggled,this,[this](bool visible) { setFrameVisible(visible); emit frameChanged(visible); });
+    m->addSeparator();
     m->addAction(quit);
     connect(m,&QMenu::aboutToHide,m,&QObject::deleteLater); m->popup(global);
 }
@@ -56,12 +75,14 @@ bool WindowControls::eventFilter(QObject *watched,QEvent *event) {
     }
     if(event->type()==QEvent::MouseButtonPress) {
         auto *e=static_cast<QMouseEvent*>(event);
+        if(e->button()==Qt::RightButton) { cancel(); return false; }
         if(e->button()!=Qt::LeftButton || ownsInput(widget) || QApplication::activePopupWidget() ||
            (QApplication::activeModalWidget() && QApplication::activeModalWidget()!=window)) return false;
         // A propagated press from a label belongs to the same gesture.
         if(candidate) return deferred;
         suppressRelease=false; candidate=true; press=globalPoint(e); origin=window->pos(); pressedWidget=widget;
         button=qobject_cast<QAbstractButton*>(widget); deferred=!button;
+        holdTimer.start();
         // Map actions happen on press, so defer surfaces until a tap is confirmed.
         // Ordinary buttons retain feedback and only click on release.
         return deferred;
@@ -72,6 +93,8 @@ bool WindowControls::eventFilter(QObject *watched,QEvent *event) {
         const auto delta=globalPoint(e)-press;
         if(!dragging) {
             if(delta.manhattanLength()<QApplication::startDragDistance()) return deferred;
+            // An early drag, or any map drag, cancels the gesture without clicking.
+            if(!armed) { suppressRelease=true; cancel(); return true; }
             if(button) button->setDown(false);
             dragging=true;
             if(QGuiApplication::platformName().startsWith("wayland") && window->windowHandle() && window->windowHandle()->startSystemMove()) {
@@ -82,7 +105,8 @@ bool WindowControls::eventFilter(QObject *watched,QEvent *event) {
         window->move(origin+delta); return true;
     }
     if(event->type()==QEvent::MouseButtonRelease && static_cast<QMouseEvent*>(event)->button()==Qt::LeftButton) {
-        if(dragging || suppressRelease) { suppressRelease=false; cancel(); return true; }
+        holdTimer.stop();
+        if(armed || dragging || suppressRelease) { suppressRelease=false; cancel(); return true; }
         if(candidate && deferred && pressedWidget) {
             auto target=pressedWidget; const auto global=press;
             cancel(); replaying=true;

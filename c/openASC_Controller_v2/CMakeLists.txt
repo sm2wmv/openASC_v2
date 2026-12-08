@@ -61,9 +61,9 @@ set_tests_properties(controller_power_hidpi PROPERTIES ENVIRONMENT "QT_QPA_PLATF
 add_executable(controller_window_tests tests/window_test.cpp)
 target_link_libraries(controller_window_tests PRIVATE controller_ui Qt${QT_VERSION_MAJOR}::Test)
 add_test(NAME controller_windows COMMAND controller_window_tests)
-set_tests_properties(controller_windows PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 35)
+set_tests_properties(controller_windows PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 add_test(NAME controller_windows_hidpi COMMAND controller_window_tests)
-set_tests_properties(controller_windows_hidpi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.5" TIMEOUT 35)
+set_tests_properties(controller_windows_hidpi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.5" TIMEOUT 60)
 foreach(runtime_target openASC_Controller_v2 controller_ui_tests controller_rotator_tests controller_preview)
     foreach(asset_directory leds maps)
         add_custom_command(TARGET ${runtime_target} POST_BUILD
