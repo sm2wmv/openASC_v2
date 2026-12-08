@@ -1434,13 +1434,13 @@
             <widget class="QPushButton" name="pushButtonSubMenuAnt1">
              <property name="minimumSize">
               <size>
-               <width>45</width>
+               <width>64</width>
                <height>0</height>
               </size>
              </property>
              <property name="maximumSize">
               <size>
-               <width>45</width>
+               <width>64</width>
                <height>16777215</height>
               </size>
              </property>
@@ -1456,13 +1456,13 @@
             <widget class="QPushButton" name="pushButtonSubMenuAnt2">
              <property name="minimumSize">
               <size>
-               <width>45</width>
+               <width>64</width>
                <height>0</height>
               </size>
              </property>
              <property name="maximumSize">
               <size>
-               <width>45</width>
+               <width>64</width>
                <height>16777215</height>
               </size>
              </property>
@@ -1478,13 +1478,13 @@
             <widget class="QPushButton" name="pushButtonSubMenuAnt3">
              <property name="minimumSize">
               <size>
-               <width>45</width>
+               <width>64</width>
                <height>0</height>
               </size>
              </property>
              <property name="maximumSize">
               <size>
-               <width>45</width>
+               <width>64</width>
                <height>16777215</height>
               </size>
              </property>
@@ -1500,13 +1500,13 @@
             <widget class="QPushButton" name="pushButtonSubMenuAnt4">
              <property name="minimumSize">
               <size>
-               <width>45</width>
+               <width>64</width>
                <height>0</height>
               </size>
              </property>
              <property name="maximumSize">
               <size>
-               <width>45</width>
+               <width>64</width>
                <height>16777215</height>
               </size>
              </property>
