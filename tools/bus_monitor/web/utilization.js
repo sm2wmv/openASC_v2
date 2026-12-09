@@ -16,6 +16,7 @@ window.BusUtilization = (() => {
     return item;
   };
   const percent = value => value == null ? '—' : `${value.toFixed(1)}%`;
+  const rate = value => value == null ? '—' : value.toLocaleString(undefined, {maximumFractionDigits:1});
   function initialize(container) {
     const heading = el('div', 'usage-heading');
     const title = el('h2', '', 'Bus utilization');
@@ -41,11 +42,89 @@ window.BusUtilization = (() => {
     body.append(metrics, history);
     const note = el('p', 'usage-note');
     const warning = el('p', 'usage-warning');
+    const senders = el('section', 'usage-senders');
+    const sendersHeading = el('div', 'usage-senders-heading');
+    const senderRange = el('span');
+    sendersHeading.append(el('h3', '', 'Traffic by sender'), senderRange);
+    const scroll = el('div', 'usage-senders-scroll');
+    scroll.tabIndex = 0;
+    scroll.setAttribute('role', 'region');
+    scroll.setAttribute('aria-label', 'Traffic by sender, scroll for more devices or columns');
+    const table = el('table', 'usage-senders-table');
+    const header = el('thead');
+    const headerRow = el('tr');
+    for (const [label, help] of [
+      ['Source address', 'Valid frame source, regardless of destination'],
+      ['Traffic share', 'Share of all received bytes in the window, including unattributed bytes'],
+      ['Now B/s', 'Latest completed one-second interval'],
+      ['Avg B/s', 'Average bytes per second over the observed window'],
+      ['Peak B/s', 'Highest one-second rate in the observed window'],
+      ['Bus avg', 'Average percentage of the total 57600-baud wire capacity']
+    ]) {
+      const th = el('th', '', label); th.scope = 'col'; th.title = help;
+      headerRow.append(th);
+    }
+    header.append(headerRow);
+    const senderRows = el('tbody');
+    table.append(header, senderRows);
+    scroll.append(table);
+    const senderEmpty = el('p', 'usage-senders-empty');
+    const attributionNote = el('p', 'usage-note', 'Ranked by bytes, including frame overhead. Unattributed = damaged, unframed or not-yet-decoded bytes. Select an address to inspect its messages.');
+    senders.append(sendersHeading, scroll, el('p', 'usage-scroll-hint', 'Scroll sideways for rates →'), senderEmpty, attributionNote);
     container.classList.add('bus-usage');
-    container.replaceChildren(heading, body, note, warning);
-    const view = {state, session, fields, chart, note, warning, data: null, chartKey: null};
+    container.replaceChildren(heading, body, note, warning, senders);
+    const view = {state, session, fields, chart, note, warning, senderRange, senderRows,
+      senderEmpty, senderScroll:scroll, data: null, chartKey: null, sendersKey:null};
     views.set(container, view);
     return view;
+  }
+  function drawSenders(view, data, inactive) {
+    const sources = data.sources || [];
+    const duration = data.observed_seconds || 0;
+    view.senderRange.textContent = `${inactive ? 'Last connected' : 'Last'} ${duration}s · ${sources.filter(s => s.address != null).length} senders`;
+    view.senderEmpty.hidden = sources.length > 0;
+    view.senderScroll.hidden = sources.length === 0;
+    view.senderEmpty.textContent = data.mode === 'replay' ? 'Not available during replay.' : !duration ? 'Waiting for a complete one-second sample.' : 'No bytes received in this window.';
+    const key = JSON.stringify([sources, inactive]);
+    if (key === view.sendersKey) return;
+    view.sendersKey = key;
+    const focused = view.senderRows.querySelector('a:focus')?.getAttribute('href');
+    const fragment = document.createDocumentFragment();
+    for (const source of sources) {
+      const row = el('tr', source.address == null ? 'usage-unattributed' : '');
+      row.dataset.address = source.address == null ? 'unattributed' : String(source.address);
+      const identity = el('td', 'usage-source');
+      if (source.address == null) {
+        identity.append(el('strong', '', 'Unattributed'), el('small', '', 'No trusted source address'));
+      } else {
+        const address = el('a', '', `${source.address} / 0x${source.address.toString(16).toUpperCase().padStart(2, '0')}`);
+        address.href = `/?source=${source.address}`;
+        address.title = `Inspect messages from address ${source.address}`;
+        const name = el('small', '', source.name || source.device_type || 'Unknown device');
+        name.title = `${source.name || ''}${source.device_type ? ' · ' + source.device_type : ''}`;
+        identity.append(address, name);
+      }
+      const share = el('td', 'usage-share');
+      const value = el('span', '', percent(source.traffic_share_percent));
+      const bar = el('progress'); bar.max = 100; bar.value = source.traffic_share_percent;
+      bar.setAttribute('aria-label', `Traffic share for ${source.address == null ? 'unattributed bytes' : 'address ' + source.address}`);
+      share.title = `${source.bytes.toLocaleString()} of ${data.window_bytes.toLocaleString()} received bytes`;
+      share.append(value, bar);
+      const now = el('td', 'usage-source-current', rate(inactive ? null : source.current_bytes_per_second));
+      const average = el('td', 'usage-source-average', rate(source.average_bytes_per_second));
+      const peak = el('td', 'usage-source-peak', rate(source.peak_bytes_per_second));
+      row.append(identity, share, now, average, peak, el('td', 'usage-source-load', `${source.average_percent.toFixed(2)}%`));
+      fragment.append(row);
+    }
+    const top = view.senderScroll.scrollTop;
+    const left = view.senderScroll.scrollLeft;
+    view.senderRows.replaceChildren(fragment);
+    if (focused) {
+      const link = [...view.senderRows.querySelectorAll('a')].find(a => a.getAttribute('href') === focused);
+      if (link) link.focus({preventScroll:true});
+    }
+    view.senderScroll.scrollTop = top;
+    view.senderScroll.scrollLeft = left;
   }
   function draw(view, data, inactive) {
     const history = data.history || [];
@@ -99,6 +178,7 @@ window.BusUtilization = (() => {
     view.warning.hidden = !(data.peak_percent > 100);
     view.warning.textContent = 'A sample exceeds 100%: buffered USB delivery can group bytes into a short burst. The estimate is shown without clipping.';
     draw(view, data, inactive);
+    drawSenders(view, data, inactive);
   }
   return {render};
 })();
