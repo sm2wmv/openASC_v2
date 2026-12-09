@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.bus-usage{margin:18px 0 24px;padding:17px 20px;border:1px solid #2a3845;border-radius:9px;background:#141e28;color:#e3eaf2;font-size:12px;min-width:0}
+.usage-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.usage-heading h2{margin:0;font:600 14px/1.5 system-ui,sans-serif}
+.usage-state{font:9px/1.5 var(--mono,monospace);letter-spacing:.6px;color:#78e3bf}
+.usage-session{margin-left:auto;font:10px/1.5 var(--mono,monospace);color:#93a5b4}
+.usage-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:center;gap:28px}
+.usage-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.usage-metric{min-width:0}
+.usage-metric>span{display:block;color:#9eb0bf;font-size:11px}
+.usage-metric strong{display:block;font:29px/1.5 var(--mono,monospace);letter-spacing:-.7px;font-weight:400;overflow-wrap:anywhere}
+.usage-metric .usage-current{color:#78e3bf}
+.usage-metric small{display:block;color:#93a5b4;font:10px/1.5 var(--mono,monospace)}
+.usage-history{min-width:0;border-left:1px solid #2a3845;padding-left:22px}
+.usage-history svg{width:100%;height:auto;max-height:110px;display:block;overflow:visible}
+.usage-grid{stroke:#31414e;stroke-width:1;stroke-dasharray:3 4}
+.usage-axis{fill:#94a9bb;font:10px var(--mono,monospace)}
+.usage-empty{fill:#94a9bb;font:12px system-ui,sans-serif}
+.usage-bar{fill:#78e3bf}
+.usage-bar.inactive{fill:#677b8d}
+.usage-average-line{stroke:#f0c283;stroke-width:1;stroke-dasharray:5 4}
+.usage-caption{display:flex;justify-content:space-between;gap:12px;color:#93a5b4;font:9px/1.5 var(--mono,monospace);margin-top:5px}
+.usage-note{font-size:10px;line-height:1.6;margin:15px 0 0;color:#93a5b4}
+.usage-warning{font-size:11px;line-height:1.5;color:#f0c283;margin:9px 0 0}
+.usage-warning[hidden]{display:none}
+.usage-inactive .usage-current,.usage-inactive .usage-state{color:#b4a890}
+@media(max-width:900px){.usage-body{grid-template-columns:1fr;gap:18px}.usage-history{border-left:0;border-top:1px solid #2a3845;padding:12px 0 0}.usage-history svg{max-height:95px}.usage-metric strong{font-size:27px}}
+@media(max-width:500px){.bus-usage{padding:15px 14px}.usage-heading{gap:7px 10px;margin-bottom:14px}.usage-session{flex-basis:100%;margin-left:0;font-size:9px}.usage-metrics{gap:12px}.usage-metric strong{font-size:25px}.usage-metric>span{font-size:10px}.usage-metric small{font-size:9px}.usage-note{font-size:9px}}
