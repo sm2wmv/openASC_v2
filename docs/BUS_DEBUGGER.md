@@ -275,6 +275,35 @@ disconnection marks the current rate unavailable and preserves the last observed
 window. Reconnection starts a new window, excluding the disconnected period.
 Restarting the service resets all utilization history and peaks.
 
+### Traffic by sender
+
+The table below the history graph ranks sending addresses by bytes received in
+the same window. Names come from the local station mappings where available;
+otherwise the observed device type is shown. Select an address to open the bus
+inspector filtered to that source. The table shows:
+
+- **Traffic share:** percentage of all received bytes contributed by this sender.
+- **Now / Avg / Peak B/s:** latest complete second, average over the window,
+  and highest one-second byte rate in the window.
+- **Bus avg:** this sender's average percentage of the total UART capacity.
+
+For example, a sender responsible for half the bytes when overall utilization
+is 4% has a 50% traffic share and 2% average bus load. The source address is
+counted once, regardless of destination: broadcast traffic is not assigned to
+address zero, and replies are assigned to the device sending the reply. Frame
+overhead is included. Each sender's peak can occur in a different second, so
+their individual peaks should not be added together to get the overall peak.
+
+Only valid frames identify a sender. **Unattributed** includes corrupted frames,
+unframed bytes and data still awaiting decoding; a corrupted source field must
+not implicate an innocent address. If a valid frame spans multiple USB reads or
+seconds, each part remains assigned to its original receive interval. Completing
+the frame can therefore refine an earlier interval's attribution without
+changing the overall usage. All source rows, including Unattributed, sum to the
+received-byte total for the window. Filters do not change this table, and silent
+configured devices do not appear as senders. On disconnect, current rates become
+unavailable and the last observed average/peak remain visible.
+
 This is **estimated observed wire occupancy**, not time-slot occupancy or a
 promise of remaining sending capacity. Guard time and reserved/unused slots
 are not reconstructed. USB buffering can move bytes between adjacent seconds;
@@ -320,6 +349,14 @@ rates mean unavailable, while zero is a measured idle interval. During serial
 disconnection the last window's average/peak remain available, but current is
 null. `received_bytes` counts raw receive bytes before framing, so it can exceed
 the decoded `bytes` counter while a partial frame is still buffered.
+
+`utilization.sources` contains the ranked sender rows. Each row has `address`
+(null for Unattributed), `name`, `device_type`, `bytes` in the window,
+`traffic_share_percent`, `current_bytes_per_second`, `average_bytes_per_second`,
+`peak_bytes_per_second` and the corresponding `current_percent`,
+`average_percent`, `peak_percent` of raw UART capacity. `window_bytes` is the
+sum of these rows' `bytes`, including unattributed data. Percentage/rate fields
+are rounded; use the integer byte totals for exact accounting.
 
 ## Capture limits and protocol details
 

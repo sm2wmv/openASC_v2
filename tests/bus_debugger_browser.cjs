@@ -76,7 +76,12 @@ const root = path.resolve(__dirname, '..');
     let usage = {state:'active', mode:'demo', observed_seconds:2,
       current_percent:50, current_bytes_per_second:2880, average_percent:25,
       peak_percent:50, session_peak_percent:75,
-      history:[{bytes:0,percent:0},{bytes:2880,percent:50}]};
+      history:[{bytes:0,percent:0},{bytes:2880,percent:50}], window_bytes:2880,
+      sources:[
+        {address:7,name:'North <radio>',bytes:1728,traffic_share_percent:60,current_bytes_per_second:1728,average_bytes_per_second:864,peak_bytes_per_second:1728,average_percent:15},
+        {address:3,name:'Main box',bytes:864,traffic_share_percent:30,current_bytes_per_second:864,average_bytes_per_second:432,peak_bytes_per_second:864,average_percent:7.5},
+        {address:null,name:'Unattributed',bytes:288,traffic_share_percent:10,current_bytes_per_second:288,average_bytes_per_second:144,peak_bytes_per_second:288,average_percent:2.5}
+      ]};
     await page.route('**/api/status', async route => {
       const response = await route.fetch();
       const status = await response.json();
@@ -86,10 +91,18 @@ const root = path.resolve(__dirname, '..');
     assert.equal(await page.locator('.usage-average').textContent(), '25.0%');
     assert.equal(await page.locator('.usage-peak').textContent(), '50.0%');
     assert.match(await page.locator('.usage-session').textContent(), /75.0%/);
+    assert.equal(await page.locator('.usage-senders-table tbody tr').count(), 3);
+    assert.equal(await page.locator('.usage-senders-table tbody tr').first().getAttribute('data-address'), '7');
+    assert.match(await page.locator('.usage-senders-table [data-address="7"] .usage-source').textContent(), /North <radio>/);
+    assert.equal(await page.locator('.usage-source radio').count(), 0);
+    assert.equal(await page.locator('.usage-senders-table [data-address="7"] .usage-source-average').textContent(), '864');
+    assert.equal(await page.locator('.usage-senders-table [data-address="7"] .usage-source-load').textContent(), '15.00%');
+    assert.match(await page.locator('.usage-senders-table [data-address="unattributed"]').textContent(), /Unattributed.*10.0%/s);
     await page.locator('#reset').click();
     await page.locator('[name=source]').fill('255');
     await page.waitForFunction(() => document.querySelectorAll('#records tr').length === 0);
     assert.equal(await page.locator('.usage-current').textContent(), '50.0%');
+    assert.equal(await page.locator('.usage-senders-table tbody tr').count(), 3);
     usage = {...usage, current_percent:200, current_bytes_per_second:11520,
       peak_percent:200, average_percent:100, session_peak_percent:200,
       history:[{bytes:0,percent:0},{bytes:11520,percent:200}]};
@@ -97,7 +110,8 @@ const root = path.resolve(__dirname, '..');
     assert.equal(await page.locator('.usage-warning').isVisible(), true);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.unroute('**/api/status');
-    await page.locator('#reset').click();
+    await page.locator('.usage-senders-table a[href="/?source=7"]').click();
+    assert.equal(await page.locator('[name=source]').inputValue(), '7');
 
     await page.setViewportSize({width: 1600, height: 1100});
     await page.goto(url + '/station');
@@ -113,6 +127,11 @@ const root = path.resolve(__dirname, '..');
     assert.match(await page.locator('.usage-state').textContent(), /DEMO ESTIMATE/);
     assert(await page.locator('.usage-bar').count() > 0);
     assert(await page.locator('.usage-bar').count() <= 60);
+    const senderLink = page.locator('.usage-senders-table a[href="/?source=8"]');
+    await senderLink.focus();
+    const senderRange = await page.locator('.usage-senders-heading>span').textContent();
+    await page.waitForFunction(previous => document.querySelector('.usage-senders-heading>span').textContent !== previous, senderRange);
+    assert(await senderLink.evaluate(link => link === document.activeElement));
     await page.locator('#rotator-8-0 summary').click();
     await page.waitForFunction(() => document.querySelector('#rotator-8-0 details[open]'));
     await page.screenshot({path: path.join(output, 'station-preview.png'), fullPage: true});
@@ -126,6 +145,7 @@ const root = path.resolve(__dirname, '..');
     assert.match(await page.locator('#notice').textContent(), /last known/);
     assert.equal(await page.locator('.usage-current').textContent(), '—');
     assert.match(await page.locator('.usage-state').textContent(), /CONNECTION LOST/);
+    assert.equal(await page.locator('.usage-source-current').first().textContent(), '—');
     await page.unroute('**/api/station');
     await page.waitForFunction(() => document.querySelector('#connection-state').textContent === 'DEMO');
     assert.match(await page.locator('.usage-current').textContent(), /%/);
@@ -137,7 +157,7 @@ const root = path.resolve(__dirname, '..');
     });
     assert.match(await page.locator('#export').getAttribute('href'), /source=8/);
     assert.deepEqual(errors, []);
-    console.log('Browser checks passed: inspector filters/export/pause, bus usage/current/average/peak, USB bursts, station telemetry, disconnect/recovery, device links, desktop/mobile layout.');
+    console.log('Browser checks passed: inspector filters/export/pause, aggregate and per-sender usage, attribution labels, address links, keyboard focus, station telemetry, disconnect/recovery, desktop/mobile layout.');
   } finally {
     if (browser) await browser.close();
     server.kill();

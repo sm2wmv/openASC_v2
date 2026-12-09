@@ -31,6 +31,14 @@ class Capture:
         self.mode = mode
         self.station = StationState(station_config)
         self.utilization = BusUtilization()
+        self.address_names = {}
+        for group in ("radios", "rotators", "power_meters", "amplifiers"):
+            for key, entry in self.station.config[group].items():
+                name = entry.get("name")
+                if name:
+                    names = self.address_names.setdefault(int(key.split(":")[0]), [])
+                    if name not in names:
+                        names.append(name)
 
     def status(self, state, message):
         with self.lock:
@@ -63,6 +71,7 @@ class Capture:
                     device["type"] = DEVICE_TYPES.get(record["payload"][0], "Unknown")
             self.records.append(record)
             self.station.add(record)
+            self.utilization.attribute(record)
         # A single producer owns recording/output; never block HTTP on disk I/O.
         if self.writer:
             try:
@@ -82,14 +91,25 @@ class Capture:
                     "total": self.total, "bytes": self.bytes, "counts": dict(self.counts),
                     "retained": len(self.records), "capacity": self.records.maxlen,
                     "evicted": self.total - len(self.records),
-                    "utilization": self.utilization.snapshot(self.mode),
+                    "utilization": self._utilization_snapshot(),
                     "devices": [dict(self.devices[k]) for k in sorted(self.devices)]}
 
     def station_snapshot(self):
         with self.lock:
             return dict(self.station.snapshot(self.state, self.mode), source=self.source,
                         message=self.message, total=self.total, counts=dict(self.counts),
-                        utilization=self.utilization.snapshot(self.mode))
+                        utilization=self._utilization_snapshot())
+
+    def _utilization_snapshot(self):
+        # Caller holds the capture lock; names are display metadata, not evidence
+        # that a configured device has sent anything during the measured window.
+        result = self.utilization.snapshot(self.mode)
+        for source in result["sources"]:
+            address = source["address"]
+            kind = self.devices.get(address, {}).get("type", "Unknown device")
+            source["device_type"] = kind if address is not None else None
+            source["name"] = (" · ".join(self.address_names.get(address, [])) or kind) if address is not None else "Unattributed"
+        return result
 
     def query(self, record_filter, after=0, limit=500):
         with self.lock:
