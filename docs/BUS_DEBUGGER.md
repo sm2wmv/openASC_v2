@@ -248,14 +248,50 @@ used by `--demo`. JSON keys identify decimal bus addresses; rotators/amplifiers
 use `address:subaddress`. Radio band IDs 1–9 are 160/80/40/30/20/17/15/12/10m;
 each band's antenna list has up to four slots corresponding to selection bits.
 
+## Bus utilization
+
+Both the bus inspector and station overview show a **Bus utilization** panel:
+
+- **Current · 1s:** bytes in the latest completed one-second interval, as a
+  percentage of raw UART capacity, with bytes/second underneath.
+- **Average:** average of the last 60 completed one-second intervals.
+- **Peak · 1s:** highest one-second utilization in that same window.
+- **Peak since monitor start:** highest completed one-second reading since
+  this monitor process started, retained across USB reconnections.
+- **History:** up to 60 one-second bars. The dashed line is the average; the
+  vertical scale adjusts to the observed range and is labelled in percent.
+
+The firmware uses 57,600 baud, 8N1: each byte occupies ten wire bits, so
+**100% corresponds to 5,760 bytes/second**. For example, 576 received bytes in
+one second corresponds to 10%. Every received byte counts, including headers,
+checksums, SYNC/PING, ACK/NACK, corrupted frames and unframed bytes. Counting
+happens before decoding, so partial frames, filters, paused views and traffic
+history eviction cannot change the measured usage.
+
+Rates use a monotonic host clock. A new connection waits for its first complete
+second; averages initially use only the completed seconds, with their duration
+shown underneath. Connected intervals without bytes count as zero. A serial
+disconnection marks the current rate unavailable and preserves the last observed
+window. Reconnection starts a new window, excluding the disconnected period.
+Restarting the service resets all utilization history and peaks.
+
+This is **estimated observed wire occupancy**, not time-slot occupancy or a
+promise of remaining sending capacity. Guard time and reserved/unused slots
+are not reconstructed. USB buffering can move bytes between adjacent seconds;
+an estimate above 100% is shown with an explanation rather than silently
+clipped. Bytes lost before reaching the monitor cannot be counted. Demo rates
+are labelled synthetic; utilization is unavailable during replay because the
+capture format does not preserve raw serial receive timing. File playback speed
+must not be mistaken for bus speed.
+
 ## Read-only API for debugging and tools
 
 The same HTTP service can be inspected without driving the browser:
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/status` | Source state/errors, lifetime counters, retention, observed devices |
-| `GET /api/station` | Latest radios, rotators, power meters and amplifiers, with names and freshness |
+| `GET /api/status` | Source state/errors, lifetime counters, retention, devices and bus utilization |
+| `GET /api/station` | Latest station equipment with names/freshness, plus bus utilization |
 | `GET /api/records?after=0&limit=500` | Records, next cursor, history gaps and whether more remain |
 | `GET /api/export?source=3&status=corrupt` | Filtered retained records as downloadable JSONL |
 | `GET /api/commands` | Command names and descriptions |
@@ -275,6 +311,15 @@ and `0x46` amplifier responses. Requests, corrupted frames and unsupported
 status layouts cannot replace good readings. Heartbeats do not refresh the age
 of other measurements. `ignored_telemetry` counts unsupported status payloads;
 the corresponding raw records remain available in the inspector.
+
+Both status endpoints include a `utilization` object: `current_percent`,
+`current_bytes_per_second`, `average_percent`, `peak_percent`,
+`session_peak_percent`, `observed_seconds`, and up to 60 `history` samples with
+`bytes` and `percent`. `state` is `measuring`, `active`, or `unavailable`; null
+rates mean unavailable, while zero is a measured idle interval. During serial
+disconnection the last window's average/peak remain available, but current is
+null. `received_bytes` counts raw receive bytes before framing, so it can exceed
+the decoded `bytes` counter while a partial frame is still buffered.
 
 ## Capture limits and protocol details
 

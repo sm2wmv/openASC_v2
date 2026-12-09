@@ -15,6 +15,7 @@ from .descriptors import COMMANDS, DEVICE_TYPES
 from .filters import RecordFilter
 from .protocol import StreamDecoder, inspect
 from .station import StationState, load_config
+from .utilization import BusUtilization
 
 
 class Capture:
@@ -29,10 +30,19 @@ class Capture:
         self.source = ""
         self.mode = mode
         self.station = StationState(station_config)
+        self.utilization = BusUtilization()
 
     def status(self, state, message):
         with self.lock:
+            if state in ("live", "demo"):
+                self.utilization.start()
+            else:
+                self.utilization.stop()
             self.state, self.message = state, message
+
+    def receive_bytes(self, size):
+        with self.lock:
+            self.utilization.receive(size)
 
     def add(self, record):
         with self.lock:
@@ -72,12 +82,14 @@ class Capture:
                     "total": self.total, "bytes": self.bytes, "counts": dict(self.counts),
                     "retained": len(self.records), "capacity": self.records.maxlen,
                     "evicted": self.total - len(self.records),
+                    "utilization": self.utilization.snapshot(self.mode),
                     "devices": [dict(self.devices[k]) for k in sorted(self.devices)]}
 
     def station_snapshot(self):
         with self.lock:
             return dict(self.station.snapshot(self.state, self.mode), source=self.source,
-                        message=self.message, total=self.total, counts=dict(self.counts))
+                        message=self.message, total=self.total, counts=dict(self.counts),
+                        utilization=self.utilization.snapshot(self.mode))
 
     def query(self, record_filter, after=0, limit=500):
         with self.lock:
@@ -130,6 +142,9 @@ def monitor_serial(args, capture, stop, serial_module=None):
                 data = port.read(min(max(port.in_waiting, 1), 4096))
                 if data:
                     last_data = time.monotonic()
+                    # Measure every byte at receipt, before framing/idle flush.
+                    # Decoder buffering and display filters cannot alter usage.
+                    capture.receive_bytes(len(data))
                     publish(capture, decoder.feed(data))
                 elif args.idle_timeout and time.monotonic() - last_data >= args.idle_timeout:
                     publish(capture, decoder.flush("Host idle timeout before frame completed"))
@@ -218,6 +233,7 @@ def demo(capture, stop):
     capture.status("demo", "Synthetic example traffic · no serial connection")
     while not stop.is_set():
         for raw in examples:
+            capture.receive_bytes(len(raw))
             publish(capture, decoder.feed(raw))
             if stop.wait(0.25):
                 return
@@ -230,6 +246,8 @@ def make_server(capture, host, port):
               "/station/": ("station.html", "text/html; charset=utf-8"),
               "/station.js": ("station.js", "text/javascript; charset=utf-8"),
               "/station.css": ("station.css", "text/css; charset=utf-8"),
+              "/utilization.js": ("utilization.js", "text/javascript; charset=utf-8"),
+              "/utilization.css": ("utilization.css", "text/css; charset=utf-8"),
               "/app.js": ("app.js", "text/javascript; charset=utf-8"),
               "/style.css": ("style.css", "text/css; charset=utf-8")}
 

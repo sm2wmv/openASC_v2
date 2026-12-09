@@ -132,10 +132,15 @@ async function poll() {
   const generation = version;
   controller = new AbortController();
   let delay = 500;
+  let statusAvailable = false;
   try {
     const query = params(); query.set("after", cursor);
     const [status, data] = await Promise.all([
-      getJSON("/api/status", controller.signal),
+      getJSON("/api/status", controller.signal).then(status => {
+        statusAvailable = true;
+        if (generation === version) window.BusUtilization.render($("bus-utilization"), status.utilization);
+        return status;
+      }),
       paused ? Promise.resolve(null) : getJSON("/api/records?" + query, controller.signal)
     ]);
     if (generation !== version) return;
@@ -154,7 +159,10 @@ async function poll() {
     }
     showStatus(status);
   } catch (exc) {
-    if (exc.name !== "AbortError" && generation === version) error(exc.message || "Capture service unavailable");
+    if (exc.name !== "AbortError" && generation === version) {
+      error(exc.message || "Capture service unavailable");
+      if (!statusAvailable) window.BusUtilization.render($("bus-utilization"), null, true);
+    }
   } finally {
     if (generation === version) scheduled = setTimeout(poll, delay);
   }

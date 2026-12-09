@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>openASC · Bus monitor</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/utilization.css">
+  <script src="/utilization.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -37,6 +39,7 @@
         <div><span>NACK replies</span><strong id="nack" class="amber">0</strong><small>Peer reported errors</small></div>
         <div><span>In this view</span><strong id="visible">0</strong><small>Latest 500 matches</small></div>
       </section>
+      <section id="bus-utilization" aria-label="Bus utilization"><h2>Bus utilization</h2><p>Waiting for measurements…</p></section>
       <div id="error" class="error" role="alert" hidden></div>
       <div id="notice" class="notice" hidden></div>
       <div class="traffic-toolbar"><div><h2>Traffic</h2><span id="view-state" class="live-label">● LIVE VIEW</span></div><div class="toolbar-actions"><button id="pause">Pause view</button><button id="clear">Clear view</button><a id="export" class="button primary" href="/api/export">Save filtered capture ↓</a></div></div>

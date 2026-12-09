@@ -72,6 +72,33 @@ const root = path.resolve(__dirname, '..');
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({path: path.join(output, 'preview-mobile.png'), fullPage: true});
 
+    // Controlled receive rates exercise the display without serial hardware.
+    let usage = {state:'active', mode:'demo', observed_seconds:2,
+      current_percent:50, current_bytes_per_second:2880, average_percent:25,
+      peak_percent:50, session_peak_percent:75,
+      history:[{bytes:0,percent:0},{bytes:2880,percent:50}]};
+    await page.route('**/api/status', async route => {
+      const response = await route.fetch();
+      const status = await response.json();
+      await route.fulfill({response, json:{...status, utilization:usage}});
+    });
+    await page.waitForFunction(() => document.querySelector('.usage-current').textContent === '50.0%');
+    assert.equal(await page.locator('.usage-average').textContent(), '25.0%');
+    assert.equal(await page.locator('.usage-peak').textContent(), '50.0%');
+    assert.match(await page.locator('.usage-session').textContent(), /75.0%/);
+    await page.locator('#reset').click();
+    await page.locator('[name=source]').fill('255');
+    await page.waitForFunction(() => document.querySelectorAll('#records tr').length === 0);
+    assert.equal(await page.locator('.usage-current').textContent(), '50.0%');
+    usage = {...usage, current_percent:200, current_bytes_per_second:11520,
+      peak_percent:200, average_percent:100, session_peak_percent:200,
+      history:[{bytes:0,percent:0},{bytes:11520,percent:200}]};
+    await page.waitForFunction(() => document.querySelector('.usage-current').textContent === '200.0%');
+    assert.equal(await page.locator('.usage-warning').isVisible(), true);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.unroute('**/api/status');
+    await page.locator('#reset').click();
+
     await page.setViewportSize({width: 1600, height: 1100});
     await page.goto(url + '/station');
     await page.waitForFunction(() => document.querySelector('#rotator-9-0 .heading')?.textContent.includes('287°'));
@@ -82,6 +109,10 @@ const root = path.resolve(__dirname, '..');
     assert.match(await page.locator('[data-radio="3"] .radio-bottom').textContent(), /1[,\s]000 W/);
     assert.match(await page.locator('#rotator-11-1').textContent(), /NOT SEEN/);
     assert.equal(await page.locator('.compass[role=img]').count(), 5);
+    await page.waitForFunction(() => document.querySelector('.usage-current').textContent.includes('%'));
+    assert.match(await page.locator('.usage-state').textContent(), /DEMO ESTIMATE/);
+    assert(await page.locator('.usage-bar').count() > 0);
+    assert(await page.locator('.usage-bar').count() <= 60);
     await page.locator('#rotator-8-0 summary').click();
     await page.waitForFunction(() => document.querySelector('#rotator-8-0 details[open]'));
     await page.screenshot({path: path.join(output, 'station-preview.png'), fullPage: true});
@@ -93,8 +124,11 @@ const root = path.resolve(__dirname, '..');
     await page.waitForFunction(() => document.querySelector('#connection-state').textContent === 'UNAVAILABLE');
     assert.match(await page.locator('[data-radio="3"] .badge').textContent(), /STALE/);
     assert.match(await page.locator('#notice').textContent(), /last known/);
+    assert.equal(await page.locator('.usage-current').textContent(), '—');
+    assert.match(await page.locator('.usage-state').textContent(), /CONNECTION LOST/);
     await page.unroute('**/api/station');
     await page.waitForFunction(() => document.querySelector('#connection-state').textContent === 'DEMO');
+    assert.match(await page.locator('.usage-current').textContent(), /%/);
     await page.locator('#rotator-8-0 .address').click();
     assert.equal(await page.locator('[name=source]').inputValue(), '8');
     await page.waitForFunction(() => {
@@ -103,7 +137,7 @@ const root = path.resolve(__dirname, '..');
     });
     assert.match(await page.locator('#export').getAttribute('href'), /source=8/);
     assert.deepEqual(errors, []);
-    console.log('Browser checks passed: inspector filters/export/pause, station telemetry, missing readings, disconnect/recovery, device links, desktop/mobile layout.');
+    console.log('Browser checks passed: inspector filters/export/pause, bus usage/current/average/peak, USB bursts, station telemetry, disconnect/recovery, device links, desktop/mobile layout.');
   } finally {
     if (browser) await browser.close();
     server.kill();

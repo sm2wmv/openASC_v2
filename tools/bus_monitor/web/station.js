@@ -140,6 +140,7 @@ function equipmentCard(amp) {
   return card;
 }
 function render(data, failed) {
+  window.BusUtilization.render($('bus-utilization'), data.utilization, failed);
   const rotators = new Map(data.rotators.map(item => [item.key, item]));
   const meters = new Map(data.power_meters.map(item => [item.key, item]));
   $('page-title').replaceChildren(document.createTextNode(data.title), node('span', 'title-dot', '.'));
@@ -194,6 +195,7 @@ async function poll() {
       }));
       render(stale, true);
     } else {
+      window.BusUtilization.render($('bus-utilization'), null, true);
       $('connection-state').textContent = 'UNAVAILABLE';
       $('connection-state').className = 'badge warn';
       $('connection-detail').textContent = 'Capture service unreachable · retrying';
