@@ -250,7 +250,10 @@ each band's antenna list has up to four slots corresponding to selection bits.
 
 ## Bus utilization
 
-Both the bus inspector and station overview show a **Bus utilization** panel:
+The bus inspector shows a **Bus utilization** panel. The station overview
+focuses on radio paths, antenna bearings and RF power.
+
+The utilization panel shows:
 
 - **Current · 1s:** bytes in the latest completed one-second interval, as a
   percentage of raw UART capacity, with bytes/second underneath.
