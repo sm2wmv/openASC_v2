@@ -17,7 +17,7 @@ add_library(controller_ui STATIC
     src/headinganimation.h
     src/terminaldialog.cpp src/terminaldialog.h src/tcpclass.cpp src/tcpclass.h
     src/hostsocket.cpp src/hostsocket.h
-    src/paneldisplay.cpp src/paneldisplay.h
+    src/nativeview.cpp src/nativeview.h src/boxclient.cpp src/boxclient.h src/boxmenu.cpp src/boxmenu.h
     src/keypad.cpp src/keypad.h src/powermeterdialog.cpp src/powermeterdialog.h
     src/wmvbusclient.cpp src/wmvbusclient.h)
 target_include_directories(controller_ui PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/controller_ui_autogen/include")
@@ -30,6 +30,10 @@ set_property(SOURCE src/mainwindowimpl.cpp src/generic.cpp src/rotatordialog.cpp
     OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ui/mainwindow.ui")
 
 enable_testing()
+add_executable(controller_native_tests tests/native_test.cpp)
+target_link_libraries(controller_native_tests PRIVATE controller_ui Qt${QT_VERSION_MAJOR}::Test)
+add_test(NAME controller_native COMMAND controller_native_tests)
+set_tests_properties(controller_native PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
 add_executable(tcp_tests tests/tcp_test.cpp src/tcpclass.cpp src/tcpclass.h src/wmvbusclient.cpp src/hostsocket.cpp src/hostsocket.h)
 target_include_directories(tcp_tests PRIVATE src)
 target_link_libraries(tcp_tests PRIVATE Qt${QT_VERSION_MAJOR}::Network Qt${QT_VERSION_MAJOR}::Test)
@@ -51,7 +55,7 @@ set_tests_properties(controller_rotator PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=
 add_test(NAME controller_rotator_hidpi COMMAND controller_rotator_tests)
 set_tests_properties(controller_rotator_hidpi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.5" TIMEOUT 30)
 add_executable(controller_preview EXCLUDE_FROM_ALL tests/preview.cpp)
-target_link_libraries(controller_preview PRIVATE controller_ui)
+target_link_libraries(controller_preview PRIVATE controller_ui Qt${QT_VERSION_MAJOR}::Test)
 add_executable(controller_power_tests tests/power_test.cpp)
 target_link_libraries(controller_power_tests PRIVATE controller_ui Qt${QT_VERSION_MAJOR}::Test)
 add_test(NAME controller_power COMMAND controller_power_tests)

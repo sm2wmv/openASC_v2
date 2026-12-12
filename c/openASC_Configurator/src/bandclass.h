@@ -32,6 +32,8 @@ class BandClass
         int getSegmentLow(int index) const { return segmentLow[index]; }
         int getSegmentHigh(int index) const { return segmentHigh[index]; }
         QString getSegmentOutputs(int index) const { return segmentOutputs[index]; }
+        bool getSegmentAmpTune(int index) const { return segmentAmpTune[index]; }
+        void setSegmentAmpTune(int index,bool value) { segmentAmpTune[index]=value; }
         void setSegmentLow(int index,int value) { segmentLow[index]=value; }
         void setSegmentHigh(int index,int value) { segmentHigh[index]=value; }
         void setSegmentOutputs(int index,const QString &value) { segmentOutputs[index]=value; }
@@ -111,6 +113,7 @@ class BandClass
         int segmentCount=1;
         int segmentLow[BAND_SEGMENT_MAX]={},segmentHigh[BAND_SEGMENT_MAX]={};
         QString segmentOutputs[BAND_SEGMENT_MAX];
+        bool segmentAmpTune[BAND_SEGMENT_MAX]={};
 		structSubMenu4SQ subMenu4SQ[4];
 		structSubMenuStack subMenuStack[4];
 //		struct_antenna antenna_data;

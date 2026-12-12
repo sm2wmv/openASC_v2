@@ -66,13 +66,13 @@ While the amplifier reports mains OFF, only its power-on action is sent; segment
 standby/reset, band and terminal commands to it are blocked. The selected antenna
 is included with each explicit segment command while mains is ON.
 
-Readback supports versions 1–9. Layout 6 adds 60 m, 6 m, one to five segments
+Readback supports versions 1–10. Layout 6 adds 60 m, 6 m, one to five segments
 per band, and the 60 m RX band route. In **TX Antennas**, select the band and set
 **Segments in use** to 1–5. Frequency limits and relay outputs share one table;
 inactive rows retain their values. See [Bands and segments](BANDS_AND_SEGMENTS.md).
 
-Sending settings requires the matching **readback 9 / SK3W-buttons** front-panel
-firmware. A read-only capability check rejects older firmware before any writes.
+Sending settings requires front-panel firmware with **readback version 10**
+and the per-segment AMP TUNE record. The Configurator verifies the format before writing.
 A full configuration upload is required when upgrading from a pre-layout-6
 release. Existing layout-6 settings remain valid; the CAT options default
 to disabled preamp control and the radio connector. Automatic power and temporary
@@ -288,14 +288,54 @@ protection. Allocation, physical layout version 6 and the ready marker remain
 unchanged. No complete configuration resend is needed just to boot this firmware
 over an existing layout-6 configuration.
 
-## Readback protocol, versions 1–9
+## AMP TUNE per band segment
+
+Each active row in **TX Antennas → Band segments** has an **AMP TUNE** checkbox,
+off by default. Entering a checked segment with fresh CAT data queues the matching
+amplifier preset. Switching from Standby to Operate does the same for the current
+checked segment. Mains must be on and Operate selected. Automatic requests are
+cancelled if CAT is stale or no longer matches the band's selected segment.
+
+The worker waits for PTT and held sequencer inputs to release, relay routes to
+settle, and the bus to become idle. It coalesces changes while waiting and sends
+one existing `BUS_CMD_AMPLIFIER_TUNE` command, with the selected TX combination.
+It inhibits PTT while waiting for matching ready feedback. Status heartbeats
+never retrigger tuning. The separate **Antenna presets** option keeps its previous
+behavior; simultaneous antenna and segment changes can use one recall.
+
+Assign **Select segment 1** through **Select segment 5** to the keypad or AUX
+buttons for manual fallback. These change the box's relay segment and recall a
+checked preset even without CAT. Repeating the current selection permits an
+explicit retry. Live automatic CAT owns the segment until it becomes unavailable;
+Manual band mode also permits explicit segment selection. Existing **Amp tune**
+assignments retain their original explicit amplifier-only meaning.
+
+The amplifier's configured segment count must include every checked active
+segment. Installed amplifier firmware has nine band slots, so automatic preset
+recall excludes 60 m and 6 m. The Configurator reports incompatible enabled
+settings before upload. No driver, motherboard or amplifier protocol change is
+required.
+
+INI values are `Segments/<row>/AmpTune` inside each band group. Missing values
+default off. The new record occupies EEPROM **8248–8263**: LE16 size=16,
+version=1, eleven five-bit band masks, then CRC16 BE. Existing layout-6 records
+stay at their old addresses. Recognizable damaged records fault storage; absent
+records default off. Setup command `0x14` accepts `[0x06, mask1, …, mask11]`.
+Readback v10 adds record kind 15. Use the updated Configurator to upload this
+policy; previous firmware settings remain readable.
+
+Local mode has been removed from the Configurator and physical Ethernet menu.
+Old INI/EEPROM values are ignored; the reserved EEPROM bytes remain in place.
+Neither native Controller port streams the LCD.
+
+## Readback protocol, versions 1–10
 
 This is the dedicated serial setup protocol, **not WMV bus traffic**. Framing is
 unchanged: `FE FE command length8 payload FD`. Binary payloads may contain FE/FD.
 
 | Command | Request payload | Successful reply payload |
 | --- | --- | --- |
-| `0x20` READ_INFO | Empty | Version=9, chunk=32, bands=11, RX=12, TX=4, record kinds=14; fourteen big-endian 16-bit sizes; CRC16. Versions 1/2/3/4 have eight/nine/ten/eleven kinds; versions 5/6 have twelve, version 7 has thirteen. |
+| `0x20` READ_INFO | Empty | Version=10, chunk=32, bands=11, RX=12, TX=4, record kinds=15; fifteen big-endian 16-bit sizes; CRC16. Versions 1/2/3/4 have eight/nine/ten/eleven kinds; versions 5/6 have twelve, version 7 has thirteen, versions 8/9 have fourteen. |
 | `0x21` READ_RECORD | Kind8, index8, offset16 big-endian, count8 | Echo of five request bytes, requested record bytes, CRC16 |
 
 Both replies use the request command. Errors use the existing `0xFB` NACK. CRC is
@@ -319,6 +359,7 @@ byte first. The largest reply payload is 39 bytes and its frame is 44 bytes.
 | 12 | TX/RX enable policy (version 5), plus SK3W buttons (version 9) | 6 | 0 |
 | 13 | CAT connection and MAIN preamp options (readback version 7) | 6 | 0 |
 | 14 | Radio power and status durations (readback version 8) | 19 | 0 |
+| 15 | Per-band AMP TUNE segment masks (readback version 10) | 16 | 0 |
 
 Versions 1–5 have nine bands and submenu indexes 0–35. READ_INFO reports
 capabilities even with an invalid EEPROM layout; actual record reads still fail
@@ -335,7 +376,7 @@ after the device settings. Its bytes are: size LE16=8, record version=2, text ho
 100 ms units, marker hold in 100 ms units, averaging samples (1–16), CRC16 BE over
 the first six bytes. The earlier record version 1 has reserved=0 in byte 5 and
 means one sample. Both meter record versions are accepted in readback envelopes
-2–9; its internal version remains independent of the overall layout. An absent/invalid
+2–10; its internal version remains independent of the overall layout. An absent/invalid
 extension uses one-second holds and one sample; readback exports those
 effective defaults. An I2C failure still latches the normal storage fault and
 fails readback. The firmware does not write defaults merely by booting or reading.

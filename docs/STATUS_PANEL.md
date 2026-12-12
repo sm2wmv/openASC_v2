@@ -1,18 +1,18 @@
 # Compact Status Panel
 
 The standalone Qt application follows the approved compact dark layout. It uses
-the box's second TCP socket for status and operator commands, and the Raspberry
+either of the box's TCP sockets for status and operator commands, and the Raspberry
 Pi bus analyzer's existing HTTP interface for measured forward power. It never
 opens a serial port. No analyzer changes or extra WMV polling are required.
 
 ## First use
 
-1. Install the accompanying **2.1.6-dev front-panel firmware**. Motherboard,
-   driver firmware, existing Controller and EEPROM settings need no changes.
-   The original Controller continues using the main Ethernet port.
+1. Install the accompanying **2.2.0-dev front-panel firmware**. Motherboard,
+   driver firmware and EEPROM settings need no changes. Update any Controller
+   clients too: this firmware no longer streams LCD images.
 2. Extract the entire Status Panel package and run `openASC_StatusPanel.exe`.
    Right-click the panel to open **Connection and display settings**.
-3. Enter the box host/IP and second port (main port + 1, normally 64336).
+3. Enter the box host/IP and a free TCP port (normally 64335 or 64336).
 4. Enter the bus analyzer URL, for example `http://raspberrypi:8765`.
    This is the same Raspberry Pi web service used by the bus debugger.
 5. Optionally select your Controller's `rotator_settings.ini` for antenna names,
@@ -31,9 +31,17 @@ its connection indicator explicitly says Demo.
 
 ## Optional support operator panel
 
+Both panels now use a fixed 350-pixel width and reserve all four antenna rows.
+Warnings occupy a permanent row, so selections, transmission, loss of connection
+and PTT inhibit do not shift the antenna, RX ANT or power sections. Long warning
+text is elided with the complete message in its tooltip. The power heading stays
+"Output power / Peak"; expired readings still clear rather than showing old power.
+The support panel omits the Main source row and keeps its TX indicator in the
+station header.
+
 Enable **Support operator panel** in Connection and display settings for a
 station with a second listening operator. Enter that operator's own box host,
-second port and label. Both front panels need 2.1.6-dev or later for the status
+TCP port and label. Both front panels need 2.2.0-dev or later for the status
 snapshot. The support box's main Controller port can remain connected normally.
 The support window can be moved and pinned independently; closing it stops its
 connection. It is off by default and can also be shown/hidden from the right-click menu.
@@ -103,7 +111,7 @@ while the station is receiving; shared rotators identify all affected slots.
 
 The analyzer client, peak/averaging model and bar renderer are shared with the
 [Controller power meter](CONTROLLER_POWER_METER.md). The Status Panel retains
-its own connection settings and second-socket pickup selection.
+its own connection settings and box-reported pickup selection.
 
 The analyzer is queried asynchronously, with one outstanding bounded HTTP
 request. `/api/station` supplies capture state, clock and cursor; filtered
@@ -116,7 +124,9 @@ seconds. Capture must report live mode, not demo or replay. Disconnects,
 capture gaps, band/pickup changes and new box sessions clear the meter.
 Source timestamps and a local monotonic clock determine age; HTTP replies or
 box heartbeats do not refresh an old measurement. After two seconds without a
-fresh sample, the value is unavailable and both live fill and marker clear.
+fresh sample the live fill, marker and nonzero readings clear. A measured
+zero stays visible for up to five seconds because idle pickups report every
+two seconds. This allows for a missed report and normal delivery delays.
 
 The bar has 80 segments, turning amber at 75% and red at 90%. One optional
 1–16-sample averaging stage affects only the fill. The marker and number hold
@@ -130,9 +140,13 @@ seconds of source age. Missing headings read Unknown, not stopped. Array
 directions are the local selected direction, not mechanical motion.
 
 ## Firmware contract and local priority
+The current native Controller protocol, identical ports, change-driven snapshots,
+menu commands and removal of LCD streaming are documented in
+[ETHERNET_CONTROL.md](ETHERNET_CONTROL.md).
 
-`uC/panel_protocol.h` defines version 1. `C1` subscribes once per connection,
-only on socket 1, using version + four client session bytes. `C2` carries one
+
+`uC/panel_protocol.h` defines version 1. `D0` subscribes once per connection (the previous `C1` remains accepted),
+on either socket, using version + four client session bytes. `C2` carries one
 44-byte snapshot with session, band context, raw selections/PTT, mode, inhibit,
 RX selection, pickup address, segment, and all four direction records with
 identity and source age. Existing framing remains unchanged. TCP provides
@@ -144,9 +158,8 @@ use the existing four-packet queue and shared 64-byte foreground SPI allowance.
 Local controls, sequencing, bus/CAT and display run first. There are no power
 measurements, framebuffer copies or extra bus queries in these snapshots.
 
-The extension adds **28 bytes static RAM**, taking the front panel to 6,394
-bytes, and uses 104,668 bytes flash. Hardware timing/stack qualification is
-still pending. EEPROM layout 6 and the WMV bus protocol remain unchanged.
+Hardware timing/stack qualification is still pending. EEPROM layout 6 and
+the WMV bus protocol remain unchanged.
 
 ## Validation and building
 

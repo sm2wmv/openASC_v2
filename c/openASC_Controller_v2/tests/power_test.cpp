@@ -1,3 +1,4 @@
+#include "nativepeer.h"
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <QtTest>
 #include <QFontDatabase>
@@ -83,6 +84,24 @@ private slots:
         QCOMPARE(a.findChild<QLabel*>("labelSWRValue")->text(),QString("655.35:1")); // No fixed-size sprintf buffer.
         a.stopTimers(); QVERIFY(!a.reading().valid);
     }
+    void idlePickupDisplay() {
+        PowerMeterDialog meter;
+        meter.setContext("40m",12);
+        auto *forward=meter.findChild<QLabel*>("labelFwdValue");
+        auto *reflected=meter.findChild<QLabel*>("labelRefValue");
+        meter.sample(0,0,0,2000,12,1800);
+        meter.timerUpdateTextUpdate();
+        QCOMPARE(forward->text(),QString("0 W"));
+        QTest::qWait(300); // Just past the pickup's two-second idle interval.
+        meter.timerUpdateTextUpdate();
+        QCOMPARE(forward->text(),QString("0 W"));
+        QCOMPARE(reflected->text(),QString("0 W"));
+        meter.sample(350,2,110,2000,12);
+        meter.timerUpdateTextUpdate();
+        QCOMPARE(forward->text(),QString("350 W"));
+        meter.setContext("80m",13);
+        QCOMPARE(forward->text(),QStringLiteral("— W"));
+    }
     void analyzerFilteringAndRecovery() {
         AnalyzerServer api; QVERIFY(api.server.isListening()); int batches=0;
         api.records=[&](const QUrl &url) {
@@ -139,13 +158,19 @@ private slots:
         MainWindowImpl w; w.actionConnectTriggered();
         QTRY_VERIFY(box.hasPendingConnections()); QScopedPointer<QTcpSocket> peer(box.nextPendingConnection());
         QTest::qWait(150); QCOMPARE(api.requests,0); // Wait for the box's actual band, not the dropdown.
-        peer->write(bandStatus(3)); QTRY_VERIFY(w.powerMeterWindow->reading().valid);
+        NativePeer fake(peer.data()); QVERIFY(fake.synchronize(w)); QTRY_VERIFY(w.powerMeterWindow->reading().valid);
         QCOMPARE(w.powerMeterWindow->reading().source,12); QCOMPARE(w.powerMeterWindow->reading().value,800.);
-        peer->write(bandStatus(2)); QTRY_COMPARE(w.powerMeterWindow->reading().source,13);
+        fake.legacy(bandStatus(2).mid(5,7)); QTRY_COMPARE(w.powerMeterWindow->reading().source,13);
         QCOMPARE(w.powerMeterWindow->reading().value,400.); QCOMPARE(w.powerMeterWindow->reading().scale,5000);
-        peer->write(bandStatus(0)); QTRY_VERIFY(!w.powerMeterWindow->reading().valid);
+        fake.legacy(bandStatus(0).mid(5,7)); QTRY_VERIFY(!w.powerMeterWindow->reading().valid);
         QTest::qWait(150); const int stopped=api.requests; QTest::qWait(250); QCOMPARE(api.requests,stopped);
-        peer->write(bandStatus(3)); QTRY_VERIFY(w.powerMeterWindow->reading().valid);
+        fake.legacy(bandStatus(3).mid(5,7)); QTRY_VERIFY(w.powerMeterWindow->reading().valid);
+        w.settingsDialog->findChild<QComboBox*>("comboBoxPowerMeterBand")->setCurrentIndex(2);
+        auto *scale=w.settingsDialog->findChild<QComboBox*>("comboBoxPowerMeterScaling");
+        scale->setCurrentIndex(scale->findData(9)); w.settingsDialog->saveSettings();
+        QTRY_COMPARE(w.powerMeterWindow->reading().scale,100);
+        scale->setCurrentIndex(scale->findData(1)); w.settingsDialog->saveSettings();
+        QTRY_COMPARE(w.powerMeterWindow->reading().scale,200);
         w.settingsDialog->findChild<QSpinBox*>("powerMeterPeakHold")->setValue(1000);
         w.settingsDialog->findChild<QSpinBox*>("powerMeterAveraging")->setValue(4); w.settingsDialog->saveSettings();
         QTRY_VERIFY(w.powerMeterWindow->reading().valid); QCOMPARE(w.powerMeterWindow->reading().hold,1000); QCOMPARE(w.powerMeterWindow->reading().samples,4);
@@ -161,10 +186,10 @@ private slots:
             QSettings s("settings.ini",QSettings::IniFormat); s.beginGroup("Settings"); s.setValue("mainWindowPosX",0);
             s.setValue("networkIPAddress","127.0.0.1"); s.setValue("networkPort",box.serverPort());
             s.setValue("powerMeterEnabled",true); s.setValue("powerMeterNetworkIPAddress","127.0.0.1"); s.setValue("powerMeterNetworkPort",gateway.serverPort());
-            s.setValue("PickupAddr2",12); s.setValue("PowerMeterAveraging",2);
+            s.setValue("PickupAddr2",12); s.setValue("PickupType2",9); s.setValue("PowerMeterAveraging",2);
         }
         MainWindowImpl w; w.actionConnectTriggered(); QTRY_VERIFY(box.hasPendingConnections()); QScopedPointer<QTcpSocket> boxPeer(box.nextPendingConnection());
-        boxPeer->write(bandStatus(3)); QTRY_VERIFY(gateway.hasPendingConnections()); QScopedPointer<QTcpSocket> meterPeer(gateway.nextPendingConnection());
+        NativePeer fake(boxPeer.data()); QVERIFY(fake.synchronize(w)); QTRY_VERIFY(gateway.hasPendingConnections()); QScopedPointer<QTcpSocket> meterPeer(gateway.nextPendingConnection());
         const auto packet=[](int source,int watts) {
             QByteArray data=QByteArray::fromHex("fefe00ff00007007030000000e007d"); data[2]=char(source); data[9]=char(watts>>8); data[10]=char(watts);
             quint8 checksum=0; for(int i=2;i<data.size();++i) if(i!=4) checksum+=quint8(data[i]);
@@ -174,6 +199,7 @@ private slots:
         QTRY_VERIFY(w.powerMeterWindow->reading().valid);
         QCOMPARE(w.powerMeterWindow->reading().value,100.); QCOMPARE(w.powerMeterWindow->reading().average,550.); QCOMPARE(w.powerMeterWindow->reading().peak,1000.);
         QCOMPARE(w.powerMeterWindow->reading().reflected,14.); QCOMPARE(w.powerMeterWindow->reading().swr,125);
+        QCOMPARE(w.powerMeterWindow->reading().scale,100);
         QCOMPARE(meterPeer->bytesAvailable(),qint64(0)); // Passive gateway: no bus commands.
         meterPeer->disconnectFromHost(); QTRY_VERIFY(!w.powerMeterWindow->reading().valid);
         w.actionDisconnectTriggered();
@@ -190,6 +216,20 @@ private slots:
         QCOMPARE(s.getPowerMeterAnalyzerUrl(),QUrl("http://localhost:8000"));
         s.findChild<QSpinBox*>("spinBoxPowerMeterAddress")->setValue(42); QCOMPARE(s.getPowerMeterPickupAddr(0),0);
         s.reject(); s.saveSettings(); QCOMPARE(s.getPowerMeterPickupAddr(0),0);
+    }
+    void manualLowPowerScalesPersist() {
+        WorkingDirectory dir;
+        { QSettings s("settings.ini",QSettings::IniFormat); s.setValue("Settings/mainWindowPosX",0); s.setValue("Settings/PickupType0",1); s.setValue("Settings/PickupType1",6); }
+        SettingsDialog s;
+        QCOMPARE(s.getPowerMeterFullScale(0),200); QCOMPARE(s.getPowerMeterFullScale(1),5000);
+        QCOMPARE(PowerMeter::pickupScale(0),150); // The physical pickup's automatic range is unchanged.
+        auto *scales=s.findChild<QComboBox*>("comboBoxPowerMeterScaling"); QVERIFY(scales);
+        QCOMPARE(scales->itemText(1),QString("100W")); QCOMPARE(scales->itemText(2),QString("200W"));
+        s.findChild<QCheckBox*>("checkBoxPowerMeterAllBands")->setChecked(false);
+        scales->setCurrentIndex(scales->findData(9)); s.saveSettings();
+        SettingsDialog loaded; QCOMPARE(loaded.getPowerMeterFullScale(0),100); QCOMPARE(loaded.getPowerMeterFullScale(1),5000);
+        loaded.findChild<QComboBox*>("comboBoxPowerMeterScaling")->setCurrentIndex(0); loaded.reject();
+        QCOMPARE(loaded.getPowerMeterFullScale(0),100);
     }
 };
 QTEST_MAIN(PowerTest)

@@ -56,10 +56,13 @@ void PowerMeterDialog::sample(int forward,int reflected,int swr,int scale,int ad
     const auto now=clock.elapsed(); power.sample(forward,scale,address,now-age,now,reflected,swr);
 }
 void PowerMeterDialog::timerUpdateTextUpdate() {
-    const bool valid=power.fresh(clock.elapsed());
+    const auto now=clock.elapsed();
+    const bool valid=power.fresh(now);
+    const auto watts=power.displayedPeakWatts(now);
     const QLocale numbers(QLocale::English);
-    forwardValue->setText(valid ? numbers.toString(qRound(power.held(clock.elapsed())))+" W" : QString::fromUtf8("— W"));
-    reflectedValue->setText(valid ? numbers.toString(qRound(power.reflected))+" W" : QString::fromUtf8("— W"));
+    forwardValue->setText(watts ? numbers.toString(*watts)+" W" : QStringLiteral("— W"));
+    const bool showReflected=valid || (watts.has_value() && power.reflected==0);
+    reflectedValue->setText(showReflected ? numbers.toString(qRound(power.reflected))+" W" : QStringLiteral("— W"));
     swrValue->setText(valid && power.value>0 && power.swr>=100 ? QString::number(power.swr/100.)+":1" : QString::fromUtf8("—:1"));
     setToolTip(contextText+"\n"+(valid ? sourceStatus : tr("No fresh power sample. %1").arg(sourceStatus)));
 }

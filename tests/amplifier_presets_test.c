@@ -10,6 +10,14 @@ static uint8_t flags,transmitting,held,routes,idle=1,queue_ok=1,setup;
 static unsigned sent,inhibit_updates;
 static uint32_t now;
 static uint8_t payload[4];
+static struct_setting settings;
+static uint8_t segment_enabled,cat_segment;
+static uint16_t cat_frequency;
+struct_setting *main_get_settings_ptr(void) { return &settings; }
+unsigned char band_ctrl_segment_tune_enabled(void) { return segment_enabled; }
+unsigned int radio_get_cat_frequency(void) { return cat_frequency; }
+unsigned char radio_freq_to_band(unsigned int f) { return f ? status.selected_band : 0; }
+unsigned char band_ctrl_frequency_segment(unsigned char b,unsigned int f) { (void)b; (void)f; return cat_segment; }
 unsigned char main_get_amp_ctrl_enabled(void) { return 1; }
 unsigned char main_get_amp_addr(void) { return 13; }
 unsigned char main_get_amp_sub_addr(void) { return 0; }
@@ -33,6 +41,67 @@ static void complete(uint8_t antenna)
 {
     idle=1; status.amp_antenna_comb=antenna; status.amp_op_status=AMP_OP_STATUS_READY;
     amplifier_presets_status_received(); amplifier_presets_poll();
+}
+static void segment_complete(void)
+{
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+    status.amp_segment=payload[2]; complete(payload[3]);
+    assert(!amplifier_presets_inhibited());
+}
+static void segment_tests(void)
+{
+    unsigned before=sent,i;
+    settings.amp_band_seg_count=5; flags=0; segment_enabled=1;
+    status.selected_band=status.amp_band=BAND_20M; status.selected_ant=3;
+    status.current_band_portion=cat_segment=2; status.amp_flags=1; cat_frequency=14200;
+    idle=1; status.amp_antenna_known=1; status.amp_antenna_comb=3; status.amp_op_status=AMP_OP_STATUS_READY;
+    amplifier_presets_manual_recall(); amplifier_presets_poll(); assert(sent==before);
+    status.amp_flags=3; assert(amplifier_presets_inhibited());
+    held=1; amplifier_presets_poll(); assert(sent==before);
+    status.current_band_portion=cat_segment=4; amplifier_presets_poll();
+    held=0; routes=1; amplifier_presets_poll(); assert(sent==before);
+    routes=0; transmitting=1; amplifier_presets_poll(); assert(sent==before);
+    transmitting=0; amplifier_presets_poll(); assert(sent==++before && payload[2]==3 && payload[3]==3);
+    idle=1; status.amp_segment=3; amplifier_presets_status_received(); assert(amplifier_presets_inhibited());
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL; status.amp_segment=2;
+    amplifier_presets_status_received(); assert(amplifier_presets_inhibited());
+    segment_complete();
+    for(i=0;i<1000;++i) { amplifier_presets_poll(); amplifier_presets_status_received(); }
+    assert(sent==before); /* Stable replies never retrigger a recall. */
+    cat_frequency=0; status.current_band_portion=5; amplifier_presets_poll();
+    assert(sent==before && !amplifier_presets_inhibited());
+    amplifier_presets_segment_selected(); assert(amplifier_presets_inhibited());
+    amplifier_presets_poll(); assert(sent==++before && payload[2]==4); segment_complete();
+    /* A queued automatic tune loses its authorization when CAT goes stale. */
+    cat_frequency=14200; status.current_band_portion=cat_segment=1; held=1;
+    amplifier_presets_poll(); assert(amplifier_presets_inhibited());
+    cat_frequency=0; amplifier_presets_poll(); held=0; amplifier_presets_poll();
+    assert(sent==before && !amplifier_presets_inhibited());
+    status.amp_flags=1; amplifier_presets_segment_selected(); amplifier_presets_poll(); assert(sent==before);
+    status.amp_flags=3; amplifier_presets_poll(); assert(sent==before); /* Operate without CAT needs a manual selection. */
+    amplifier_presets_segment_selected(); amplifier_presets_poll(); assert(sent==++before); segment_complete();
+    /* Repeat an explicit selection to retry a lost command, without periodic retries. */
+    amplifier_presets_segment_selected(); amplifier_presets_poll(); assert(sent==++before);
+    idle=1; now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL; amplifier_presets_segment_selected();
+    amplifier_presets_poll(); assert(sent==++before); segment_complete();
+    status.amp_flags=0; amplifier_presets_poll(); amplifier_presets_segment_selected(); assert(!amplifier_presets_inhibited());
+    cat_frequency=14200; status.amp_flags=3; amplifier_presets_poll(); assert(sent==++before); segment_complete();
+    /* Disabled segments, empty selection and unsupported installed amp bands never tune. */
+    segment_enabled=0; status.current_band_portion=cat_segment=3; amplifier_presets_poll();
+    amplifier_presets_segment_selected(); amplifier_presets_poll(); assert(sent==before);
+    segment_enabled=1; status.selected_ant=0; amplifier_presets_segment_selected(); amplifier_presets_poll(); assert(sent==before);
+    status.selected_ant=3; amplifier_presets_poll(); assert(sent==++before); segment_complete();
+    status.selected_ant=3; status.selected_band=BAND_60M; amplifier_presets_poll();
+    amplifier_presets_segment_selected(); amplifier_presets_poll(); assert(sent==before);
+    status.selected_band=BAND_6M; amplifier_presets_poll(); amplifier_presets_segment_selected(); amplifier_presets_poll(); assert(sent==before);
+    status.selected_band=BAND_20M; settings.amp_band_seg_count=2;
+    amplifier_presets_poll(); amplifier_presets_segment_selected(); amplifier_presets_poll(); assert(sent==before);
+    settings.amp_band_seg_count=5;
+    /* Combine an antenna preset and segment request into one command. */
+    flags=1u<<AMP_ANTENNA_PRESETS_ENABLED; amplifier_presets_manual_recall();
+    status.selected_ant=5; status.current_band_portion=cat_segment=2;
+    amplifier_presets_poll(); assert(sent==++before && payload[2]==1 && payload[3]==5); segment_complete();
+    puts("Segment tuning: CAT/Operate edges, manual fallback, TX/route guards, matching feedback, no repeats, stale cancellation and coalescing passed");
 }
 int main(void)
 {
@@ -74,5 +143,6 @@ int main(void)
     status.selected_band=BAND_60M; status.selected_ant=1; amplifier_presets_poll();
     status.selected_ant=2; amplifier_presets_poll(); assert(sent==4 && !amplifier_presets_inhibited());
     status.selected_band=BAND_6M; amplifier_presets_poll(); status.selected_ant=4; amplifier_presets_poll(); assert(sent==4);
+    segment_tests();
     puts("Amplifier presets: opt-in policy, old commands/status, TX gating, coalescing, off/RX/submenu exclusions passed"); return 0;
 }

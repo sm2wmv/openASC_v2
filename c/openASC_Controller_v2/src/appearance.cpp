@@ -257,6 +257,12 @@ void arrangeRadioStatus(QFrame &frame) {
         grid->addWidget(name,i%2,(i/2)*3);
         grid->addWidget(band,i%2,(i/2)*3+1);
     }
+    for(int row=0;row<2;++row) {
+        auto *label=new QLabel(&frame); label->setObjectName(row ? "labelAmplifierStatus" : "labelCurrentSegment");
+        label->setAlignment(Qt::AlignRight|Qt::AlignVCenter); label->setFixedWidth(135);
+        label->setStyleSheet(row ? "color:#aab9ca;font-size:12px;" : "color:#82c8ed;font-size:12px;");
+        grid->addWidget(label,row,8,Qt::AlignRight);
+    }
 }
 
 void arrangeSettings(QDialog &dialog) {

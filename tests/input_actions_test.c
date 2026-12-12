@@ -88,6 +88,10 @@ unsigned char antenna_ctrl_next_rx(unsigned char current,unsigned char up) { (vo
 unsigned char radio_get_ptt_status(void) { return transmitting; }
 unsigned char radio_interface_get_interface(void) { return 0; }
 void band_ctrl_change_band_portion(unsigned char portion) { assert(portion>=1 && portion<=active_segments); last_segment=portion; }
+void band_ctrl_select_segment(unsigned char portion) {
+    if(!status.selected_band || transmitting || !portion || portion>active_segments) return;
+    status.current_band_portion=status.new_band_portion=portion; band_ctrl_change_band_portion(portion);
+}
 void sub_menu_set_array_dir(unsigned char pos) { assert(pos<8); }
 void sub_menu_set_stack_comb(unsigned char pos) { assert(pos<6); }
 void sub_menu_pos_up(unsigned char index) { assert(index<4); if(index==2) sub_position=(sub_position+1u)%4; }

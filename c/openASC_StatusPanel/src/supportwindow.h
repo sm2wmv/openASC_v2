@@ -23,7 +23,7 @@ protected:
 private:
     PanelClient *main;
     PanelClient support;
-    QLabel *stationLine,*connection,*mainLine,*mainTx,*warning,*feedCombo,*rxName,*rxState;
+    QLabel *stationLine,*connection,*mainTx,*warning,*feedCombo,*rxName,*rxState;
     std::array<QWidget*,4> rows{};
     std::array<QLabel*,4> names{},bearings{},motion{};
     void pinned(bool value);

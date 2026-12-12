@@ -189,7 +189,7 @@ static uint8_t settings(uint8_t n,const uint8_t *d)
     case 5:
         if(n!=16 || d[15]>1) return 0;
         memcpy(s->ethernet_ip_addr,d+1,4); memcpy(s->ethernet_submask,d+5,4); memcpy(s->ethernet_gateway,d+9,4);
-        s->ethernet_port=word(d+13); s->ethernet_local_mode=d[15]; runtime_settings.ethernet_local_mode=d[15]; return 1;
+        s->ethernet_port=word(d+13); s->ethernet_local_mode=0; runtime_settings.ethernet_local_mode=0; return 1;
     case 7:
         if(n!=1) return 0;
         s->struct_size=sizeof *s; eeprom_save_settings_structure(s); saved_globals|=2; return eeprom_is_healthy();
@@ -249,6 +249,12 @@ uint8_t configuration_apply(uint8_t command,uint8_t length,const uint8_t *data)
     case 0x16: return band(length,data);
     case 0x14: {
         struct_radio_settings *r=radio_settings_get_ptr();
+        if(data[0]==6) {
+            uint8_t i;
+            if(length!=1+BAND_MAX) return 0;
+            for(i=0;i<BAND_MAX;++i) if(data[1+i]>31) return 0;
+            eeprom_save_segment_tune(data+1); return eeprom_is_healthy();
+        }
         if(data[0]==5) {
             uint8_t i;
             if(length!=4+BAND_MAX || data[1]>1 || data[2]>CONFIG_STATUS_SECONDS_MAX || data[3]>CONFIG_STATUS_SECONDS_MAX) return 0;

@@ -29,7 +29,7 @@ int CommClass::openPort(const QString &name) {
 }
 int CommClass::closePort() {
     ++generation;
-    timeout.stop(); waiting=false; queue.clear(); received.clear();
+    timeout.stop(); waiting=notifying=false; queue.clear(); received.clear();
     completed=total=0;
     if(device && device->isOpen()) device->close();
     emit stateChanged(); return 0;
@@ -43,17 +43,26 @@ void CommClass::addTXMessage(unsigned char cmd,unsigned char length,const unsign
     if(length>50 || (length && !data) || queue.size()>=4096) {
         fail(tr("Invalid or oversized configuration command.")); return;
     }
-    if(!isBusy()) completed=total=0;
+    const bool startTransfer=!isBusy();
+    if(startTransfer) completed=total=0;
     QByteArray frame; frame.append(char(0xfe)); frame.append(char(0xfe));
     frame.append(char(cmd)); frame.append(char(length));
     if(length) frame.append(reinterpret_cast<const char*>(data),length);
     frame.append(char(0xfd)); queue.enqueue(frame); ++total;
-    emit stateChanged();
-    QTimer::singleShot(0,this,&CommClass::pump);
+    if(startTransfer) {
+        // A complete upload enqueues all frames in this turn. Notify once
+        // after construction so cancellation can drop the whole transfer.
+        const unsigned epoch=generation;
+        QTimer::singleShot(0,this,[this,epoch] {
+            if(epoch!=generation) return;
+            emit stateChanged();
+            if(epoch==generation) pump();
+        });
+    }
 }
 void CommClass::addTXMessage(unsigned char cmd,unsigned char value) { addTXMessage(cmd,1,&value); }
 void CommClass::pump() {
-    if(waiting || queue.isEmpty() || !isOpen()) return;
+    if(waiting || notifying || queue.isEmpty() || !isOpen()) return;
     waiting=true; timeout.start();
     const QByteArray frame=queue.head();
     const unsigned epoch=generation;
@@ -61,6 +70,7 @@ void CommClass::pump() {
 }
 void CommClass::receive() {
     received+=device->readAll();
+    if(!waiting || queue.isEmpty()) { received.clear(); return; }
     if(received.size()>4096) { fail(tr("Serial receive buffer overflow.")); return; }
     while(!received.isEmpty()) {
         const int start=received.indexOf(QByteArray::fromHex("fefe"));
@@ -72,13 +82,15 @@ void CommClass::receive() {
         if(received.size()<length+5) return;
         if(quint8(received[length+4])!=0xfd) { fail(tr("Damaged serial reply.")); return; }
         const QByteArray payload=received.mid(4,length);
-        received.remove(0,length+5);
-        if(!waiting || queue.isEmpty()) continue; // Ignore unsolicited/duplicate ACKs.
+        // Only one request is on the wire. Even a partial header following its
+        // reply belongs to unsolicited input and must not cross into the next
+        // request, where its delayed suffix could be mistaken for a fresh ACK.
+        received.clear();
         const quint8 request=quint8(queue.head()[2]);
         const bool layoutCheck=request==CONFIG_READ_INFO && queue.size()>1 && quint8(queue.at(1)[2])==CTRL_CREATE_EEPROM_TABLE;
         if(command==COMPUTER_COMM_NACK) {
             if(layoutCheck) {
-                fail(tr("This front panel does not support the required settings format (including SK3W buttons). Update its firmware to a version with SK3W buttons support before sending settings. No settings have been written.")); return;
+                fail(tr("This front panel does not support the required settings format (including SK3W buttons and segment AMP TUNE). Update its firmware to a version with this settings format before sending settings. No settings have been written.")); return;
             }
             if(request==CTRL_SET_DEVICE_SETTINGS && queue.head().size()>=7 && quint8(queue.head()[4])==CTRL_SET_TXRX_POLICY) {
                 fail(tr("The box rejected the TX/RX enable / SK3W buttons options. Update the front-panel firmware, then reconnect and retry. Station records have not been sent.")); return;
@@ -99,7 +111,7 @@ void CommClass::receive() {
                 if(quint8(queue.head()[3])==2) {
                     fail(tr("The box could not complete the settings upload. It will remain in setup mode after restart. Reconnect and send the full configuration again.")); return;
                 }
-                fail(tr("This front panel does not support the required settings format (including SK3W buttons). Update its firmware to a version with SK3W buttons support before sending settings. No settings have been written.")); return;
+                fail(tr("This front panel does not support the required settings format (including SK3W buttons and segment AMP TUNE). Update its firmware to a version with this settings format before sending settings. No settings have been written.")); return;
             }
             fail(request==CONFIG_READ_INFO ? tr("The box rejected settings readback. It needs the updated front-panel firmware and valid stored settings.") :
                 tr("The box rejected command 0x%1. Transfer stopped; reconnect before trying again.").arg(request,2,16,QChar('0')));
@@ -121,10 +133,10 @@ void CommClass::receive() {
                     valid=valid && ((quint8(payload[4+2*i])<<8)|quint8(payload[5+2*i]))==config_read_size(i);
             }
             if(!valid) {
-                fail(tr("The box did not confirm the required settings format (including SK3W buttons). Update its firmware to a version with SK3W buttons support and reconnect. No settings have been written.")); return;
+                fail(tr("The box did not confirm the required settings format (including SK3W buttons and segment AMP TUNE). Update its firmware to a version with this settings format and reconnect. No settings have been written.")); return;
             }
         }
-        timeout.stop(); waiting=false; queue.dequeue(); ++completed;
+        timeout.stop(); waiting=false; notifying=true; queue.dequeue(); ++completed;
         // Defer notifications until the entire serial batch has been consumed,
         // so a callback cannot turn a duplicate reply into the next request's ACK.
         const unsigned epoch=generation;
@@ -138,8 +150,13 @@ void CommClass::receive() {
             emit responseReceived(command,payload);
             if(epoch!=generation) return;
             if(command==CTRL_GET_FIRMWARE_REV) emit eventReceieved(EVENT_TYPE_REV_INFO,tr("Firmware rev: ")+QString::fromLatin1(payload));
+            if(epoch!=generation) return;
             if(command==CTRL_DONE) emit eventReceieved(EVENT_TYPE_TRANSMISSION_DONE,QString());
-            if(request==CTRL_REBOOT) closePort();
+            if(epoch!=generation) return;
+            if(request==CTRL_REBOOT) { closePort(); return; }
+            // A modal progress callback may run the event loop. Keep the next
+            // command blocked until every callback for this reply has returned.
+            notifying=false;
             emit stateChanged(); pump();
         });
     }

@@ -63,12 +63,12 @@ void MainWindowImpl::listExtButtonFunctionsLoad() {
 
 		listExtButtonFunctions << "Select band portion" << "Change band up" << "Change band down" << "Set RX Ant none";
 
-                listExtButtonFunctions << "Amp set band segment 1";
-                listExtButtonFunctions << "Amp set band segment 2";
-                listExtButtonFunctions << "Amp set band segment 3";
-                listExtButtonFunctions << "Amp set band segment 4";
-                listExtButtonFunctions << "Amp set band segment 5";
-                listExtButtonFunctions << "Amp set band segment 6";
+                listExtButtonFunctions << "Unused (legacy amp selection 1)";
+                listExtButtonFunctions << "Unused (legacy amp selection 2)";
+                listExtButtonFunctions << "Unused (legacy amp selection 3)";
+                listExtButtonFunctions << "Unused (legacy amp selection 4)";
+                listExtButtonFunctions << "Unused (legacy amp selection 5)";
+                listExtButtonFunctions << "Unused (legacy amp selection 6)";
 
                 listExtButtonFunctions << "Amp tune to segment 1";
                 listExtButtonFunctions << "Amp tune to segment 2";
@@ -79,6 +79,7 @@ void MainWindowImpl::listExtButtonFunctionsLoad() {
         listExtButtonFunctions << "Rotate button" << "Sub button" << "Menu button"
             << "Knob clockwise" << "Knob counterclockwise" << "Knob press"
             << "Previous band segment" << "Next band segment";
+        listExtButtonFunctions << "Select segment 1" << "Select segment 2" << "Select segment 3" << "Select segment 4" << "Select segment 5";
 
 		comboBoxExtKeypadFunc->addItems(listExtButtonFunctions);
 		comboBoxButtonAUX1->addItems(listExtButtonFunctions);
@@ -272,7 +273,6 @@ void MainWindowImpl::loadInitialGUIValues() {
     lineEditEthernetSubmask->setText(settingsClass.getEthernetSubmask());
     lineEditEthernetGateway->setText(settingsClass.getEthernetGateway());
     spinBoxEthernetPort->setValue(settingsClass.getEthernetPort());
-    checkBoxEthernetLocalMode->setChecked(settingsClass.getEthernetLocalMode());
 
     comboBoxStatusField->setCurrentIndex(settingsClass.getStatusFieldIndex());
     comboBoxExtKeypadFunc->setCurrentIndex(extInput.getButtonFunction());
@@ -296,14 +296,16 @@ void MainWindowImpl::refreshSegments() {
         }
         auto *outputs=qobject_cast<QLineEdit*>(tableBandSegments->cellWidget(i,2));
         outputs->setText(band.getSegmentOutputs(i)); outputs->setEnabled(i<band.getSegmentCount());
+        auto *tune=tableBandSegments->cellWidget(i,3)->findChild<QCheckBox*>();
+        tune->setChecked(band.getSegmentAmpTune(i)); tune->setEnabled(i<band.getSegmentCount());
     }
 }
 void MainWindowImpl::setupSegmentEditor() {
     for(auto *combo:{comboBoxBand,comboBoxPowerMeterBand}) {
         combo->insertItem(BAND_LEGACY_COUNT,"60m"); combo->insertItem(BAND_LEGACY_COUNT+1,"6m");
     }
-    tableBandSegments->setRowCount(BAND_SEGMENT_MAX); tableBandSegments->setColumnCount(3);
-    tableBandSegments->setHorizontalHeaderLabels({tr("From kHz"),tr("To kHz"),tr("Outputs (e.g. 2,3,4@5)")});
+    tableBandSegments->setRowCount(BAND_SEGMENT_MAX); tableBandSegments->setColumnCount(4);
+    tableBandSegments->setHorizontalHeaderLabels({tr("From kHz"),tr("To kHz"),tr("Outputs (e.g. 2,3,4@5)"),tr("AMP TUNE")});
     tableBandSegments->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     tableBandSegments->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Fixed);
     tableBandSegments->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Fixed);
@@ -323,6 +325,12 @@ void MainWindowImpl::setupSegmentEditor() {
         auto *outputs=new QLineEdit(tableBandSegments);
         outputs->setObjectName(QString("segment%1Outputs").arg(i+1)); tableBandSegments->setCellWidget(i,2,outputs);
         connect(outputs,&QLineEdit::textChanged,this,[this,i](const QString &text) { bandData[comboBoxBand->currentIndex()].setSegmentOutputs(i,text); });
+        auto *cell=new QWidget(tableBandSegments); auto *layout=new QHBoxLayout(cell);
+        layout->setContentsMargins(0,0,0,0); layout->setAlignment(Qt::AlignCenter);
+        auto *tune=new QCheckBox(cell); tune->setObjectName(QString("segment%1AmpTune").arg(i+1));
+        tune->setToolTip(tr("Recall this amplifier preset when entering the segment or switching to Operate. Requires fresh CAT for automatic tuning. Select segment 1–5 on the keypad/AUX for manual fallback. The amplifier must be on and in Operate."));
+        layout->addWidget(tune); tableBandSegments->setCellWidget(i,3,cell);
+        connect(tune,&QCheckBox::toggled,this,[this,i](bool enabled) { bandData[comboBoxBand->currentIndex()].setSegmentAmpTune(i,enabled); });
     }
     connect(spinBoxSegmentCount,&QSpinBox::valueChanged,this,[this](int value) {
         bandData[comboBoxBand->currentIndex()].setSegmentCount(value); refreshSegments();
@@ -445,7 +453,6 @@ void MainWindowImpl::collectGUIValues() {
     settingsClass.setEthernetSubmask(lineEditEthernetSubmask->text());
     settingsClass.setEthernetGateway(lineEditEthernetGateway->text());
     settingsClass.setEthernetPort(spinBoxEthernetPort->value());
-    settingsClass.setEthernetLocalMode(checkBoxEthernetLocalMode->isChecked());
     reloadAllRotatorProperties();
 }
 void MainWindowImpl::applyDocument(const ConfigDocument &document) {

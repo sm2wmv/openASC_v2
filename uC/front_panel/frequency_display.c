@@ -60,7 +60,8 @@ uint8_t frequency_display_text(char *text,uint8_t size,uint8_t permanent)
     }
     else {
         if(!permanent) { active=0; return 0; }
-        snprintf_P(text,size,PSTR("CAT: no fresh data"));
+        snprintf_P(text,size,PSTR("S%c CAT: --.---.--"),
+            status.selected_band && status.current_band_portion && status.current_band_portion<=band_ctrl_segment_count() ? '0'+status.current_band_portion : '-');
     }
     return 1;
 }

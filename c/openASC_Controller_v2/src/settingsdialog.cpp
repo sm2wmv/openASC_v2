@@ -67,7 +67,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
 
     for(int i=0;i<BAND_MAX;++i) cPickupAddr[i]=qBound(0,settings.value(QString("PickupAddr%1").arg(i),0).toInt(),254);
 
-    for(int i=0;i<BAND_MAX;++i) cPickupType[i]=qBound(0,settings.value(QString("PickupType%1").arg(i),0).toInt(),8);
+    for(int i=0;i<BAND_MAX;++i) cPickupType[i]=qBound(0,settings.value(QString("PickupType%1").arg(i),0).toInt(),9);
 
     powerMeterAllBands = settings.value("PowerMeterAllBands").toBool();
 
@@ -136,9 +136,16 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent), m_ui(new Ui::
   }
   settings.endGroup();
 
+  // Keep the stored range identifiers stable when inserting 100 W in display order.
+  { QSignalBlocker scaling(m_ui->comboBoxPowerMeterScaling);
+    for(int i=0;i<m_ui->comboBoxPowerMeterScaling->count();++i) m_ui->comboBoxPowerMeterScaling->setItemData(i,i);
+    m_ui->comboBoxPowerMeterScaling->insertItem(1,tr("100W"),9);
+  }
+
   for(int i=0;i<BAND_MAX;++i) { savedPickupAddr[i]=cPickupAddr[i]; savedPickupType[i]=cPickupType[i]; }
   powerSourceControl=new QComboBox(this); powerSourceControl->setObjectName("powerMeterSource");
   powerSourceControl->addItems({tr("Raspberry Pi analyzer"),tr("Legacy bus gateway")}); powerSourceControl->setCurrentIndex(powerSource);
+  powerSourceControl->setToolTip(tr("Choose Raspberry Pi analyzer to use the bus-analyzer website. Legacy bus gateway is for a separate existing TCP gateway; do not let both services open the same serial adapter."));
   analyzerControl=new QLineEdit(analyzerUrl,this); analyzerControl->setObjectName("powerMeterAnalyzerUrl");
   analyzerControl->setPlaceholderText("http://pi-host:port");
   analyzerControl->setToolTip(tr("The same HTTP or HTTPS address used by the Status Panel for the bus analyzer. Reads captured traffic only."));
@@ -490,6 +497,10 @@ bool SettingsDialog::getPowerMeterEnabled() {
 unsigned char SettingsDialog::getPowerMeterPickupType(unsigned char band) {
   return band < BAND_MAX ? savedPickupType[band] : 0;
 }
+int SettingsDialog::getPowerMeterFullScale(unsigned char band) {
+  static const int ranges[]{0,200,1000,1500,2000,3000,5000,10000,15000,100};
+  return ranges[getPowerMeterPickupType(band)];
+}
 
 unsigned char SettingsDialog::getPowerMeterPickupAddr(unsigned char band) {
   return band < BAND_MAX ? savedPickupAddr[band] : 0;
@@ -510,7 +521,7 @@ void SettingsDialog::on_comboBoxPowerMeterBand_currentIndexChanged(int index) {
   if (index < 0 || index >= BAND_MAX) return;
   QSignalBlocker address(m_ui->spinBoxPowerMeterAddress),scaling(m_ui->comboBoxPowerMeterScaling);
   m_ui->spinBoxPowerMeterAddress->setValue(cPickupAddr[index]);
-  m_ui->comboBoxPowerMeterScaling->setCurrentIndex(cPickupType[index]);
+  m_ui->comboBoxPowerMeterScaling->setCurrentIndex(m_ui->comboBoxPowerMeterScaling->findData(cPickupType[index]));
 }
 
 void SettingsDialog::on_spinBoxPowerMeterAddress_valueChanged(int arg1) {
@@ -524,20 +535,22 @@ void SettingsDialog::on_spinBoxPowerMeterAddress_valueChanged(int arg1) {
 }
 
 void SettingsDialog::on_comboBoxPowerMeterScaling_currentIndexChanged(int index) {
+  if(index<0) return;
+  const int type=m_ui->comboBoxPowerMeterScaling->itemData(index).toInt();
   if(m_ui->comboBoxPowerMeterBand->currentIndex()<0 || m_ui->comboBoxPowerMeterBand->currentIndex()>=BAND_MAX) return;
   if (m_ui->checkBoxPowerMeterAllBands->isChecked()) {
     for(unsigned char i=0;i<BAND_MAX;i++)
-      cPickupType[i] = index;
+      cPickupType[i] = type;
   }
   else
-    cPickupType[m_ui->comboBoxPowerMeterBand->currentIndex()] = index;
+    cPickupType[m_ui->comboBoxPowerMeterBand->currentIndex()] = type;
 }
 
 void SettingsDialog::on_checkBoxPowerMeterAllBands_clicked(bool checked) {
   if(checked) {
     for (unsigned char i=0;i<BAND_MAX;i++) {
       cPickupAddr[i] = m_ui->spinBoxPowerMeterAddress->value();
-      cPickupType[i] = m_ui->comboBoxPowerMeterScaling->currentIndex();
+      cPickupType[i] = m_ui->comboBoxPowerMeterScaling->currentData().toInt();
     }
   }
 }

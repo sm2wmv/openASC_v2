@@ -5,6 +5,7 @@
 #include "net_engine.h"
 #include "../remote_commands.h"
 #include "../panel_protocol.h"
+#include "../controller_protocol.h"
 #include <string.h>
 #define MR 0x0000
 #define GAR 0x0001
@@ -55,7 +56,7 @@ static uint8_t disconnect(net_socket *n)
 {
     uint8_t event = n->connected ? NET_EVENT_DISCONNECTED : 0;
     n->connected = n->count = n->head = n->sending = n->copying = n->rx.phase = 0;
-    n->command_pending=n->close_requested=n->prefer_tx=0;
+    n->command_pending=n->close_requested=n->prefer_tx=n->waiting_space=0;
     n->delivered_frame = n->desired_frame - 1u;
     return event;
 }
@@ -102,7 +103,7 @@ uint8_t net_send(net_engine *device,uint8_t socket,uint8_t cmd,uint8_t length,co
     if (!n->connected || length > REMOTE_PAYLOAD_MAX || (length && !data)) return 0;
     /* Status snapshots can replace an older unsent snapshot of the same kind.
      * Terminal data is a byte stream and must retain ordering. */
-    if (cmd == PANEL_STATUS || cmd == REMOTE_COMMAND_STATUS || cmd == REMOTE_COMMAND_BAND_INFO ||
+    if (cmd == PANEL_STATUS || cmd == CONTROLLER_STATUS || cmd == REMOTE_COMMAND_STATUS || cmd == REMOTE_COMMAND_BAND_INFO ||
         cmd == REMOTE_COMMAND_ROTATOR_SET_HEADING || cmd == REMOTE_COMMAND_RX_ANT_INFO) {
         for (i = (n->copying == COPY_PACKET || n->sending == COPY_PACKET) ? 1 : 0; i < n->count; ++i) {
             p = &n->tx[(n->head + i) % NET_QUEUE_CAPACITY];
@@ -172,6 +173,9 @@ static uint8_t poll_socket(net_engine *device,net_socket *n,uint32_t now)
     if (!n->connected) { n->connected = 1; event |= NET_EVENT_CONNECTED; }
     flags = device->port.read((reg+S_IR));
     if (flags & 0x08) { device->port.write((reg+S_IR), 0x08); return event | recover(device,n,now); }
+    /* A full hardware TX buffer can stall before SEND is issued. Bound that
+     * wait too, including when the same peer continues sending requests. */
+    if(n->waiting_space && (uint32_t)(now-n->send_time)>=5000u) return event | recover(device,n,now);
     if (n->sending) {
         if (flags & 0x10) {
             device->port.write((reg+S_IR), 0x10);
@@ -209,7 +213,11 @@ static uint8_t poll_socket(net_engine *device,net_socket *n,uint32_t now)
         else if (n->display && n->desired_frame != n->delivered_frame && (uint32_t)(now - n->display_time) >= 100u) {
             kind = COPY_DISPLAY; size = n->display_length + 6u;
         } else return event;
-        if (stable_size(device, (reg+S_TX_FREE)) < size) return event;
+        if (stable_size(device, (reg+S_TX_FREE)) < size) {
+            if(!n->waiting_space) { n->waiting_space=1; n->send_time=now; }
+            return event;
+        }
+        n->waiting_space=0;
         n->copying = kind; n->copy_size = size; n->copy_position = 0;
         n->write_pointer = read16(device, (reg+S_TX_WR));
         if (kind == COPY_DISPLAY) { n->copying_frame = n->desired_frame; n->display_time = now; }

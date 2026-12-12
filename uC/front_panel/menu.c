@@ -18,8 +18,11 @@
 #include "ethernet.h"
 #include "cat_power.h"
 #include "eeprom.h"
+#include "event_handler.h"
+#include "antenna_ctrl.h"
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_commands.h"
+#include "../controller_protocol.h"
 #define MENU_COUNT 14
 #define ERROR_ROWS 4
 static uint8_t position,editing,choice,error_offset,edit_band,automatic_errors;
@@ -36,6 +39,68 @@ static const char errors[NR_OF_ERRORS][18] PROGMEM={
 };
 static const char bands[BAND_MAX+1][5] PROGMEM={"None","160m","80m","40m","30m","20m","17m","15m","12m","10m","60m","6m"};
 static uint8_t band_valid(void) { return status.selected_band && status.selected_band<=BAND_MAX; }
+unsigned char menu_read_value(unsigned char item,uint16_t *value)
+{
+    switch(item) {
+    case CTRL_BAND_MODE: *value=runtime_settings.band_change_mode; break;
+    case CTRL_RADIO_PTT: *value=runtime_settings.radio_ptt_output; break;
+    case CTRL_AMP_PTT: *value=runtime_settings.amplifier_ptt_output; break;
+    case CTRL_BACKLIGHT: *value=runtime_settings.lcd_backlight_value; break;
+    case CTRL_METER: *value=runtime_settings.powermeter_address; break;
+    case CTRL_ANT_DISABLED: if(!band_valid()) return 0; *value=runtime_settings.antenna_disabled[status.selected_band-1u]; break;
+    case CTRL_RADIO_POWER: *value=cat_power_enabled(); break;
+    case CTRL_BAND_POWER: if(!band_valid()) return 0; *value=eeprom_get_band_power(status.selected_band); break;
+    case CTRL_RX_PREAMP: *value=radio_interface_get_rx_preamp(); break;
+    default: return 0;
+    }
+    return 1;
+}
+unsigned char menu_write_value(unsigned char item,uint16_t value)
+{
+    uint16_t old;
+    if(!menu_read_value(item,&old)) return CTRL_UNSUPPORTED;
+    if(editing && position==item) return CTRL_BUSY; /* Physical editor has priority. */
+    if(radio_get_ptt_status() && item!=CTRL_BACKLIGHT && item!=CTRL_METER) return CTRL_PTT;
+    switch(item) {
+    case CTRL_BAND_MODE:
+        if(value>1) return CTRL_INVALID;
+        main_set_band_change_mode((uint8_t)value); set_knob_function(KNOB_FUNCTION_AUTO); break;
+    case CTRL_RADIO_PTT: case CTRL_AMP_PTT:
+        if(value>1) return CTRL_INVALID;
+        if(item==CTRL_RADIO_PTT) runtime_settings.radio_ptt_output=(uint8_t)value;
+        else runtime_settings.amplifier_ptt_output=(uint8_t)value;
+        main_update_status_field(); break;
+    case CTRL_BACKLIGHT:
+        if(value>100) return CTRL_INVALID;
+        runtime_settings.lcd_backlight_value=(uint8_t)value; display_handler_set_backlight((uint8_t)value); break;
+    case CTRL_METER:
+        if(value>254) return CTRL_INVALID;
+        runtime_settings.powermeter_address=(uint8_t)value; if(old!=value) powermeter_reset_values(); break;
+    case CTRL_ANT_DISABLED:
+        if(value>15) return CTRL_INVALID;
+        event_set_antenna_disabled((uint8_t)value); break;
+    case CTRL_RADIO_POWER:
+        if(value>1) return CTRL_INVALID;
+        cat_power_set_enabled((uint8_t)value); break;
+    case CTRL_BAND_POWER:
+        if(value>(radio_interface_get_model()==RADIO_MODEL_FTDX101 ? 200u : 110u) ||
+           (radio_interface_get_model()==RADIO_MODEL_FTDX101 && value && value<5)) return CTRL_INVALID;
+        eeprom_set_band_power(status.selected_band,(uint8_t)value); break;
+    case CTRL_RX_PREAMP:
+        if(!radio_interface_rx_preamp_available()) return CTRL_UNSUPPORTED;
+        if(value>3) return CTRL_INVALID;
+        radio_interface_set_rx_preamp((uint8_t)value); break;
+    default: return CTRL_UNSUPPORTED;
+    }
+    display_handler_repaint(); return CTRL_OK;
+}
+void menu_clear_errors(void)
+{
+    uint8_t sync=error_handler_get_state(ERROR_TYPE_BUS_SYNC);
+    if(radio_get_ptt_status()) return;
+    error_handler_clear_latched(); error_offset=0;
+    if(sync) main_set_new_band(BAND_UNDEFINED);
+}
 static uint8_t error_count(void)
 {
     uint8_t i,n=0;
@@ -107,7 +172,7 @@ void menu_show(unsigned char pos)
     if(pos>=MENU_COUNT) return;
     if(pos!=position) automatic_errors=0;
     position=pos;
-    if(position==MENU_POS_BAND_POWER && editing && edit_band!=status.selected_band) editing=0;
+    if((position==MENU_POS_BAND_POWER || position==MENU_POS_ANT_STATUS) && editing && edit_band!=status.selected_band) editing=0;
     glcd_clear();
     memcpy_P(text,headings[pos],sizeof headings[0]); text[sizeof headings[0]]=0;
     glcd_text(0,0,FONT_NINE_DOT,text,(uint8_t)strlen(text)); glcd_line(0,127,12);
@@ -141,25 +206,28 @@ void menu_show(unsigned char pos)
     case MENU_POS_ANT_STATUS:
         if(!band_valid()) { line_P(0,PSTR("No band selected")); break; }
         n=runtime_settings.antenna_disabled[status.selected_band-1u]&15u;
-        snprintf_P(text,sizeof text,PSTR("Comb value: %u"),n); line(0,text);
         for(i=0;i<4;++i) {
-            snprintf_P(text,sizeof text,PSTR("A%u: %s"),i+1u,(n&(1u<<i)) ? "Disabled" : "Enabled"); line(i+1u,text);
+            uint8_t length=antenna_ctrl_get_antenna_text_length(i);
+            if(length>19) length=19;
+            if(length) snprintf_P(text,sizeof text,PSTR("[%c] %.*s"),(n&(1u<<i)) ? ' ' : 'x',length,antenna_ctrl_get_antenna_text(i));
+            else snprintf_P(text,sizeof text,PSTR("[%c] A%u"),(n&(1u<<i)) ? ' ' : 'x',i+1u);
+            line(i,text);
         }
+        if(editing) { line_P(4,PSTR("Done")); glcd_invert_area(2,118,16+choice*9u,24+choice*9u); }
         break;
     case MENU_POS_ETHERNET:
-        line_P(0,runtime_settings.ethernet_local_mode ? PSTR("Local mode: ON") : PSTR("Local mode: OFF"));
         if(ethernet_get_chip_enabled()) {
             const struct_setting *settings=main_get_settings_ptr();
             const uint8_t *address=settings->ethernet_ip_addr;
             snprintf_P(text,sizeof text,PSTR("IP: %u.%u.%u.%u"),
-                (unsigned)address[0],(unsigned)address[1],(unsigned)address[2],(unsigned)address[3]); line(1,text);
+                (unsigned)address[0],(unsigned)address[1],(unsigned)address[2],(unsigned)address[3]); line(0,text);
             address=settings->ethernet_gateway;
             /* The abbreviated label keeps even 255.255.255.255 within 128 pixels. */
             snprintf_P(text,sizeof text,PSTR("GW: %u.%u.%u.%u"),
-                (unsigned)address[0],(unsigned)address[1],(unsigned)address[2],(unsigned)address[3]); line(2,text);
-            snprintf_P(text,sizeof text,PSTR("Main: %u"),settings->ethernet_port); line(3,text);
-            snprintf_P(text,sizeof text,PSTR("Control: %u"),ethernet_get_control_port()); line(4,text);
-        } else line_P(1,PSTR("No Ethernet module"));
+                (unsigned)address[0],(unsigned)address[1],(unsigned)address[2],(unsigned)address[3]); line(1,text);
+            snprintf_P(text,sizeof text,PSTR("Main: %u"),settings->ethernet_port); line(2,text);
+            snprintf_P(text,sizeof text,PSTR("Control: %u"),ethernet_get_control_port()); line(3,text);
+        } else line_P(0,PSTR("No Ethernet module"));
         break;
     case MENU_POS_AMP_STATUS:
         line_P(0,(status.amp_flags&(1u<<AMP_STATUS_MAINS)) ? PSTR("Mains: ON") : PSTR("Mains: OFF"));
@@ -175,10 +243,10 @@ void menu_show(unsigned char pos)
         }
         {
             char band[5]; memcpy_P(band,bands[status.amp_band<=BAND_MAX ? status.amp_band : 0],5);
-            snprintf_P(text,sizeof text,PSTR("Band: %s / %u"),band,status.amp_segment); line(3,text);
+            snprintf_P(text,sizeof text,PSTR("Band: %s / %u"),band,(unsigned)status.amp_segment+1u); line(3,text);
         }
         if(status.amp_antenna_known) { snprintf_P(text,sizeof text,PSTR("Antenna: %u"),status.amp_antenna_comb); line(4,text); }
-        else line_P(4,PSTR("Antenna: Not reported"));
+        else line_P(4,PSTR("Antenna: N/A"));
         break;
     case MENU_POS_SHOW_ERRORS:
         n=error_count();
@@ -203,7 +271,7 @@ void menu_show(unsigned char pos)
         line(4,text); break;
     default: break;
     }
-    if(editing && (pos==MENU_POS_BACKLIGHT_LEVEL || pos==MENU_POS_SHOW_POWERMETER_ADDR || pos==MENU_POS_ANT_STATUS))
+    if(editing && (pos==MENU_POS_BACKLIGHT_LEVEL || pos==MENU_POS_SHOW_POWERMETER_ADDR))
         glcd_invert_area(2,118,16,24);
     glcd_update_all();
 }
@@ -246,6 +314,9 @@ static void scroll(uint8_t up)
         if(up && choice<3) ++choice;
         else if(!up && choice) --choice;
     }
+    else if(position==MENU_POS_ANT_STATUS) {
+        choice=up ? (choice+1u)%5u : (choice ? choice-1u : 4);
+    }
     else if(position==MENU_POS_BAND_POWER) {
         uint8_t yaesu=radio_interface_get_model()==RADIO_MODEL_FTDX101;
         if(up && choice<(yaesu ? 200 : 110)) choice=yaesu && choice<5 ? 5 : choice+1u;
@@ -255,15 +326,11 @@ static void scroll(uint8_t up)
         uint8_t *value=0,maximum=255;
         if(position==MENU_POS_BACKLIGHT_LEVEL) { value=&runtime_settings.lcd_backlight_value; maximum=100; }
         else if(position==MENU_POS_SHOW_POWERMETER_ADDR) { value=&runtime_settings.powermeter_address; maximum=254; }
-        else if(position==MENU_POS_ANT_STATUS && band_valid() && !radio_get_ptt_status()) {
-            value=&runtime_settings.antenna_disabled[status.selected_band-1u]; maximum=15;
-        }
         if(value) {
             uint8_t previous=*value;
             if(up && *value<maximum) ++*value;
             if(!up && *value) --*value;
             if(position==MENU_POS_BACKLIGHT_LEVEL) display_handler_set_backlight(*value);
-            if(position==MENU_POS_ANT_STATUS) main_update_ptt_status();
             if(position==MENU_POS_SHOW_POWERMETER_ADDR && *value!=previous) powermeter_reset_values();
         }
     }
@@ -271,26 +338,27 @@ static void scroll(uint8_t up)
 static void press(void)
 {
     if(editing) {
+        if(position==MENU_POS_ANT_STATUS) {
+            if(edit_band!=status.selected_band || choice==4) { editing=0; return; }
+            if(band_valid() && !radio_get_ptt_status())
+                event_set_antenna_disabled(runtime_settings.antenna_disabled[edit_band-1u]^(1u<<choice));
+            return;
+        }
         if(position==MENU_POS_BAND_POWER && edit_band!=status.selected_band) { editing=0; return; }
         if(radio_get_ptt_status() && (position==MENU_POS_BAND_MODE || position==MENU_POS_RADIO_PTT || position==MENU_POS_AMP_PTT || position==MENU_POS_MISC || position==MENU_POS_RADIO_POWER || position==MENU_POS_BAND_POWER || position==MENU_POS_RX_PREAMP)) return;
         editing=0;
         switch(position) {
         case MENU_POS_BAND_MODE:
-            main_set_band_change_mode(choice ? BAND_CHANGE_MODE_AUTO : BAND_CHANGE_MODE_MANUAL); set_knob_function(KNOB_FUNCTION_AUTO); break;
-        case MENU_POS_RADIO_PTT: runtime_settings.radio_ptt_output=!choice; main_update_status_field(); break;
-        case MENU_POS_AMP_PTT: runtime_settings.amplifier_ptt_output=!choice; main_update_status_field(); break;
+            menu_write_value(position,choice ? BAND_CHANGE_MODE_AUTO : BAND_CHANGE_MODE_MANUAL); break;
+        case MENU_POS_RADIO_PTT: case MENU_POS_AMP_PTT: menu_write_value(position,!choice); break;
         case MENU_POS_MISC: forceHardReset(); break;
-        case MENU_POS_RADIO_POWER: cat_power_set_enabled(!choice); break;
-        case MENU_POS_BAND_POWER: eeprom_set_band_power(status.selected_band,choice); break;
-        case MENU_POS_RX_PREAMP: radio_interface_set_rx_preamp(choice); break;
+        case MENU_POS_RADIO_POWER: menu_write_value(position,!choice); break;
+        case MENU_POS_BAND_POWER: case MENU_POS_RX_PREAMP: menu_write_value(position,choice); break;
         default: break;
         }
     } else if(position==MENU_POS_SHOW_ERRORS) {
-        uint8_t sync=error_handler_get_state(ERROR_TYPE_BUS_SYNC);
-        error_handler_clear_latched(); error_offset=0;
-        if(sync) main_set_new_band(BAND_UNDEFINED);
-    } else if(position==MENU_POS_ETHERNET) runtime_settings.ethernet_local_mode=!runtime_settings.ethernet_local_mode;
-    else if(position==MENU_POS_BAND_MODE || position==MENU_POS_RADIO_PTT || position==MENU_POS_AMP_PTT ||
+        menu_clear_errors();
+    } else if(position==MENU_POS_BAND_MODE || position==MENU_POS_RADIO_PTT || position==MENU_POS_AMP_PTT ||
             position==MENU_POS_BACKLIGHT_LEVEL || position==MENU_POS_MISC || position==MENU_POS_SHOW_POWERMETER_ADDR || position==MENU_POS_RADIO_POWER ||
             (position==MENU_POS_BAND_POWER && band_valid()) ||
             (position==MENU_POS_RX_PREAMP && radio_interface_rx_preamp_available()) ||

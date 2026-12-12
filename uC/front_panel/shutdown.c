@@ -10,6 +10,7 @@
 #include "band_ctrl.h"
 #include "output_routes.h"
 #include "rotator_commands.h"
+#include "controller_remote.h"
 #include "display_handler.h"
 #include "led_control.h"
 #include "event_handler.h"
@@ -45,6 +46,7 @@ static void request(uint8_t restart)
                   (1u<<FLAG_CHANGE_SUBMENU)|(1u<<FLAG_PROCESS_SUBMENU_CHANGE));
     /* Local held rotation buttons cease to be polled once the UI goes offline. */
     event_aux1_button_released(); event_aux2_button_released();
+    controller_remote_stop_all();
     main_set_device_online(0);
     main_update_ptt_status();
     sequencer_lock_all();
@@ -79,7 +81,7 @@ void shutdown_poll(void)
     case DRAIN_ROUTES:
         if(!expired(now,minimum)) return;
         if((restarting || !expired(now,deadline)) &&
-           (output_routes_busy() || rotator_stops_pending() || status.curr_critical_cmd_state)) return;
+           (!controller_remote_stop_all() || output_routes_busy() || rotator_stops_pending() || status.curr_critical_cmd_state)) return;
         if(restarting==REQUEST_RESTART) { phase=POWER_OFF; break; }
         /* A disconnected driver must not prevent the power button working
          * forever. Give cleanup ten seconds after PTT has fully released. */
@@ -100,9 +102,9 @@ void shutdown_poll(void)
         if(!computer_interface_is_active() && !expired(now,deadline) && cat_preamp_busy()) return;
         if(restarting) {
             if(sequencer_inputs_held() || !internal_comm_tx_idle() || internal_comm_check_critical_cmd_state()) return;
+            if(!controller_remote_stop_all() || rotator_stops_pending() || !bus_tx_idle()) return;
             if(!computer_interface_is_active() &&
-               (!bus_tx_idle() || bus_check_critical_cmd_state() || rotator_stops_pending() ||
-                output_routes_busy() || status.curr_critical_cmd_state)) return;
+               (bus_check_critical_cmd_state() || output_routes_busy() || status.curr_critical_cmd_state)) return;
             if(restarting==REQUEST_SETUP) {
                 if(main_enter_setup_now()) {
                     phase=INACTIVE; restarting=0;

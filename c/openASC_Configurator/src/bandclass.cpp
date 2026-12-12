@@ -241,6 +241,7 @@ void BandClass::writeSettings(QSettings& settings) {
         for(int i=0;i<BAND_SEGMENT_MAX;++i) {
             settings.setArrayIndex(i); settings.setValue("LowKHz",segmentLow[i]);
             settings.setValue("HighKHz",segmentHigh[i]); settings.setValue("Outputs",segmentOutputs[i]);
+            settings.setValue("AmpTune",segmentAmpTune[i]);
         }
         settings.endArray();
 		settings.setValue("BandLimitHighSegHighLimit",segmentHigh[1]);
@@ -515,6 +516,7 @@ void BandClass::loadSettings(QSettings& settings) {
         for(int i=0;i<qMin(count,BAND_SEGMENT_MAX);++i) {
             settings.setArrayIndex(i); segmentLow[i]=settings.value("LowKHz").toInt();
             segmentHigh[i]=settings.value("HighKHz").toInt(); segmentOutputs[i]=settings.value("Outputs").toString();
+            segmentAmpTune[i]=settings.value("AmpTune",false).toBool();
         }
         settings.endArray();
     } else if(settings.contains("BandLimitLowSegLowLimit")) segmentCount=2;

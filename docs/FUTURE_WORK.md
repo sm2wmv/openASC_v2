@@ -2,13 +2,19 @@
 
 These are follow-up features, not additions to the current firmware rewrite.
 
-- A future Controller replacement can use movable panels for individual tasks,
-  without LCD streaming. The second read/write Ethernet socket is implemented
-  as its foundation; see [ETHERNET_CONTROL.md](ETHERNET_CONTROL.md). The compact
-  Status Panel now implements richer telemetry, analyzer power and an optional
-  support-operator window; see [STATUS_PANEL.md](STATUS_PANEL.md). A full
-  Controller replacement is still future work. The current Controller and primary
-  LCD connection remain supported.
+- Fix the horizontal position of the Controller power meter’s **SWR** label.
+  Reserve a separate value column wide enough for the longest supported VSWR
+  reading, with a visible gap at normal and high DPI.
+- In the front panel’s **Antenna status** menu, show the configured antenna name
+  beside the checkbox on the current band. Keep the name visible when disabled.
+  Show an unused slot such as A4 as `[ ] N/A` and skip it when turning the knob.
+  Verify that disabling an active antenna still disconnects it.
+- The Controller now uses native antenna/status text and PC menu pages without
+  LCD streaming. Both TCP ports provide identical status and control;
+  see [ETHERNET_CONTROL.md](ETHERNET_CONTROL.md). Further separation into movable
+  panels for individual tasks remains possible future work. The compact Status
+  Panel provides analyzer power and an optional support-operator window;
+  see [STATUS_PANEL.md](STATUS_PANEL.md).
 - A possible buttonless openASC v2 box would retain radio/bus interfaces and
   autonomous sequencing/PTT protection, with external buttons and PC control.
   Local control responsiveness takes priority over remote display/update rates.
@@ -63,3 +69,27 @@ The owner's reported EEPROM marking `4256BWP` is consistent with the ST M24256-B
 The new allocation uses 19,712 bytes, leaving 13,056 bytes beyond its slots.
 The MCU's separate EEPROM still stores only the startup marker. Stack headroom
 must also be checked on hardware before adding substantially more runtime state.
+
+## Controller follow-ups deferred on 2026-12-09
+
+Finish the disconnect fix before changing these controls:
+
+- SUB should open a small window showing the selected antenna's submenu choices,
+  such as 4-SQ direction or a stack's vertical lobe, separate from the Box menu.
+- An unconfigured antenna button should show only its label (for example TX A2),
+  without a heading or any additional text.
+
+Additional changes implemented during the 9 December testing session:
+- SUB is inactive when the current band's antenna metadata contains no submenu.
+- Segment and amplifier status occupy the Controller footer's right side;
+  peer entries configured with bus address 0 remain blank.
+- Status and support panels reserve their warning and four antenna rows and
+  keep fixed dimensions. The support mapping dialog uses dark table headers.
+- Clearing errors retains No bus sync and its PTT lock while the transport
+  remains unsynchronized. It can be acknowledged once synchronization returns.
+
+The reported analyzer capture interruptions were reproduced with the Controller
+power meter enabled and stopped when it was disabled. The selected source was
+Legacy bus gateway; the Pi analyzer requires Raspberry Pi analyzer and its HTTP
+URL. No bus-transmit change has been attributed to that report. Validate the
+HTTP-source selection at the station before pursuing a firmware timing change.

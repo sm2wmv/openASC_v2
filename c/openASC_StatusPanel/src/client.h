@@ -38,10 +38,11 @@ private:
     HostSocket socket;
     TCPFrameDecoder decoder;
     QElapsedTimer clock;
-    QTimer tick,retry;
+    QTimer tick,retry,receiveContinuation;
     PowerMeter::Analyzer analyzer;
     QByteArray session;
     bool enabled=false;
+    quint8 congestedStops=0;
     int retryDelay=1000,generation=0;
     qint64 connectedAt=0;
     void connectBox();

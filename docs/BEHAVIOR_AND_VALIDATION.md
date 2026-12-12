@@ -25,7 +25,7 @@ instead of 1,024; these are byte counts, not measured hardware timings. Shrinkin
 values and blank VSWR clear their old pixels. Secondary meter fields use a smaller
 font and separate bounds so maximum readings cannot overlap labels or the bar.
 
-Power-meter bars follow a configurable rolling mean of 1–16 received samples
+Power-meter bars follow a configurable rolling mean of 1â€“16 received samples
 (default 1, live readings) and show a separate full-height 4-by-8 peak bar.
 Forward and reflected watt text use independent peaks from the live protection
 values; VSWR remains live. Configurator controls set separate text/marker holds in
@@ -61,7 +61,7 @@ is shown even when earlier slots are empty.
 
 ## Ethernet and Controller
 
-The Ethernet menu retains its Local mode toggle and displays the configured
+The Ethernet menu displays the configured
 IPv4 address, gateway (`GW`) and Main/Control TCP ports after the W5100 responds to the existing
 startup register readback. Initialization being requested is not treated as
 hardware detection. With no responding module, the menu shows `No Ethernet module`
@@ -70,8 +70,7 @@ recovery; neither a network cable nor a Controller connection is needed to view
 the settings. A fresh initialization probes again. The first successful detection
 requests one repaint, including if recovery succeeds while the menu is open.
 Rendering adds no SPI reads or bus traffic. Even the widest address and port
-65535 fit within the LCD's 128-pixel width. The existing click still toggles only
-Local mode; network settings are read-only here.
+65535 fit within the LCD's 128-pixel width. Network settings are read-only here.
 
 The W5100 socket engine handles reset, listen, reconnect, command completion and
 SEND_OK without blocking the main loop on network progress. Each poll transfers
@@ -95,20 +94,19 @@ a one-second status heartbeat. Clients share a single bounded work allowance;
 local display/input/PTT work precedes network service. Per-client recovery and
 terminal destinations are independent. See [ETHERNET_CONTROL.md](ETHERNET_CONTROL.md).
 
-Local mode only suppresses transmission of the LCD framebuffer. Ethernet stays
-connected and remote commands (including restart), status and other data continue
-normally, subject to the usual PTT/setup/shutdown guards. A partially copied LCD
-frame is discarded before SEND; a frame already committed to the W5100 may finish.
-The Configurator's Local mode value is the startup default. A Local mode menu change lasts
-only for the current session: every restart reloads the configured default, even
-when shutdown saved the menu override in the legacy runtime record. Other runtime
-settings retain the original behavior: power-off saves them, while Restart reloads
-the last saved values without saving recent menu changes first. Power-meter AUTO
-and manual/automatic band startup choices also follow the original code.
-This lets a Controller restart restore
-display transmission after a contest when the configured default is Local mode off.
-Host tests cover both startup defaults, saved opposing menu overrides, continued
-remote commands/status with display hidden, and resuming display transmission.
+Local mode has been removed because neither native port streams LCD frames.
+Old stored flags are ignored, without shifting EEPROM offsets. Other runtime
+settings retain their original behavior: power-off saves them; Restart reloads
+the last saved values without saving recent menu changes first.
+
+The physical Antenna status page lists four names with availability checkboxes.
+Turn the knob to a row, press to toggle, then select Done to leave the editor.
+Disabling an active antenna removes it from both TX and separate RX combinations
+through the existing safe output-route worker. An unconfigured remaining
+combination is released instead of selecting another antenna automatically.
+Availability changes are rejected during TX; the same path serves native menu
+edits. Re-enabling an antenna does not select it, and SK3W history is reset when
+availability changes the selection.
 
 Both asymmetric TCP formats remain unchanged: panel-to-client uses a two-byte
 length; client-to-panel uses one byte. Parsers treat FE/FD inside payloads as data,
@@ -185,7 +183,7 @@ checks preserve the LCD, button heights and 800x600 rotator window.
 The Controller map interpolates mechanical-rotator bearings at approximately
 30 frames/second toward each received position. Numeric bearings remain the
 latest raw report, including overlap beyond 360 degrees. Interpolation follows
-the measured report interval (100–1500 ms), takes the short path through north,
+the measured report interval (100â€“1500 ms), takes the short path through north,
 and never extrapolates beyond received data. First samples, stopped rotators
 and reports after a gap longer than three seconds snap to the reported bearing.
 Vertical arrays and RX selections change immediately. Animation stops while the
@@ -494,7 +492,7 @@ across clock wrap, delayed/lost ACKs on either link and the unchanged 199/200 ms
 PTT boundary. These are software timing tests, not measurements of physical relays.
 
 Per-band power-meter full scales use a separate CRC-protected EEPROM extension.
-Zero follows the pickup range; 1–65535 W overrides the forward scale and preserves
+Zero follows the pickup range; 1â€“65535 W overrides the forward scale and preserves
 the reflected bar's 3:1 ratio. Band changes load only that band's value, including
 returning to automatic range on no-band. Meter resets on source/PTT changes retain
 the configured scale; changing it clears old samples/holds. Raw powers, peak text
@@ -592,6 +590,81 @@ headers and legacy packed data/enum ABI. No tests program hardware.
 Qt socket/UI tests also cover hostname connection, failed lookup, cancellation,
 superseding a lookup, timeout, settings persistence and reconnect; they use a
 local TCP server and the reserved `.invalid` domain for failed lookups.
+
+### Communication and timing review — 2026-12-10
+
+**Front panel.** Reviewed the main-loop ordering, WMV/internal UART delivery,
+relay worker, Ethernet service, native sessions and replies, setup transfer and
+CAT queues. The Ethernet tests check the shared 64-byte SPI payload budget and
+at most one incoming action per service slice, including two busy clients and
+one stalled peer. Switching tests exercise lost/delayed ACKs, full queues, PTT
+held during changes, startup recovery and controlled restart. Native tests cover
+independent sessions, conflicting edits, stale band contexts and AUX STOP retry
+and lease expiry. No wire-format or relay-timing change was needed in this pass.
+
+**Controller.** Fixed disconnection on a valid burst exceeding the 64-message
+receive queue. A full queue now pauses parsing until the consumer creates room;
+ordered messages remain intact. Each receive slice handles at most 64 frames and
+reads at most 4,096 new bytes, with a cancellable continuation for unread data.
+The GUI consumes up to eight messages per 10 ms tick instead of one, reducing
+metadata/terminal backlog. Explicit Disconnect cancels delayed reconnect/reboot
+timers; the expected disconnect during a requested reboot still reconnects.
+Socket tests cover a 200-message burst, an unread tail with no subsequent write,
+disconnect during pending work, cancelled reconnect and reboot recovery.
+
+**Configurator.** The next request now waits until all notifications for the
+previous reply have returned. This prevents a modal progress dialog or another
+callback that dispatches Qt events from advancing the transfer early. Duplicate
+ACKs remain ignored during those callbacks, and cancellation invalidates deferred
+notifications. Regression tests exercise nested event processing, cancellation,
+repeated uploads, readback failures and the supplied station INIs. Exported
+Configurator packets also pass through the production firmware configuration
+decoder, including the new segment AMP TUNE settings.
+
+**Status Panel.** Fixed a parser overflow when a valid burst contained many short
+frames: buffered frames are now consumed before another socket chunk is read.
+Parsing yields after 64 frames, and only one continuation timer can be pending.
+Disconnect cancels that work. UI notifications are combined per receive slice.
+A loopback test sends 2,000 short metadata frames followed by a single state
+snapshot and verifies that the connection and final state are retained. Existing
+tests cover reconnect isolation, stale states, analyzer cancellation and pickup
+changes, including rejected readings belonging to the previous band.
+
+#### Follow-up under queue pressure
+
+The front panel records rotator ownership after a movement command enters the
+bus queue. Controlled restart and live setup release motion owned by either
+Ethernet client and retry queuing STOP as space becomes available. A missing
+motor board can still exhaust the eight WMV transmission attempts. A bus ACK
+confirms receipt and cannot measure whether the motor physically stopped.
+During sustained settings reads the Ethernet scheduler interleaves replies
+with due status snapshots. Tests cover two clients, shutdown with a full queue,
+and 600 consecutive reads. The front-panel build uses 112,138 bytes of flash
+and 6,722 bytes of static SRAM, leaving 1,470 bytes for runtime use.
+
+If the Controller loses fresh status while an operator holds CW, CCW or AUX,
+it releases the control using the original session. Queued settings edits are
+discarded when the box enters setup or shutdown. Applying multiple menu edits
+checks capacity for the whole batch so queue pressure cannot leave the dialog
+waiting for a write that was never queued.
+
+Configurator tests now cover a duplicate ACK split across serial reads and
+cancellation while building an upload or starting readback. The legacy ACK
+contains no request ID. A whole duplicate that first arrives after the next
+write is on the wire is indistinguishable from that write’s ACK.
+The host run passed 22,594 commands from 45 Configurator exports through the
+firmware decoder and exercised the new panel with the original driver handlers.
+
+Status Panel closes an open control menu when the band context changes and
+rejects an obsolete antenna toggle if a second operator changed the displayed
+combination. Its outgoing queue reserves room for a STOP to each of the four
+rotators when ordinary clicks fill the socket buffer. Loopback tests exercise
+these cases. The Controller and Status Panel also give each analyzer HTTP
+request a two-second deadline. A test streams partial data
+and verifies the next poll can start even when the previous response stalls.
+
+These are host/socket and AVR compilation checks, not measurements on the live
+station. The following hardware acceptance checks still apply.
 
 Before release, verify mixed old/new devices under simultaneous traffic, scope
 USART/RS485 enable and slot edges, exercise all sequencer timing/polarity profiles,

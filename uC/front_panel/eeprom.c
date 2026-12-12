@@ -28,6 +28,27 @@ static void write_record(unsigned int address, const void *data, unsigned int si
     if (!data || eeprom_m24_update_block(address, size, data)) storage_fault = 1;
 }
 static unsigned char valid_band(unsigned char band) { return band >= 1 && band <= BAND_MAX; }
+static void segment_tune_record(unsigned char *data)
+{
+    read_record(SEGMENT_TUNE_ADDRESS,data,CONFIG_SEGMENT_TUNE_RECORD_SIZE);
+    if(!config_segment_tune_valid(data)) {
+        if((data[0]==CONFIG_SEGMENT_TUNE_RECORD_SIZE && (!data[1] || data[2]==1)) ||
+           (!data[1] && data[2]==1)) storage_fault=1;
+        config_segment_tune_encode(data,0);
+    }
+}
+unsigned char eeprom_get_segment_tune(unsigned char band)
+{
+    unsigned char data[CONFIG_SEGMENT_TUNE_RECORD_SIZE];
+    if(!valid_band(band)) return 0;
+    segment_tune_record(data); return data[2+band];
+}
+void eeprom_save_segment_tune(const unsigned char *masks)
+{
+    unsigned char data[CONFIG_SEGMENT_TUNE_RECORD_SIZE];
+    config_segment_tune_encode(data,masks);
+    if(config_segment_tune_valid(data)) write_record(SEGMENT_TUNE_ADDRESS,data,sizeof data);
+}
 static void radio_features_record(unsigned char *data)
 {
     read_record(RADIO_FEATURES_ADDRESS,data,CONFIG_RADIO_FEATURES_RECORD_SIZE);
@@ -225,6 +246,7 @@ void eeprom_create_table(void)
     eeprom_table.settings = EEPROM_SETTINGS_BASE;
     eeprom_table.runtime_settings = EEPROM_RUNTIME_BASE;
     write_record(0, &eeprom_table, sizeof eeprom_table);
+    eeprom_save_segment_tune(0); /* Every configuration starts with tuning off. */
     if(reset_runtime) {
         struct_runtime_settings initial;
         memset(&initial,0,sizeof initial); initial.lcd_backlight_value=20;
@@ -295,7 +317,8 @@ typedef char extensions_fit[METER_SCALES_ADDRESS+CONFIG_METER_SCALE_RECORD_SIZE<
     RADIO_POLICY_ADDRESS+CONFIG_RADIO_POLICY_RECORD_SIZE<=TXRX_POLICY_ADDRESS &&
     TXRX_POLICY_ADDRESS+CONFIG_TXRX_POLICY_RECORD_SIZE<=CAT_OPTIONS_ADDRESS &&
     CAT_OPTIONS_ADDRESS+CONFIG_CAT_OPTIONS_RECORD_SIZE<=RADIO_FEATURES_ADDRESS &&
-    RADIO_FEATURES_ADDRESS+CONFIG_RADIO_FEATURES_RECORD_SIZE<=EEPROM_RUNTIME_BASE ? 1 : -1];
+    RADIO_FEATURES_ADDRESS+CONFIG_RADIO_FEATURES_RECORD_SIZE<=SEGMENT_TUNE_ADDRESS &&
+    SEGMENT_TUNE_ADDRESS+CONFIG_SEGMENT_TUNE_RECORD_SIZE<=EEPROM_RUNTIME_BASE ? 1 : -1];
 typedef char layout_fits[EEPROM_SUBMENU_BASE+1024u*BAND_MAX==EEPROM_LAYOUT_END && EEPROM_LAYOUT_END<=32768u ? 1 : -1];
 typedef char table_fits[sizeof(struct_eeprom_table)<=EEPROM_ANTENNA_BASE ? 1 : -1];
 typedef char readback_ptt_size[sizeof(struct_ptt)==27 ? 1 : -1];
@@ -381,6 +404,11 @@ unsigned char eeprom_read_config_chunk(unsigned char kind,unsigned char index,
         unsigned char record[CONFIG_RADIO_FEATURES_RECORD_SIZE];
         if(index) return 0;
         radio_features_record(record); memcpy(data,record+offset,count); return eeprom_is_healthy();
+    }
+    case CONFIG_RECORD_SEGMENT_TUNE: {
+        unsigned char record[CONFIG_SEGMENT_TUNE_RECORD_SIZE];
+        if(index) return 0;
+        segment_tune_record(record); memcpy(data,record+offset,count); return eeprom_is_healthy();
     }
     case CONFIG_RECORD_CAT_OPTIONS: {
         unsigned char record[CONFIG_CAT_OPTIONS_RECORD_SIZE];

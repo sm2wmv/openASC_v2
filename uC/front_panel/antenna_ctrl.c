@@ -172,15 +172,22 @@ unsigned char antenna_ctrl_rotate(unsigned char index,unsigned int heading)
     last_rotated_antenna=index;
     return 1;
 }
-static void rotate(uint8_t command)
+static uint8_t rotate(uint8_t index,uint8_t command)
 {
-    uint8_t address=antenna_ctrl_get_rotator_addr(last_rotated_antenna);
-    if(command!=BUS_CMD_ROTATOR_STOP && (!status.selected_band || status.selected_band>BAND_MAX)) return;
-    if(address) rotator_command(address,current_antennas.rotator_sub_addr[last_rotated_antenna],command,0);
+    uint8_t address=antenna_ctrl_get_rotator_addr(index);
+    if(command!=BUS_CMD_ROTATOR_STOP && (!status.selected_band || status.selected_band>BAND_MAX)) return 0;
+    return address && rotator_command(address,current_antennas.rotator_sub_addr[index],command,0);
 }
-void antenna_ctrl_rotate_cw(void) { rotate(BUS_CMD_ROTATOR_ROTATE_CW); }
-void antenna_ctrl_rotate_ccw(void) { rotate(BUS_CMD_ROTATOR_ROTATE_CCW); }
-void antenna_ctrl_rotate_stop(void) { rotate(BUS_CMD_ROTATOR_STOP); }
+unsigned char antenna_ctrl_start_manual_rotation(unsigned char index,unsigned char clockwise)
+{
+    uint8_t command=clockwise ? BUS_CMD_ROTATOR_ROTATE_CW : BUS_CMD_ROTATOR_ROTATE_CCW;
+    if(!rotate(index,command)) return 0;
+    antenna_ctrl_set_antenna_to_rotate(index);
+    return 1;
+}
+void antenna_ctrl_rotate_cw(void) { rotate(last_rotated_antenna,BUS_CMD_ROTATOR_ROTATE_CW); }
+void antenna_ctrl_rotate_ccw(void) { rotate(last_rotated_antenna,BUS_CMD_ROTATOR_ROTATE_CCW); }
+void antenna_ctrl_rotate_stop(void) { rotate(last_rotated_antenna,BUS_CMD_ROTATOR_STOP); }
 unsigned char antenna_ctrl_rotate_stop_target(unsigned char address,unsigned char sub_address)
 { return rotator_command(address,sub_address,BUS_CMD_ROTATOR_STOP,0); }
 void antenna_ctrl_set_comb_allowed(unsigned int value) { current_antennas.antenna_comb_allowed=value; }

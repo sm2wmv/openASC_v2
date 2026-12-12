@@ -17,13 +17,16 @@ void WMVBusClient::initClient(unsigned char address, QString host, unsigned int 
 }
 void WMVBusClient::receiveMsg()
 {
-    if (!isConnected()) return;
+    if (!isConnected() || queue.size() >= 64) return;
     if (partialAge.isValid() && partialAge.elapsed() > 1000) buffer.clear();
-    const QByteArray bytes = socket.read(4096);
-    if (!bytes.isEmpty()) { buffer += bytes; partialAge.restart(); }
-    if (buffer.size() > 8192) { stopProcess(); return; }
+    // One 4 KiB input chunk per poll. Parsed packets wait in the 64-slot
+    // queue and the next poll resumes at the first unread packet.
+    if(socket.bytesAvailable() && buffer.size()<int(WMV_PAYLOAD_MAX+9)) {
+        buffer+=socket.read(4096);
+        partialAge.restart();
+    } else if(!partialAge.isValid() && !buffer.isEmpty()) partialAge.start();
     const QByteArray preamble(2, char(0xfe));
-    for (;;) {
+    while(queue.size()<64) {
         const auto start = buffer.indexOf(preamble);
         if (start < 0) {
             buffer = !buffer.isEmpty() && quint8(buffer.back()) == 0xfe ? preamble.left(1) : QByteArray();
@@ -44,7 +47,9 @@ void WMVBusClient::receiveMsg()
         message.flags = quint8(buffer[5]); message.cmd = quint8(buffer[6]); message.length = length;
         for (unsigned i = 0; i < length; ++i) message.data[i] = quint8(buffer[int(i + 8)]);
         buffer.remove(0, int(length + 9));
-        if (queue.size() >= 64) { stopProcess(); return; }
         queue.enqueue(message);
     }
+    // The remaining bytes have not been examined. They may be complete
+    // packets and must survive a slow consumer beyond the inter-byte timeout.
+    partialAge.invalidate();
 }

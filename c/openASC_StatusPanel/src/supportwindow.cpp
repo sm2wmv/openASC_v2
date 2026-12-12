@@ -20,42 +20,45 @@ static QString boxLabel(const PanelClient &client) {
     return client.settings.label.isEmpty() ? QString("Box %1").arg(client.station.address ? QString::number(client.station.address) : "—") : client.settings.label;
 }
 SupportWindow::SupportWindow(PanelClient *client,QWidget *parent):QWidget(parent),main(client),support(this) {
-    setWindowFlags(Qt::Window|Qt::FramelessWindowHint); setWindowTitle("openASC Support Operator"); resize(380,204); setMinimumWidth(370);
+    setWindowFlags(Qt::Window|Qt::FramelessWindowHint); setWindowTitle("openASC Support Operator"); setFixedWidth(350);
     setStyleSheet("QWidget{background:#171f24;color:#e3effb;font:10pt 'Segoe UI';}"
         "QToolButton{border:0;padding:4px;color:#b8d3e9;background:transparent;}QToolButton:hover{background:#2b3842;border-radius:4px;}"
         "QMenu{background:#232e35;border:1px solid #46535e;}QMenu::item{padding:7px 20px;}QMenu::item:selected{background:#3a515f;}"
         "QLabel#muted{color:#a6c2dd;font-size:9pt;}QLabel#feedCombo{font-size:15pt;font-weight:600;}");
     auto *outer=new QVBoxLayout(this); outer->setContentsMargins(0,0,0,0); outer->setSpacing(0);
-    auto *body=new QWidget(this); auto *content=new QVBoxLayout(body); content->setContentsMargins(15,10,15,12); content->setSpacing(10);
+    auto *body=new QWidget(this); auto *content=new QVBoxLayout(body); content->setContentsMargins(12,10,12,12); content->setSpacing(6);
     auto *stationRow=new QHBoxLayout;
     stationLine=textLabel("Support box",body,"supportStation"); stationLine->setStyleSheet("font-weight:600;"); stationLine->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred); stationRow->addWidget(stationLine,1);
     connection=textLabel("Offline",body); connection->setStyleSheet("color:#a6c2dd;font-size:8pt;"); stationRow->addWidget(connection); content->addLayout(stationRow);
-    auto *mainRow=new QHBoxLayout;
-    mainLine=textLabel("Main source",body,"mainSource"); mainLine->setWordWrap(true); mainLine->setStyleSheet("color:#a6c2dd;font-size:9pt;"); mainRow->addWidget(mainLine,1);
     mainTx=textLabel("TX",body,"mainTxIndicator"); mainTx->setAccessibleName("Main station transmitting");
     mainTx->setToolTip("Main station transmitting; the receive feed is shown below");
     mainTx->setStyleSheet("background:#6d352e;color:#ffdbd3;padding:2px 7px;border-radius:3px;font-size:8pt;font-weight:600;");
     QSizePolicy txPolicy(QSizePolicy::Fixed,QSizePolicy::Fixed); txPolicy.setRetainSizeWhenHidden(true); mainTx->setSizePolicy(txPolicy);
-    mainRow->addWidget(mainTx); content->addLayout(mainRow);
-    warning=textLabel("",body,"supportWarning"); warning->setWordWrap(true); warning->setStyleSheet("background:#30291c;color:#ffc64e;padding:6px;border-radius:3px;font-size:9pt;"); content->addWidget(warning);
-    feedCombo=textLabel("—",body,"feedCombo"); content->addWidget(feedCombo);
+    stationRow->insertWidget(1,mainTx);
+    warning=textLabel("",body,"supportWarning"); warning->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+    warning->setStyleSheet("background:#30291c;color:#ffc64e;padding:6px;border-radius:3px;font-size:9pt;");
+    warning->ensurePolished(); warning->setFixedHeight(warning->fontMetrics().height()+12); content->addWidget(warning);
+    feedCombo=textLabel("—",body,"feedCombo"); feedCombo->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred); content->addWidget(feedCombo);
     feedCombo->setToolTip("Main-antenna feed: configured main antennas minus the main box's RX combination. Main RX ANT on/off does not alter this feed.");
+    auto *feedRows=new QVBoxLayout; feedRows->setSpacing(3); content->addLayout(feedRows);
     for(int i=0;i<4;++i) {
         rows[i]=new QWidget(body); auto *line=new QHBoxLayout(rows[i]); line->setContentsMargins(0,0,0,0); line->setSpacing(5);
+        rows[i]->setFixedHeight(qMax(20,QFontMetrics(QFont("Segoe UI",9)).height()+2));
+        QSizePolicy rowPolicy(QSizePolicy::Preferred,QSizePolicy::Fixed); rowPolicy.setRetainSizeWhenHidden(true); rows[i]->setSizePolicy(rowPolicy);
         names[i]=textLabel("",rows[i],QString("supportAntenna%1").arg(i+1)); names[i]->setStyleSheet("color:#a6c2dd;font-size:9pt;"); names[i]->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred); line->addWidget(names[i],1);
-        bearings[i]=textLabel("",rows[i],QString("supportBearing%1").arg(i+1)); bearings[i]->setAlignment(Qt::AlignRight); bearings[i]->setMinimumWidth(85); line->addWidget(bearings[i]);
-        motion[i]=textLabel("",rows[i]); motion[i]->setFixedWidth(30); motion[i]->setAlignment(Qt::AlignRight); motion[i]->setStyleSheet("color:#ffc64e;font-size:9pt;"); line->addWidget(motion[i]); content->addWidget(rows[i]);
+        bearings[i]=textLabel("",rows[i],QString("supportBearing%1").arg(i+1)); bearings[i]->setAlignment(Qt::AlignRight); bearings[i]->setFixedWidth(85); line->addWidget(bearings[i]);
+        motion[i]=textLabel("",rows[i]); motion[i]->setFixedWidth(30); motion[i]->setAlignment(Qt::AlignRight); motion[i]->setStyleSheet("color:#ffc64e;font-size:9pt;"); line->addWidget(motion[i]); feedRows->addWidget(rows[i]);
     }
     auto *rule=new QWidget(body); rule->setFixedHeight(1); rule->setStyleSheet("background:#34424b;"); content->addWidget(rule);
     auto *rxRow=new QHBoxLayout; auto *badge=textLabel("RX ANT",body); badge->setStyleSheet("color:#a6c2dd;font-size:9pt;"); rxRow->addWidget(badge);
-    rxName=textLabel("—",body,"supportRxName"); rxName->setStyleSheet("font-weight:600;"); rxName->setWordWrap(true); rxRow->addWidget(rxName,1);
-    rxState=textLabel("—",body,"supportRxState"); rxRow->addWidget(rxState); content->addLayout(rxRow);
-    content->addStretch(); outer->addWidget(body);
+    rxName=textLabel("—",body,"supportRxName"); rxName->setStyleSheet("font-weight:600;"); rxName->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred); rxRow->addWidget(rxName,1);
+    rxState=textLabel("—",body,"supportRxState"); rxState->setFixedWidth(40); rxState->setAlignment(Qt::AlignRight); rxRow->addWidget(rxState); content->addLayout(rxRow);
+    outer->addWidget(body);
     auto *gestures=new PanelGestures(this);
     connect(gestures,&PanelGestures::menuRequested,this,&SupportWindow::panelMenu);
     connect(gestures,&PanelGestures::moved,this,&SupportWindow::remember);
     connect(main,&PanelClient::changed,this,&SupportWindow::refresh); connect(&support,&PanelClient::changed,this,&SupportWindow::refresh);
-    pinned(main->settings.supportPinned); refresh();
+    pinned(main->settings.supportPinned); refresh(); ensurePolished(); setFixedHeight(sizeHint().height());
 }
 void SupportWindow::panelMenu(const QPoint &position) {
     QMenu menu(this); auto *settings=menu.addAction("Connection and display settings…");
@@ -99,7 +102,6 @@ void SupportWindow::refresh() {
     stationLine->setText(boxLabel(support)+(supportFresh ? " · "+bandName(s.band) : "")); stationLine->setToolTip(stationLine->text());
     connection->setText(support.demo ? "● Demo" : supportFresh ? "● Connected" : "○ Offline"); connection->setToolTip(support.connection);
     connection->setStyleSheet(supportFresh ? "color:#82d8b8;font-size:8pt;" : "color:#a6c2dd;font-size:8pt;");
-    mainLine->setText("Main source: "+boxLabel(*main)+(mainFresh ? " · "+bandName(m.band)+" · RX "+combo(m.rxMask()) : " · unavailable"));
     mainTx->setVisible(mainFresh && m.ptt);
     QStringList notices;
     if(!mainFresh) notices<<"Main-box status unavailable";
@@ -109,7 +111,8 @@ void SupportWindow::refresh() {
     if(!supportFresh) notices<<(main->settings.supportHost.isEmpty() && !main->demo ? "Set the support box connection in Settings" : support.connection.contains("same endpoint") ? support.connection : "Support-box status unavailable");
     else if(s.flags&16) notices<<"Support box is in setup / restart";
     else if(mainFresh && s.band!=m.band) notices<<"Main and support boxes are on different bands";
-    warning->setText(notices.join("\n")); warning->setVisible(!notices.isEmpty());
+    warning->setToolTip(notices.join("\n")); warning->setText(warning->fontMetrics().elidedText(notices.join(" · "),Qt::ElideRight,width()-36));
+    warning->setStyleSheet(QString("background:%1;color:#ffc64e;padding:6px;border-radius:3px;font-size:9pt;").arg(notices.isEmpty() ? "#1c272e" : "#30291c"));
     feedCombo->setText(mask>=0 ? combo(mask) : "—");
     for(int i=0;i<4;++i) {
         const bool selected=mask>=0 && (mask&(1<<i)); rows[i]->setVisible(selected); if(!selected) continue;

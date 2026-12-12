@@ -83,6 +83,7 @@ public:
   unsigned int getPowerMeterTextUpdateRate();
 
   unsigned char getPowerMeterPickupType(unsigned char band);
+  int getPowerMeterFullScale(unsigned char band);
 
   void saveSettings();
 signals:

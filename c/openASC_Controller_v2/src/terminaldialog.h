@@ -6,6 +6,7 @@
 #include "../../../uC/remote_commands.h"
 
 #include <QDialog>
+#include <QPointer>
 #include <QMainWindow>
 #include "tcpclass.h"
 
@@ -18,6 +19,7 @@ class terminalDialog : public QDialog {
 public:
 		terminalDialog(QWidget *parent = 0);
     ~terminalDialog();
+    void resetDestination() { setAddress=0; }
 		void addNewMessage(QByteArray message);
 		void setCOMMPtr(TCPClass *tcpPtr);
 protected:
@@ -25,7 +27,8 @@ protected:
 private:
 		Ui::terminalDialog *ui;
 		void appendText(const QString &text);
-		TCPClass *TCPComm;
+        int setAddress=0;
+        QPointer<TCPClass> TCPComm;
 public slots:
 	void lineEditCommandReturnPressed();
 	void pushButtonSetAddressClicked();

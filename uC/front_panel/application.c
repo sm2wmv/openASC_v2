@@ -46,7 +46,7 @@ void clear_screensaver_timer(void) {
 }
 
 unsigned char main_get_ethernet_local_mode(void) {
-  return(runtime_settings.ethernet_local_mode);
+  return 0; /* Retained API; native clients no longer stream the LCD. */
 }
 
 struct_setting* main_get_settings_ptr(void) {
@@ -384,29 +384,10 @@ void main_update_status_field(void ) {
 
   if (main_get_status_field_index() == STATUS_FIELD_AMP_BAND_SEGMENT_STATUS) {
     char temp[25];
-    strcpy_P(temp, PSTR("Band: None"));
+    if(status.amp_band && status.amp_band<=BAND_LEGACY_COUNT && status.amp_segment<6)
+      snprintf_P(temp,sizeof temp,PSTR("S%u"),(unsigned)status.amp_segment+1u);
+    else strcpy_P(temp,PSTR("S-"));
 
-    if (status.amp_band == BAND_UNDEFINED)
-      snprintf_P(temp,sizeof temp,PSTR("Band: None"));
-    else if (status.amp_band == BAND_160M)
-      snprintf_P(temp,sizeof temp,PSTR("Band: 160m S%i"),status.amp_segment);
-    else if (status.amp_band == BAND_80M)
-      snprintf_P(temp,sizeof temp,PSTR("Band: 80m S%i"),status.amp_segment);
-    else if (status.amp_band == BAND_40M)
-      snprintf_P(temp,sizeof temp,PSTR("Band: 40m S%i"),status.amp_segment);
-    else if (status.amp_band == BAND_30M)
-      snprintf_P(temp,sizeof temp,PSTR("Band: 30m S%i"),status.amp_segment);
-    else if (status.amp_band == BAND_20M)
-      snprintf_P(temp,sizeof temp,PSTR("Band: 20m S%i"),status.amp_segment);
-    else if (status.amp_band == BAND_17M)
-      snprintf_P(temp,sizeof temp,PSTR("Band: 17m S%i"),status.amp_segment);
-    else if (status.amp_band == BAND_15M)
-      snprintf_P(temp,sizeof temp,PSTR("Band: 15m S%i"),status.amp_segment);
-    else if (status.amp_band == BAND_12M)
-      snprintf_P(temp,sizeof temp,PSTR("Band: 12m S%i"),status.amp_segment);
-    else if (status.amp_band == BAND_10M)
-      snprintf_P(temp,sizeof temp,PSTR("Band: 10m S%i"),status.amp_segment);
-    
     display_handler_set_status_field_text(strlen(temp),temp);
   }
   
@@ -481,7 +462,7 @@ void application_load_settings(void)
     runtime_settings.amplifier_ptt_output=runtime_settings.amplifier_ptt_output==1;
     /* Local-mode menu changes last for this session only. Every restart restores
      * the Configurator default, even if shutdown saved a runtime override. */
-    runtime_settings.ethernet_local_mode=settings.ethernet_local_mode==1;
+    runtime_settings.ethernet_local_mode=0; /* Reserved legacy EEPROM byte. */
     runtime_settings.inhibit_state=INHIBIT_NOT_OK_TO_SEND;
     for(i=0;i<BAND_MAX;++i) if(runtime_settings.antenna_disabled[i]>15) runtime_settings.antenna_disabled[i]=0;
     runtime_settings.band_change_mode=main_get_default_band_change_mode();

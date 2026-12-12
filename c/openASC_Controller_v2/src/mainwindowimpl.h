@@ -12,6 +12,8 @@
 #include "powermeterdialog.h"
 #include "wmvbusclient.h"
 #include "../../common/analyzerpower.h"
+#include "boxclient.h"
+#include "boxmenu.h"
 
 #include <QtNetwork>
 #include <QTcpSocket>
@@ -47,6 +49,8 @@ public:
   void pushButtonPressed(unsigned char button);
   QString getBandName(int bandIndex);
   TCPClass *TCPComm;
+  BoxClient *boxClient;
+  BoxMenu *boxMenu;
   WMVBusClient *busClient;
   Keypad *keypadWindow;
   void updateDisplay();
@@ -61,6 +65,8 @@ private:
   int currBand;
   int activityTimeoutCounter = 0;
   void resetGUI();
+  void receiveControllerMessage(const QByteArray &message);
+  QTimer reconnectTimer,rebootDisconnectTimer;
   unsigned char currBandInfoAddr[6];
   unsigned char currBandInfoBand[6];
   unsigned char currBandInfoAntComb[6];
@@ -83,6 +89,13 @@ private:
   void updatePowerMeter();
   void stopPowerMeter();
   QString translateBoxName(int radioIndex);
+  void updateNativeState();
+  QPushButton *auxButtons[2]{};
+  bool auxHeld[2]{};
+  void sendAux(int index,bool pressed);
+  void releaseAux();
+  bool event(QEvent *event) override;
+  std::array<QByteArray,4> nativeDirections;
 private slots:
 public slots:
   void actionRebootTriggered();

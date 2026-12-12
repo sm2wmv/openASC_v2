@@ -59,6 +59,7 @@ if __name__ == "__main__":
     run_suite(args.compiler, "sensor-adc", ["uC/powermeter/sensor_unit_v2/ads1115.c", "tests/ads1115_test.c"])
     run_suite(args.compiler, "peripheral-eeprom", ["uC/misc/eeprom.c", "tests/peripheral_eeprom_test.c"], [*mock, "-I", str(ROOT/"tests/eeprom_mock")])
     run_suite(args.compiler, "ethernet-service", ["uC/front_panel/ethernet.c", "uC/front_panel/net_engine.c", "uC/front_panel/remote_stream.c", "tests/ethernet_service_test.c"], mock)
+    run_suite(args.compiler, "controller-remote", ["uC/front_panel/controller_remote.c", "tests/controller_remote_test.c"], mock)
     run_suite(args.compiler, "panel-status", ["uC/front_panel/panel_status.c", "tests/panel_status_test.c"], mock)
     run_suite(args.compiler, "amplifier-bus-policy", ["uC/wmv_bus/bus.c", "uC/wmv_bus/protocol.c", "uC/front_panel/bus_service.c", "tests/amplifier_bus_policy_test.c"], mock)
     run_suite(args.compiler, "internal-uart", ["uC/internal_comm.c", "uC/serial_link.c", "tests/internal_uart_test.c"], [*mock, "-DINTERNAL_COMM_TX_QUEUE_SIZE=3", "-DINTERNAL_COMM_RX_QUEUE_SIZE=3"])

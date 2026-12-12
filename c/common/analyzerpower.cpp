@@ -51,6 +51,9 @@ void Analyzer::poll() {
     QNetworkRequest request(url); request.setTransferTimeout(2000);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
     auto *r=http.get(request); reply=r; r->setReadBufferSize(262144);
+    // Qt's transfer timeout measures inactivity. Occasional bytes from a
+    // stalled analyzer must not occupy the only request slot indefinitely.
+    QTimer::singleShot(2000,r,[r] { if(!r->isFinished()) r->abort(); });
     const quint64 requestGeneration=generation;
     auto body=std::make_shared<QByteArray>();
     connect(r,&QNetworkReply::readyRead,this,[r,body] {

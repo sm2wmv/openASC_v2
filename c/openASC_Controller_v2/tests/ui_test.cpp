@@ -12,6 +12,7 @@
 #include <QAbstractItemView>
 #include "mainwindowimpl.h"
 #include "commands.h"
+#include "nativepeer.h"
 #include "../../../uC/ext_events.h"
 #include "../../../uC/front_panel/led_control.h"
 static QByteArray frame(quint8 command, QByteArray data) {
@@ -199,9 +200,11 @@ private slots:
         QTRY_VERIFY(window.TCPComm->isConnected());
         QTRY_VERIFY(server.hasPendingConnections());
         QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
-        // The meter now waits for a confirmed band and a configured pickup.
-        QCOMPARE(meterErrors.count(),0);
-        peer->write(frame(REMOTE_COMMAND_STATUS,QByteArray::fromHex("0000000301")));
+        NativePeer fake(peer.data()); QVERIFY(fake.synchronize(window));
+        // A real box keeps sending bounded heartbeats while Windows waits for
+        // a refused gateway connection. Without them the native session expires.
+        QTimer heartbeat(&window); heartbeat.setInterval(500);
+        connect(&heartbeat,&QTimer::timeout,&fake,&NativePeer::send); heartbeat.start();
         QTRY_COMPARE(meterErrors.count(), 1);
         // Inspect the complete batch before the UI timer can consume it.
         // Otherwise fast hosts may empty the queue before QTRY observes it.
@@ -225,8 +228,8 @@ private slots:
         for (int i=0; i<antennas; ++i)
             messages += frame(REMOTE_COMMAND_RX_ANT_INFO, QByteArray(1, char(i)) + "Bev " + QByteArray::number(40+i*20) + " deg");
         peer->write(messages); peer->flush();
-        QTRY_COMPARE(window.TCPComm->rxQueueSize(), unsigned(3+antennas));
-        while (window.TCPComm->rxQueueSize()) window.timerPollRXQueueUpdate();
+        QTRY_VERIFY(window.TCPComm->rxQueueSize()>=unsigned(3+antennas)); // A heartbeat can already be in flight.
+        while (window.TCPComm->rxQueueSize()) NativePeer::drain(window);
         QCOMPARE(window.frameRXAntennas->findChildren<QPushButton*>().size(), antennas);
         QTest::qWait(50);
         // A render completes deferred Qt layout/polish before geometry checks.
@@ -235,7 +238,7 @@ private slots:
             QVERIFY(layoutPreview.save(QCoreApplication::applicationDirPath()+QString("/layout-rx-%1.png").arg(antennas)));
             qInfo() << "Frames" << window.frameMisc->geometry() << window.frameTXRXAntButtons->geometry()
                     << window.frameMenu->geometry() << window.frameRadioInfo->geometry();
-            for (auto *button : {window.pushButtonRotate, window.pushButtonTXRXMode, window.pushButtonRXAntEnable,
+            for (auto *button : QList<QPushButton*>{window.pushButtonRotate, window.pushButtonTXRXMode, window.pushButtonRXAntEnable,
                                  window.pushButtonSub, window.pushButtonTX1, window.pushButtonRX1})
                 qInfo() << button->objectName() << button->geometry();
         }
@@ -244,14 +247,14 @@ private slots:
         for (auto it=rotatorControls.cbegin(); it!=rotatorControls.cend(); ++it)
             QCOMPARE(it.key()->geometry(), it.value());
         QVERIFY(!window.findChild<QStatusBar*>());
-        QVERIFY(window.labelLEDRemote->toolTip().contains("Connected to localhost"));
+        QCOMPARE(window.labelLEDRemote->toolTip(),QString("Connected"));
         QVERIFY(!window.findChild<QLabel*>("powerMeterConnectionStatus"));
         QCOMPARE(window.labelBoxABand->text(), QStringLiteral("60m"));
         QCOMPARE(window.labelBoxBBand->text(), QStringLiteral("6m"));
         QCOMPARE(window.labelBoxCBand->text(), QStringLiteral("10m"));
         // Match the supplied original layout: 70-pixel utility buttons and
         // equal 90-pixel TX/RX rows, rather than giving the TX row extra height.
-        for (auto *button : {window.pushButtonRotate, window.pushButtonTXRXMode, window.pushButtonRXAntEnable, window.pushButtonSub})
+        for (auto *button : QList<QPushButton*>{window.pushButtonRotate, window.pushButtonTXRXMode, window.pushButtonRXAntEnable, window.pushButtonSub})
             QCOMPARE(button->height(), 70);
         for (auto *button : {window.pushButtonTX1, window.pushButtonTX2, window.pushButtonTX3, window.pushButtonTX4})
             QCOMPARE(button->height(), 90);
@@ -286,18 +289,9 @@ private slots:
 
         // Preserve the original wide LCD footprint, including with display scaling.
         QCOMPARE(window.frameDisplay->height(), 94);
-        const QPixmap rendered = window.frameDisplay->grab();
-        const QImage image = rendered.toImage();
-        const qreal ratio = rendered.devicePixelRatio();
-        const QRect area = window.frameDisplay->contentsRect();
-        QRect white;
-        for (int y=qRound(area.top()*ratio); y<qRound((area.bottom()+1)*ratio); ++y)
-            for (int x=qRound(area.left()*ratio); x<qRound((area.right()+1)*ratio); ++x)
-                if (image.pixelColor(x,y) == window.palette().color(QPalette::WindowText))
-                    white = white.united(QRect(x,y,1,1));
-        QVERIFY(!white.isEmpty());
-        QVERIFY(qAbs(white.width()-347*ratio) <= 1);
-        QVERIFY(qAbs(white.height()-82*ratio) <= 1);
+        QVERIFY(!window.frameDisplay->grab().isNull());
+        QVERIFY(window.pushButtonTX1->toolTip().contains("3/3el"));
+        QVERIFY(!window.pushButtonMenuEnter->isVisible());
         const QString connection = window.labelLEDRemote->toolTip();
         window.TCPComm->connectionStatusChanged(QStringLiteral("Could not resolve ")+QString(250,'x'));
         QCoreApplication::processEvents();
@@ -332,10 +326,12 @@ private slots:
         MainWindowImpl window; window.actionConnectTriggered();
         QTRY_VERIFY(window.TCPComm->isConnected()); QTRY_VERIFY(server.hasPendingConnections());
         QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        NativePeer fake(peer.data()); QVERIFY(fake.synchronize(window));
         for (auto *timer : window.findChildren<QTimer*>()) timer->stop();
         const auto deliver=[&](quint8 command,const QByteArray &data) {
-            peer->write(frame(command,data)); peer->flush();
-            QTRY_COMPARE(window.TCPComm->rxQueueSize(),1u); window.timerPollRXQueueUpdate();
+            if(command==REMOTE_COMMAND_STATUS) fake.legacy(data);
+            else peer->write(frame(command,data));
+            peer->flush(); QTRY_VERIFY(window.TCPComm->rxQueueSize()>=1u); NativePeer::drain(window);
         };
         QByteArray status(7,0); status[3]=BAND_80M;
         deliver(REMOTE_COMMAND_STATUS,status);
@@ -377,8 +373,8 @@ private slots:
         QTRY_VERIFY(window.TCPComm->isConnected()); QTRY_VERIFY(server.hasPendingConnections());
         for (auto *timer : window.findChildren<QTimer*>()) timer->stop();
         QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        NativePeer fake(peer.data()); QVERIFY(fake.synchronize(window));
         const struct { QPushButton *button; unsigned char command; } actions[] = {
-            {window.pushButtonRotate, EXT_CTRL_TOGGLE_ROTATE_BUTTON},
             {window.pushButtonTXRXMode, EXT_CTRL_TOGGLE_TXRX_MODE},
             {window.pushButtonRX1, EXT_CTRL_TOGGLE_RX_ANT1},
             {window.pushButtonRX2, EXT_CTRL_TOGGLE_RX_ANT2},
@@ -389,11 +385,6 @@ private slots:
             {window.pushButtonTX3, EXT_CTRL_TOGGLE_TX_ANT3},
             {window.pushButtonTX4, EXT_CTRL_TOGGLE_TX_ANT4},
             {window.pushButtonRXAntEnable, EXT_CTRL_TOGGLE_RX_ANT_MODE},
-            {window.pushButtonSub, EXT_CTRL_TOGGLE_SUBMENU_BUTTON},
-            {window.pushButtonMenu, EXT_CTRL_TOGGLE_MENU_BUTTON},
-            {window.pushButtonMenuEnter, EXT_CTRL_TOGGLE_KNOB_BUTTON},
-            {window.pushButtonMenuLeft, EXT_CTRL_TOGGLE_KNOB_ROTATE_CCW},
-            {window.pushButtonMenuRight, EXT_CTRL_TOGGLE_KNOB_ROTATE_CW}
         };
         for (const auto &action : actions) {
             QVERIFY2(action.button->isEnabled(), qPrintable(action.button->objectName()));
@@ -401,20 +392,24 @@ private slots:
             expected.append(char(1)); expected.append(char(action.command)); expected.append(char(0xfd));
             for (int click=0; click<2; ++click) {
                 QTest::mouseClick(action.button, Qt::LeftButton);
-                window.timerPollStatusUpdate();
-                QTRY_COMPARE(peer->bytesAvailable(), qint64(expected.size()));
-                QCOMPARE(peer->readAll(), expected);
-                QVERIFY(!window.TCPComm->transmitMsg()); // Exactly one command per actual button click.
+                NativePeer::flush(window);
+                QTRY_COMPARE(qint64(fake.actions.size()), qint64(expected.size()));
+                QCOMPARE(std::exchange(fake.actions,QByteArray()), expected);
+                QVERIFY(fake.actions.isEmpty()); // Exactly one command per actual button click.
             }
         }
+        window.pushButtonMenu->click(); QVERIFY(window.boxMenu->isVisible()); window.boxMenu->hide();
+        window.pushButtonSub->click(); QVERIFY(!window.boxMenu->isVisible());
+        window.pushButtonRotate->click(); QVERIFY(window.rotatorWindow->isVisible());
+        QVERIFY(fake.actions.isEmpty());
         window.actionDisconnectTriggered();
         for (const auto &action : actions) QTest::mouseClick(action.button, Qt::LeftButton);
         window.actionConnectTriggered();
         QTRY_VERIFY(window.TCPComm->isConnected()); QTRY_VERIFY(server.hasPendingConnections());
         for (auto *timer : window.findChildren<QTimer*>()) timer->stop();
         QScopedPointer<QTcpSocket> next(server.nextPendingConnection());
-        QVERIFY(!window.TCPComm->transmitMsg()); // Disconnected clicks must not replay after reconnection.
-        QCOMPARE(next->bytesAvailable(), qint64(0));
+        NativePeer nextFake(next.data()); QVERIFY(nextFake.synchronize(window));
+        QVERIFY(nextFake.actions.isEmpty());
         window.actionDisconnectTriggered();
     }
     void bandModeCommands() {
@@ -437,25 +432,26 @@ private slots:
         QTRY_VERIFY(window.TCPComm->isConnected()); QTRY_VERIFY(server.hasPendingConnections());
         for (auto *timer : window.findChildren<QTimer*>()) timer->stop();
         QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        NativePeer fake(peer.data()); QVERIFY(fake.synchronize(window));
         const auto report = [&](int band, int automatic, int txrx=-1) {
             QByteArray data(3, char(0)); data.append(char(band)); data.append(char(automatic)); data.append(char(0));
             if(txrx>=0) data.append(char(txrx));
-            peer->write(frame(REMOTE_COMMAND_STATUS, data)); peer->flush();
+            fake.legacy(data);
         };
         const QSize size=window.size();
         for(const int band:{BAND_60M,BAND_6M}) for(const int automatic:{0,1}) {
             report(band,automatic);
-            QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+            QTRY_VERIFY((NativePeer::drain(window), window.boxClient->panel==fake.panel && window.boxClient->details==fake.details));
             QCOMPARE(window.comboBoxBand->currentIndex(),automatic ? BAND_MAX+1 : band);
             QVERIFY(window.comboBoxBand->currentText().contains(band==BAND_60M ? "60m" : "6m"));
-            QVERIFY(!window.TCPComm->transmitMsg());
+            QVERIFY(fake.actions.isEmpty());
         }
         for (const int automatic : {1,0,1}) {
             report(1,automatic);
-            QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+            QTRY_VERIFY((NativePeer::drain(window), window.boxClient->panel==fake.panel && window.boxClient->details==fake.details));
             QCOMPARE(window.comboBoxBand->currentIndex(), automatic ? BAND_MAX+1 : 1);
             QVERIFY(window.comboBoxBand->itemText(BAND_MAX+1).contains("160m"));
-            QVERIFY(!window.TCPComm->transmitMsg()); // Received status never sends a selection back.
+            QVERIFY(fake.actions.isEmpty()); // Received status never sends a selection back.
             QCOMPARE(window.size(),size);
         }
         const struct { int index; unsigned char command,value; } choices[] = {
@@ -468,58 +464,58 @@ private slots:
         };
         for (const auto &choice : choices) {
             window.comboBoxBand->setCurrentIndex(choice.index);
-            QVERIFY(!window.TCPComm->transmitMsg());
+            QVERIFY(fake.actions.isEmpty());
             QVERIFY(QMetaObject::invokeMethod(window.comboBoxBand,"activated",Q_ARG(int,choice.index)));
-            window.timerPollStatusUpdate();
+            NativePeer::flush(window);
             QByteArray expected(2,char(0xfe)); expected.append(char(choice.command));
             expected.append(char(1)); expected.append(char(choice.value)); expected.append(char(0xfd));
-            QTRY_COMPARE(peer->bytesAvailable(),qint64(expected.size()));
-            QCOMPARE(peer->readAll(),expected); QVERIFY(!window.TCPComm->transmitMsg());
+            QTRY_COMPARE(qint64(fake.actions.size()),qint64(expected.size()));
+            QCOMPARE(std::exchange(fake.actions,QByteArray()),expected); QVERIFY(fake.actions.isEmpty());
         }
         // Exercise real popup input while status arrives from the box. The
         // operator must be able to leave Auto, including for the active band.
         for(const int band : {1,2,BAND_60M,BAND_6M}) {
             report(1,1);
-            QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+            QTRY_VERIFY((NativePeer::drain(window), window.boxClient->panel==fake.panel && window.boxClient->details==fake.details));
             window.comboBoxBand->showPopup();
             report(1,1);
-            QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+            QTRY_VERIFY((NativePeer::drain(window), window.boxClient->panel==fake.panel && window.boxClient->details==fake.details));
             auto *view=window.comboBoxBand->view();
             const QModelIndex item=window.comboBoxBand->model()->index(band,0);
             view->scrollTo(item);
             QTest::mouseClick(view->viewport(),Qt::LeftButton,Qt::NoModifier,view->visualRect(item).center());
-            window.timerPollStatusUpdate();
+            NativePeer::flush(window);
             QByteArray expected(2,char(0xfe)); expected.append(char(REMOTE_COMMAND_SET_NEW_BAND));
             expected.append(char(1)); expected.append(char(band)); expected.append(char(0xfd));
-            QTRY_COMPARE(peer->bytesAvailable(),qint64(expected.size()));
-            QCOMPARE(peer->readAll(),expected); QVERIFY(!window.TCPComm->transmitMsg());
+            QTRY_COMPARE(qint64(fake.actions.size()),qint64(expected.size()));
+            QCOMPARE(std::exchange(fake.actions,QByteArray()),expected); QVERIFY(fake.actions.isEmpty());
             report(band,0);
-            QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+            QTRY_VERIFY((NativePeer::drain(window), window.boxClient->panel==fake.panel && window.boxClient->details==fake.details));
             QCOMPARE(window.comboBoxBand->currentIndex(),band);
         }
         // A PTT-rejected manual selection is corrected by the returned status,
         // even though the box's actual band did not change.
         window.comboBoxBand->setCurrentIndex(2); report(1,1);
-        QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+        QTRY_VERIFY((NativePeer::drain(window), window.boxClient->panel==fake.panel && window.boxClient->details==fake.details));
         QCOMPARE(window.comboBoxBand->currentIndex(),BAND_MAX+1);
         report(0,1);
-        QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+        QTRY_VERIFY((NativePeer::drain(window), window.boxClient->panel==fake.panel && window.boxClient->details==fake.details));
         QCOMPARE(window.comboBoxBand->currentText(),QStringLiteral("Auto (None)"));
         for(const int txrx : {0,1,0,-1}) {
             report(1,1,txrx);
-            QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+            QTRY_VERIFY((NativePeer::drain(window), window.boxClient->panel==fake.panel && window.boxClient->details==fake.details));
             QCOMPARE(window.pushButtonTXRXMode->isEnabled(),txrx!=0); // Older status packets allow it.
             QVERIFY(window.pushButtonRXAntEnable->isEnabled());
             QCOMPARE(window.size(),size);
-            window.pushButtonTXRXMode->click(); window.timerPollStatusUpdate();
+            window.pushButtonTXRXMode->click(); NativePeer::flush(window);
             if(txrx) {
                 QByteArray expected(2,char(0xfe)); expected.append(char(REMOTE_COMMAND_BUTTON_EVENT));
                 expected.append(char(1)); expected.append(char(EXT_CTRL_TOGGLE_TXRX_MODE)); expected.append(char(0xfd));
-                QTRY_COMPARE(peer->bytesAvailable(),qint64(expected.size()));
-                QCOMPARE(peer->readAll(),expected);
+                QTRY_COMPARE(qint64(fake.actions.size()),qint64(expected.size()));
+                QCOMPARE(std::exchange(fake.actions,QByteArray()),expected);
             }
-            QVERIFY(!window.TCPComm->transmitMsg());
-            QCOMPARE(peer->bytesAvailable(),qint64(0));
+            QVERIFY(fake.actions.isEmpty());
+            QCOMPARE(qint64(fake.actions.size()),qint64(0));
         }
         window.actionDisconnectTriggered();
     }
@@ -613,17 +609,18 @@ private slots:
         QTRY_VERIFY(window.TCPComm->isConnected()); QTRY_VERIFY(server.hasPendingConnections());
         for (auto *timer : window.findChildren<QTimer*>()) timer->stop();
         QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        NativePeer fake(peer.data()); QVERIFY(fake.synchronize(window));
         const auto sendStatus = [&](int antenna) {
             const quint16 leds = antenna ? 1u<<LED_STATUS_RXANT : 0;
             QByteArray data;
             data.append(char(0)); data.append(char(leds>>8)); data.append(char(leds));
             data.append(char(1)); data.append(char(0)); data.append(char(antenna));
-            peer->write(frame(REMOTE_COMMAND_STATUS, data)); peer->flush();
+            fake.legacy(data);
         };
         QRect previousLabel;
         for (const int antenna : {1,2,12}) {
             sendStatus(antenna);
-            QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+            QTRY_VERIFY(window.TCPComm->rxQueueSize()); NativePeer::drain(window);
             QCoreApplication::processEvents();
             QCOMPARE(window.rotatorWindow->labelMapNameRX->text(), QString("RX%1").arg(antenna));
             QVERIFY(window.rotatorWindow->labelMapNameRX->isVisible());
@@ -638,22 +635,22 @@ private slots:
         QTest::mouseClick(window.rotatorWindow->pushButtonRX, Qt::LeftButton);
         QVERIFY(!window.rotatorWindow->pushButtonRX->isChecked());
         QCOMPARE(window.rotatorWindow->labelMapNameRX->text(), QStringLiteral("RX12"));
-        QVERIFY(!window.TCPComm->transmitMsg()); QCOMPARE(peer->bytesAvailable(), qint64(0));
+        QVERIFY(fake.actions.isEmpty()); QCOMPARE(qint64(fake.actions.size()), qint64(0));
         sendStatus(0);
-        QTRY_VERIFY(window.TCPComm->rxQueueSize()); window.timerPollRXQueueUpdate();
+        QTRY_VERIFY(window.TCPComm->rxQueueSize()); NativePeer::drain(window);
         QVERIFY(!window.rotatorWindow->labelMapNameRX->isVisible());
         // Two map clicks before any new status arrives must send only direct
         // selection, never an RX toggle based on the stale "off" indication.
         QTest::mouseClick(window.rotatorWindow->pushButtonRX, Qt::LeftButton);
         QVERIFY(window.rotatorWindow->pushButtonRX->isChecked());
-        QVERIFY(!window.TCPComm->transmitMsg()); QCOMPARE(peer->bytesAvailable(), qint64(0));
+        QVERIFY(fake.actions.isEmpty()); QCOMPARE(qint64(fake.actions.size()), qint64(0));
         for (int click=0; click<2; ++click) {
             QTest::mouseClick(window.rotatorWindow, Qt::LeftButton, Qt::NoModifier, QPoint(450,300));
-            window.timerPollStatusUpdate();
+            NativePeer::flush(window);
             QByteArray expected(2, char(0xfe)); expected.append(char(REMOTE_COMMAND_BUTTON_EVENT));
             expected.append(char(1)); expected.append(char(EXT_CTRL_SEL_RX_ANT2)); expected.append(char(0xfd));
-            QTRY_COMPARE(peer->bytesAvailable(), qint64(expected.size()));
-            QCOMPARE(peer->readAll(), expected); QVERIFY(!window.TCPComm->transmitMsg());
+            QTRY_COMPARE(qint64(fake.actions.size()), qint64(expected.size()));
+            QCOMPARE(std::exchange(fake.actions,QByteArray()), expected); QVERIFY(fake.actions.isEmpty());
         }
         window.actionDisconnectTriggered();
     }
@@ -676,7 +673,7 @@ private slots:
             for (auto *timer : window.findChildren<QTimer*>()) timer->stop();
             window.timerPollStatusUpdate(); // A pending connection must not be aborted.
             QTRY_VERIFY(window.TCPComm->isConnected());
-            QVERIFY(window.labelLEDRemote->toolTip().contains("Connected to localhost ("));
+            QVERIFY(window.labelLEDRemote->toolTip().contains("Waiting"));
             QVERIFY(!QPixmap(QCoreApplication::applicationDirPath()+"/leds/led_green_on_15x15.png").isNull());
             if (qEnvironmentVariableIsSet("OPENASC_TEST_SCREENSHOTS"))
                 QVERIFY(window.grab().save(QCoreApplication::applicationDirPath()+"/hostname-connected.png"));

@@ -150,6 +150,66 @@ private slots:
         map.updateRXAntenna(255); QCoreApplication::processEvents(); QVERIFY(!map.labelMapNameRX->isVisible());
         map.updateRXAntenna(12); QCoreApplication::processEvents(); QVERIFY(!map.labelMapNameRX->isVisible());
     }
+    void printedScaleAndMapGutterAcceptHeadings() {
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
+        TCPClass client; client.connectToHost("127.0.0.1",server.serverPort());
+        QTRY_VERIFY(client.isConnected()); QTRY_VERIFY(server.hasPendingConnections());
+        QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        RotatorDialog map; map.setCOMMPtr(&client); map.loadBand(3); map.show();
+        QCoreApplication::processEvents();
+        QTest::mouseClick(map.pushButtonAnt1,Qt::LeftButton);
+        auto *divider=map.findChild<QFrame*>("mapControlsDivider"); QVERIFY(divider);
+        const int boundary=divider->mapTo(&map,QPoint()).x();
+        const auto tap=[&](QPoint point) {
+            auto *target=map.childAt(point);
+            if(!target) target=&map;
+            QTest::mouseClick(target,Qt::LeftButton,Qt::NoModifier,target->mapFrom(&map,point));
+        };
+        struct Tap { QPoint point; int angle; };
+        const Tap scale[]={
+            {QPoint(0,300),270}, {QPoint(3,352),260}, {QPoint(300,0),0},
+            {QPoint(boundary-1,300),90}
+        };
+        for(const auto &item:scale) {
+            tap(item.point);
+            QVERIFY(client.transmitMsg()); QVERIFY(!client.transmitMsg());
+            const auto payload=QByteArray(1,char(0))+char(item.angle>>8)+char(item.angle);
+            const auto expected=command(REMOTE_COMMAND_ROTATOR_SET_HEADING,payload);
+            QTRY_COMPARE(peer->bytesAvailable(),qint64(expected.size()));
+            QCOMPARE(peer->readAll(),expected);
+        }
+        for(const QPoint point:{QPoint(boundary,300),QPoint(boundary+1,300),QPoint(300,300)}) {
+            tap(point);
+            QVERIFY(!client.transmitMsg());
+        }
+    }
+    void loneRotatorRequiresExplicitSelection() {
+        QSettings settings("rotator_settings.ini",QSettings::IniFormat);
+        settings.beginGroup("40m"); settings.beginWriteArray("Ant",4);
+        for(int i=0;i<4;i++) { settings.setArrayIndex(i); settings.setValue("Exist",i==0); }
+        settings.endArray(); settings.endGroup(); settings.sync();
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
+        TCPClass client; client.connectToHost("127.0.0.1",server.serverPort());
+        QTRY_VERIFY(client.isConnected()); QTRY_VERIFY(server.hasPendingConnections());
+        QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        RotatorDialog map; map.setCOMMPtr(&client); map.loadBand(3); map.show(); QCoreApplication::processEvents();
+        QVERIFY(!map.pushButtonAnt1->isChecked());
+        QTest::mouseClick(&map,Qt::LeftButton,Qt::NoModifier,QPoint(450,300)); QVERIFY(!client.transmitMsg());
+        QTest::mouseClick(map.pushButtonAnt1,Qt::LeftButton);
+        QTest::mouseClick(&map,Qt::LeftButton,Qt::NoModifier,QPoint(450,300)); QVERIFY(client.transmitMsg());
+        const auto expected=command(REMOTE_COMMAND_ROTATOR_SET_HEADING,QByteArray::fromHex("00005a"));
+        QTRY_COMPARE(peer->bytesAvailable(),qint64(expected.size())); QCOMPARE(peer->readAll(),expected);
+        map.disableButtonAntSelection(); QVERIFY(!map.pushButtonAnt1->isChecked());
+        QTest::mouseClick(&map,Qt::LeftButton,Qt::NoModifier,QPoint(150,300)); QVERIFY(!client.transmitMsg());
+        map.pushButtonSTOPClicked(); QVERIFY(client.transmitMsg()); // Last rotated target still available.
+        QTRY_COMPARE(peer->bytesAvailable(),qint64(stop(0).size())); QCOMPARE(peer->readAll(),stop(0));
+        settings.beginGroup("40m"); settings.beginWriteArray("Ant",4); settings.setArrayIndex(0);
+        settings.setValue("HasRotor",false); settings.setValue("VerticalArray",true);
+        settings.setValue("VerticalArrayNrDirs",2); settings.endArray(); settings.endGroup(); settings.sync();
+        map.loadBand(3); QVERIFY(map.pushButtonAnt1->isChecked());
+        map.disableButtonAntSelection(); QVERIFY(map.pushButtonAnt1->isChecked());
+        QCOMPARE(map.size(),QSize(800,600));
+    }
     void targetMarkerSurvivesQueuedIdleReport() {
         QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
         TCPClass client; client.connectToHost("127.0.0.1", server.serverPort());

@@ -19,19 +19,44 @@ static uint8_t usable(uint8_t index)
         !(runtime_settings.antenna_disabled[status.selected_band-1u]&(1u<<index)) &&
         (antenna_ctrl_get_flags(index)&(1u<<ANTENNA_EXIST_FLAG));
 }
-static void antenna_button(uint8_t index,uint8_t receive)
+void event_set_antenna_disabled(unsigned char disabled)
+{
+    uint8_t tx,rx,old=status.selected_ant,i;
+    if(!status.selected_band || status.selected_band>BAND_MAX || radio_get_ptt_status()) return;
+    disabled&=15u;
+    tx=(old&15u)&(uint8_t)~disabled;
+    rx=(old>>4)&(uint8_t)~disabled;
+    /* Removing an unavailable antenna must never select a different antenna.
+     * If the remaining combination is not wired, release that whole row. */
+    if(tx && !antenna_ctrl_comb_allowed(tx)) tx=0;
+    if(rx && !antenna_ctrl_comb_allowed(rx)) rx=0;
+    status.selected_ant=tx|(rx<<4);
+    if(status.selected_ant!=old) {
+        if(status.txrx_mode) {
+            antenna_ctrl_send_tx_ant_comb_to_bus();
+            antenna_ctrl_send_rx_ant_comb_to_bus();
+        } else antenna_ctrl_send_ant_data_to_bus();
+        set_tx_ant_leds();
+        for(i=0;i<4;++i) led_set_rx_ant(i+1u,(rx&(1u<<i)) ? LED_STATE_ON : LED_STATE_OFF);
+        event_reset_antenna_buttons();
+        send_ping();
+    }
+    runtime_settings.antenna_disabled[status.selected_band-1u]=disabled;
+    main_update_ptt_status(); display_handler_repaint();
+}
+static void antenna_button(uint8_t index,uint8_t receive,uint8_t local_ui)
 {
     uint8_t old,mask,bit=1u<<index,i;
     clear_screensaver_timer();
     if(!status.selected_band || status.selected_band>BAND_MAX) return;
-    if(!receive && (status.function_status&(1u<<FUNC_STATUS_SUBMENU)) && status.knob_function==KNOB_FUNCTION_SET_SUBMENU) {
+    if(local_ui && !receive && (status.function_status&(1u<<FUNC_STATUS_SUBMENU)) && status.knob_function==KNOB_FUNCTION_SET_SUBMENU) {
         if(sub_menu_get_combination_count(index)) {
             status.sub_menu_antenna_index=index; display_handler_new_view(DISPLAY_HANDLER_VIEW_SUBMENU);
         }
         return;
     }
     if(radio_get_ptt_status() || !usable(index)) return;
-    if(!receive && status.knob_function==KNOB_FUNCTION_SET_HEADING &&
+    if(local_ui && !receive && status.knob_function==KNOB_FUNCTION_SET_HEADING &&
        (status.function_status&(1u<<FUNC_STATUS_SELECT_ANT_ROTATE))) {
         if(!antenna_ctrl_get_rotator_addr(index)) return;
         status.antenna_to_rotate=index+1u; antenna_ctrl_set_antenna_to_rotate(index);
@@ -74,14 +99,16 @@ static void antenna_button(uint8_t index,uint8_t receive)
     }
     display_handler_repaint(); send_ping(); main_update_ptt_status();
 }
-void event_tx_button1_pressed(void) { antenna_button(0,0); }
-void event_tx_button2_pressed(void) { antenna_button(1,0); }
-void event_tx_button3_pressed(void) { antenna_button(2,0); }
-void event_tx_button4_pressed(void) { antenna_button(3,0); }
-void event_rx_button1_pressed(void) { antenna_button(0,1); }
-void event_rx_button2_pressed(void) { antenna_button(1,1); }
-void event_rx_button3_pressed(void) { antenna_button(2,1); }
-void event_rx_button4_pressed(void) { antenna_button(3,1); }
+void event_remote_antenna_button(unsigned char index,unsigned char receive)
+{ if(index<4 && receive<2) antenna_button(index,receive,0); }
+void event_tx_button1_pressed(void) { antenna_button(0,0,1); }
+void event_tx_button2_pressed(void) { antenna_button(1,0,1); }
+void event_tx_button3_pressed(void) { antenna_button(2,0,1); }
+void event_tx_button4_pressed(void) { antenna_button(3,0,1); }
+void event_rx_button1_pressed(void) { antenna_button(0,1,1); }
+void event_rx_button2_pressed(void) { antenna_button(1,1,1); }
+void event_rx_button3_pressed(void) { antenna_button(2,1,1); }
+void event_rx_button4_pressed(void) { antenna_button(3,1,1); }
 void event_txrx_mode_pressed(void)
 {
     uint8_t i;

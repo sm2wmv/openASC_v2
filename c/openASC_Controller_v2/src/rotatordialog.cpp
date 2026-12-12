@@ -172,10 +172,18 @@ void RotatorDialog::setRotatorStatusText(unsigned char index, unsigned char stat
 }
 
 void RotatorDialog::mousePressEvent(QMouseEvent *event) {
-    if (event->button() != Qt::LeftButton ||
-        !QRect(8, 8, sizeWidth-8, sizeHeight-8).contains(event->pos())) {
+    // Include the degree scale and the gutter up to the control divider.
+    // On smaller maps the separate row below the map remains a control area.
+    const QRect mapArea(0, 0, qMin(width(), controlsDivider->x()), qMin(height(), sizeHeight));
+    if (event->button() != Qt::LeftButton || !mapArea.contains(event->pos())) {
         QDialog::mousePressEvent(event);
         return;
+    }
+    // A disabled overlay button can let its mouse press propagate to us.
+    for (auto *widget = childAt(event->pos()); widget; widget = widget->parentWidget()) {
+        if (qobject_cast<QAbstractButton *>(widget) || widget == labelLEDRXMode)
+            return;
+        if (widget == this) break;
     }
     const double dx = event->pos().x()-sizeWidth/2.0;
     const double dy = sizeHeight/2.0-event->pos().y();
@@ -217,7 +225,7 @@ int RotatorDialog::convRXAnt(int heading) {
 
 void RotatorDialog::setTargetDir(int antIndex, int targetAngle) {
     if (antIndex < 0 || antIndex >= 4 || !antExist[antIndex] || targetAngle < 0 ||
-        targetAngle > 65535 || !TCPComm || !TCPComm->isConnected()) return;
+        targetAngle > 65535 || !TCPComm || !TCPComm->canSendActions()) return;
     if (canRotate(antIndex)) {
         stopManualRotation();
         QByteArray payload;
@@ -347,7 +355,7 @@ void RotatorDialog::loadBand(int bandIndex) {
         setRotatorStatusText(i, 0);
         if (antFixed[i]) setRotatorAngle(i, antFixedAngle[i]);
         else if (antVerticalArray[i]) setRotatorAngle(i, 0);
-        if (antCount == 1 && selectable) {
+        if (antCount == 1 && selectable && antVerticalArray[i]) {
             currAntIndex = lastAntIndex = i;
             buttons[i]->setChecked(true);
         }
@@ -377,7 +385,7 @@ void RotatorDialog::setRotatorAngle(int index, unsigned int angle) {
 }
 
 void RotatorDialog::startManualRotation(unsigned char command) {
-    if (!canRotate(currAntIndex) || !TCPComm || !TCPComm->isConnected()) return;
+    if (!canRotate(currAntIndex) || !TCPComm || !TCPComm->canSendActions()) return;
     if (manualAntIndex >= 0) stopManualRotation();
     manualAntIndex = lastRotatedAntIndex = currAntIndex;
     manualCommand = command;
@@ -405,7 +413,7 @@ void RotatorDialog::pushButtonRotateCWReleased() { releaseManualRotation(REMOTE_
 void RotatorDialog::pushButtonRotateCCWReleased() { releaseManualRotation(REMOTE_COMMAND_ROTATOR_TURN_CCW); }
 
 void RotatorDialog::disableButtonAntSelection() {
-    if (antCount == 1 || (currAntIndex >= 0 && antVerticalArray[currAntIndex])) return;
+    if (currAntIndex >= 0 && antVerticalArray[currAntIndex]) return;
     currAntIndex = -1;
     for (auto *button : {pushButtonAnt1, pushButtonAnt2, pushButtonAnt3, pushButtonAnt4}) button->setChecked(false);
     setStatusPresetButtons();
@@ -574,36 +582,24 @@ RotatorDialog::RotatorDialog( QWidget * parent, Qt::WindowFlags f) : QDialog(par
 
   currAntIndex = -1;
 
-  //This timer is used to disable the antenna selection for rotation. It does this to all
-  //Antennas except if there is only one on the band or if the last selected antenna is a
-  //vertical array. This is because we want to avoid having people rotating antenna towers
-  //by mistake.
+  // Physical rotators always lose their selection after the timeout, including
+  // a lone yagi. Only an array retains selection for subsequent map clicks.
   singleShotTimer = new QTimer(this);
   singleShotTimer->setSingleShot(true);
   singleShotTimer->setInterval(ANT_SEL_ROTATE_TIMEOUT);
   connect(singleShotTimer,SIGNAL(timeout()),this,SLOT(disableButtonAntSelection()));
 
-  QGraphicsDropShadowEffect* effect[5];
-
-  for (int i=0;i<5;i++) {
-    effect[i] = new QGraphicsDropShadowEffect();
-    effect[i]->setColor(Qt::black);
-    effect[i]->setBlurRadius(20);
-    effect[i]->setXOffset(3);
-    effect[i]->setYOffset(3);
+  // The labels follow the beams. A tap belongs to the map even if a label
+  // moves under the pointer between the press and the release.
+  for (auto *label : {labelMapNameAnt1, labelMapNameAnt2, labelMapNameAnt3, labelMapNameAnt4, labelMapNameRX}) {
+    label->setAttribute(Qt::WA_TransparentForMouseEvents);
+    label->hide();
+    auto *effect = new QGraphicsDropShadowEffect(label);
+    effect->setColor(Qt::black);
+    effect->setBlurRadius(20);
+    effect->setOffset(3, 3);
+    label->setGraphicsEffect(effect);
   }
-
-  labelMapNameAnt1->setVisible(false);
-  labelMapNameAnt2->setVisible(false);
-  labelMapNameAnt3->setVisible(false);
-  labelMapNameAnt4->setVisible(false);
-  labelMapNameRX->setVisible(false);
-
-  labelMapNameAnt1->setGraphicsEffect(effect[0]);
-  labelMapNameAnt2->setGraphicsEffect(effect[1]);
-  labelMapNameAnt3->setGraphicsEffect(effect[2]);
-  labelMapNameAnt4->setGraphicsEffect(effect[3]);
-  labelMapNameRX->setGraphicsEffect(effect[4]);
 
   QPalette plt;
   plt.setColor(QPalette::WindowText, Qt::CURRENT_DIR_BEAMWIDTH_A1_COLOR);
@@ -701,7 +697,7 @@ RotatorDialog::RotatorDialog( QWidget * parent, Qt::WindowFlags f) : QDialog(par
 
   labelLEDRXMode->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, false));
 
-  pushButtonAnt1->setChecked(true);
+  pushButtonAnt1->setChecked(false);
   pushButtonAnt2->setChecked(false);
   pushButtonAnt3->setChecked(false);
   pushButtonAnt4->setChecked(false);

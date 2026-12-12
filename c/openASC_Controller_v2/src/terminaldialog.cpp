@@ -9,15 +9,13 @@ const QColor commandColor(139, 220, 122);
 const QColor connectionColor(114, 213, 232);
 }
 
-int setAddress = 0;
-
 void terminalDialog::lineEditCommandReturnPressed(){
 	if (ui->lineEditCommand->text().length() > 0) {
 		if (setAddress != 0) {
 			ui->textEdit->setTextColor(commandColor);
 			appendText(ui->lineEditCommand->text() + "\n");
 
-			if (TCPComm->isConnected()) {
+			if (TCPComm && TCPComm->canSendActions()) {
 				if (ui->lineEditCommand->text().length() < 15) {
 					TCPComm->addTXMessage(REMOTE_COMMAND_TERMINAL_DATA,ui->lineEditCommand->text().length(),ui->lineEditCommand->text());
 					ui->lineEditCommand->clear();
@@ -54,7 +52,7 @@ void terminalDialog::changeEvent(QEvent *e)
 }
 
 void terminalDialog::pushButtonSetAddressClicked() {
-	if (TCPComm->isConnected()) {
+	if (TCPComm && TCPComm->canSendActions()) {
 		TCPComm->addTXMessage(REMOTE_COMMAND_TERMINAL_CONNECT,ui->spinBoxAddress->value());
 
 		ui->textEdit->setTextColor(connectionColor);
@@ -66,7 +64,7 @@ void terminalDialog::pushButtonSetAddressClicked() {
 	}
 	else {
 		ui->textEdit->setTextColor(errorColor);
-		appendText(">> ERROR: Serial device is not open\n");
+		appendText(">> ERROR: Box connection is not ready\n");
 		setAddress = 0;
 	}
 }
@@ -76,7 +74,10 @@ void terminalDialog::pushButtonClearClicked() {
 }
 
 void terminalDialog::setCOMMPtr(TCPClass *tcpPtr) {
+    if(TCPComm) disconnect(TCPComm,nullptr,this,nullptr);
+    setAddress=0;
 	TCPComm = tcpPtr;
+    if(TCPComm) connect(TCPComm,&TCPClass::transportDisconnected,this,[this] { setAddress=0; });
 }
 
 terminalDialog::~terminalDialog()

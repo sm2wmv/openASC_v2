@@ -47,6 +47,7 @@ int main(int argc, char **argv)
     sample.settingsClass.setPowerMeterUpdateRateText(100);
     sample.settingsClass.setPowerMeterUpdateRateBargraph(100);
     sample.settingsClass.setAmpControlEnabled(true);
+    sample.settingsClass.setAmpBandSegmentCount(3);
     sample.settingsClass.setAmpAddr(12);
     sample.settingsClass.setAmpSubAddr(1);
     for (int i=0; i<5; ++i) sample.settingsClass.setAmpFuncStatus(i,true);
@@ -77,7 +78,7 @@ int main(int argc, char **argv)
     const int limits[]{7000,7050,7100,7200};
     const QStringList routes{"2,3,4@5","2,3,5@5","2,3@5"};
     for (int i=0; i<3; ++i) {
-        band.setSegmentLow(i,limits[i]); band.setSegmentHigh(i,limits[i+1]); band.setSegmentOutputs(i,routes[i]);
+        band.setSegmentLow(i,limits[i]); band.setSegmentHigh(i,limits[i+1]); band.setSegmentOutputs(i,routes[i]); band.setSegmentAmpTune(i,true);
     }
     band.setSubMenuType(2,SUBMENU_VERT_ARRAY);
     band.setSubMenu4SQdirectionCount(2,4);

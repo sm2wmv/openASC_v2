@@ -9,6 +9,13 @@ int pickupScale(int type) {
 void Power::clear() {
     valid=false; received=-1; peakUntil=0; value=peak=average=reflected=0; swr=0; history.clear();
 }
+std::optional<int> Power::displayedPeakWatts(qint64 now) const {
+    if(fresh(now)) return qRound(held(now));
+    // Both pickups send every two seconds at idle. Allow one missed report
+    // plus delivery jitter, using only the zero measured by this pickup.
+    if(valid && value==0 && now>=received && now-received<5000) return 0;
+    return std::nullopt;
+}
 void Power::sample(double watts,int range,int address,qint64 stamp,qint64 now,double reverse,int vswr) {
     if(!qIsFinite(watts) || watts<0 || watts>65535 || !qIsFinite(reverse) || reverse<0 || reverse>65535 ||
        vswr<0 || vswr>65535 || range<=0 || address<=0 || address>=255 || stamp>now || now-stamp>=2000) return;

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Setup readback v9. This is separate from the unchanged WMV bus protocol.
+ * Setup readback v10. This is separate from the unchanged WMV bus protocol.
  * Record bytes use the versioned AVR EEPROM layout (packed, LE 16-bit words).
  * Changes to this layout require a new version, not reinterpretation of v1.
  */
@@ -9,7 +9,8 @@
 #include "band_plan.h"
 #define CONFIG_READ_INFO 0x20
 #define CONFIG_READ_RECORD 0x21
-#define CONFIG_READ_VERSION 9
+#define CONFIG_READ_VERSION 10
+#define CONFIG_SEGMENT_TUNE_RECORD_SIZE (5u+BAND_MAX)
 #define CONFIG_RADIO_FEATURES_RECORD_SIZE (8u+BAND_MAX)
 #define CONFIG_RADIO_POWER_MAX 200u
 #define CONFIG_STATUS_SECONDS_MAX 60u
@@ -36,7 +37,7 @@ enum {
     CONFIG_RECORD_PTT, CONFIG_RECORD_ANTENNA, CONFIG_RECORD_BAND,
     CONFIG_RECORD_ARRAY, CONFIG_RECORD_STACK, CONFIG_RECORD_METER,
     CONFIG_RECORD_RADIO_POLICY, CONFIG_RECORD_METER_SCALES, CONFIG_RECORD_TXRX_POLICY,
-    CONFIG_RECORD_CAT_OPTIONS, CONFIG_RECORD_RADIO_FEATURES, CONFIG_RECORD_COUNT=14
+    CONFIG_RECORD_CAT_OPTIONS, CONFIG_RECORD_RADIO_FEATURES, CONFIG_RECORD_SEGMENT_TUNE, CONFIG_RECORD_COUNT=15
 };
 /* Info: version, max chunk, bands, RX slots, TX slots, record kinds, then
  * BE16 record lengths and a BE16 CRC. V1 has eight kinds; v2 adds the meter
@@ -46,6 +47,7 @@ enum {
  * in unused extension space without moving layout-6 records; v8 adds per-band
  * radio power and status-display durations in the same unused extension space.
  * v9 adds SK3W buttons in bit 1 of the version-2 TX/RX policy record.
+ * v10 adds five optional amplifier-tune flags per band in an extension record.
  * Read request: kind, index,
  * offset BE16, count. Reply echoes the request, followed by bytes and CRC.
  * CRC-16/CCITT-FALSE covers all reply payload bytes except the CRC itself.
@@ -68,6 +70,7 @@ static inline uint16_t config_read_size_version(uint8_t kind,uint8_t version)
     case CONFIG_RECORD_TXRX_POLICY: return CONFIG_TXRX_POLICY_RECORD_SIZE;
     case CONFIG_RECORD_CAT_OPTIONS: return CONFIG_CAT_OPTIONS_RECORD_SIZE;
     case CONFIG_RECORD_RADIO_FEATURES: return CONFIG_RADIO_FEATURES_RECORD_SIZE;
+    case CONFIG_RECORD_SEGMENT_TUNE: return CONFIG_SEGMENT_TUNE_RECORD_SIZE;
     default: return 0;
     }
 }
@@ -82,6 +85,24 @@ static inline uint16_t config_read_crc(const uint8_t *data,uint8_t count)
         for(bit=0;bit<8;++bit) crc=(crc&0x8000) ? (uint16_t)((crc<<1)^0x1021) : (uint16_t)(crc<<1);
     }
     return crc;
+}
+/* LE size, version, one five-bit segment mask per band, BE CRC. Default off. */
+static inline void config_segment_tune_encode(uint8_t *data,const uint8_t *masks)
+{
+    uint8_t i; uint16_t crc;
+    data[0]=CONFIG_SEGMENT_TUNE_RECORD_SIZE; data[1]=0; data[2]=1;
+    for(i=0;i<BAND_MAX;++i) data[3+i]=masks ? masks[i] : 0;
+    crc=config_read_crc(data,CONFIG_SEGMENT_TUNE_RECORD_SIZE-2);
+    data[CONFIG_SEGMENT_TUNE_RECORD_SIZE-2]=crc>>8; data[CONFIG_SEGMENT_TUNE_RECORD_SIZE-1]=crc;
+}
+static inline uint8_t config_segment_tune_valid(const uint8_t *data)
+{
+    uint8_t i;
+    if(data[0]!=CONFIG_SEGMENT_TUNE_RECORD_SIZE || data[1] || data[2]!=1 ||
+       config_read_crc(data,CONFIG_SEGMENT_TUNE_RECORD_SIZE-2)!=
+       (((uint16_t)data[CONFIG_SEGMENT_TUNE_RECORD_SIZE-2]<<8)|data[CONFIG_SEGMENT_TUNE_RECORD_SIZE-1])) return 0;
+    for(i=0;i<BAND_MAX;++i) if(data[3+i]>31) return 0;
+    return 1;
 }
 /* Separate extension stored after the settings record.
  * LE size, version, text hold / marker hold (100 ms units), bar samples, BE CRC.

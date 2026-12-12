@@ -1,4 +1,8 @@
 unsigned char band_ctrl_segment_count(void) { return 2; }
+unsigned char band_ctrl_segment_tune_enabled(void) { return 0; }
+unsigned int radio_get_cat_frequency(void) { return 0; }
+unsigned char radio_freq_to_band(unsigned int f) { (void)f; return 0; }
+unsigned char band_ctrl_frequency_segment(unsigned char b,unsigned int f) { (void)b; (void)f; return 0; }
 #include "front_panel/application.h"
 #include "front_panel/amplifier_presets.h"
 #include "front_panel/main.h"
@@ -27,6 +31,7 @@ extern unsigned int main_flags;
 uint8_t PORTB;
 static uint32_t now;
 static uint8_t healthy=1,flags=1,allowed=1,route_busy,wire_busy,ptt_outputs,idle_inhibit;
+static uint8_t bus_ready;
 static uint16_t vswr,reflected,lock_mask;
 static enum enum_led_ptt_state ptt_led;
 static struct_ptt config;
@@ -71,7 +76,7 @@ void display_handler_set_status_field_text_P(unsigned char length,const char *te
 void display_handler_set_status_field_text(unsigned char length,char *text) { (void)length;(void)text; }
 unsigned char antenna_ctrl_get_antenna_to_rotate(void) { return 255; }
 char *antenna_ctrl_get_antenna_text(unsigned char index) { (void)index; return ""; }
-uint8_t bus_allowed_to_send(void) { return 0; }
+uint8_t bus_allowed_to_send(void) { return bus_ready; }
 uint8_t bus_tx_idle(void) { return 1; }
 uint8_t bus_tx_available(void) { return 0; }
 void main_update_mainbox_list(unsigned char address) { (void)address; }
@@ -330,8 +335,8 @@ int main(void)
     saved_settings.network_address=1; saved_settings.network_device_is_master=1; saved_settings.network_device_count=2;
     saved_runtime.lcd_backlight_value=255; saved_runtime.radio_ptt_output=255;
     application_load_settings(); assert(!setup && runtime_settings.lcd_backlight_value==20 && !runtime_settings.radio_ptt_output);
-    /* A contest's menu override must not replace the Configurator's startup
-     * default. Other settings reload the last runtime record, as before. */
+    /* Legacy Local mode bytes are ignored. Other runtime settings retain
+     * their established restart/power-off persistence. */
     for(i=0;i<2;++i) {
         saved_settings.ethernet_local_mode=i;
         saved_txrx_enabled=i;
@@ -340,14 +345,14 @@ int main(void)
         saved_runtime.lcd_backlight_value=25+i;
         saved_runtime.radio_ptt_output=i; saved_runtime.amplifier_ptt_output=!i;
         saved_runtime.antenna_disabled[0]=1; saved_runtime.antenna_disabled[8]=2;
-        application_load_settings(); assert(!setup && main_get_ethernet_local_mode()==i);
+        application_load_settings(); assert(!setup && main_get_ethernet_local_mode()==0);
         assert(main_get_txrx_enabled()==i);
         assert(main_get_sk3w_buttons()==i);
         runtime_settings.ethernet_local_mode=!i; runtime_settings.lcd_backlight_value=90;
         runtime_settings.radio_ptt_output=!i; runtime_settings.amplifier_ptt_output=i;
         runtime_settings.antenna_disabled[0]=15; runtime_settings.antenna_disabled[8]=15;
         application_load_settings(); /* Restart does not save these session edits first. */
-        assert(main_get_ethernet_local_mode()==i && runtime_settings.lcd_backlight_value==25+i);
+        assert(main_get_ethernet_local_mode()==0 && runtime_settings.lcd_backlight_value==25+i);
         assert(runtime_settings.radio_ptt_output==i && runtime_settings.amplifier_ptt_output==!i);
         assert(runtime_settings.antenna_disabled[0]==1 && runtime_settings.antenna_disabled[8]==2);
         runtime_settings.ethernet_local_mode=!i;
@@ -357,7 +362,7 @@ int main(void)
         main_save_settings(); /* Power-off still saves the other menu settings. */
         assert(saved_runtime.ethernet_local_mode==!i && saved_settings.ethernet_local_mode==i);
         application_load_settings();
-        assert(!setup && main_get_ethernet_local_mode()==i && settings->ethernet_local_mode==i);
+        assert(!setup && main_get_ethernet_local_mode()==0 && settings->ethernet_local_mode==i);
         assert(runtime_settings.lcd_backlight_value==45+i && runtime_settings.radio_ptt_output && runtime_settings.amplifier_ptt_output);
         assert(runtime_settings.antenna_disabled[0]==3 && runtime_settings.antenna_disabled[8]==15);
     }
@@ -395,6 +400,19 @@ int main(void)
     message.cmd=BUS_CMD_SET_PTT_STATUS; message.from_addr=8; message.length=2;
     message.data[0]=bus_get_address(); message.data[1]=1;
     event_bus_parse_message(message); assert(!sequencer_inputs_held() && !ptt_outputs);
-    puts("Application/PTT integration: antenna and band guards, legacy amplifier status, ACK settling, reflected-power lock, held-input suppression, setup lockout and peer conflicts passed");
+    bus_ready=1; error_handler_clear_all(); bus_ready=0;
+    error_handler_set(ERROR_TYPE_BUS_SYNC,1,0);
+    for(i=0;i<5;++i) {
+        assert(!error_handler_clear_latched()); assert(!error_handler_clear_all());
+        error_handler_clear(ERROR_TYPE_BUS_SYNC); error_handler_set(ERROR_TYPE_BUS_SYNC,0,0);
+        assert(error_handler_get_state(ERROR_TYPE_BUS_SYNC) && error_handler_is_ptt_locked());
+    }
+    error_handler_set(ERROR_TYPE_ROTATOR_ERROR,1,0);
+    assert(error_handler_clear_latched()==1 && error_handler_get_state(ERROR_TYPE_BUS_SYNC));
+    bus_ready=1; assert(error_handler_clear_latched()==1 && !error_handler_get_state(ERROR_TYPE_BUS_SYNC));
+    bus_ready=0; error_handler_set(ERROR_TYPE_BUS_SYNC,1,0);
+    assert(error_handler_is_ptt_locked()); bus_ready=1; error_handler_clear(ERROR_TYPE_BUS_SYNC);
+    assert(!error_handler_get_state(ERROR_TYPE_BUS_SYNC));
+    puts("Application/PTT integration: antenna and band guards, legacy amplifier status, ACK settling, reflected-power lock, held-input suppression, setup lockout, peer conflicts and active bus-loss acknowledgement passed");
     return 0;
 }

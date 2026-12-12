@@ -258,6 +258,8 @@ void arrange(MainWindowImpl &w)
 
     w.tableBandSegments->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
     w.tableBandSegments->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
+    w.tableBandSegments->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
+    w.tableBandSegments->setColumnWidth(3, w.tableBandSegments->fontMetrics().horizontalAdvance("AMP TUNE")+18);
     const int frequencyWidth = qMax(w.tableBandSegments->cellWidget(0,0)->sizeHint().width(),
         w.fontMetrics().horizontalAdvance(QObject::tr("From kHz")) + 24);
     w.tableBandSegments->setColumnWidth(0, frequencyWidth);

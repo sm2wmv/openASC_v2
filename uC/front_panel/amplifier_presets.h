@@ -5,5 +5,6 @@
 void amplifier_presets_poll(void);
 void amplifier_presets_status_received(void);
 void amplifier_presets_manual_recall(void);
+void amplifier_presets_segment_selected(void);
 uint8_t amplifier_presets_inhibited(void);
 #endif

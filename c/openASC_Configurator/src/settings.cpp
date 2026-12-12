@@ -77,7 +77,7 @@ void SettingsClass::writeSettings(QSettings& settings) {
   settings.setValue("EthernetSubmask",ethernetSubmask);
   settings.setValue("EthernetIPGateway",ethernetGateway);
   settings.setValue("EthernetPort",ethernetPort);
-  settings.setValue("EthernetLocalMode",ethernetLocalMode);
+  settings.remove("EthernetLocalMode");
 
 	settings.setValue("StatusFieldIndex",statusFieldIndex);
 
@@ -127,7 +127,7 @@ void SettingsClass::loadSettings(QSettings& settings) {
     ethernetSubmask = settings.value("EthernetSubmask",ethernetSubmask).toString();
     ethernetGateway = settings.value("EthernetIPGateway",ethernetGateway).toString();
     ethernetPort = settings.value("EthernetPort",ethernetPort).toInt();
-    ethernetLocalMode = settings.value("EthernetLocalMode",ethernetLocalMode).toBool();
+    ethernetLocalMode = false;
 
 	statusFieldIndex = settings.value("StatusFieldIndex",statusFieldIndex).toInt();
 
@@ -244,7 +244,8 @@ bool SettingsClass::getEthernetLocalMode(){
 }
 
 void SettingsClass::setEthernetLocalMode(bool state){
-    ethernetLocalMode = state;
+    Q_UNUSED(state);
+    ethernetLocalMode = false;
 }
 
 void SettingsClass::setPTTInterlockInput(unsigned char value) {

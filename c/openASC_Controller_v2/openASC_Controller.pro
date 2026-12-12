@@ -41,8 +41,8 @@ CONFIG += c++17
 HEADERS += src/tcpframing.h
 HEADERS += src/hostsocket.h
 SOURCES += src/hostsocket.cpp
-HEADERS += src/paneldisplay.h
-SOURCES += src/paneldisplay.cpp
+HEADERS += src/nativeview.h src/boxclient.h src/boxmenu.h
+SOURCES += src/nativeview.cpp src/boxclient.cpp src/boxmenu.cpp
 HEADERS += src/headinganimation.h
 
 HEADERS += src/appearance.h

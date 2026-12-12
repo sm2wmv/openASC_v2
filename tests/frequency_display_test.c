@@ -27,7 +27,7 @@ int main(void)
     assert(frequency_display_text(text,sizeof text,0));
     now=5000; frequency_display_poll(); assert(!frequency_display_text(text,sizeof text,0));
     assert(frequency_display_text(text,sizeof text,1));
-    hz=0; frequency_display_poll(); assert(frequency_display_text(text,sizeof text,1) && strstr(text,"no fresh data"));
+    hz=0; frequency_display_poll(); assert(frequency_display_text(text,sizeof text,1) && !strcmp(text,"S3 CAT: --.---.--"));
     assert(!frequency_display_text(text,sizeof text,0));
     status.selected_band=BAND_6M; status.current_band_portion=5; band.segment_count=5;
     band.segments[4].low=50000; band.segments[4].high=54000; frequency_display_segment();

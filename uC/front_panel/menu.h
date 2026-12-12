@@ -24,6 +24,7 @@
 #define _MENU_H_
 
 #include <avr/pgmspace.h>
+#include <stdint.h>
 
 //! Struct of a menu option
 typedef struct {
@@ -102,5 +103,9 @@ void menu_set_pos(unsigned char pos);
 /* An automatic warning may close when BAND IN USE clears; user menus stay open. */
 void menu_open_errors(void);
 void menu_band_conflict_cleared(void);
+/* Shared physical/native menu access; writes return CTRL_* results. */
+unsigned char menu_read_value(unsigned char item,uint16_t *value);
+unsigned char menu_write_value(unsigned char item,uint16_t value);
+void menu_clear_errors(void);
 
 #endif

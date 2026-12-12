@@ -44,7 +44,7 @@ static void amp_command(uint8_t command,uint8_t band,uint8_t segment,uint8_t ant
 {
     uint8_t address=main_get_amp_addr();
     uint8_t data[4]={0,band,segment,antenna};
-    if(!main_get_amp_ctrl_enabled() || !address) return;
+    if(!main_get_amp_ctrl_enabled() || !address || radio_get_ptt_status()) return;
     data[0]=main_get_amp_sub_addr();
     if(bus_add_tx_message(bus_get_address(),address,WMV_ACK_REQUEST,command,
                        command==BUS_CMD_AMPLIFIER_TUNE ? 4 : 1,data)==WMV_OK && command==BUS_CMD_AMPLIFIER_TUNE)
@@ -54,6 +54,9 @@ void event_process_task(unsigned char task)
 {
     if((computer_interface_is_active() || (status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) && task!=EXT_CTRL_ROTATE_STOP) return;
     clear_screensaver_timer();
+    if(task>=EXT_CTRL_SELECT_SEGMENT_1 && task<=EXT_CTRL_SELECT_SEGMENT_5) {
+        band_ctrl_select_segment(task-EXT_CTRL_SELECT_SEGMENT_1+1u); return;
+    }
     if(task>=EXT_CTRL_SEL_RX_ANT1 && task<=EXT_CTRL_SEL_RX_ANT12) { event_set_rx_antenna(task); return; }
     if(task>=EXT_CTRL_SET_ARRAY_DIR1 && task<=EXT_CTRL_SET_ARRAY_DIR8) {
         sub_menu_set_array_dir(task-EXT_CTRL_SET_ARRAY_DIR1); display_handler_repaint(); return;
@@ -100,11 +103,7 @@ void event_process_task(unsigned char task)
             main_set_new_band(status.selected_band-1u);
         break;
     case EXT_CTRL_SEL_BAND_PORTION:
-        if(band_selected() && !radio_get_ptt_status() && (runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL || radio_interface_get_interface()==RADIO_INTERFACE_BCD)) {
-            status.new_band_portion=status.current_band_portion>=band_ctrl_segment_count() ? BAND_LOW : status.current_band_portion+1u;
-            status.current_band_portion=status.new_band_portion;
-            band_ctrl_change_band_portion(status.current_band_portion); display_handler_repaint();
-        }
+        band_ctrl_select_segment(status.current_band_portion>=band_ctrl_segment_count() ? BAND_LOW : status.current_band_portion+1u);
         break;
     case EXT_CTRL_SEGMENT_PREVIOUS: band_ctrl_step_segment(0); break;
     case EXT_CTRL_SEGMENT_NEXT: band_ctrl_step_segment(1); break;

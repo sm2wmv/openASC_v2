@@ -5,6 +5,7 @@
 #include "front_panel/led_control.h"
 #include "front_panel/display_handler.h"
 #include "front_panel/net_engine.h"
+#include "controller_protocol.h"
 #include "wmv_bus/bus.h"
 #include <assert.h>
 #include <stdio.h>
@@ -46,6 +47,10 @@ uint8_t bus_get_failure(wmv_failure *out) { *out=failure; return failure.reason!
 unsigned char main_set_new_band(unsigned char band) { assert(!band); ++band_changes; return 1; }
 void main_set_band_change_mode(unsigned char mode) { assert(mode<=1); runtime_settings.band_change_mode=mode; }
 void main_update_ptt_status(void) { ++ptt_updates; }
+void event_set_antenna_disabled(unsigned char mask)
+{ assert(status.selected_band && !transmitting); runtime_settings.antenna_disabled[status.selected_band-1u]=mask; ++ptt_updates; }
+unsigned char antenna_ctrl_get_antenna_text_length(unsigned char i) { return i==0 ? 6 : 0; }
+char *antenna_ctrl_get_antenna_text(unsigned char i) { (void)i; return "3/3 el"; }
 void main_update_status_field(void) {}
 void set_knob_function(unsigned char function) { (void)function; }
 void forceHardReset(void) { ++resets; }
@@ -56,7 +61,8 @@ uint8_t cat_power_enabled(void) { return power_enabled; }
 void cat_power_set_enabled(uint8_t v) { power_enabled=v; }
 unsigned char eeprom_get_band_power(unsigned char b) { return b ? power_watts : 0; }
 void eeprom_set_band_power(unsigned char b,unsigned char v) { assert(b && b<=BAND_MAX); power_watts=v; }
-unsigned char radio_interface_get_model(void) { return 7; }
+static uint8_t radio_model=7;
+unsigned char radio_interface_get_model(void) { return radio_model; }
 static uint8_t preamp_mode,cat_enabled=1,preamp_supported=1;
 static unsigned preamp_commits;
 unsigned char radio_get_cat_enabled(void) { return cat_enabled; }
@@ -96,6 +102,35 @@ static void band_warning_tests(void)
     assert(restored_views==before+1);
     status.function_status=0; blocking_band=blocking_address=0; menu_reset();
 }
+static void native_settings(void)
+{
+    uint16_t value;
+    menu_reset(); status.selected_band=BAND_40M; transmitting=0;
+    assert(menu_write_value(CTRL_RADIO_PTT,1)==CTRL_OK);
+    assert(menu_read_value(CTRL_RADIO_PTT,&value) && value==1);
+    menu_set_pos(MENU_POS_RADIO_PTT); menu_action(MENU_BUTTON_PRESSED);
+    assert(menu_write_value(CTRL_RADIO_PTT,0)==CTRL_BUSY); /* Do not overwrite the physical editor. */
+    menu_reset(); transmitting=1;
+    assert(menu_write_value(CTRL_RADIO_PTT,0)==CTRL_PTT && runtime_settings.radio_ptt_output);
+    assert(menu_write_value(CTRL_ANT_DISABLED,1)==CTRL_PTT);
+    assert(menu_write_value(CTRL_BACKLIGHT,42)==CTRL_OK && runtime_settings.lcd_backlight_value==42);
+    assert(menu_write_value(CTRL_METER,23)==CTRL_OK && runtime_settings.powermeter_address==23);
+    transmitting=0;
+    assert(menu_write_value(CTRL_RADIO_PTT,2)==CTRL_INVALID);
+    assert(menu_write_value(CTRL_BACKLIGHT,101)==CTRL_INVALID);
+    assert(menu_write_value(CTRL_METER,255)==CTRL_INVALID);
+    assert(menu_write_value(CTRL_ANT_DISABLED,16)==CTRL_INVALID);
+    assert(menu_write_value(CTRL_BAND_POWER,111)==CTRL_INVALID);
+    radio_model=6;
+    assert(menu_write_value(CTRL_BAND_POWER,4)==CTRL_INVALID);
+    assert(menu_write_value(CTRL_BAND_POWER,200)==CTRL_OK && power_watts==200);
+    assert(menu_write_value(CTRL_BAND_POWER,201)==CTRL_INVALID);
+    status.selected_band=0;
+    assert(!menu_read_value(CTRL_BAND_POWER,&value));
+    assert(menu_write_value(CTRL_BAND_POWER,50)==CTRL_UNSUPPORTED);
+    cat_enabled=0; assert(menu_write_value(CTRL_RX_PREAMP,2)==CTRL_UNSUPPORTED);
+    assert(menu_write_value(255,0)==CTRL_UNSUPPORTED);
+}
 int main(void)
 {
     unsigned i;
@@ -103,17 +138,16 @@ int main(void)
     memcpy(settings.ethernet_ip_addr,(uint8_t[]){192,168,1,130},4);
     memcpy(settings.ethernet_gateway,(uint8_t[]){192,168,1,1},4); settings.ethernet_port=64335;
     menu_set_pos(MENU_POS_ETHERNET); show();
-    assert(count==3 && !strcmp(drawn[1],"Local mode: OFF") && !strcmp(drawn[2],"No Ethernet module"));
+    assert(count==2 && !strcmp(drawn[1],"No Ethernet module"));
     ethernet_detected=1; show();
-    assert(count==6 && !strcmp(drawn[2],"IP: 192.168.1.130") && !strcmp(drawn[3],"GW: 192.168.1.1"));
-    assert(!strcmp(drawn[4],"Main: 64335") && !strcmp(drawn[5],"Control: 64336"));
+    assert(count==5 && !strcmp(drawn[1],"IP: 192.168.1.130") && !strcmp(drawn[2],"GW: 192.168.1.1"));
+    assert(!strcmp(drawn[3],"Main: 64335") && !strcmp(drawn[4],"Control: 64336"));
     menu_action(MENU_BUTTON_PRESSED); show();
-    assert(runtime_settings.ethernet_local_mode && !strcmp(drawn[1],"Local mode: ON"));
-    assert(!strcmp(drawn[2],"IP: 192.168.1.130") && !strcmp(drawn[4],"Main: 64335"));
+    assert(!runtime_settings.ethernet_local_mode && !strcmp(drawn[1],"IP: 192.168.1.130"));
     memset(settings.ethernet_ip_addr,255,4); memset(settings.ethernet_gateway,255,4); settings.ethernet_port=65535; show();
-    assert(!strcmp(drawn[2],"IP: 255.255.255.255") && !strcmp(drawn[3],"GW: 255.255.255.255"));
-    assert(!strcmp(drawn[4],"Main: 65535") && !strcmp(drawn[5],"Control: 65534"));
-    ethernet_detected=0; show(); assert(count==3 && !drawn[3][0] && !drawn[4][0]);
+    assert(!strcmp(drawn[1],"IP: 255.255.255.255") && !strcmp(drawn[2],"GW: 255.255.255.255"));
+    assert(!strcmp(drawn[3],"Main: 65535") && !strcmp(drawn[4],"Control: 65534"));
+    ethernet_detected=0; show(); assert(count==2 && !drawn[2][0]);
     menu_action(MENU_BUTTON_PRESSED); show(); assert(!runtime_settings.ethernet_local_mode);
     menu_action(MENU_SCROLL_UP); assert(menu_curr_pos()==MENU_POS_RADIO_POWER);
     runtime_settings.radio_ptt_output=1;
@@ -126,10 +160,15 @@ int main(void)
     menu_action(MENU_BUTTON_PRESSED); menu_action(MENU_SCROLL_UP); assert(menu_curr_pos()==MENU_POS_AMP_STATUS);
     status.selected_band=255; menu_set_pos(MENU_POS_ANT_STATUS); show(); assert(!strcmp(drawn[1],"No band selected"));
     status.selected_band=9; menu_action(MENU_BUTTON_PRESSED);
-    for(i=0;i<20;++i) menu_action(MENU_SCROLL_UP);
+    show(); assert(!strcmp(drawn[1],"[x] 3/3 el") && !strcmp(drawn[5],"Done"));
+    for(i=0;i<4;++i) { menu_action(MENU_BUTTON_PRESSED); menu_action(MENU_SCROLL_UP); }
     assert(runtime_settings.antenna_disabled[8]==15 && ptt_updates);
-    transmitting=1; menu_action(MENU_SCROLL_DOWN); assert(runtime_settings.antenna_disabled[8]==15); transmitting=0;
-    show(); assert(count==6 && !strcmp(drawn[5],"A4: Disabled"));
+    menu_action(MENU_SCROLL_DOWN); transmitting=1; menu_action(MENU_BUTTON_PRESSED);
+    assert(runtime_settings.antenna_disabled[8]==15); transmitting=0;
+    show(); assert(count==6 && !strcmp(drawn[4],"[ ] A4"));
+    menu_action(MENU_BUTTON_PRESSED); assert(runtime_settings.antenna_disabled[8]==7);
+    menu_action(MENU_SCROLL_UP); menu_action(MENU_BUTTON_PRESSED); menu_action(MENU_SCROLL_UP);
+    assert(menu_curr_pos()==MENU_POS_AMP_STATUS); /* Done returns to page navigation. */
     menu_set_pos(MENU_POS_BACKLIGHT_LEVEL); menu_action(MENU_BUTTON_PRESSED);
     for(i=0;i<120;++i) menu_action(MENU_SCROLL_UP);
     assert(runtime_settings.lcd_backlight_value==100);
@@ -198,6 +237,7 @@ int main(void)
     for(i=0;i<1000;++i) { menu_action((uint8_t)(i%3)); show(); assert(menu_curr_pos()<14); }
     assert(redraws>1000);
     band_warning_tests();
+    native_settings();
     puts("Menus: bounded rows, all error pages, no-band/invalid-band handling, editor limits, unknown amplifier data and PTT-safe commits passed");
     return 0;
 }

@@ -105,6 +105,7 @@ void event_rx_button4_pressed(void);
 
 void event_tx_button1_pressed(void);
 void event_reset_antenna_buttons(void);
+void event_set_antenna_disabled(unsigned char disabled);
 void event_tx_button2_pressed(void);
 void event_tx_button3_pressed(void);
 void event_tx_button4_pressed(void);
@@ -132,4 +133,5 @@ unsigned char event_check_critical_cmd_list(void);
 
 void event_check_ptt_inputs(void);
 
+void event_remote_antenna_button(unsigned char index,unsigned char receive);
 #endif

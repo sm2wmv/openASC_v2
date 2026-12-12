@@ -71,6 +71,7 @@
 #define CTRL_SET_RADIO_POLL_POLICY            0x03
 #define CTRL_SET_CAT_OPTIONS                    0x04
 #define CTRL_SET_RADIO_FEATURES                 0x05
+#define CTRL_SET_SEGMENT_TUNE                   0x06
 #define CTRL_SET_DEVICE_SETTINGS_SAVE         0x07
 #define CTRL_SET_POWERMETER_SCALES             0x08
 #define CTRL_SET_TXRX_POLICY                  0x09
@@ -95,7 +96,7 @@ public:
     int openPort(const QString &name);
     int closePort();
     bool isOpen() const;
-    bool isBusy() const { return waiting || !queue.isEmpty(); }
+    bool isBusy() const { return waiting || notifying || !queue.isEmpty(); }
     QString errorString() const { return error; }
     void addTXMessage(unsigned char cmd, unsigned char length, const unsigned char *data);
     void addTXMessage(unsigned char cmd, unsigned char data);
@@ -115,7 +116,7 @@ private:
     QByteArray received;
     QTimer timeout;
     QString error;
-    bool waiting=false;
+    bool waiting=false,notifying=false;
     unsigned generation=0;
     int completed=0, total=0;
     void receive();

@@ -61,6 +61,25 @@ private slots:
         bad=d; bad[16]=5; QVERIFY(!s.decode(bad,session,300));
         QVERIFY(!s.decode(d.left(43),session,300));
     }
+    void idlePickupDisplay() {
+        PanelClient client; PanelWindow window(&client);
+        auto *watts=window.findChild<QLabel*>("powerWatts"); QVERIFY(watts);
+        const auto now=client.now();
+        client.power.hold=10000;
+        client.power.sample(1000,2000,12,now,now);
+        client.power.sample(0,2000,12,now,now);
+        window.refresh(); QCOMPARE(watts->text(),QString("1,000 W"));
+        client.power.received=now-4200; // One idle packet missed, the next slightly late.
+        window.refresh(); QCOMPARE(watts->text(),QString("0 W"));
+        client.power.received=now-5000;
+        window.refresh(); QCOMPARE(watts->text(),QStringLiteral("— W"));
+        client.power.sample(800,2000,12,now,now);
+        window.refresh(); QCOMPARE(watts->text(),QString("800 W"));
+        client.power.received=now-2100;
+        window.refresh(); QCOMPARE(watts->text(),QStringLiteral("— W"));
+        client.power.clear();
+        window.refresh(); QCOMPARE(watts->text(),QStringLiteral("— W"));
+    }
     void iniMapping() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         const auto rot=dir.filePath("rotator.ini"),box=dir.filePath("box.ini");
@@ -128,7 +147,7 @@ private slots:
         QTcpServer box; QVERIFY(box.listen(QHostAddress::LocalHost)); PanelClient c;
         c.settings.host="127.0.0.1"; c.settings.port=box.serverPort(); c.settings.supportHost=c.settings.host; c.settings.supportPort=c.settings.port;
         SupportWindow w(&c); w.start(); QTest::qWait(50); QVERIFY(!box.hasPendingConnections());
-        QVERIFY(w.findChild<QLabel*>("supportWarning")->text().contains("same endpoint"));
+        QVERIFY(w.findChild<QLabel*>("supportWarning")->toolTip().contains("same endpoint"));
     }
     void supportTxKeepsFeedInPlace() {
         PanelClient c; c.setDemo(); SupportWindow w(&c); w.start(); w.show(); QTest::qWait(20);
@@ -151,6 +170,34 @@ private slots:
             }
         }
         c.demo=false; c.station.received=c.now()-3000; w.refresh(); QVERIFY(!tx->isVisible()); c.demo=true;
+    }
+    void panelsKeepGeometryAcrossSelections() {
+        PanelClient c; c.setDemo(); PanelWindow w(&c); w.show(); w.showSupport(true);
+        auto *support=w.findChild<SupportWindow*>(); QVERIFY(support); QTest::qWait(20);
+        QVERIFY(!support->findChild<QLabel*>("mainSource"));
+        const auto size=w.size(),supportSize=support->size();
+        auto geometry=[&] {
+            QList<QRect> result;
+            for(const auto *name:{"panelWarning","rxAntennaName","powerWatts","txAntennaRow1","txAntennaRow2","txAntennaRow3","txAntennaRow4","rxAntennaRow1","rxAntennaRow2","rxAntennaRow3","rxAntennaRow4"}) {
+                auto *widget=w.findChild<QWidget*>(name); if(widget) result<<QRect(widget->mapTo(&w,QPoint()),widget->size());
+            }
+            for(const auto *name:{"supportWarning","feedCombo","supportRxName","supportRxState"}) {
+                auto *widget=support->findChild<QWidget*>(name); if(widget) result<<QRect(widget->mapTo(support,QPoint()),widget->size());
+            }
+            return result;
+        };
+        const auto before=geometry(); QCOMPARE(before.size(),15);
+        for(int mask:{0x11,0x88,0xff,0x43,0x21,0}) for(int flags:{4,6,7,15,23,39}) {
+            c.station.mask=mask; c.station.flags=flags; c.station.ptt=flags&1;
+            c.station.bearings[0].flags=(flags&8) ? 8 : 0;
+            w.refresh(); support->refresh(); QCoreApplication::processEvents();
+            QCOMPARE(w.size(),size); QCOMPARE(support->size(),supportSize); QCOMPARE(geometry(),before);
+        }
+        c.stop(); w.refresh(); support->refresh(); QCoreApplication::processEvents();
+        QCOMPARE(w.size(),size); QCOMPARE(support->size(),supportSize); QCOMPARE(geometry(),before);
+        bool powerHeading=false;
+        for(auto *label:w.findChildren<QLabel*>()) { QVERIFY(!label->text().contains("Output power · unavailable")); powerHeading|=label->text()=="Output power / Peak"; }
+        QVERIFY(powerHeading);
     }
     void dragAndContextMenu() {
         QWidget first,second; first.setWindowFlags(Qt::Window|Qt::FramelessWindowHint); second.setWindowFlags(Qt::Window|Qt::FramelessWindowHint);
@@ -217,7 +264,7 @@ private slots:
         cfg.analyzer=QUrl(QString("http://127.0.0.1:%1").arg(analyzer.serverPort())); c.start(cfg);
         QTRY_VERIFY(box.hasPendingConnections()); QScopedPointer<QTcpSocket> peer(box.nextPendingConnection());
         QTRY_COMPARE(peer->bytesAvailable(),qint64(10)); const auto subscription=peer->readAll();
-        QCOMPARE(subscription.left(5),QByteArray::fromHex("fefec10501")); const auto session=subscription.mid(5,4);
+        QCOMPARE(subscription.left(5),QByteArray::fromHex("fefed00501")); const auto session=subscription.mid(5,4);
         const auto frame=framed(sampleState(session)); peer->write(frame.left(8)); QTest::qWait(20); QVERIFY(!c.ready());
         peer->write(frame.mid(8)); QTRY_VERIFY(c.ready());
         QTRY_VERIFY(c.power.valid); QCOMPARE(c.power.value,100.0); QCOMPARE(c.power.average,550.0); QCOMPARE(c.power.peak,1000.0);
@@ -225,7 +272,8 @@ private slots:
         c.power.received=c.now()-2100;
         peer->write(frame); QTest::qWait(150);
         QVERIFY(c.ready()); QVERIFY(!c.power.fresh(c.now())); // Neither HTTP nor box heartbeats renew sample age.
-        c.sendCommand(0xb5,QByteArray(1,char(10))); QTRY_COMPARE(peer->bytesAvailable(),qint64(6)); QCOMPARE(peer->readAll(),QByteArray::fromHex("fefeb5010afd"));
+        c.sendCommand(0xb5,QByteArray(1,char(10))); QTRY_COMPARE(peer->bytesAvailable(),qint64(14));
+        QCOMPARE(peer->readAll(),QByteArray::fromHex("fefed50901")+session+char(c.station.context>>8)+char(c.station.context)+QByteArray::fromHex("b50afd"));
         const auto oldContext=c.commandContext(); peer->write(framed(sampleState(session,10,2,13))); QTRY_COMPARE(c.station.band,10);
         QVERIFY(c.commandContext()!=oldContext); QVERIFY(!c.power.valid);
         QTest::qWait(250); QVERIFY(!c.power.valid); // Wrong source / previous-band samples cannot revive the meter.
@@ -247,9 +295,107 @@ private slots:
         second->write(framed(sampleState(newSession))); QTRY_VERIFY(c.ready());
         QTest::qWait(50); QCOMPARE(second->bytesAvailable(),qint64(0)); c.stop();
     }
+    void stopCommandsRetainRoomUnderBackpressure() {
+        QTcpServer box; QVERIFY(box.listen(QHostAddress::LocalHost));
+        PanelClient c; PanelSettings cfg; cfg.host="127.0.0.1"; cfg.port=box.serverPort(); c.start(cfg);
+        QTRY_VERIFY(box.hasPendingConnections()); QScopedPointer<QTcpSocket> peer(box.nextPendingConnection());
+        QTRY_COMPARE(peer->bytesAvailable(),qint64(10)); const auto session=peer->readAll().mid(5,4);
+        peer->write(framed(sampleState(session))); QTRY_VERIFY(c.ready());
+        auto *socket=c.findChild<HostSocket*>(); QVERIFY(socket);
+        for(int i=0;i<100;++i) c.sendCommand(REMOTE_COMMAND_BUTTON_EVENT,QByteArray(1,char(1)));
+        const auto backlog=socket->bytesToWrite(); QVERIFY(backlog>256 && backlog<300);
+        for(int i=0;i<4;++i) for(int tap=0;tap<3;++tap)
+            c.sendCommand(REMOTE_COMMAND_ROTATOR_STOP,QByteArray(1,char(i)));
+        QTRY_COMPARE(peer->bytesAvailable(),backlog+4*14);
+        const auto stops=peer->readAll().mid(backlog);
+        for(int i=0;i<4;++i) {
+            QCOMPARE(quint8(stops[14*i+11]),quint8(REMOTE_COMMAND_ROTATOR_STOP));
+            QCOMPARE(quint8(stops[14*i+12]),quint8(i));
+        }
+        c.sendCommand(REMOTE_COMMAND_ROTATOR_STOP,QByteArray(1,char(0)));
+        QTRY_COMPARE(peer->bytesAvailable(),qint64(14)); c.stop();
+    }
+    void menuActionsFollowDisplayedStation() {
+        QTcpServer box; QVERIFY(box.listen(QHostAddress::LocalHost));
+        PanelClient c; PanelSettings cfg; cfg.host="127.0.0.1"; cfg.port=box.serverPort(); c.start(cfg);
+        PanelWindow window(&c); window.show();
+        QTRY_VERIFY(box.hasPendingConnections()); QScopedPointer<QTcpSocket> peer(box.nextPendingConnection());
+        QTRY_COMPARE(peer->bytesAvailable(),qint64(10)); const auto session=peer->readAll().mid(5,4);
+        auto state=sampleState(session);
+        peer->write(framed(state)); QTRY_VERIFY(c.ready());
+        QToolButton *txButton=nullptr,*rxButton=nullptr;
+        for(auto *b:window.findChildren<QToolButton*>()) {
+            if(b->text()=="TX") txButton=b;
+            if(b->text()=="RX ANT") rxButton=b;
+        }
+        QVERIFY(txButton && rxButton);
+        // A second client selected A1 before this operator acted on the
+        // unchecked A1 they saw. The menu must not undo the new selection.
+        state[7]=char(0x42); peer->write(framed(state)); QTRY_COMPARE(c.station.mask,0x42);
+        bool chose=false;
+        QTimer::singleShot(0,&window,[&] {
+            auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget()); if(!menu) return;
+            QTimer::singleShot(1500,menu,&QMenu::close);
+            state[7]=char(0x43); peer->write(framed(state)); QTRY_COMPARE(c.station.mask,0x43);
+            menu->setActiveAction(menu->actions().first()); QTest::keyClick(menu,Qt::Key_Return); chose=true;
+        });
+        txButton->click(); QVERIFY(chose); QTest::qWait(50); QCOMPARE(peer->bytesAvailable(),qint64(0));
+        // RX ANT used to rewrap the old choice with the *new* band context.
+        bool closedOnChange=false;
+        QTimer::singleShot(0,&window,[&] {
+            auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget()); if(!menu) return;
+            QTimer::singleShot(1500,menu,&QMenu::close);
+            peer->write(framed(sampleState(session,2,2))); QTRY_COMPARE(c.station.context,2);
+            closedOnChange=!menu->isVisible();
+        });
+        rxButton->click(); QVERIFY(closedOnChange); QCOMPARE(peer->bytesAvailable(),qint64(0));
+        // A new menu, on the current band, still acts normally.
+        QTimer::singleShot(0,&window,[] {
+            if(auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+                menu->setActiveAction(menu->actions().last()); QTest::keyClick(menu,Qt::Key_Return);
+            }
+        });
+        rxButton->click(); QTRY_COMPARE(peer->bytesAvailable(),qint64(14));
+        const auto packet=peer->readAll();
+        QCOMPARE(packet.mid(5,4),session); QCOMPARE(packet.mid(9,2),QByteArray::fromHex("0002"));
+        c.stop();
+    }
+    void analyzerRecoversFromSlowResponse() {
+        QTcpServer api; QVERIFY(api.listen(QHostAddress::LocalHost));
+        PowerMeter::Analyzer client;
+        client.start(QUrl(QString("http://127.0.0.1:%1").arg(api.serverPort())),12);
+        QTRY_VERIFY(api.hasPendingConnections()); QScopedPointer<QTcpSocket> peer(api.nextPendingConnection());
+        QTRY_VERIFY(peer->bytesAvailable()>0); peer->readAll();
+        peer->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 10000\r\n\r\n{");
+        QTimer trickle;
+        connect(&trickle,&QTimer::timeout,peer.data(),[&] {
+            if(peer->state()==QAbstractSocket::ConnectedState) peer->write(" ");
+        });
+        trickle.start(150);
+        QTRY_VERIFY_WITH_TIMEOUT(api.hasPendingConnections(),4500);
+        QScopedPointer<QTcpSocket> retry(api.nextPendingConnection());
+        QTRY_VERIFY(retry->bytesAvailable()>0);
+        QVERIFY(retry->readAll().startsWith("GET /api/station "));
+        client.stop();
+    }
+    void largeBurstKeepsConnection() {
+        QTcpServer box; QVERIFY(box.listen(QHostAddress::LocalHost)); PanelClient c; PanelSettings cfg;
+        cfg.host="127.0.0.1"; cfg.port=box.serverPort(); c.start(cfg);
+        QTRY_VERIFY(box.hasPendingConnections()); QScopedPointer<QTcpSocket> peer(box.nextPendingConnection());
+        QTRY_COMPARE(peer->bytesAvailable(),qint64(10)); const auto session=peer->readAll().mid(5,4);
+        QByteArray burst;
+        // Small metadata packets followed by the only complete state. No more
+        // writes follow, so both parser leftovers and the socket tail must drain.
+        for(int i=0;i<2000;++i) burst+=QByteArray::fromHex("fefeb2000200")+char('A'+i%26)+char(0xfd);
+        burst+=framed(sampleState(session,10,99)); peer->write(burst); peer->flush();
+        QTRY_VERIFY(c.ready()); QCOMPARE(c.station.context,99); QCOMPARE(c.station.band,10);
+        QCOMPARE(c.rxNames[0],QString(QChar('A'+1999%26)));
+        QVERIFY(peer->state()==QAbstractSocket::ConnectedState);
+        c.stop(); QTest::qWait(50); QVERIFY(!c.ready());
+    }
     void preview() {
         PanelClient c; PanelWindow w(&c); c.setDemo(); w.show(); QTest::qWait(100);
-        QVERIFY(w.width()>=370); QVERIFY(w.height()>=390 && w.height()<440);
+        QCOMPARE(w.width(),350); QVERIFY(w.height()>=440 && w.height()<600);
         const auto dir=QCoreApplication::applicationDirPath()+"/screenshots"+(qEnvironmentVariableIsSet("QT_SCALE_FACTOR") ? "/hidpi" : ""); QDir().mkpath(dir);
         QVERIFY(w.grab().save(dir+"/status-panel-rx.png"));
         w.showSupport(true); auto *support=w.findChild<SupportWindow*>(); QVERIFY(support); QTest::qWait(50);
@@ -259,8 +405,8 @@ private slots:
         c.station.ptt=4; support->refresh(); QTest::qWait(20); QVERIFY(support->grab().save(dir+"/support-panel-main-tx.png"));
         c.station.ptt=0; support->refresh(); QTest::qWait(20);
         // A genuine pair of Qt windows, rendered side by side for the preview.
-        QImage pair(780,qMax(w.height(),support->height()),QImage::Format_ARGB32_Premultiplied); pair.fill(QColor("#10161a"));
-        { QPainter painter(&pair); painter.drawPixmap(0,0,w.grab()); painter.drawPixmap(400,0,support->grab()); }
+        QImage pair(w.width()+20+support->width(),qMax(w.height(),support->height()),QImage::Format_ARGB32_Premultiplied); pair.fill(QColor("#10161a"));
+        { QPainter painter(&pair); painter.drawPixmap(0,0,w.grab()); painter.drawPixmap(w.width()+20,0,support->grab()); }
         QVERIFY(pair.save(dir+"/status-and-support-panels.png"));
         bool menuCaptured=false;
         QTimer::singleShot(0,[&] {

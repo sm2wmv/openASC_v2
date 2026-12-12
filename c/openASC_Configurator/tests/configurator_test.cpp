@@ -118,6 +118,10 @@ static ConfigRecords fixture(int version=CONFIG_READ_VERSION) {
         auto &features=add(CONFIG_RECORD_RADIO_FEATURES);
         config_radio_features_encode(reinterpret_cast<uint8_t*>(features.data()),0,0,3,nullptr);
     }
+    if(version>=10) {
+        auto &tune=add(CONFIG_RECORD_SEGMENT_TUNE);
+        config_segment_tune_encode(reinterpret_cast<uint8_t*>(tune.data()),nullptr);
+    }
     return records;
 }
 class FakeBox : public QIODevice {
@@ -146,7 +150,7 @@ protected:
             (oldPolicy && cmd==CTRL_SET_RADIO_SETTINGS && quint8(sent[4])==CTRL_SET_RADIO_POLL_POLICY) ||
             (oldMeter && cmd==CTRL_SET_DEVICE_SETTINGS && quint8(sent[4])==CTRL_SET_POWERMETER_DISPLAY)) response=COMPUTER_COMM_NACK;
         else if(cmd==CONFIG_READ_INFO) {
-            const int v=legacy ? 1 : version,kinds=v==1 ? 8 : v==2 ? 9 : v==3 ? 10 : v==4 ? 11 : v<=6 ? 12 : v==7 ? 13 : CONFIG_RECORD_COUNT;
+            const int v=legacy ? 1 : version,kinds=v==1 ? 8 : v==2 ? 9 : v==3 ? 10 : v==4 ? 11 : v<=6 ? 12 : v==7 ? 13 : v<=9 ? 14 : CONFIG_RECORD_COUNT;
             response=cmd; payload=QByteArray::fromHex("0020090c0400"); payload[0]=char(v); payload[2]=char(v<6 ? 9 : BAND_MAX); payload[5]=char(kinds);
             for(int i=1;i<=kinds;++i) { payload+=char(config_read_size_version(i,v)>>8); payload+=char(config_read_size_version(i,v)); }
             payload=withCrc(payload);
@@ -188,6 +192,45 @@ private slots:
         if(font>=0) QApplication::setFont(QFont(QFontDatabase::applicationFontFamilies(font).first(),9));
 #endif
         ConfiguratorAppearance::applyTheme();
+    }
+    void segmentTunePolicy() {
+        MainWindowImpl window; QString error;
+        QVERIFY(!window.findChild<QCheckBox*>("checkBoxEthernetLocalMode"));
+        ConfigDocument document;
+        document.bandData[4].setSegmentCount(5); document.bandData[4].setDefaultBandLimits();
+        document.bandData[4].setSegmentAmpTune(1,true); window.applyDocument(document);
+        window.comboBoxBand->setCurrentIndex(4);
+        for(int i=0;i<5;i++) {
+            QCOMPARE(window.comboBoxButtonAUX1->itemText(68+i),QString("Select segment %1").arg(i+1));
+            auto *check=window.findChild<QCheckBox*>(QString("segment%1AmpTune").arg(i+1)); QVERIFY(check && check->isEnabled());
+            QCOMPARE(check->isChecked(),i==1); check->setChecked(i%2==0);
+        }
+        window.comboBoxBand->setCurrentIndex(2); window.comboBoxBand->setCurrentIndex(4);
+        for(int i=0;i<5;i++) QCOMPARE(window.bandData[4].getSegmentAmpTune(i),i%2==0);
+        QTemporaryDir directory; QSettings ini(directory.filePath("segments.ini"),QSettings::IniFormat);
+        window.save(ini); ini.setValue("Settings/EthernetLocalMode",true);
+        ConfigDocument loaded; QVERIFY2(loaded.load(ini,error),qPrintable(error));
+        QVERIFY(!loaded.settingsClass.getEthernetLocalMode()); loaded.save(ini); QVERIFY(!ini.contains("Settings/EthernetLocalMode"));
+        for(int i=0;i<5;i++) QCOMPARE(loaded.bandData[4].getSegmentAmpTune(i),i%2==0);
+        auto payload=QByteArray(1,char(CTRL_SET_SEGMENT_TUNE))+QByteArray(BAND_MAX,char(0)); payload[5]=21;
+        QVERIFY(messages(loaded).contains(frame(CTRL_SET_RADIO_SETTINGS,payload)));
+        loaded.settingsClass.setAmpControlEnabled(true); loaded.settingsClass.setAmpBandSegmentCount(2);
+        QVERIFY(!loaded.validate(error)); QVERIFY(error.contains("S3 AMP TUNE"));
+        loaded.settingsClass.setAmpBandSegmentCount(5); QVERIFY2(loaded.validate(error),qPrintable(error));
+        loaded.settingsClass.setAmpControlEnabled(false);
+        exportFrames("segment-tune",messages(loaded));
+        FakeBox box; uint8_t masks[BAND_MAX]={}; masks[4]=21;
+        config_segment_tune_encode(reinterpret_cast<uint8_t*>(box.records[CONFIG_RECORD_SEGMENT_TUNE<<8].data()),masks);
+        CommClass port(&box); SettingsReadback read(port); QSignalSpy complete(&read,&SettingsReadback::completed);
+        QVERIFY(read.start()); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),1,10000);
+        for(int i=0;i<5;i++) QCOMPARE(read.document().bandData[4].getSegmentAmpTune(i),i%2==0);
+        for(int i=0;i<int(CONFIG_SEGMENT_TUNE_RECORD_SIZE);i++) {
+            auto records=box.records; records[CONFIG_RECORD_SEGMENT_TUNE<<8][i]^=1;
+            QVERIFY(!ConfigDocument::decode(records,loaded,error));
+        }
+        QVERIFY(ConfigDocument::decode(fixture(9),loaded,error));
+        for(int i=0;i<5;i++) QVERIFY(!loaded.bandData[4].getSegmentAmpTune(i));
+        ini.setValue("20m/Segments/1/AmpTune","invalid"); QVERIFY(!loaded.load(ini,error));
     }
     void txrxEnablePolicy() {
         MainWindowImpl window; QString error;
@@ -774,7 +817,7 @@ private slots:
         QCOMPARE(w.settingsClass.getPowerMeterUpdateRateBargraph(),50u);
         w.spinBoxPowerMeterTextHold->setValue(500); w.spinBoxPowerMeterMarkerHold->setValue(700);
         QCOMPARE(w.settingsClass.getPowerMeterTextHold(),500u); QCOMPARE(w.settingsClass.getPowerMeterMarkerHold(),700u);
-        QCOMPARE(messages(w)[7],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("06050701")));
+        QCOMPARE(messages(w)[8],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("06050701")));
         QTemporaryDir directory; QSettings ini(directory.filePath("meter.ini"),QSettings::IniFormat); w.save(ini);
         ConfigDocument loaded; QString error; QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),messages(w));
         ini.remove("Settings/PowerMeterTextHoldMs"); ini.remove("Settings/PowerMeterMarkerHoldMs");
@@ -791,7 +834,7 @@ private slots:
         QCOMPARE(legacy.settingsClass.getPowerMeterBarSamples(),1u);
         FakeBox oldBox; oldBox.oldMeter=true; CommClass oldPort(&oldBox); QSignalSpy errors(&oldPort,&CommClass::failed);
         ConfigDocument().send(oldPort); QTRY_COMPARE(errors.count(),1);
-        QCOMPARE(oldBox.writes.size(),8); QVERIFY(oldPort.errorString().contains("peak-hold"));
+        QCOMPARE(oldBox.writes.size(),9); QVERIFY(oldPort.errorString().contains("peak-hold"));
     }
     void barAveragingSettings() {
         MainWindowImpl w;
@@ -802,7 +845,7 @@ private slots:
         ConfigDocument loaded; QString error;
         for(int samples=1;samples<=16;++samples) {
             w.spinBoxPowerMeterBarSamples->setValue(samples); QCOMPARE(w.settingsClass.getPowerMeterBarSamples(),unsigned(samples));
-            QCOMPARE(messages(w)[7],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("060a0a")+char(samples)));
+            QCOMPARE(messages(w)[8],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("060a0a")+char(samples)));
             w.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),messages(w));
         }
         ini.remove("Settings/PowerMeterBarSamples");
@@ -895,6 +938,80 @@ private slots:
         box.open(QIODevice::ReadWrite|QIODevice::Unbuffered); port.addTXMessage(CTRL_DONE,0,nullptr);
         QCoreApplication::processEvents(); box.inject(QByteArray::fromHex("fefe04ff"));
         QCOMPARE(errors.count(),2); QVERIFY(!port.isOpen());
+    }
+    void fragmentedDuplicateCannotAcknowledgeNextWrite() {
+        FakeBox box; box.silent=true; CommClass port(&box);
+        const auto ack=frame(COMPUTER_COMM_ACK,{});
+        for(int split=1;split<ack.size();++split) {
+            box.writes.clear();
+            port.addTXMessage(CTRL_SET_TIME,0,nullptr);
+            port.addTXMessage(CTRL_SET_TIME,0,nullptr);
+            port.addTXMessage(CTRL_DONE,0,nullptr);
+            QTRY_COMPARE(box.writes.size(),1);
+            box.inject(ack+ack.left(split));
+            QTRY_COMPARE(box.writes.size(),2);
+            box.inject(ack.mid(split));
+            QCoreApplication::processEvents();
+            QCOMPARE(box.writes.size(),2);
+            box.inject(ack);
+            QTRY_COMPARE(box.writes.size(),3);
+            box.inject(frame(CTRL_DONE,{}));
+            QTRY_VERIFY(!port.isBusy());
+        }
+    }
+    void cancelReadbackDuringProgress() {
+        for(int cancelAt : {1,2}) {
+            FakeBox box; CommClass port(&box); SettingsReadback read(port);
+            int calls=0;
+            connect(&read,&SettingsReadback::progress,this,[&](const QString &) {
+                if(++calls==cancelAt) port.cancel();
+            });
+            read.start(); QTRY_COMPARE(calls,cancelAt);
+            QVERIFY(!port.isOpen()); QVERIFY(!read.isActive()); QVERIFY(!port.isBusy());
+            QCOMPARE(box.writes.size(),cancelAt-1);
+            box.open(QIODevice::ReadWrite|QIODevice::Unbuffered);
+            QSignalSpy complete(&read,&SettingsReadback::completed);
+            QVERIFY(read.start()); QTRY_COMPARE(complete.count(),1);
+        }
+    }
+    void cancelUploadWhileBusyStateIsReported() {
+        FakeBox box; CommClass port(&box); ConfigDocument document;
+        connect(&port,&CommClass::stateChanged,this,[&] {
+            if(port.isBusy() && port.isOpen()) port.cancel();
+        });
+        document.send(port);
+        QTRY_VERIFY(!port.isOpen());
+        QVERIFY(!port.isBusy()); QVERIFY(box.writes.isEmpty());
+    }
+    void replyCallbacksCannotAdvanceTransfer() {
+        FakeBox box; box.silent=true; CommClass port(&box);
+        QSignalSpy errors(&port,&CommClass::failed),replies(&port,&CommClass::responseReceived);
+        bool nested=false;
+        connect(&port,&CommClass::responseReceived,this,[&](quint8,const QByteArray &) {
+            if(nested) return;
+            nested=true;
+            QVERIFY(port.isBusy());
+            port.addTXMessage(CTRL_DONE,0,nullptr);
+            // Progress dialogs and application callbacks can dispatch queued
+            // events. They must not send the next request while handling this ACK.
+            QCoreApplication::processEvents();
+            QCOMPARE(box.writes.size(),1);
+            box.inject(frame(COMPUTER_COMM_ACK,{})); // Duplicate, not the next ACK.
+        });
+        port.addTXMessage(CTRL_SET_TIME,0,nullptr);
+        port.addTXMessage(CTRL_GET_FIRMWARE_REV,0,nullptr);
+        QTRY_COMPARE(box.writes.size(),1);
+        box.inject(frame(COMPUTER_COMM_ACK,{}));
+        QTRY_COMPARE(box.writes.size(),2); QCOMPARE(replies.count(),1);
+        box.inject(frame(CTRL_GET_FIRMWARE_REV,"test"));
+        QTRY_COMPARE(box.writes.size(),3); QCOMPARE(replies.count(),2);
+        box.inject(frame(CTRL_DONE,{}));
+        QTRY_VERIFY(!port.isBusy()); QCOMPARE(replies.count(),3); QCOMPARE(errors.count(),0);
+
+        port.addTXMessage(CTRL_DONE,0,nullptr); QTRY_COMPARE(box.writes.size(),4);
+        box.inject(frame(CTRL_DONE,{})); // Cancel before its deferred notification.
+        port.closePort(); QCoreApplication::processEvents();
+        QCOMPARE(replies.count(),3); QVERIFY(!port.isBusy());
     }
     void rotatorAndSubmenuCancel() {
         RotatorClass r; r.addRotator("A",10,1,0,360); r.addRotator("B",10,2,0,360);

@@ -12,6 +12,7 @@ public:
     explicit TCPClass(QObject *parent = nullptr);
     void connectToHost(QString address, unsigned int port);
     bool isConnected() const;
+    bool canSendActions() const { return isConnected() && (!nativeRequired || nativeReady); }
     bool isConnecting() const;
     QByteArray getMessage();
     unsigned int rxQueueSize() const;
@@ -23,7 +24,12 @@ public:
     void finishConnection();
     void receiveMsg();
     bool transmitMsg();
+    void requireNativeControl() { nativeRequired=true; nativeReady=false; }
+    void setNativeControl(const QByteArray &session,quint16 context,bool ready);
 signals:
+    void transportConnected();
+    void transportDisconnected();
+    void userCommandQueued();
     void shutdownFinished();
     void protocolError(const QString &message);
     void connectionStatusChanged(const QString &message);
@@ -32,7 +38,17 @@ private:
     void clearQueues();
     HostSocket *client;
     TCPFrameDecoder decoder;
-    QQueue<QByteArray> txQueue, rxQueue;
+    QTimer receiveContinuation;
+    struct PendingFrame {
+        QByteArray bytes;
+        bool survivesContextChange;
+        bool started=false;
+    };
+    QQueue<PendingFrame> txQueue;
+    QQueue<QByteArray> rxQueue;
     bool finishing=false;
+    bool nativeRequired=false,nativeReady=false;
+    QByteArray nativeSession;
+    quint16 nativeContext=0;
 };
 #endif

@@ -2,6 +2,7 @@
 #pragma once
 #include <QtGlobal>
 #include <deque>
+#include <optional>
 namespace PowerMeter {
 int pickupScale(int type);
 struct Power {
@@ -14,5 +15,6 @@ struct Power {
     void sample(double watts,int range,int address,qint64 stamp,qint64 now,double reverse=0,int vswr=0);
     bool fresh(qint64 now) const { return valid && now>=received && now-received<2000; }
     double held(qint64 now) const { return now<peakUntil ? peak : value; }
+    std::optional<int> displayedPeakWatts(qint64 now) const;
 };
 }

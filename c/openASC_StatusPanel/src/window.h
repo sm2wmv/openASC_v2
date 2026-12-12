@@ -34,6 +34,7 @@ private:
     SupportWindow *support;
     QString renderKey;
     void paths(QVBoxLayout *rows,int mask);
+    QAction *chooseStationAction(QMenu &menu);
     void antennaMenu(bool receive);
     void directionMenu(int index);
     void bandMenu();

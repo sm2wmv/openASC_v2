@@ -27,7 +27,7 @@ typedef struct {
     uint16_t desired_frame, delivered_frame, copying_frame, display_length;
     uint16_t write_pointer, copy_position, copy_size;
     uint16_t timeouts, overflows, displays_sent, cancelled_frames;
-    uint8_t index, phase, connected, head, count, command_pending, sending, copying, close_requested, prefer_tx;
+    uint8_t index, phase, connected, head, count, command_pending, sending, copying, close_requested, prefer_tx, waiting_space;
 } net_socket;
 typedef struct {
     net_port port;

@@ -79,7 +79,7 @@ private slots:
         QTRY_VERIFY(client.isConnected()); QTRY_VERIFY(server.hasPendingConnections());
         QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
         QByteArray stream("noise");
-        for (int group=0; group<18; ++group) {
+        for (int group=0; group<240; ++group) {
             QByteArray packet = QByteArray::fromHex("fefe01000001650f");
             quint8 checksum=1+1+0x65+15;
             for (int i=0; i<15; ++i) { const quint8 value=quint8(group*15+i); packet.append(char(value)); checksum+=value; }
@@ -89,7 +89,9 @@ private slots:
         QVERIFY(!client.messageInRXQueue());
         peer->write(stream.mid(7)); peer->flush();
         QTRY_VERIFY((client.receiveMsg(),client.messageInRXQueue()));
-        for (int group=0;group<18;++group) {
+        QTest::qWait(1100); // Full queue while the application temporarily stops consuming.
+        for (int group=0;group<240;++group) {
+            if(!client.messageInRXQueue()) QTRY_VERIFY((client.receiveMsg(),client.messageInRXQueue()));
             QVERIFY(client.messageInRXQueue()); const auto message=client.getMessageInRXQueue();
             QCOMPARE(message.length,quint8(15));
             for(int i=0;i<15;++i) QCOMPARE(message.data[i],quint8(group*15+i));
@@ -138,6 +140,34 @@ private slots:
         QTRY_VERIFY(client.isConnected()); QTRY_VERIFY(server.hasPendingConnections());
         QScopedPointer<QTcpSocket> next(server.nextPendingConnection());
         QVERIFY(!client.transmitMsg()); QCOMPARE(next->bytesAvailable(),qint64(0));
+    }
+    void boundedBurstAndUnreadTail() {
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
+        TCPClass client; QSignalSpy errors(&client,&TCPClass::protocolError);
+        client.connectToHost(QStringLiteral("127.0.0.1"),server.serverPort());
+        QTRY_VERIFY(client.isConnected()); QTRY_VERIFY(server.hasPendingConnections());
+        QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        QByteArray burst;
+        for(int i=0;i<200;++i) burst+=frame(REMOTE_COMMAND_STATUS,QByteArray(20,char(i)));
+        peer->write(burst); peer->flush();
+        QTRY_COMPARE(client.rxQueueSize(),64u);
+        QTest::qWait(50); QVERIFY(client.isConnected()); QCOMPARE(client.rxQueueSize(),64u);
+        for(int i=0;i<200;++i) {
+            QTRY_VERIFY(client.rxQueueSize()>0);
+            QVERIFY(client.rxQueueSize()<=64);
+            QCOMPARE(client.getMessage(),frame(REMOTE_COMMAND_STATUS,QByteArray(20,char(i))).mid(2,23));
+        }
+        // There is no polling timer or subsequent write to wake this client.
+        const auto final=frame(REMOTE_COMMAND_CONNECTED,{});
+        peer->write(QByteArray(6000,'x')+final); peer->flush();
+        QTRY_COMPARE(client.rxQueueSize(),1u);
+        QCOMPARE(client.getMessage(),final.mid(2,3));
+        QCOMPARE(errors.count(),0); QVERIFY(client.isConnected());
+
+        peer->write(burst); peer->flush(); QTRY_COMPARE(client.rxQueueSize(),64u);
+        client.getMessage(); // A continuation is pending when the session ends.
+        client.stopConnection(); QTest::qWait(20);
+        QCOMPARE(client.rxQueueSize(),0u); QVERIFY(!client.isConnected());
     }
 };
 QTEST_GUILESS_MAIN(TCPTest)

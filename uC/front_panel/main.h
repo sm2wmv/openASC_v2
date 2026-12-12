@@ -280,7 +280,7 @@ typedef struct {
   unsigned char ethernet_gateway[4];
   //! The ethernet port
   unsigned int ethernet_port;
-  //! Ethernet local mode
+  //! Reserved legacy Local mode byte; keep EEPROM record offsets stable.
   unsigned char ethernet_local_mode;
   //! Status field index
   unsigned char status_field_index;

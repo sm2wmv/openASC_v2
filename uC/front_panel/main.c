@@ -107,8 +107,6 @@ static void poll_inputs(void)
 static void poll_normal(void)
 {
     BUS_MESSAGE message;
-    rotator_commands_poll();
-    event_poll_aux_releases();
     output_routes_poll();
     if(!eeprom_is_healthy()) error_handler_set(ERROR_TYPE_STORAGE,1,0);
     if(bus_check_rx_status(&message)) event_bus_parse_message(message);
@@ -185,7 +183,12 @@ int main(void)
         wdt_reset(); front_runtime_poll();
         /* PTT releases must remain observable during startup and restart. */
         if(main_flags&(1u<<FLAG_POLL_EXT_DEVICES)) { main_flags&=~(1u<<FLAG_POLL_EXT_DEVICES); event_poll_ext_device(); }
-        sequencer_poll(); shutdown_poll();
+        sequencer_poll();
+        if(bus_started) {
+            rotator_commands_poll();
+            event_poll_aux_releases();
+        }
+        shutdown_poll();
         internal_comm_poll_rx_queue(); internal_comm_poll_tx_queue();
         if(computer_interface_is_active()) {
             if(bus_started) {

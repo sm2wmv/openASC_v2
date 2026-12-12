@@ -33,6 +33,8 @@ unsigned char eeprom_get_rx_preamp(void);
 void eeprom_set_rx_preamp(unsigned char mode);
 unsigned char eeprom_get_cat_usb(void);
 void eeprom_save_cat_options(unsigned char mode,unsigned char usb);
+unsigned char eeprom_get_segment_tune(unsigned char band);
+void eeprom_save_segment_tune(const unsigned char *masks);
 void eeprom_get_radio_features(unsigned char *enabled,unsigned char *frequency_seconds,unsigned char *segment_seconds);
 unsigned char eeprom_get_band_power(unsigned char band);
 void eeprom_save_radio_features(unsigned char enabled,unsigned char frequency_seconds,unsigned char segment_seconds,const unsigned char *watts);

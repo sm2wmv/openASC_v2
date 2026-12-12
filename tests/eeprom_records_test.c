@@ -32,6 +32,18 @@ int main(void)
     memset(&empty,0,sizeof empty);
     eeprom_create_table(); eeprom_read_table(); assert(eeprom_is_healthy());
     memcpy(&table,memory,sizeof table);
+    {
+        unsigned char masks[BAND_MAX],record[CONFIG_SEGMENT_TUNE_RECORD_SIZE];
+        for(i=0;i<BAND_MAX;++i) masks[i]=i%2 ? 31 : 5;
+        assert(!eeprom_get_segment_tune(1)); eeprom_save_segment_tune(masks);
+        for(i=1;i<=BAND_MAX;++i) assert(eeprom_get_segment_tune(i)==masks[i-1]);
+        assert(eeprom_read_config_chunk(CONFIG_RECORD_SEGMENT_TUNE,0,0,sizeof record,record));
+        assert(config_segment_tune_valid(record) && !memcmp(record+3,masks,BAND_MAX));
+        memory[SEGMENT_TUNE_ADDRESS+3]^=1; assert(!eeprom_get_segment_tune(1) && !eeprom_is_healthy());
+        eeprom_create_table(); eeprom_read_table(); assert(eeprom_is_healthy() && !eeprom_get_segment_tune(1));
+        memset(memory+SEGMENT_TUNE_ADDRESS,255,sizeof record);
+        assert(!eeprom_get_segment_tune(1) && eeprom_is_healthy()); /* Absent extension on previous firmware. */
+    }
     eeprom_save_runtime_settings(&runtime); memset(&runtime,0,sizeof runtime);
     eeprom_get_runtime_settings(&runtime); assert(runtime.lcd_backlight_value==65);
     {

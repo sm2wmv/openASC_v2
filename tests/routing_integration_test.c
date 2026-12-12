@@ -27,6 +27,9 @@ static uint8_t bus_pending,internal_pending;
 static uint8_t remote_status[7],setup,band_rejected;
 static uint8_t rejected_band;
 static uint32_t now;
+static unsigned manual_segments;
+unsigned char eeprom_get_segment_tune(unsigned char band) { (void)band; return 0; }
+void amplifier_presets_segment_selected(void) { ++manual_segments; }
 uint32_t event_queue_time(void) { return now; }
 unsigned char bus_check_critical_cmd_state(void) { return bus_pending; }
 unsigned char internal_comm_check_critical_cmd_state(void) { return internal_pending; }
@@ -399,6 +402,29 @@ int main(void)
             transmitting=0;
         }
     }
+    /* Availability edits release active TX and separate RX combinations,
+     * including SK3W mode; re-enabling never silently selects an antenna. */
+    for(i=0;i<2;++i) {
+        sk3w_buttons=i; band_ctrl_change_band(1); drain();
+        event_remote_antenna_button(1,0); drain(); assert(status.selected_ant==3);
+        n=sent_count; event_set_antenna_disabled(1); drain();
+        assert(status.selected_ant==2 && sent_count>n && runtime_settings.antenna_disabled[0]==1);
+        event_remote_antenna_button(0,0); drain(); assert(status.selected_ant==2);
+        n=sent_count; event_set_antenna_disabled(0); drain(); assert(status.selected_ant==2 && sent_count==n);
+        event_txrx_mode_pressed(); drain(); event_remote_antenna_button(0,1); drain(); assert(status.selected_ant==0x32);
+        event_set_antenna_disabled(2); drain(); assert(status.selected_ant==0x10);
+        transmitting=1; event_set_antenna_disabled(15); assert(status.selected_ant==0x10 && runtime_settings.antenna_disabled[0]==2);
+        transmitting=0; event_set_antenna_disabled(15); drain(); assert(!status.selected_ant);
+        event_set_antenna_disabled(0);
+    }
+    sk3w_buttons=0; band_ctrl_change_band(1); drain(); event_remote_antenna_button(1,0); drain();
+    {
+        struct_antenna *a=antenna_ctrl_get_antenna_ptr(); uint16_t allowed=a->antenna_comb_allowed;
+        a->antenna_comb_allowed&=~(1u<<antenna_ctrl_get_comb_value(2));
+        event_set_antenna_disabled(1); drain(); assert(!status.selected_ant); /* No unsafe fallback. */
+        a->antenna_comb_allowed=allowed; event_set_antenna_disabled(0);
+    }
+    band_ctrl_change_band(1); drain();
     /* SK3W rolling two-press selection, through the real relay route path. */
     sk3w_buttons=1;
     event_tx_button2_pressed(); drain(); assert(status.selected_ant==3);
@@ -436,6 +462,13 @@ int main(void)
     event_tx_button3_pressed(); drain(); assert(status.selected_ant==5); /* Old band's history cleared. */
     band_ctrl_change_band(1); drain(); assert(status.selected_ant==1);
     sk3w_buttons=0;
+    /* Native remote antenna selection is independent of the physical editor. */
+    status.function_status|=1u<<FUNC_STATUS_SUBMENU; status.knob_function=KNOB_FUNCTION_SET_SUBMENU;
+    event_remote_antenna_button(1,0); drain(); assert(status.selected_ant==3);
+    assert(status.knob_function==KNOB_FUNCTION_SET_SUBMENU && (status.function_status&(1u<<FUNC_STATUS_SUBMENU)));
+    transmitting=1; event_remote_antenna_button(1,0); drain(); assert(status.selected_ant==3); transmitting=0;
+    event_remote_antenna_button(1,0); drain(); assert(status.selected_ant==1);
+    status.function_status&=~(1u<<FUNC_STATUS_SUBMENU); status.knob_function=KNOB_FUNCTION_AUTO;
     txrx_enabled=0; n=sent_count;
     event_txrx_mode_pressed(); drain(); assert(!status.txrx_mode && status.selected_ant==1 && sent_count==n);
     /* A disabled TX/RX policy does not disable the independent receive antennas. */
@@ -557,6 +590,13 @@ int main(void)
     transmitting=0; band_ctrl_step_segment(0); drain(); assert(status.current_band_portion==3);
     band_ctrl_step_segment(1); drain(); band_ctrl_step_segment(1); drain(); n=sent_count;
     band_ctrl_step_segment(1); drain(); assert(status.current_band_portion==5 && sent_count==n);
+    for(i=1;i<=5;++i) { band_ctrl_select_segment(i); drain(); assert(status.current_band_portion==i); }
+    n=manual_segments; band_ctrl_select_segment(5); assert(manual_segments==n+1); /* Explicit retry without CAT. */
+    band_ctrl_select_segment(0); band_ctrl_select_segment(6); assert(status.current_band_portion==5);
+    cat_frequency=50310; band_ctrl_select_segment(1); assert(status.current_band_portion==5);
+    runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
+    band_ctrl_select_segment(1); drain(); assert(status.current_band_portion==1);
+    runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO; cat_frequency=0;
     radio_band=0; band_ctrl_sync_radio(); drain(); assert(!status.selected_band && !power_band);
     now=UINT32_MAX-50u; antenna_ctrl_set_direction(278,0);
     assert(antenna_ctrl_get_direction_age(0)==0);

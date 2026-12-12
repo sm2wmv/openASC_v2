@@ -152,6 +152,7 @@ void antenna_ctrl_deactivate_all(void);
 unsigned char antenna_ctrl_rotate(unsigned char ant_index, unsigned int heading);
 
 void antenna_ctrl_rotate_cw(void);
+unsigned char antenna_ctrl_start_manual_rotation(unsigned char index, unsigned char clockwise);
 void antenna_ctrl_rotate_ccw(void);
 void antenna_ctrl_rotate_stop(void);
 unsigned char antenna_ctrl_rotate_stop_target(unsigned char address, unsigned char sub_address);

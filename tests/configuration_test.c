@@ -2,6 +2,9 @@
 #include "front_panel/route_codec.h"
 #include "front_panel/eeprom.h"
 #include "config_readback.h"
+static unsigned char segment_tune_masks[BAND_MAX];
+void eeprom_save_segment_tune(const unsigned char *masks)
+{ unsigned i; for(i=0;i<BAND_MAX;++i) segment_tune_masks[i]=masks ? masks[i] : 0; }
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -176,6 +179,10 @@ int main(int argc,char **argv)
     d[0]=8; memset(d+1,0,2*BAND_MAX); d[3]=0x0b; d[4]=0xb8; d[13]=0x27; d[14]=0x10; d[17]=d[18]=255;
     accept(0x15,d,1+2*BAND_MAX); assert(!meter_scales[0] && meter_scales[1]==3000 && meter_scales[6]==10000 && meter_scales[8]==65535);
     for(i=0;i<50;++i) if(i!=1+2*BAND_MAX) reject(0x15,(uint8_t)i,d);
+    d[0]=6; for(i=0;i<BAND_MAX;++i) d[1+i]=21;
+    accept(0x14,d,1+BAND_MAX); assert(segment_tune_masks[0]==21 && segment_tune_masks[BAND_MAX-1]==21);
+    reject(0x14,BAND_MAX,d); d[BAND_MAX]=32; reject(0x14,1+BAND_MAX,d);
+    assert(segment_tune_masks[BAND_MAX-1]==21);
     ACCEPT(0x15,9,0); assert(!txrx_enabled);
     ACCEPT(0x15,9,1); assert(txrx_enabled);
     for(i=2;i<256;++i) reject(0x15,2,(uint8_t[]){9,(uint8_t)i});
@@ -186,7 +193,7 @@ int main(int argc,char **argv)
     for(i=8;i<256;++i) reject(0x15,9,(uint8_t[]){3,(uint8_t)i,1,25,4,0x34,0x12,3,0});
     d[0]=4; accept(0x15,d,25); assert(live.settings.aux_led_func==24);
     ACCEPT(0x15,5,192,168,0,10,255,255,255,0,192,168,0,1,0x13,0x88,1); ACCEPT(0x15,7);
-    assert(live.settings.ethernet_port==5000 && runtime_settings.ethernet_local_mode==1);
+    assert(live.settings.ethernet_port==5000 && runtime_settings.ethernet_local_mode==0);
     ACCEPT(0x18,2,1,2,3,4,5,6,7,7,1);
     ACCEPT(0x18,3,8,9,10,11,12,13,14,3,8);
     ACCEPT(0x18,4,15,16,17,18,19,20,21,0,64); ACCEPT(0x18,1);

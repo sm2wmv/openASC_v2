@@ -32,6 +32,9 @@ bool ConfigDocument::load(QSettings &s,QString &error) {
     // silently wrap large/negative values. Array sizes never control C arrays.
     const QRegularExpression byteKeys("(radio(Type|Mode|Baudrate|Stopbits|CIVAddress|PollInterval|SenseInput)|.*(PreDelay|PostDelay)|.*Address.*|.*Addr.*|.*SubAddr.*|.*Count|.*Index|.*Func|buttonFunctionArray|nrOfDevices|PTTInterlockInput|StatusFieldIndex)$");
     for(const auto &key:s.allKeys()) {
+        if(key.endsWith("/AmpTune") && !QStringList{"true","false","0","1"}.contains(s.value(key).toString().trimmed().toLower())) {
+            error="AMP TUNE must be true or false: "+key; return false;
+        }
         if(key=="RadioInterface/PowerEnabled" &&
            !QStringList{"true","false","0","1"}.contains(s.value(key).toString().trimmed().toLower())) {
             error="Radio power control must be true or false."; return false;
@@ -115,6 +118,12 @@ bool ConfigDocument::validate(QString &error) {
         if(b.getSegmentCount()<1 || b.getSegmentCount()>BAND_SEGMENT_MAX) return fail(label+"select 1–5 frequency segments.");
         if(b.getBandLockConf()<0 || b.getBandLockConf()>((1<<BAND_MAX)-1)) return fail(label+"invalid band lock mask.");
         for(int i=0;i<BAND_SEGMENT_MAX;++i) {
+            if(settingsClass.getAmpControlEnabled() && i<b.getSegmentCount() && b.getSegmentAmpTune(i)) {
+                if(b.getIndex()>=BAND_LEGACY_COUNT)
+                    return fail(label+"AMP TUNE is unavailable on 60 m and 6 m with the installed amplifier band protocol.");
+                if(i>=settingsClass.getAmpBandSegmentCount())
+                    return fail(label+QString("S%1 AMP TUNE requires at least %1 segments in the amplifier settings.").arg(i+1));
+            }
             const int low=b.getSegmentLow(i),high=b.getSegmentHigh(i);
             if(low<0 || high<0 || low>65535 || high>65535 || (i<b.getSegmentCount() && (!low || low>high)))
                 return fail(label+QString("segment %1 has invalid frequency limits.").arg(i+1));
@@ -199,6 +208,11 @@ void ConfigDocument::send(CommClass &port) {
         static_cast<unsigned char>(radioInterface.getFrequencySeconds()),static_cast<unsigned char>(radioInterface.getSegmentSeconds())};
     for(int i=0;i<BAND_MAX;++i) features[4+i]=radioInterface.getBandPower(i);
     port.addTXMessage(CTRL_SET_RADIO_SETTINGS,sizeof features,features);
+    unsigned char segmentTune[1+BAND_MAX]={CTRL_SET_SEGMENT_TUNE};
+    for(int band=0;band<BAND_MAX;++band)
+        for(int segment=0;segment<BAND_SEGMENT_MAX;++segment)
+            if(bandData[band].getSegmentAmpTune(segment)) segmentTune[1+band]|=1u<<segment;
+    port.addTXMessage(CTRL_SET_RADIO_SETTINGS,sizeof segmentTune,segmentTune);
     const unsigned char meter[]={CTRL_SET_POWERMETER_DISPLAY,
         static_cast<unsigned char>(settingsClass.getPowerMeterTextHold()/CONFIG_METER_HOLD_STEP_MS),
         static_cast<unsigned char>(settingsClass.getPowerMeterMarkerHold()/CONFIG_METER_HOLD_STEP_MS),
@@ -241,6 +255,13 @@ bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,
     };
     const auto settings=record(CONFIG_RECORD_SETTINGS);
     auto &s=d.settingsClass;
+    if(records.contains(CONFIG_RECORD_SEGMENT_TUNE<<8)) {
+        const auto tune=record(CONFIG_RECORD_SEGMENT_TUNE);
+        if(!config_segment_tune_valid(reinterpret_cast<const uint8_t*>(tune.constData()))) valid=false;
+        for(int band=0;band<BAND_MAX;++band)
+            for(int segment=0;segment<BAND_SEGMENT_MAX;++segment)
+                d.bandData[band].setSegmentAmpTune(segment,byte(tune,3+band)&(1u<<segment));
+    }
     if(records.contains(CONFIG_RECORD_TXRX_POLICY<<8)) {
         const auto policy=record(CONFIG_RECORD_TXRX_POLICY);
         if(!config_txrx_policy_valid(reinterpret_cast<const uint8_t*>(policy.constData()))) valid=false;

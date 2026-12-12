@@ -13,12 +13,19 @@
 #include "powermeter.h"
 #include "frequency_display.h"
 #include "cat_power.h"
+#include "amplifier_presets.h"
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_commands.h"
 extern unsigned int main_flags;
 struct_band_limits band_limits[BAND_MAX];
 static struct_band current_band;
 static uint8_t radio_was_offline;
+static uint8_t segment_tune_mask;
+unsigned char band_ctrl_segment_tune_enabled(void)
+{
+    return status.selected_band && status.current_band_portion && status.current_band_portion<=band_ctrl_segment_count() &&
+        (segment_tune_mask&(1u<<(status.current_band_portion-1u)))!=0;
+}
 struct_band *band_ctrl_get_band_ptr(void) { return &current_band; }
 unsigned int band_ctrl_get_lock_conf(void) { return current_band.band_lock_conf; }
 unsigned char band_ctrl_check_address_in_use(unsigned char address) { return output_route_uses(ROUTE_BAND,address); }
@@ -36,23 +43,32 @@ void band_ctrl_change_band_portion(unsigned char portion)
     main_update_ptt_status();
     main_update_status_field(); /* Segment label can change at an unchanged CAT frequency. */
 }
-void band_ctrl_step_segment(unsigned char next)
+void band_ctrl_select_segment(unsigned char portion)
 {
-    uint8_t count=band_ctrl_segment_count(),portion=status.current_band_portion;
-    if(!status.selected_band || !count || radio_get_ptt_status()) return;
-    if(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && radio_get_cat_enabled() &&
-       !(radio_interface_get_interface()==RADIO_INTERFACE_BCD && !radio_get_cat_frequency())) return;
-    if(!portion || portion>count) portion=1;
-    else if(next) { if(portion<count) ++portion; }
-    else if(portion>1) --portion;
+    uint16_t frequency=radio_get_cat_frequency();
+    if(!status.selected_band || !portion || portion>band_ctrl_segment_count() || radio_get_ptt_status()) return;
+    /* A live automatic CAT selection owns the segment. Missing or unrelated
+     * CAT data permits keypad/AUX recovery without changing band-control mode. */
+    if(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && frequency &&
+       radio_freq_to_band(frequency)==status.selected_band) return;
     if(portion!=status.current_band_portion) {
         status.new_band_portion=status.current_band_portion=portion;
         band_ctrl_change_band_portion(portion); display_handler_repaint();
     }
+    amplifier_presets_segment_selected();
     frequency_display_segment();
+}
+void band_ctrl_step_segment(unsigned char next)
+{
+    uint8_t count=band_ctrl_segment_count(),portion=status.current_band_portion;
+    if(!portion || portion>count) portion=1;
+    else if(next) { if(portion<count) ++portion; }
+    else if(portion>1) --portion;
+    band_ctrl_select_segment(portion);
 }
 void band_ctrl_load_band(unsigned char band)
 {
+    segment_tune_mask=eeprom_get_segment_tune(band);
     if(band && band<=BAND_MAX) eeprom_get_band_data(band,&current_band);
     else memset(&current_band,0,sizeof current_band);
     powermeter_set_full_scale(eeprom_get_meter_scale(band));

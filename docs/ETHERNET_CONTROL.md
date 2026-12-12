@@ -1,78 +1,141 @@
-# Second Ethernet control connection
+# Native Controller and identical TCP ports
 
-Two simultaneous TCP clients can use the existing W5100, IP address and cable.
-Both can read status and send the existing openASC control commands.
+Front-panel firmware **2.2.0-dev** serves two identical TCP endpoints on the
+existing W5100 and IP address. Each accepts one client. Use the configured port
+(normally **64335**) and the next port (**64336**) for two Controllers, or a
+Controller and a Status Panel. For configured port 65535, the other port is 65534.
+The physical Ethernet menu retains its `Main` and `Control` labels.
 
-| Connection | Port | Data |
-| --- | --- | --- |
-| Socket 0 | Existing configured port, e.g. 64335 | Existing Controller and LCD stream |
-| Socket 1 | Primary port + 1, e.g. 64336 | Status and control, no LCD frames |
+Both endpoints provide status, commands, antenna names, submenu choices and menu
+settings. **Neither transmits LCD frames**, even while the physical menu or
+screensaver is open. The physical display continues normally. Local mode has
+been removed from the physical menu and Configurator; legacy stored values are
+ignored and their EEPROM bytes are reserved to preserve record offsets.
 
-For primary port 65535, the second port is 65534. The Ethernet menu shows
-`Main` and `Control` ports beneath the IP/gateway. EEPROM settings remain valid;
-no configuration resend or motherboard/driver update is required. The current
-Controller stays on its existing port. Future movable panels or a DXLog adapter
-can use the second connection; the desktop panel rewrite is later work.
+Update the Controller and front-panel firmware together. An old display-based
+Controller will lack its display with this firmware. The new Controller disables
+station controls and shows an update message if the native handshake fails.
+No EEPROM layout change, force configuration, motherboard, driver or amplifier
+firmware update is required. WMV bus frames remain unchanged.
 
-## Protocol and behavior
+## Wire contract
 
-Framing and command identifiers in `uC/remote_commands.h` are unchanged:
-client-to-box is `FE FE command length8 payload FD`; box-to-client uses a two-byte
-big-endian length. Control payloads are bounded to 44 bytes. TCP reads may split
-or combine frames. Button/keypad actions are defined in `uC/ext_events.h`.
+Framing remains `FE FE command length8 payload FD` towards the box and
+`FE FE command length16BE payload FD` towards the PC. Payloads are at most 44 bytes.
+TCP reads may split or combine frames. Shared definitions are in
+[`controller_protocol.h`](../uC/controller_protocol.h) and
+[`panel_protocol.h`](../uC/panel_protocol.h).
 
-Band/Auto selection, antenna/RX actions, rotators, array directions, controlled
-restart and terminal commands pass through the same dispatcher and existing
-PTT, band-lock, setup and shutdown checks. Clients' commands are serviced
-serially; newer accepted selections follow the existing routing rules.
+| Command | Payload |
+| --- | --- |
+| D0 HELLO | Version 1, four client-selected session bytes |
+| C2 PANEL_STATUS | Existing 44-byte selection/direction snapshot, with session and band context |
+| D1 CONTROLLER_STATUS | 32-byte frequency, amplifier, error, LED and submenu snapshot |
+| D2 READ | Version, session[4], request ID[2], band context[2], item, index, option |
+| D4 WRITE | READ header, expected old value[2], desired value[2] |
+| D3 REPLY | READ header, result, up to 31 data bytes |
+| D5 ACTION | Version, session[4], band context[2], existing remote command, its payload |
 
-Each client receives its own initial CONNECTED, RX names, station status,
-peer-band/antenna information and cached rotator/array directions. Changes
-are published to both clients. Status heartbeats use five seconds on socket 0
-and one second on socket 1. Local mode hides the primary LCD stream while
-commands and status remain available on both connections.
+All multibyte integers are big endian. C1, the earlier panel subscription, is an
+alias for D0 on either endpoint. Initial CONNECTED, RX names, peer occupancy and
+legacy status/direction records remain available. Terminal destinations and
+reply queues are independent per connection and reset on disconnect.
 
-Terminal destinations are separate per client and reset on that client's
-disconnect. Responses are routed by bus source address. Clients explicitly
-selecting the same board share its responses; the bus has no per-client terminal
-transaction identifiers. Disconnection discards that client's queues/parser.
+D1 fields after version/session: band context[2], CAT frequency in Hz[4]
+(zero means unavailable), amplifier flags/state/band/segment/antenna/known[6],
+error bits[2], blocking band/address[2], LED bits[2], PTT indication, four submenu
+positions, and bus-failure reason/address/command/attempts[4]. Submenu positions
+and amplifier preset segments are zero based; panel band segments are one based.
 
-These are the existing status records, including cached direction data. TCP
-heartbeats do not prove a pickup/rotator recently reported. A richer versioned
-telemetry contract with freshness and session identity is
-available through the opt-in Status Panel extension described in
-[STATUS_PANEL.md](STATUS_PANEL.md). Power for that application comes from the
-Raspberry Pi bus analyzer, independently of box status and Ethernet heartbeats.
+Scalar item IDs match physical menu positions. Additional items provide firmware
+information, IP settings, antenna names/flags, submenu names/positions, segment
+limits and error clearing. See the shared header for IDs and result codes. Names
+are read once per band context, directly from the box. Rotator INIs still provide
+map geometry and tower relationships. Native menu pages read settings on opening
+and refresh unedited values on the visible page every two seconds.
 
-## Local operation takes priority
+## Concurrent operators
 
-Local input, relay/PTT state, bus/CAT work and display servicing precede Ethernet.
-The service runs at most once per millisecond and alternates the sockets. There
-is one shared allowance of **64 payload bytes per work slice**, down from 128,
-and at most one decoded remote command per slice. Chip setup has its own slice.
-Adding a client does not double the SPI allowance or allocate another framebuffer.
+The box owns the actual state. An edit includes its original value, so changes
+made by another Controller or the physical menu are detected instead of silently
+overwritten. A physical editor has priority while editing the same setting.
+Band/context changes discard obsolete edits. Invalid, stale, busy or PTT-blocked
+requests return explicit results. Native edits use the same validated setters as
+the physical menu, retaining the existing persistence rules.
 
-Each client has a fixed four-packet queue, parser, deadlines and recovery.
-Superseded unsent status of the same kind is coalesced. Queue overflow, command
-stalls and missing SEND_OK recover only the affected socket. A shared SPI/chip
-failure necessarily restarts both. Network buffer space and client responses
-are never waited for in the foreground loop.
+One bounded reply is reserved per client before applying an edit, then drained
+ahead of status traffic. Further requests cannot overwrite an outstanding reply.
+The Controller sends one request at a time; it retries reads only, never writes.
+A missing write acknowledgement requires a fresh read. Commands are never
+replayed on reconnect. State expires after three seconds.
+If status expires during a request, the Controller releases the pending editor
+and reloads metadata and visible settings after both status packets recover,
+including when TCP stays connected and the band context is unchanged. Submenu
+and error-clear acknowledgements do not discard unrelated unapplied menu edits.
 
-The independent register blocks and 2 KiB TX/RX rings follow the
-[WIZnet datasheet](https://docs.wiznet.io/assets/files/W5100_DS_V128E-68b8612e5ec92bb4cdf8f53cf6bfb8a9.pdf).
-Shared hardware initialization is separate from connection service and recovery.
+Each native client retains the physical destination of a held CW/CCW command.
+A band change or disconnect stops that destination, rather than looking up its
+old antenna index in the new band. Stops that cannot yet enter the bus queue are
+retained independently of Ethernet queue space. Absolute-heading commands keep
+their existing behavior.
 
-## Validation
+`D5` also accepts `C1, auxIndex, pressed` (index 0/1, state 0/1). Each client
+tracks its own AUX press and suppresses duplicate non-motion actions. CW/CCW
+assignments retain the physical target until release, context change, disconnect
+or a three-second lease expiry. The Controller renews a held press once per
+second; an expired press cannot restart until released and pressed again.
+Different clients cannot simultaneously hold CW/CCW on the same target. AUX
+release remains accepted during setup or after a context change. The Controller
+also releases held AUX buttons on window deactivation/hide and before quitting.
 
-Tests cover independent streams/terminals, initial snapshots, broadcasts,
-partial/combined packets, no secondary LCD, flood fairness, stalled sends,
-disconnects/reconnects, stuck commands and shared SPI faults. Each simulated
-slice checks its SPI/payload and command limits. The full firmware suite passes,
-including mixed-version bus and Configurator interoperability tests.
+Main-window AUX1/AUX2 sit below **Box menu…**. The frequency is shown as
+`S2 - 7.085.00`, or `S2 - --.---.--` without fresh CAT. Rotate's indicator is off
+with no band. A lone physical rotator requires an explicit antenna-button
+selection; only a lone array is selected automatically. Rotator selection expires
+even with one yagi, while Stop continues to remember the last rotated antenna.
 
-The AVR build passes with warnings as errors: **103,868 bytes flash** and
-**6,366 bytes static RAM**, 290 more RAM bytes than the preceding warning/map
-fix. This leaves 1,826 bytes for the stack/interrupt frames. Actual hardware
-latency and stack headroom under simultaneous local/CAT/bus/network use still
-need measurement. The 2.1.5 test package includes this update; its
-`BUILD_INFO.json` records the packaging and desktop startup checks.
+Native antenna buttons bypass the physical knob's submenu/rotation focus while
+retaining antenna-combination, PTT and routing checks. Native Sub opens named
+array/stack controls. Rotate opens the unchanged 800x600 map. A PC menu does not
+open, close or take control of the physical LCD menu. Explicit amplifier preset
+buttons retain amplifier-off/PTT checks.
+
+## Local priority and bounded traffic
+
+Local input, relay/PTT state, bus/CAT and the physical display run before Ethernet.
+The service alternates sockets at most once per millisecond, sharing a **64-byte
+payload SPI budget** and at most one decoded command per slice. Adding a second
+client does not double that allowance. Nothing waits for a network peer.
+
+Native snapshots are checked at most ten times per second per client, publishing
+changed state plus a one-second heartbeat. Unsent snapshots are coalesced. The
+per-client four-packet queues, parsers and timeout recovery remain bounded.
+From 2.2.2-dev, a full outgoing queue defers legacy status, station occupancy,
+direction and RX-name snapshots instead of disconnecting. A four-byte pending
+mask per socket regenerates the latest values when room becomes available;
+ordered command replies and terminal data keep their existing handling. Native
+clients no longer receive duplicate legacy LED/direction packets already covered
+by C2/D1. This fixes normal first-action bursts during band, antenna and submenu
+changes, including with only one client connected.
+Both an uncompleted send and waiting for hardware TX space time out after five
+seconds on the affected socket; recovery leaves the other socket running.
+Names and menu reads do not trigger extra WMV polling. Power-meter measurements
+still come from the separate Raspberry Pi bus analyzer.
+
+Host tests cover independent sessions, two-port subscriptions, stale-context and
+concurrent-edit rejection, malformed requests, backpressure, PTT, amplifier-off
+checks, shared SPI limits and absence of LCD traffic. Qt tests exercise the real
+TCP/native decoder, two live loopback clients with concurrent edits, one-client
+reconnects, split band snapshots, interrupted writes/metadata, menu edits, peer
+removal, stale status and window geometry. Firmware tests also cover retained
+manual-rotation stops across band changes, disconnects and bus backpressure.
+The Ethernet service regression reproduces the first-action disconnect with a
+delayed TCP acknowledgement, then checks one client, two clients and legacy
+consumers for uninterrupted connections, reply delivery and the final selection.
+Actual hardware latency and stack headroom under simultaneous local/CAT/bus and
+two-client use still need bench testing.
+
+The ATmega2560 test build with these improvements uses approximately 109 KiB of
+program space and 6,722 bytes of static RAM, leaving 1,470 bytes for stack and
+transient use. AUX adds no EEPROM state. The independent AMP TUNE configuration
+uses a 16-byte extension described in [CONFIGURATOR.md](CONFIGURATOR.md).

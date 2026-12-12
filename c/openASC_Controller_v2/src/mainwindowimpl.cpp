@@ -1,5 +1,7 @@
 #include "appearance.h"
 #include "windowcontrols.h"
+#include "../../../uC/panel_protocol.h"
+#include "nativeview.h"
 #include <qmessagebox.h>
 #include <qsettings.h>
 #include <qfiledialog.h>
@@ -186,11 +188,7 @@ void MainWindowImpl::pushButtonRXAnt12Clicked() {
   }
 }
 
-void MainWindowImpl::pushButtonMenuClicked() {
-  if (TCPComm->isConnected()) {
-      TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT,EXT_CTRL_TOGGLE_MENU_BUTTON);
-  }
-}
+void MainWindowImpl::pushButtonMenuClicked() { activityTimeoutCounter=0; boxMenu->openPage(); }
 
 void MainWindowImpl::pushButtonMenuEnterClicked() {
 	if (TCPComm->isConnected()) {
@@ -216,6 +214,7 @@ void MainWindowImpl::actionSettingsEditTriggered() {
 
 void MainWindowImpl::actionDisconnectTriggered() {
   if(quitting) return;
+  reconnectTimer.stop(); rebootDisconnectTimer.stop();
   timerPollStatus->stop();
   timerPollRXQueue->stop();
   timerActivity->stop();
@@ -236,6 +235,7 @@ void MainWindowImpl::actionDisconnectTriggered() {
 
 void MainWindowImpl::actionConnectTriggered() {
   if(quitting) return;
+  reconnectTimer.stop(); rebootDisconnectTimer.stop();
   actionConnect->setEnabled(false);
   actionDisconnect->setEnabled(true); // Lookup/connection attempts can be cancelled too.
   TCPComm->connectToHost(settingsDialog->getNetworkIPAddress(),settingsDialog->getNetworkPort());
@@ -270,7 +270,7 @@ void MainWindowImpl::updatePowerMeter() {
     const int band=ready && currBand>0 && currBand<=BAND_MAX ? currBand : 0;
     const int pickup=band && settingsDialog->getPowerMeterEnabled() ? settingsDialog->getPowerMeterPickupAddr(band-1) : 0;
     const auto source=settingsDialog->getPowerMeterSource();
-    const int scale=band ? PowerMeter::pickupScale(int(settingsDialog->getPowerMeterPickupType(band-1))-1) : 0;
+    const int scale=band ? settingsDialog->getPowerMeterFullScale(band-1) : 0;
     const QString key=QString("%1/%2/%3/%4").arg(band).arg(pickup).arg(scale).arg(source);
     if(powerContext!=key) {
         powerContext=key; powerAnalyzer->stop(); busClient->stopProcess(); powerMeterWindow->stopTimers();
@@ -302,10 +302,14 @@ void MainWindowImpl::comboBoxBandIndexChanged(int index) {
 
 void MainWindowImpl::timerPollStatusUpdate(void) {
     if (TCPComm->isConnecting()) return;
-    if (!TCPComm->isConnected()) { actionDisconnectTriggered(); return; }
+    if (!TCPComm->isConnected()) {
+        // A requested box reboot is expected to close TCP before its delayed
+        // reconnect. Only an explicit user disconnect cancels that operation.
+        if(!rebootDisconnectTimer.isActive()) actionDisconnectTriggered();
+        return;
+    }
     TCPComm->receiveMsg();
-    if (TCPComm->transmitMsg() && settingsDialog->getActivityTimer())
-        activityTimeoutCounter = 0;
+    TCPComm->transmitMsg();
 }
 
 void MainWindowImpl::pushButtonRXAntEnableClicked() {
@@ -318,10 +322,8 @@ void MainWindowImpl::pushButtonRXAntEnableClicked() {
 	}
 }
 
-void MainWindowImpl::pushButtonSubClicked(){
-	if (TCPComm->isConnected()) {
-		TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT,EXT_CTRL_TOGGLE_SUBMENU_BUTTON);
-	}
+void MainWindowImpl::pushButtonSubClicked() {
+    if(boxClient->hasSubmenu()) { activityTimeoutCounter=0; boxMenu->openPage(1); }
 }
 
 void MainWindowImpl::actionTerminalTriggered() {
@@ -438,26 +440,30 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
             const int band = currBand - 1;
             if (band >= 0 && band < BAND_MAX && message.cmd == BUS_CMD_POWERMETER_STATUS &&
                 message.length == 7 && message.from_addr == settingsDialog->getPowerMeterPickupAddr(band)) {
-                const int configuredType = settingsDialog->getPowerMeterPickupType(band);
+                const int configuredScale = settingsDialog->getPowerMeterFullScale(band);
                 powerMeterWindow->sample(
                     message.data[2] + (message.data[1] << 8),
                     message.data[4] + (message.data[3] << 8),
                     message.data[6] + (message.data[5] << 8),
-                    PowerMeter::pickupScale(configuredType ? configuredType-1 : message.data[0]),message.from_addr);
+                    configuredScale ? configuredScale : PowerMeter::pickupScale(message.data[0]),message.from_addr);
             }
         }
     }
-    if (!TCPComm->isConnected() || !TCPComm->rxQueueSize()) return;
-    const QByteArray message = TCPComm->getMessage();
+    // Consume a bounded batch so terminal/metadata bursts do not delay current
+    // state by one 10 ms timer interval for every preceding packet.
+    for(int count=0;count<8 && TCPComm->isConnected() && TCPComm->rxQueueSize();++count)
+        receiveControllerMessage(TCPComm->getMessage());
+}
+
+void MainWindowImpl::receiveControllerMessage(const QByteArray &message) {
     if (message.size() < 3) return;
     const auto byte = [&message](int i) { return quint8(message.at(i)); };
     const unsigned len = (unsigned(byte(1)) << 8) | byte(2);
     if (message.size() != int(len + 3)) return;
     switch (byte(0)) {
-    case REMOTE_COMMAND_DISPLAY_DATA:
-        if (len != 1024) return;
-        frameDisplay->setFrame(message.mid(3));
-        break;
+    case PANEL_STATUS: case CONTROLLER_STATUS: case CONTROLLER_REPLY:
+        boxClient->receive(byte(0),message.mid(3)); break;
+    case REMOTE_COMMAND_DISPLAY_DATA: break; // No framebuffer transport.
     case REMOTE_COMMAND_RX_ANT_INFO: {
         if (len < 1 || len > 14 || byte(3) >= 12) return;
         const unsigned id = byte(3);
@@ -474,7 +480,7 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
             button->setProperty("rxAntenna", true);
             rxAntennaLayout->addWidget(button);
             connect(button, &QPushButton::clicked, this, [this, id, button] {
-                button->setChecked(currRXAntenna == id + 1);
+                button->setChecked(boxClient->ready() && (BoxClient::byte(boxClient->panel,10)&1) && currRXAntenna == id + 1);
                 static const unsigned char commands[12] = {
                     EXT_CTRL_SEL_RX_ANT1, EXT_CTRL_SEL_RX_ANT2, EXT_CTRL_SEL_RX_ANT3,
                     EXT_CTRL_SEL_RX_ANT4, EXT_CTRL_SEL_RX_ANT5, EXT_CTRL_SEL_RX_ANT6,
@@ -484,50 +490,20 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
             });
         }
         pushButtonRXAnt[id]->setText(QString::fromLatin1(message.constData() + 4, len - 1));
-        pushButtonRXAnt[id]->setChecked(currRXAntenna == id + 1);
+        pushButtonRXAnt[id]->setEnabled(boxClient->ready() && !boxClient->busy());
+        pushButtonRXAnt[id]->setChecked(boxClient->ready() && (BoxClient::byte(boxClient->panel,10)&1) && currRXAntenna == id + 1);
         frameRXAntennas->show();
         break;
     }
-    case REMOTE_COMMAND_STATUS: {
-        if (len < 5) return;
-        powerStatusAge.restart();
-        const bool txrxEnabled=len<7 || (byte(9)&1);
-        pushButtonTXRXMode->setEnabled(txrxEnabled);
-        pushButtonTXRXMode->setToolTip(txrxEnabled ? QString() : tr("TX/RX mode is disabled in this box's configuration."));
-        setLEDStatus((unsigned(byte(4)) << 8) | byte(5), byte(3));
-        const int band = byte(6) <= BAND_MAX ? byte(6) : 0;
-        if (currBand != band) {
-            rotatorWindow->loadBand(band);
-            currBand = band;
-            updateAntInfo();
-        }
-        updatePowerMeter();
-        {
-            const QSignalBlocker blocker(comboBoxBand);
-            comboBoxBand->setItemText(BAND_AUTO_INDEX, tr("Auto (%1)").arg(getBandName(band)));
-            comboBoxBand->setCurrentIndex(byte(7)==BAND_CHANGE_MODE_AUTO ? BAND_AUTO_INDEX : band);
-        }
-        if (len >= 6) {
-            currRXAntenna = byte(8) <= 12 ? byte(8) : 0;
-            rotatorWindow->updateRXAntenna(currRXAntenna);
-            for (int i = 0; i < 12; ++i)
-                if (pushButtonRXAnt[i]) pushButtonRXAnt[i]->setChecked(currRXAntenna == i + 1);
-        }
-        break;
-    }
+    case REMOTE_COMMAND_STATUS: break; // Session-bound native state owns the UI.
     case REMOTE_COMMAND_TERMINAL_DATA:
         terminalWindow->addNewMessage(message);
         break;
     case REMOTE_COMMAND_CONNECTED:
-        labelLEDRemote->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green, true));
         actionConnect->setEnabled(false);
         actionDisconnect->setEnabled(true);
         break;
-    case REMOTE_COMMAND_ROTATOR_SET_HEADING:
-        if (len < 4 || byte(3) >= 4) return;
-        rotatorWindow->setRotatorStatusText(byte(3), byte(6));
-        rotatorWindow->setRotatorAngle(byte(3), (unsigned(byte(4)) << 8) | byte(5));
-        break;
+    case REMOTE_COMMAND_ROTATOR_SET_HEADING: break; // Native bearings include context and source age.
     case REMOTE_COMMAND_BAND_INFO:
         if (len < 12) return;
         for (int i = 0; i < 6; ++i) {
@@ -588,6 +564,16 @@ void MainWindowImpl::updateBandInfo() {
     QPalette plt2;
     plt2.setColor(QPalette::WindowText, Qt::lightGray);
 
+    // This is a complete snapshot. A peer removed from it must not keep its
+    // old band in the footer while the antenna map has already cleared it.
+    QLabel *names[]{labelBoxAName,labelBoxBName,labelBoxCName,labelBoxDName,labelBoxEName,labelBoxFName};
+    QLabel *bands[]{labelBoxABand,labelBoxBBand,labelBoxCBand,labelBoxDBand,labelBoxEBand,labelBoxFBand};
+    for(int i=0;i<6;++i) {
+        const bool configured=settingsDialog->getBandInfoBoxAddr(i)!=0;
+        names[i]->setText(configured ? tr("Radio %1:").arg(settingsDialog->getBandInfoBoxName(i)) : QString());
+        bands[i]->setText(configured ? tr("N/A") : QString()); bands[i]->setPalette(plt2);
+    }
+
     for (unsigned char i=0;i<6;i++) {
         if ((settingsDialog->getBandInfoBoxAddr(0) != 0) && (settingsDialog->getBandInfoBoxAddr(0) == currBandInfoAddr[i])) {
             if (currBandInfoBand[i] != 0)
@@ -642,6 +628,8 @@ void MainWindowImpl::updateBandInfo() {
 void MainWindowImpl::quitProgram() {
     if(quitting) return;
     quitting=true;
+    reconnectTimer.stop(); rebootDisconnectTimer.stop();
+    releaseAux();
     qApp->setQuitOnLastWindowClosed(false);
     timerPollStatus->stop(); timerPollRXQueue->stop(); timerActivity->stop();
     stopPowerMeter();
@@ -678,21 +666,107 @@ void MainWindowImpl::closeEvent ( QCloseEvent * event ) {
 };
 
 void MainWindowImpl::actionReconnect() {
-    QTimer::singleShot(0, this, SLOT(actionDisconnectTriggered()));
-    QTimer::singleShot(1000, this, SLOT(actionConnectTriggered()));
+    if(quitting) return;
+    actionDisconnectTriggered();
+    reconnectTimer.start(1000);
 }
 
 void MainWindowImpl::actionRebootTriggered() {
 	if (TCPComm->isConnected()) {
 		TCPComm->addTXMessage(REMOTE_COMMAND_FORCE_RESET);
 
-		QTimer::singleShot(1000, this, SLOT(actionDisconnectTriggered()));
-		QTimer::singleShot(5000, this, SLOT(actionConnectTriggered()));
+        reconnectTimer.stop(); rebootDisconnectTimer.start(1000);
 	}
 }
 
 void MainWindowImpl::updateDisplay() {
 
+}
+void MainWindowImpl::sendAux(int index,bool pressed) {
+    if(index<0 || index>1 || (pressed && (auxHeld[index] || !boxClient->ready() || boxClient->busy()))) return;
+    if(!pressed && !auxHeld[index]) return;
+    auxHeld[index]=pressed;
+    TCPComm->addTXMessage(REMOTE_COMMAND_AUX_BUTTON,2,QByteArray(1,char(index))+char(pressed));
+    activityTimeoutCounter=0;
+}
+void MainWindowImpl::releaseAux() {
+    for(int i=0;i<2;++i) if(auxHeld[i]) {
+        sendAux(i,false);
+        auxButtons[i]->setDown(false);
+    }
+}
+bool MainWindowImpl::event(QEvent *event) {
+    if(event->type()==QEvent::WindowDeactivate || event->type()==QEvent::Hide) releaseAux();
+    return QMainWindow::event(event);
+}
+void MainWindowImpl::updateNativeState() {
+    const bool ready=boxClient->ready(),usable=ready && !boxClient->busy();
+    if(!usable) {
+        releaseAux();
+        rotatorWindow->stopManualRotation();
+    }
+    for(auto *button:auxButtons) if(button) button->setEnabled(usable);
+    const int band=ready ? boxClient->band() : 0;
+    if(ready && currBand!=band) {
+        currBand=band; nativeDirections={}; rotatorWindow->loadBand(band); updateAntInfo();
+    }
+    if(ready) {
+        powerStatusAge.restart();
+        const unsigned flags=BoxClient::byte(boxClient->panel,10),selection=BoxClient::byte(boxClient->panel,7);
+        const unsigned receive=(flags&2) ? selection>>4 : selection&15;
+        unsigned leds=BoxClient::word(boxClient->details,21)&((1u<<LED_STATUS_ERROR)|(1u<<LED_STATUS_AUX)|(1u<<LED_STATUS_ROTATING));
+        leds|=(selection&15)<<LED_STATUS_TX_ANT1; leds|=receive<<LED_STATUS_RX_ANT1;
+        if(flags&1) leds|=1u<<LED_STATUS_RXANT;
+        if(flags&2) leds|=1u<<LED_STATUS_TXRX;
+        if(band && rotatorWindow->isVisible()) leds|=1u<<LED_STATUS_ROTATE;
+        if(boxMenu->isVisible() && boxMenu->currentPage()==1) leds|=1u<<LED_STATUS_SUB;
+        setLEDStatus(leds,BoxClient::byte(boxClient->details,23));
+        currRXAntenna=BoxClient::byte(boxClient->panel,11);
+        rotatorWindow->updateRXAntenna(currRXAntenna);
+        rotatorWindow->setRXAntStatus(BoxClient::byte(boxClient->panel,10)&1);
+        const QSignalBlocker blocker(comboBoxBand);
+        comboBoxBand->setItemText(BAND_AUTO_INDEX,tr("Auto (%1)").arg(getBandName(band)));
+        comboBoxBand->setCurrentIndex(BoxClient::byte(boxClient->panel,9) ? BAND_AUTO_INDEX : band);
+    } else { powerStatusAge.invalidate(); setLEDStatus(0,LED_PTT_STATUS_OK); }
+    labelLEDRemote->setPixmap(ControllerAppearance::indicator(ControllerAppearance::IndicatorColor::Green,ready));
+    labelLEDRemote->setToolTip(boxClient->statusText()); comboBoxBand->setEnabled(usable);
+    pushButtonTXRXMode->setEnabled(usable && band && (BoxClient::byte(boxClient->panel,10)&4));
+    pushButtonTXRXMode->setCheckable(true); pushButtonTXRXMode->setChecked(ready && (BoxClient::byte(boxClient->panel,10)&2));
+    pushButtonRXAntEnable->setEnabled(usable); pushButtonRotate->setEnabled(usable && band); pushButtonSub->setEnabled(boxClient->hasSubmenu());
+    for(int i=0;i<12;i++) if(pushButtonRXAnt[i]) { pushButtonRXAnt[i]->setEnabled(usable); pushButtonRXAnt[i]->setChecked(ready && currRXAntenna==i+1 && (BoxClient::byte(boxClient->panel,10)&1)); }
+    const int mask=BoxClient::byte(boxClient->panel,7),rxmask=(BoxClient::byte(boxClient->panel,10)&2)?mask>>4:mask&15;
+    NativeAntennaButton *tx[]{pushButtonTX1,pushButtonTX2,pushButtonTX3,pushButtonTX4};
+    NativeAntennaButton *rx[]{pushButtonRX1,pushButtonRX2,pushButtonRX3,pushButtonRX4};
+    QStringList txNames,rxNames;
+    for(int i=0;i<4;i++) {
+        const auto &a=boxClient->antennas[i]; const QString name=a.known ? a.name : tr("A%1").arg(i+1);
+        tx[i]->setAntenna(QString("TX A%1").arg(i+1),name,boxClient->heading(i),false,ready && (mask&(1<<i)));
+        rx[i]->setAntenna(QString("RX A%1").arg(i+1),name,boxClient->heading(i),true,ready && (rxmask&(1<<i)));
+        tx[i]->setEnabled(usable && band && a.known && (a.flags&1));
+        rx[i]->setEnabled(tx[i]->isEnabled() && (BoxClient::byte(boxClient->panel,10)&2));
+        if(mask&(1<<i)) txNames.append(name);
+        if(rxmask&(1<<i)) rxNames.append(name);
+        const int offset=16+7*i; const auto direction=boxClient->panel.mid(offset,6);
+        if(ready && band && direction!=nativeDirections[i] && BoxClient::byte(boxClient->panel,offset+6)<50) {
+            nativeDirections[i]=direction;
+            rotatorWindow->setRotatorStatusText(i,BoxClient::byte(boxClient->panel,offset+5));
+            rotatorWindow->setRotatorAngle(i,BoxClient::word(boxClient->panel,offset+3));
+        }
+    }
+    QString name=tr("Box %1").arg(boxClient->address());
+    for(int i=0;i<6;i++) if(settingsDialog->getBandInfoBoxAddr(i)==boxClient->address()) name=settingsDialog->getBandInfoBoxName(i);
+    QString warning;
+    const int errors=BoxClient::word(boxClient->details,17);
+    if(!ready || boxClient->busy()) warning=boxClient->statusText();
+    else if(errors&(1<<8)) warning=tr("BAND IN USE (%1) · Box %2").arg(getBandName(BoxClient::byte(boxClient->details,19))).arg(BoxClient::byte(boxClient->details,20));
+    else if(errors) warning=tr("Box error — see Box menu");
+    const QString rxName=(ready && (BoxClient::byte(boxClient->panel,10)&1)) ?
+        (currRXAntenna>0 && pushButtonRXAnt[currRXAntenna-1] ? pushButtonRXAnt[currRXAntenna-1]->text() : tr("RX antenna %1").arg(currRXAntenna)) : rxNames.join(" + ");
+    frameDisplay->setStatus(ready ? name+" · "+getBandName(band)+(BoxClient::byte(boxClient->panel,9)?" Auto":"") : tr("openASC"),
+        (ready && band ? tr("S%1 - ").arg(BoxClient::byte(boxClient->panel,14) ? QString::number(BoxClient::byte(boxClient->panel,14)) : QString("-")) : QString())+boxClient->frequencyText(),txNames.join(" + "),rxName,warning);
+    findChild<QLabel*>("labelCurrentSegment")->setText(QString());
+    findChild<QLabel*>("labelAmplifierStatus")->setText(boxClient->ampText());
+    updatePowerMeter();
 }
 
 void MainWindowImpl::actionPowerMeterTriggered() {
@@ -704,6 +778,7 @@ void MainWindowImpl::actionKeypadTriggered() {
 }
 
 void MainWindowImpl::resetGUI() {
+  boxClient->reset(); nativeDirections={};
   currBand = BAND_UNDEFINED;
   currRXAntenna = 0;
   currStatus = 0;
@@ -788,6 +863,7 @@ void MainWindowImpl::resetGUI() {
 
   repaint();
 
+  updateBandInfo();
   rotatorWindow->loadBand(0);
 }
 
@@ -855,6 +931,22 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
 	setupUi(this);
     frameStatus->setFixedWidth(220);
     frameMenu->setMinimumWidth(150);
+    pushButtonMenuLeft->hide(); pushButtonMenuRight->hide(); pushButtonMenuEnter->hide();
+    gridLayout_6->removeWidget(pushButtonMenu); gridLayout_6->addWidget(pushButtonMenu,0,0,1,2);
+    pushButtonMenu->setText(tr("Box menu…")); pushButtonMenu->setMinimumHeight(24);
+    for(int i=0;i<2;++i) {
+        auxButtons[i]=new QPushButton(tr("AUX%1").arg(i+1),frameMenu);
+        auxButtons[i]->setObjectName(QString("pushButtonAux%1").arg(i+1));
+        auxButtons[i]->setMinimumHeight(24); gridLayout_6->addWidget(auxButtons[i],1,i);
+        connect(auxButtons[i],&QPushButton::pressed,this,[this,i] { sendAux(i,true); });
+        connect(auxButtons[i],&QPushButton::released,this,[this,i] { sendAux(i,false); });
+    }
+    auto *auxKeepalive=new QTimer(this); auxKeepalive->setInterval(1000);
+    connect(auxKeepalive,&QTimer::timeout,this,[this] {
+        for(int i=0;i<2;++i) if(auxHeld[i] && boxClient->ready() && !boxClient->busy())
+            TCPComm->addTXMessage(REMOTE_COMMAND_AUX_BUTTON,2,QByteArray(1,char(i))+char(1));
+    });
+    auxKeepalive->start();
     ControllerAppearance::arrangeRadioStatus(*frameRadioInfo);
     comboBoxBand->insertItem(BAND_60M,"60m"); comboBoxBand->insertItem(BAND_6M,"6m");
 
@@ -880,6 +972,8 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
   keypadWindow->hide();
 
   TCPComm = new TCPClass(this);
+  boxClient=new BoxClient(TCPComm,this); boxMenu=new BoxMenu(boxClient,TCPComm,this);
+  connect(TCPComm,&TCPClass::userCommandQueued,this,[this] { activityTimeoutCounter=0; });
 
   busClient = new WMVBusClient(this);
   powerAnalyzer = new PowerMeter::Analyzer(this);
@@ -929,6 +1023,12 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
 
 	timerPollStatus = new QTimer(this);
 	connect(timerPollStatus, SIGNAL(timeout()), this, SLOT(timerPollStatusUpdate()));
+    reconnectTimer.setSingleShot(true); rebootDisconnectTimer.setSingleShot(true);
+    connect(&reconnectTimer,&QTimer::timeout,this,&MainWindowImpl::actionConnectTriggered);
+    connect(&rebootDisconnectTimer,&QTimer::timeout,this,[this] {
+        actionDisconnectTriggered();
+        if(!quitting) reconnectTimer.start(4000);
+    });
 
 	connect(actionReboot, SIGNAL(triggered()), this, SLOT(actionRebootTriggered()));
 	connect(actionSettingsEdit, SIGNAL(triggered()), this, SLOT(actionSettingsEditTriggered()));
@@ -950,7 +1050,6 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
     // These are panel button events, using the same firmware actions as the
     // physical controls. RX A1-A4 select the receive side of TX/RX combinations.
     const struct { QPushButton *button; unsigned char command; } panelButtons[] = {
-        {pushButtonRotate, EXT_CTRL_TOGGLE_ROTATE_BUTTON},
         {pushButtonTXRXMode, EXT_CTRL_TOGGLE_TXRX_MODE},
         {pushButtonRX1, EXT_CTRL_TOGGLE_RX_ANT1},
         {pushButtonRX2, EXT_CTRL_TOGGLE_RX_ANT2},
@@ -960,8 +1059,10 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
     for (const auto &binding : panelButtons) {
         connect(binding.button, &QPushButton::clicked, this, [this, command=binding.command] {
             if (TCPComm->isConnected()) TCPComm->addTXMessage(REMOTE_COMMAND_BUTTON_EVENT, command);
+            updateNativeState();
         });
     }
+  connect(pushButtonRotate,&QPushButton::clicked,this,[this] { if(boxClient->ready() && boxClient->band()) { activityTimeoutCounter=0; rotatorWindow->show(); rotatorWindow->raise(); } });
   connect(pushButtonRXAntEnable, SIGNAL(clicked()), this, SLOT(pushButtonRXAntEnableClicked()));
 
 	connect(pushButtonMenu, SIGNAL(clicked()), this, SLOT(pushButtonMenuClicked()));
@@ -974,6 +1075,13 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
 
   //Set the default pixmaps
   resetGUI();
+  connect(boxClient,&BoxClient::changed,this,&MainWindowImpl::updateNativeState);
+  connect(boxClient,&BoxClient::contextChanged,this,[this] {
+      releaseAux();
+      rotatorWindow->stopManualRotation();
+      terminalWindow->resetDestination();
+  });
+  updateNativeState();
 
 	currBand = BAND_UNDEFINED;
 

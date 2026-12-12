@@ -20,6 +20,9 @@ static uint8_t setup,available=1,idle=1,full=1,busy=1;
 static unsigned saves,clears,announcements,off,locks;
 static unsigned aux_releases;
 static uint8_t stop_pending;
+static uint8_t remote_stop_blocked;
+static unsigned remote_stop_calls;
+uint8_t controller_remote_stop_all(void) { ++remote_stop_calls; return !remote_stop_blocked; }
 static uint8_t serial_idle=1,delivery_failed;
 static unsigned resets;
 static unsigned setup_entries,setup_pings;
@@ -125,13 +128,15 @@ int main(int argc,char **argv)
         setup=!strcmp(argv[1],"restart-setup");
         main_flags=(1u<<FLAG_CHANGE_RX_ANT)|(1u<<FLAG_PROCESS_RX_ANT_CHANGE)|
             (1u<<FLAG_CHANGE_SUBMENU)|(1u<<FLAG_PROCESS_SUBMENU_CHANGE)|(1u<<FLAG_POLL_EXT_DEVICES);
-        restart_request(); restart_request(); assert(locks==1 && restart_requested() && aux_releases==2);
+        remote_stop_blocked=1;
+        restart_request(); restart_request(); assert(locks==1 && restart_requested() && aux_releases==2 && remote_stop_calls==1);
         assert(main_flags==(1u<<FLAG_POLL_EXT_DEVICES)); /* Offline previews cannot leave restart waiting forever. */
         advance(2549); assert(!resets && !saves);
         advance(20000); assert(!resets && !saves); /* Held PTT still blocks reset after the full tail. */
         ptt_engine_input(&engine,PTT_ACTIVE_FOOTSWITCH,0); advance(0);
         assert(!saves && !clears && !announcements && !off); /* Restart retains the last saved runtime settings. */
-        serial_idle=0; busy=0; status.curr_critical_cmd_state=0; advance(0); advance(0); assert(!resets);
+        busy=0; status.curr_critical_cmd_state=0; advance(0); advance(0); assert(!resets && remote_stop_calls>1);
+        remote_stop_blocked=0; serial_idle=0; advance(0); advance(0); assert(!resets);
         serial_idle=1; delivery_failed=1; advance(20000); assert(!resets);
         if(!strcmp(argv[1],"restart-failure")) {
             advance(20000); assert(!resets && !off && !announcements);
@@ -139,7 +144,7 @@ int main(int argc,char **argv)
             full=0; advance(0); advance(10000); advance(0); advance(0);
             assert(off==1 && !resets); /* A stalled restart never disables the power button. */
         } else {
-            delivery_failed=0; idle=0; if(!setup) { advance(0); assert(!resets); }
+            delivery_failed=0; idle=0; advance(0); assert(!resets);
             idle=1; advance(0); assert(resets==1);
             restart_request(); advance(0); assert(resets==1 && locks==1);
         }

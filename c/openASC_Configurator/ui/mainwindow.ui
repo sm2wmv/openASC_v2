@@ -3982,13 +3982,6 @@ a function to it</string>
            </property>
           </spacer>
          </item>
-         <item row="5" column="0" colspan="2">
-          <widget class="QCheckBox" name="checkBoxEthernetLocalMode">
-           <property name="text">
-            <string>Local mode</string>
-           </property>
-          </widget>
-         </item>
         </layout>
        </widget>
       </widget>
@@ -4421,7 +4414,6 @@ a function to it</string>
   <tabstop>comboBoxButtonAUX1</tabstop>
   <tabstop>comboBoxButtonAUX2</tabstop>
   <tabstop>comboBoxLEDAUX</tabstop>
-  <tabstop>checkBoxEthernetLocalMode</tabstop>
  </tabstops>
  <resources/>
  <connections/>

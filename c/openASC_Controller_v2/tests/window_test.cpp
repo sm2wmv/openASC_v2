@@ -1,9 +1,12 @@
+#include "nativepeer.h"
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <QtTest>
 #include <QTemporaryDir>
 #include <QFontDatabase>
 #include <QToolButton>
 #include <QContextMenuEvent>
+#include <QtMath>
+#include <cmath>
 #include <memory>
 #include "appearance.h"
 #include "mainwindowimpl.h"
@@ -134,6 +137,9 @@ private slots:
     void draggingAndClicks() {
         QFETCH(bool,border);
         MainWindowImpl w;
+        // Isolate gesture handling from the native connection guard, which is
+        // covered by native_test. An offline command still cannot be transmitted.
+        w.pushButtonTX1->setEnabled(true);
         for(int i=0;i<SettingsDialog::FrameCount;++i) w.settingsDialog->setWindowFrame(SettingsDialog::FrameWindow(i),border);
         w.show(); QCoreApplication::processEvents();
         const auto start=w.pos(),rotatorStart=w.rotatorWindow->pos(); const QPoint delta(60,40);
@@ -182,33 +188,107 @@ private slots:
         QTest::mousePress(button,Qt::LeftButton); QEvent deactivate(QEvent::WindowDeactivate); QApplication::sendEvent(&map,&deactivate);
         QTest::qWait(3100); QTest::mouseRelease(button,Qt::LeftButton); QCOMPARE(requested.count(),1); QVERIFY(map.isVisible());
     }
+    void mapTapAfterInterruptedPress_data() {
+        QTest::addColumn<bool>("framed");
+        QTest::addColumn<QPoint>("abandoned");
+        QTest::addColumn<bool>("releaseElsewhere");
+        QTest::newRow("framed-lost-east") << true << QPoint(450,300) << false;
+        QTest::newRow("borderless-lost-center") << false << QPoint(300,300) << false;
+        QTest::newRow("framed-outside-center") << true << QPoint(300,300) << true;
+        QTest::newRow("borderless-outside-east") << false << QPoint(450,300) << true;
+    }
+    void mapTapAfterInterruptedPress() {
+        QFETCH(bool,framed);
+        QFETCH(QPoint,abandoned);
+        QFETCH(bool,releaseElsewhere);
+        QSettings cfg("rotator_settings.ini",QSettings::IniFormat);
+        cfg.setValue("40m/Ant/1/BeamWidth",50);
+        cfg.setValue("PresetButtons/Preset4Text","240");
+        cfg.setValue("PresetButtons/Preset4Angle",240);
+        cfg.sync();
+
+        QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
+        MainWindowImpl w; w.show(); w.TCPComm->connectToHost("127.0.0.1",server.serverPort());
+        QTRY_VERIFY(w.TCPComm->isConnected()); QTRY_VERIFY(server.hasPendingConnections());
+        QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        NativePeer box(peer.data()); QVERIFY(box.synchronize(w));
+        QTimer drain;
+        connect(&drain,&QTimer::timeout,&w,[&]{ NativePeer::drain(w); }); drain.start(10);
+        w.settingsDialog->setWindowFrame(SettingsDialog::RotatorFrame,framed);
+        auto &map=*w.rotatorWindow; map.show(); QCoreApplication::processEvents();
+        QTest::mouseClick(map.pushButtonAnt1,Qt::LeftButton);
+        QVERIFY(map.pushButtonPreset4->isEnabled());
+        const auto verifyHeading=[&](int angle) {
+            QCOMPARE(map.getTargetDir(0),angle);
+            while(w.TCPComm->transmitMsg()) {}
+            QByteArray expected=QByteArray::fromHex("fefe")+char(REMOTE_COMMAND_ROTATOR_SET_HEADING)+char(3);
+            expected+=char(0); expected+=char(angle>>8); expected+=char(angle); expected+=char(0xfd);
+            QTRY_COMPARE(box.actions,expected);
+            box.actions.clear();
+        };
+        // The old touch either lost its release completely or ended in another window.
+        auto *first=map.childAt(abandoned); QVERIFY(first);
+        mouse(first,QEvent::MouseButtonPress,map.mapToGlobal(abandoned),Qt::LeftButton,Qt::LeftButton);
+        if(releaseElsewhere)
+            mouse(&w,QEvent::MouseButtonRelease,w.mapToGlobal(QPoint(2,2)),Qt::LeftButton,Qt::NoButton);
+        QVERIFY(!w.TCPComm->transmitMsg()); QVERIFY(box.actions.isEmpty());
+
+        const QPoint west(103,335); // 260 degrees
+        auto *next=map.childAt(west); QVERIFY(next);
+        QTest::mouseClick(next,Qt::LeftButton,Qt::NoModifier,next->mapFrom(&map,west));
+        verifyHeading(260);
+        if(QTest::currentTestFailed()) return;
+        QTest::mouseClick(map.pushButtonPreset4,Qt::LeftButton);
+        verifyHeading(240);
+        if(QTest::currentTestFailed()) return;
+        const QPoint printed260(3,352);
+        auto *scale=map.childAt(printed260); QVERIFY(scale);
+        QTest::mouseClick(scale,Qt::LeftButton,Qt::NoModifier,scale->mapFrom(&map,printed260));
+        verifyHeading(260);
+        if(QTest::currentTestFailed()) return;
+        NativePeer::put(box.panel,19,90);
+        box.panel[21]=char(1u<<FLAG_ROTATOR_ROTATION_CW);
+        box.send(); QTRY_COMPARE(map.labelAnt1Dir->text(),QStringLiteral("90°"));
+        // Hit-test a point inside the moving antenna label, as Qt would on screen.
+        map.repaint();
+        auto *label=map.labelMapNameAnt1; QVERIFY(label->isVisible());
+        const QPoint point=label->mapTo(&map,label->rect().center());
+        auto *overlay=map.childAt(point); QVERIFY(overlay);
+        const int angle=(qRound(qRadiansToDegrees(std::atan2(double(point.x()-300),double(300-point.y()))))+360)%360;
+        QTest::mouseClick(overlay,Qt::LeftButton,Qt::NoModifier,overlay->mapFrom(&map,point));
+        verifyHeading(angle);
+    }
     void mapDragDoesNotRotate() {
         QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
         MainWindowImpl w; w.TCPComm->connectToHost("127.0.0.1",server.serverPort());
         QTRY_VERIFY(w.TCPComm->isConnected()); QTRY_VERIFY(server.hasPendingConnections()); QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
+        NativePeer fake(peer.data()); QVERIFY(fake.synchronize(w));
+        QTimer heartbeat,drain; connect(&heartbeat,&QTimer::timeout,&fake,&NativePeer::send); heartbeat.start(500);
+        connect(&drain,&QTimer::timeout,&w,[&] { NativePeer::drain(w); }); drain.start(20);
+
         w.settingsDialog->setWindowFrame(SettingsDialog::RotatorFrame,false);
         auto &map=*w.rotatorWindow; map.loadBand(3); map.show(); QCoreApplication::processEvents();
         map.pushButtonAnt1Clicked(); const auto original=map.pos();
         drag(map.imageLabel,QPoint(450,300),QPoint(55,35));
         drag(map.imageLabel,QPoint(450,300),QPoint(55,35),2050);
         drag(map.imageLabel,QPoint(450,300),QPoint(),2050); // A held context gesture must not become a map tap on release.
-        QCOMPARE(map.pos(),original); QVERIFY(!w.TCPComm->transmitMsg()); QCOMPARE(peer->bytesAvailable(),qint64(0));
+        QCOMPARE(map.pos(),original); QVERIFY(!w.TCPComm->transmitMsg()); QCOMPARE(qint64(fake.actions.size()),qint64(0));
         QTest::mouseClick(map.imageLabel,Qt::LeftButton,Qt::NoModifier,QPoint(450,300));
-        QVERIFY(w.TCPComm->transmitMsg()); QTRY_VERIFY(peer->bytesAvailable()>0);
-        const auto heading=peer->readAll(); QCOMPARE(quint8(heading[2]),quint8(REMOTE_COMMAND_ROTATOR_SET_HEADING));
+        QVERIFY(w.TCPComm->transmitMsg()); QTRY_VERIFY(qint64(fake.actions.size())>0);
+        const auto heading=std::exchange(fake.actions,QByteArray()); QCOMPARE(quint8(heading[2]),quint8(REMOTE_COMMAND_ROTATOR_SET_HEADING));
         const auto beforeJog=map.pos(),point=map.pushButtonRotateCW->mapToGlobal(map.pushButtonRotateCW->rect().center());
         mouse(map.pushButtonRotateCW,QEvent::MouseButtonPress,point,Qt::LeftButton,Qt::LeftButton);
-        QVERIFY(w.TCPComm->transmitMsg()); QTRY_VERIFY(peer->bytesAvailable()>0);
-        QCOMPARE(quint8(peer->readAll()[2]),quint8(REMOTE_COMMAND_ROTATOR_TURN_CW));
+        QVERIFY(w.TCPComm->transmitMsg()); QTRY_VERIFY(qint64(fake.actions.size())>0);
+        QCOMPARE(quint8(std::exchange(fake.actions,QByteArray())[2]),quint8(REMOTE_COMMAND_ROTATOR_TURN_CW));
         mouse(map.pushButtonRotateCW,QEvent::MouseMove,point+QPoint(12,10),Qt::NoButton,Qt::LeftButton);
         QCOMPARE(map.pos(),beforeJog);
         mouse(map.pushButtonRotateCW,QEvent::MouseButtonRelease,point+QPoint(12,10),Qt::LeftButton,Qt::NoButton);
-        QVERIFY(w.TCPComm->transmitMsg()); QTRY_VERIFY(peer->bytesAvailable()>0);
-        QCOMPARE(quint8(peer->readAll()[2]),quint8(REMOTE_COMMAND_ROTATOR_STOP));
+        QVERIFY(w.TCPComm->transmitMsg()); QTRY_VERIFY(qint64(fake.actions.size())>0);
+        QCOMPARE(quint8(std::exchange(fake.actions,QByteArray())[2]),quint8(REMOTE_COMMAND_ROTATOR_STOP));
         // Closing the map also releases a held manual turn, without quitting the app.
         map.pushButtonRotateCWPressed(); QTest::mouseClick(map.pushButtonRotateQuit,Qt::LeftButton);
-        while(w.TCPComm->transmitMsg()) {} QTRY_VERIFY(peer->bytesAvailable()>0);
-        const auto stopped=peer->readAll(); QVERIFY(stopped.contains(QByteArray::fromHex("fefe")+char(REMOTE_COMMAND_ROTATOR_STOP)));
+        while(w.TCPComm->transmitMsg()) {} QTRY_VERIFY(qint64(fake.actions.size())>0);
+        const auto stopped=std::exchange(fake.actions,QByteArray()); QVERIFY(stopped.contains(QByteArray::fromHex("fefe")+char(REMOTE_COMMAND_ROTATOR_STOP)));
         QVERIFY(!map.isVisible()); w.TCPComm->stopConnection();
     }
     void shutdownDeliversStop() {

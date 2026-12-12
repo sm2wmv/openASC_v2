@@ -93,7 +93,7 @@ No selected/valid segment is shown as `S-`. Frequency decoding still retains
 1-Hz precision internally; packaged 2.1.4 displayed only `14.250.33`.
 Data expires after the greater of five seconds or two
 configured poll periods plus two seconds; selector-only replies do not refresh
-it. Permanent status then shows `CAT: no fresh data`. Passive CAT monitoring can
+it. Permanent status then shows `S2 CAT: --.---.--`, retaining the selected segment. Passive CAT monitoring can
 legitimately become stale when the radio is quiet. No extra polls are added for
 the display.
 
@@ -101,8 +101,15 @@ Assign **Previous band segment** and **Next band segment** to AUX buttons under
 **External control**. They clamp at the band's configured first/last segment,
 use the existing relay-delta/ACK/settling path and never tune the radio. TX blocks
 the action. In Auto mode, live CAT segment selection takes precedence; a BCD box
-without fresh CAT data permits these manual steps. A box without CAT, or with
+without fresh CAT data permits these manual steps. Explicit **Select segment 1–5**
+assignments are also available on the keypad and AUX buttons. A box without CAT, or with
 manual band control, permits them normally.
+
+A checked **AMP TUNE** flag also recalls that segment's amplifier preset after
+an explicit manual selection, including without CAT. Automatic segment entry
+and Standby-to-Operate recall require fresh matching CAT. See
+[CONFIGURATOR.md](CONFIGURATOR.md#amp-tune-per-band-segment) for the guards and
+settings format. The Controller shows `S2 - 7.085.00` before its antenna names.
 
 **Manual segment** controls how long its segment number and frequency range
 appear, for example `S2 3500-3600 kHz`. Default is three seconds; zero disables

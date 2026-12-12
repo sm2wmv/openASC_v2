@@ -2,7 +2,7 @@
 // Capture the real Controller with synthetic settings and a loopback-only fake box.
 #include "mainwindowimpl.h"
 #include "appearance.h"
-#include "paneldisplay.h"
+#include "nativepeer.h"
 #include <QApplication>
 #include <QFontDatabase>
 #include <QStyleFactory>
@@ -14,8 +14,6 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QPainter>
-#define PROGMEM
-#include "../../../uC/front_panel/pictures.h"
 #include "../../../uC/front_panel/led_control.h"
 
 static QByteArray frame(int command,const QByteArray &data={}) {
@@ -91,17 +89,17 @@ int main(int argc,char **argv) {
         w.TCPComm->connectToHost("127.0.0.1",server.serverPort());
         until([&]{return w.TCPComm->isConnected()&&server.hasPendingConnections();});
         QScopedPointer<QTcpSocket> peer(server.nextPendingConnection());
-        QByteArray lcd(1024,0); for(int i=0;i<1024;++i) lcd[i]=char(~openASC_logo[i]);
-        QByteArray data=frame(REMOTE_COMMAND_CONNECTED)+frame(REMOTE_COMMAND_DISPLAY_DATA,lcd);
+        NativePeer fake(peer.data()); fake.withSubmenus=true;
+        fake.panel[10]=7; fake.panel[11]=1;
+        if(!fake.synchronize(w)) qFatal("Native preview connection timeout");
+        QByteArray data=frame(REMOTE_COMMAND_CONNECTED);
         const QStringList rx{"Bev 40 deg","Bev 85 deg","Bev 120 deg","Bev 180 deg","Bev 250 deg","Bev 280 deg","Bev 310 deg","Bev 0 deg"};
         for(int i=0;i<rx.size();++i) data+=frame(REMOTE_COMMAND_RX_ANT_INFO,QByteArray(1,char(i))+rx[i].toLatin1());
         const unsigned leds=(1u<<LED_STATUS_TX_ANT1)|(1u<<LED_STATUS_TX_ANT2)|(1u<<LED_STATUS_RX_ANT3)|
             (1u<<LED_STATUS_TXRX)|(1u<<LED_STATUS_RXANT)|(1u<<LED_STATUS_ROTATING)|(1u<<LED_STATUS_ROTATE);
-        QByteArray status; status+=char(0); status+=char(leds>>8); status+=char(leds); status+=char(3); status+=char(1); status+=char(1); status+=char(1);
-        data+=frame(REMOTE_COMMAND_STATUS,status);
         QByteArray radios(24,0); for(int i=0;i<4;++i) radios[i]=char(10+i);
         radios[6]=3; radios[8]=5; data+=frame(REMOTE_COMMAND_BAND_INFO,radios);
-        peer->write(data); peer->flush(); until([&]{return w.TCPComm->rxQueueSize()>=12;});
+        peer->write(data); peer->flush(); until([&]{return w.TCPComm->rxQueueSize()>=10;});
         while(w.TCPComm->rxQueueSize()) w.timerPollRXQueueUpdate();
         capture(w,outputPath+"/01-main-window.png");
         capture(*w.frameRadioInfo,outputPath+"/08-radio-status.png");

@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #ifndef OPENASC_PANEL_PROTOCOL_H
 #define OPENASC_PANEL_PROTOCOL_H
-/* Opt-in status on socket 1 only. All multi-byte fields are big endian.
- * Subscribe: version + four client-chosen session bytes (5 bytes).
+/* Opt-in status on either control socket. All multi-byte fields are big endian.
+ * Subscribe: CONTROLLER_HELLO (legacy PANEL_SUBSCRIBE remains an alias),
+ * version + four client-chosen session bytes (5 bytes).
  * Status: version, session[4], band, address, raw TX/RX masks, PTT flags,
  * band mode, flags, RX index, band context[2], segment, pickup address (16 bytes),
  * then four {kind,address,subaddress,heading[2],flags,age100ms} (7 each).

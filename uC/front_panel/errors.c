@@ -28,10 +28,19 @@ static void clear_band_warning(void)
     band_address=blocking_band=0;
     menu_band_conflict_cleared();
 }
+static uint16_t clearable_mask(uint16_t mask)
+{
+    /* Acknowledgement cannot cure an ongoing loss of bus synchronization.
+     * The transport reports the transition only once; retain its error and
+     * PTT lock until valid synchronization returns, then allow acknowledgement. */
+    if(!bus_allowed_to_send()) mask &= (uint16_t)~(1u<<ERROR_TYPE_BUS_SYNC);
+    return mask;
+}
 void error_handler_clear(unsigned char type)
 {
     uint8_t was_set;
     if (type >= NR_OF_ERRORS) return;
+    if(!(clearable_mask((uint16_t)1u<<type)&((uint16_t)1u<<type))) return;
     was_set=error_handler_get_state(type);
     errors &= (uint16_t)~((uint16_t)1u << type);
     if(was_set && type==ERROR_TYPE_BAND_IN_USE) clear_band_warning();
@@ -41,6 +50,7 @@ void error_handler_clear(unsigned char type)
 }
 static unsigned char clear_errors(uint16_t mask)
 {
+    mask=clearable_mask(mask);
     uint16_t cleared = errors & mask, copy = cleared;
     unsigned char count = 0;
     while (copy) { count += copy & 1u; copy >>= 1; }

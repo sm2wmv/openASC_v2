@@ -71,6 +71,20 @@ int main(void)
     hold[1]=0; chip[0x503]=0x17; for(i=0;i<4;++i) poll(&n,now++);
     assert(n.sockets[1].connected && !n.sockets[1].count && !n.sockets[1].sending && resets==reset_count);
 
+    /* A peer that stops reading can fill its hardware TX buffer before SEND.
+     * It must time out independently, just like a SEND without an ACK. */
+    put(0x520,0); assert(net_send(&n,1,0x55,0,0));
+    for(i=0;i<100;++i) poll(&n,now++);
+    assert(n.sockets[1].connected && !n.sockets[1].sending);
+    before=received[0]; feed(0,request,sizeof request);
+    for(i=0;i<4;++i) poll(&n,now++);
+    assert(received[0]==before+1);
+    now+=5001; events=0; for(i=0;i<4;++i) events|=poll(&n,now++);
+    assert(events==(NET_EVENT_DISCONNECTED<<2) && n.sockets[0].connected && resets==reset_count);
+    put(0x520,2048); for(i=0;i<1010;++i) poll(&n,now++);
+    chip[0x503]=0x17; for(i=0;i<4;++i) poll(&n,now++);
+    assert(n.sockets[1].connected && !n.sockets[1].count);
+
     /* Primary connection failure must leave the new service usable too. */
     chip[0x403]=0x1c; events=0; for(i=0;i<4;++i) events|=poll(&n,now++);
     assert((events&NET_EVENT_DISCONNECTED) && n.sockets[1].connected && resets==reset_count);
