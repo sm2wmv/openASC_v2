@@ -47,6 +47,10 @@ def build(board, compiler, calibration=None, calibration_log=False):
         mcu = "atmega128"
         sources = "motherboard/main motherboard/init motherboard/usart motherboard/controller motherboard/keyboard motherboard/ps2_decoder internal_comm comm_interface serial_link".split()
         definitions = "DEVICE_TYPE_MAIN_MOTHERBOARD_UNIT COMM_UART_INTERFACE1 INTERNAL_COMM_TX_QUEUE_SIZE=15 INTERNAL_COMM_RX_QUEUE_SIZE=15 COMM_INTERFACE_TX_QUEUE_SIZE=20 COMM_INTERFACE_RX_QUEUE_SIZE=20".split()
+    elif board == "support_op":
+        mcu = "atmega128"
+        sources = ["support_op/" + name for name in ("main", "init", "ext_control", "controller")]
+        definitions = []
     elif board == "driver_unit_v2":
         mcu = "atmega128"
         sources = "driver_unit_v2/main driver_unit_v2/control driver_unit_v2/init delay wmv_bus/bus wmv_bus/bus_usart wmv_bus/bus_ping wmv_bus/protocol".split()
@@ -144,7 +148,7 @@ def build(board, compiler, calibration=None, calibration_log=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("board", choices=[*PRIMARY_BOARDS, *PERIPHERAL_BOARDS, "peripherals", "everything", "all"], default="all", nargs="?")
+    parser.add_argument("board", choices=[*PRIMARY_BOARDS, *PERIPHERAL_BOARDS, "support_op", "peripherals", "everything", "all"], default="all", nargs="?")
     parser.add_argument("--compiler")
     parser.add_argument("--calibration", choices=CALIBRATIONS, help="Required for sensor_unit_v2; select the physical pickup's existing calibration")
     parser.add_argument("--calibration-log", action="store_true", help="Sensor diagnostic build: send calibration text as framed WMV messages")
