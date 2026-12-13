@@ -1,4 +1,4 @@
-/* Host bridge to the original driver and WMV handlers from f37df21. */
+/* Host bridge to the original driver and WMV handlers from 6440242. */
 #ifndef TEST_LEGACY_DRIVER_ADAPTER_H
 #define TEST_LEGACY_DRIVER_ADAPTER_H
 #include <stdint.h>
