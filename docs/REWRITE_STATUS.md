@@ -1,6 +1,6 @@
 # Rewrite status
 
-Baseline: openASC `f37df21`. Targets: existing ATmega2560 front panel and ATmega128
+Baseline: openASC `6440242`. Targets: existing ATmega2560 front panel and ATmega128
 motherboard and driver unit v2. Original Git history and amplifier-control reference are unchanged.
 
 | Area | State |

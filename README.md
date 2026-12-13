@@ -1,7 +1,7 @@
 # openASC v2
 
 Rewrite of SM2WMV's openASC AVR firmware, based on `sm2wmv/openasc` commit
-`f37df21`. The original Git history is retained. Development belongs in
+`6440242`. The original Git history is retained. Development belongs in
 `sm2wmv/openASC_v2`; the original repository and amplifier-control are reference
 projects and are not modified.
 
