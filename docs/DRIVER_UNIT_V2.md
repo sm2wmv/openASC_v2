@@ -13,7 +13,7 @@ rewrite: normal operation must not require a driver update, a version handshake,
 or new command support. Drivers can be updated separately.
 
 The mixed-version regression runs the current route worker and WMV sender against
-the original WMV receiver and driver command/PTT handlers from `f37df21`. It checks
+the original WMV receiver and driver command/PTT handlers from `6440242`. It checks
 all normal output groups and twenty GPIO outputs, local/external output changes,
 TX/RX selections, PTT-edge switching, startup clears and original acknowledgements.
 It also verifies the retained-TX/RX limitation below. The host test does not emulate
