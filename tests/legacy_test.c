@@ -1,4 +1,4 @@
-/* Compile the unchanged f37df21 legacy implementation with register/UART shims.
+/* Compile the unchanged 6440242 legacy implementation with register/UART shims.
  * This verifies bytes and the counter sequence against real old firmware code.
  */
 #include <stdint.h>
