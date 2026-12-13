@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 ROOT = Path(__file__).resolve().parents[1]
-LEGACY_COMMIT = "f37df21"
+LEGACY_COMMIT = "6440242"
 
 
 def run_suite(compiler, name, sources, extra=()):
