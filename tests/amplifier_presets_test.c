@@ -138,6 +138,63 @@ static void segment_tests(void)
     amplifier_presets_poll(); assert(sent==++before && payload[2]==1 && payload[3]==5); segment_complete();
     puts("Segment tuning: CAT/Operate edges, manual fallback, TX/route guards, matching feedback, no repeats, stale cancellation and coalescing passed");
 }
+static void ignored_antenna_tests(void)
+{
+    unsigned before=sent,i;
+    flags=1u<<AMP_ANTENNA_PRESETS_ENABLED;
+    segment_enabled=0; idle=1; now=UINT32_MAX-50u;
+    status.amp_flags=3; status.amp_op_status=AMP_OP_STATUS_READY;
+    status.selected_band=status.amp_band=BAND_20M;
+    status.selected_ant=status.amp_antenna_comb=1; status.amp_antenna_known=1;
+    amplifier_presets_reset();
+    status.selected_ant=2; amplifier_presets_poll(); assert(sent==++before);
+    for(i=0;i<16;++i) {
+        now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+        complete(1); /* Local mode ignored the recall. */
+        assert(sent==before && amplifier_presets_inhibited());
+    }
+    status.selected_ant=1; amplifier_presets_poll();
+    assert(sent==before && amplifier_presets_inhibited()); /* Cached status is insufficient. */
+    complete(1); assert(!amplifier_presets_inhibited() && sent==before);
+
+    status.selected_ant=2; amplifier_presets_poll(); assert(sent==++before);
+    now+=4u*BUS_DEVICE_STATUS_MESSAGE_INTERVAL; /* Queue delay is not confirmation time. */
+    status.selected_ant=1; amplifier_presets_poll();
+    complete(1); assert(sent==before && amplifier_presets_inhibited());
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+    complete(1); assert(sent==before && !amplifier_presets_inhibited());
+
+    status.selected_ant=2; amplifier_presets_poll(); assert(sent==++before);
+    status.selected_ant=3; amplifier_presets_poll();
+    complete(1); assert(sent==before && amplifier_presets_inhibited());
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+    complete(1); assert(sent==++before && payload[3]==3 && amplifier_presets_inhibited());
+    idle=1; status.amp_antenna_comb=3; status.amp_op_status=AMP_OP_STATUS_ERROR;
+    for(i=0;i<16;++i) {
+        now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+        amplifier_presets_status_received(); amplifier_presets_poll();
+        assert(sent==before && amplifier_presets_inhibited());
+    }
+    status.selected_ant=4; amplifier_presets_poll();
+    assert(sent==++before && payload[3]==4 && amplifier_presets_inhibited());
+    complete(3); assert(sent==before && amplifier_presets_inhibited());
+    complete(4); assert(sent==before && !amplifier_presets_inhibited());
+
+    /* A combined automatic segment/antenna recall must keep the requested
+     * segment when recovering from an empty combination on that segment. */
+    segment_enabled=1; cat_frequency=14200; settings.amp_band_seg_count=3;
+    status.current_band_portion=cat_segment=1; amplifier_presets_reset();
+    status.current_band_portion=cat_segment=2; status.selected_ant=8;
+    amplifier_presets_poll(); assert(sent==++before && payload[2]==1 && payload[3]==8);
+    idle=1; amplifier_presets_poll();
+    status.amp_op_status=AMP_OP_STATUS_ERROR; status.amp_antenna_comb=8;
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+    amplifier_presets_status_received(); amplifier_presets_poll();
+    assert(sent==before && amplifier_presets_inhibited());
+    status.selected_ant=4; amplifier_presets_poll();
+    assert(sent==++before && payload[2]==1 && payload[3]==4 && amplifier_presets_inhibited());
+    segment_complete();
+}
 int main(void)
 {
     unsigned i;
@@ -180,5 +237,6 @@ int main(void)
     status.selected_band=BAND_6M; amplifier_presets_poll(); status.selected_ant=4; amplifier_presets_poll(); assert(sent==4);
     segment_tests();
     manual_segment_tests();
+    ignored_antenna_tests();
     puts("Amplifier presets: opt-in policy, old commands/status, TX gating, coalescing, off/RX/submenu exclusions passed"); return 0;
 }

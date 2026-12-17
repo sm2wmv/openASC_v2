@@ -71,8 +71,8 @@ BUS_RX_QUEUE_SIZE = 20
 # The size of the TX queue in buffers
 BUS_TX_QUEUE_SIZE = 20
 
-# WMW bus sources
-WMV_BUS_SRC = bus.c bus_usart.c bus_ping.c protocol.c maintenance.c
+# WMV2 bus sources
+WMV_BUS_SRC = bus.c bus_usart.c bus_ping.c protocol.c maintenance.c discovery.c
 
 # Global sources
 GLOBAL_SRC =
@@ -100,6 +100,7 @@ ASRC =
 EXTRAINCDIRS = $(ROOT)
 
 # Place -D or -U options here
+CDEFS += -DOPENASC_WMV_V2 -DCLOCK_FREQ_HIGH
 CDEFS += -DEVENT_LIST_SIZE=$(EVENT_LIST_SIZE)
 CDEFS += -DINTERNAL_COMM_RX_QUEUE_SIZE=$(INTERNAL_COMM_RX_QUEUE_SIZE)
 CDEFS += -DINTERNAL_COMM_TX_QUEUE_SIZE=$(INTERNAL_COMM_TX_QUEUE_SIZE)
@@ -116,4 +117,7 @@ CDEFS += -DINTERNAL_COMM_TX_QUEUE_SIZE=$(INTERNAL_COMM_TX_QUEUE_SIZE)
 
 # Include main makefile
 include $(ROOT)/makefile.inc
+
+# All bus users must agree on frame and queue layout after a flag change.
+$(OBJ): makefile
 

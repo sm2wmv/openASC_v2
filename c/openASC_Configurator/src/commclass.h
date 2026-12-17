@@ -96,7 +96,8 @@ public:
     int openPort(const QString &name);
     int closePort();
     bool isOpen() const;
-    bool isBusy() const { return waiting || notifying || !queue.isEmpty(); }
+    bool isBusy() const { return waking || waiting || notifying || !queue.isEmpty(); }
+    void requestSetup();
     QString errorString() const { return error; }
     void addTXMessage(unsigned char cmd, unsigned char length, const unsigned char *data);
     void addTXMessage(unsigned char cmd, unsigned char data);
@@ -106,6 +107,7 @@ public:
 signals:
     void eventReceieved(char,QString);
     void responseReceived(quint8 command, QByteArray payload);
+    void setupReady();
     void failed(QString message);
     void stateChanged();
     void progress(int completed,int total);
@@ -117,6 +119,8 @@ private:
     QTimer timeout;
     QString error;
     bool waiting=false,notifying=false;
+    bool waking=false;
+    void pulseDtr(unsigned epoch,int index);
     unsigned generation=0;
     int completed=0, total=0;
     void receive();

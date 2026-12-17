@@ -415,8 +415,9 @@ EEPROM layouts are retained, including the old Configurator's spare radio/RX-sav
 bytes. Its truncated duplicate submenu packet is accepted only when it exactly
 matches a preceding validated full packet; the Configurator sources also fix
 that packet generation and an uninitialized radio packet byte. Setup ACK follows
-the write, and reset waits for physical UART completion of the ACK. The boards
-use ISP programming: the unsupported legacy bootloader command returns the
+the write, and reset waits for physical UART completion of the ACK. The
+[optional update builds](FIRMWARE_UPDATES.md) add a separate, checked exchange
+after an initial ISP installation. The legacy bootloader command returns the
 existing NACK response and leaves configuration available. It cannot jump to
 an unverified address in flash.
 The legacy table's used record addresses are validated before use. A corrupt

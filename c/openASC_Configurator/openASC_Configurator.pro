@@ -37,6 +37,10 @@ SOURCES = src/main.cpp \
 
 HEADERS += src/serialports.h
 SOURCES += src/serialports.cpp
+HEADERS += src/firmwareupdate.h
+SOURCES += src/firmwareupdate.cpp
+HEADERS += src/busupdate.h src/busprogress.h src/busscan.h
+SOURCES += src/busupdate.cpp src/busscan.cpp
 HEADERS += src/appearance.h
 SOURCES += src/appearance.cpp
 RESOURCES += appearance.qrc

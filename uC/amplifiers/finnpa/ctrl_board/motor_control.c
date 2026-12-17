@@ -67,7 +67,7 @@ uint8_t motor_control_targets_reached(void)
     }
     return 1;
 }
-static uint8_t sample(void)
+uint8_t motor_control_sample_feedback(void)
 {
     /* One owner of the ADC. In particular, no conversions in timer ISRs. */
     motors[0].position=a2dConvert10bit(1);
@@ -81,7 +81,7 @@ static uint8_t sample(void)
 }
 void motor_control_init(void)
 {
-    memset(motors,0,sizeof motors); output(0,0); output(1,0); sample();
+    memset(motors,0,sizeof motors); output(0,0); output(1,0); motor_control_sample_feedback();
 }
 static uint8_t stop_at_target(uint8_t motor)
 {
@@ -93,19 +93,38 @@ static uint8_t stop_at_target(uint8_t motor)
     }
     return 0;
 }
+static uint8_t stalled(motor_state *m,uint16_t now)
+{
+    if((m->direction==MOTOR_DIR_CW && m->position<m->best) ||
+       (m->direction==MOTOR_DIR_CCW && m->position>m->best)) {
+        m->best=m->position; m->last_progress=now;
+    }
+    return (uint16_t)(now-m->last_progress)>=MOTOR_STALL_MS;
+}
 static uint8_t start_move(uint8_t motor,uint16_t target,uint16_t now,uint8_t jog_direction)
 {
     motor_state *m;
+    uint8_t direction;
     if(motor>=MOTOR_COUNT) return 0;
     m=&motors[motor];
     m->position=a2dConvert10bit(motor==0 ? 1 : 0);
     if(!motor_control_position_valid(motor,target) || m->position<low[motor] || m->position>high[motor]) {
         finish(motor,MOTOR_FAULT); return 0;
     }
-    m->target=target; m->best=m->position; m->last_progress=now;
     /* A jog beyond its stop must never reverse to seek that stop. */
+    direction=jog_direction!=MOTOR_DIR_NONE ? jog_direction : (target>m->position ? MOTOR_DIR_CCW : MOTOR_DIR_CW);
+    if(m->result==MOTOR_MOVING && !m->jog && jog_direction==MOTOR_DIR_NONE) {
+        /* Credit only feedback in the previous direction. A new automatic
+         * target cannot restart the stall timer, even on a reversal. */
+        if(stalled(m,now)) { finish(motor,MOTOR_FAULT); return 0; }
+        if(target==m->target && stop_at_target(motor)) return 1;
+        if(direction!=m->direction) m->best=m->position;
+    } else {
+        m->best=m->position; m->last_progress=now;
+    }
+    m->target=target;
     m->jog=jog_direction!=MOTOR_DIR_NONE;
-    m->direction=m->jog ? jog_direction : (target>m->position ? MOTOR_DIR_CCW : MOTOR_DIR_CW);
+    m->direction=direction;
     if(stop_at_target(motor)) return 1;
     m->result=MOTOR_MOVING; return 1;
 }
@@ -123,7 +142,7 @@ uint8_t motor_control_result(uint8_t motor) { return motor<MOTOR_COUNT ? motors[
 void motor_control_process(uint16_t now)
 {
     uint8_t i;
-    if(!sample()) {
+    if(!motor_control_sample_feedback()) {
         /* Neither motor may take another step after either feedback fails. */
         for(i=0;i<MOTOR_COUNT;++i)
             if(motors[i].result==MOTOR_MOVING) finish(i,MOTOR_FAULT);
@@ -133,11 +152,7 @@ void motor_control_process(uint16_t now)
         motor_state *m=&motors[i];
         if(m->result!=MOTOR_MOVING) continue;
         if(stop_at_target(i)) continue;
-        if((m->direction==MOTOR_DIR_CW && m->position<m->best) ||
-           (m->direction==MOTOR_DIR_CCW && m->position>m->best)) {
-            m->best=m->position; m->last_progress=now;
-        }
-        if((uint16_t)(now-m->last_progress)>=MOTOR_STALL_MS) { finish(i,MOTOR_FAULT); continue; }
+        if(stalled(m,now)) { finish(i,MOTOR_FAULT); continue; }
         m->phase=(m->phase+(m->direction==MOTOR_DIR_CW ? 1u : 7u))&7u;
         output(i,phases[m->phase]);
     }

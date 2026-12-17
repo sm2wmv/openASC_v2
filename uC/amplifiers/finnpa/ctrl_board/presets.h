@@ -9,11 +9,14 @@
 #define PRESET_OLD_ADDRESS 1u
 #define PRESET_OLD_SIZE 72u
 #define PRESET_FORMAT_ADDRESS 73u
+#define PRESET_SLOT_ADDRESS 78u /* Slot and its CRC in the old four-byte gap. */
 #define PRESET_TABLE_ADDRESS 82u
 #define PRESET_TABLE_SIZE (PRESET_COUNT*4u)
 #define PRESET_JOURNAL_ADDRESS (PRESET_TABLE_ADDRESS+PRESET_TABLE_SIZE)
 /* Boot only, with amplifier outputs disabled. Never writes the old table. */
 void presets_init(void);
+/* Ambiguous recovery or a failed write blocks all recalls and saves. */
+uint8_t presets_faulted(void);
 uint8_t presets_get(uint8_t band, uint8_t segment, uint8_t combination,
                     uint16_t *tune, uint16_t *load);
 uint8_t presets_save(uint8_t band, uint8_t segment, uint8_t combination,

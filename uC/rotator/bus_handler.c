@@ -63,6 +63,9 @@
 #include "rotator.h"
 #include "bsp.h"
 #include "bus_handler.h"
+#ifdef OPENASC_GENERAL_IO
+#include "bootloader/general_io_app.h"
+#endif
 #include "version.h"
 
 
@@ -196,7 +199,13 @@ void bus_handler_poll(void) {
   bus_handler_poll_core();
 
   BUS_MESSAGE msg;
+#ifdef OPENASC_GENERAL_IO
+  const uint8_t received=bus_check_rx_status(&msg);
+  if(gi_app_poll(received ? &msg : 0)) return;
+  if(received) {
+#else
   if (bus_check_rx_status(&msg)) {
+#endif
     bus_parse_message(&msg);
   }
 

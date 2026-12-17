@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef OPENASC_SCAN_PROTOCOL_H
+#define OPENASC_SCAN_PROTOCOL_H
+#include "gateway_protocol.h"
+/* USB request: version, op, nonce32, cursor, CRC32.
+ * Reply: version, status, nonce32, local, slot count, cursor, total, flags,
+ * two records, four 16-bit diagnostics, CRC32. */
+#define SCAN_COMMAND 0x73
+#define SCAN_REQUEST 11
+#define SCAN_REPLY 39
+#define SCAN_RECORD 8
+#define SCAN_OFFSET 11
+#define SCAN_CAPACITY 26 /* local panel plus the 25-entry PING cache */
+enum { SCAN_START=1, SCAN_READ };
+enum { SCAN_READY, SCAN_LISTENING, SCAN_OFFLINE, SCAN_HELD, SCAN_INVALID };
+enum { SCAN_OVERFLOW=1, SCAN_CHANGED=2, SCAN_INCOMPLETE=4 };
+/* Record: address, PING family, board profile, capabilities/status, installed CRC32. */
+enum { UNIT_MASTER=1, UNIT_HOLD=2, UNIT_LOADER=4, UNIT_IMAGE=8,
+       UNIT_FRESH=16, UNIT_INFO=32, UNIT_LOCAL=64, UNIT_CONFLICT=128 };
+#define WMV_DISCOVER 0xa6
+#define WMV_UNIT_INFO 0xa7
+#endif

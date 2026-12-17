@@ -6,6 +6,9 @@
 #include <avr/interrupt.h>
 #include "main.h"
 #include "init.h"
+#ifdef OPENASC_GENERAL_IO
+#include "bootloader/general_io_app.h"
+#endif
 #include "../atomic.h"
 #include "../delay.h"
 #include "../millisecond_clock.h"
@@ -23,6 +26,9 @@ int main(void)
     device_id=(PINF&(1u<<7)) ? DEVICE_ID_DRIVER_POS : DEVICE_ID_DRIVER_NEG;
     bus_set_address(BUS_BASE_ADDR+((uint8_t)~(PINE>>2)&15u));
     bus_init(); bus_set_is_master(bus_get_address()==1,DEF_NR_DEVICES);
+#ifdef OPENASC_GENERAL_IO
+    gi_app_poll(0);
+#endif
     init_timer_2(); init_timer_0(); sei();
     for(;;) {
         uint16_t elapsed;
@@ -33,12 +39,18 @@ int main(void)
             ping_ms=elapsed>UINT16_MAX-ping_ms ? UINT16_MAX : ping_ms+elapsed;
         }
         /* Sample all PTT pins once, before applying any bus output request.
-         * A received mutation remains pending until its interlock releases.
-         * Critical ACKs wait for readiness; retries share the queued command.
-         * Keeping it in the transport also discards it on a lost bus session. */
+         * A critical ACK waits for readiness. WMV2 expires a blocked
+         * attempt before the next retry, including the final attempt. */
         driver_poll_ptt(PINA);
-        if(bus_peek_rx_message(&pending) && driver_message_ready(&pending) && bus_consume_rx_message(&pending))
+#ifdef OPENASC_GENERAL_IO
+        driver_hold_tick(elapsed);
+#endif
+        if(bus_peek_rx_message(&pending) && driver_message_ready(&pending) && bus_consume_rx_message(&pending)) {
+#ifdef OPENASC_GENERAL_IO
+            if(!gi_app_poll(&pending))
+#endif
             bus_parse_message(&pending);
+        }
         bus_check_tx_status();
         if(ping_ms>=BUS_DEVICE_STATUS_MESSAGE_INTERVAL && bus_allowed_to_send() && bus_tx_available() &&
            bus_add_tx_message(bus_get_address(),BUS_BROADCAST_ADDR,0,BUS_CMD_PING,1,&device_id)==WMV_OK)

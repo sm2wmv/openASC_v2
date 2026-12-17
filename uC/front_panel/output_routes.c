@@ -72,6 +72,9 @@ uint8_t output_route_set(uint8_t group,const uint8_t *route,uint8_t length)
 {
     route_state *s;
     uint8_t *target,valid;
+#ifdef WMV_UPDATE_PROTOTYPE
+    if(panel_held_driver()) return 0;
+#endif
     if(group>=ROUTE_COUNT || (radio_get_ptt_status() && !rx_only(group))) return 0;
     s=states+group; target=route_bytes(group);
     valid=route_valid(route,length,group==ROUTE_BAND ? 15 : 10);
@@ -108,6 +111,9 @@ uint8_t output_routes_busy(void)
 uint8_t output_routes_critical_busy(void)
 {
     uint8_t i;
+#ifdef WMV_UPDATE_PROTOTYPE
+    if(panel_held_driver()) return 1;
+#endif
     if(invalid || release_wait || recovery_busy()) return 1;
     for(i=0;i<ROUTE_COUNT;++i) if(!rx_only(i) && states[i].phase!=IDLE) return 1;
     return 0;
@@ -124,6 +130,24 @@ uint8_t output_route_uses(uint8_t group,uint8_t address)
     for(i=0;i<states[group].count;++i) if(list[i]==address) return 1;
     return route_contains(group,address);
 }
+#ifdef WMV_UPDATE_PROTOTYPE
+uint8_t output_route_capture(uint8_t group,uint8_t address,uint8_t *command,uint8_t outputs[13])
+{
+    uint8_t begin=0,end,count=0;
+    const uint8_t *route;
+    if(group>=ROUTE_COUNT || !address || address==255) return 0;
+    route=route_bytes(group);
+    *command=pgm_read_byte(&commands[group][0]);
+    for(end=0;end<states[group].length;++end) if(route[end]==255) {
+        if(route[end+1u]==address) {
+            memcpy(outputs+count,route+begin,end-begin);
+            count+=end-begin;
+        }
+        ++end; begin=end+1u;
+    }
+    return count;
+}
+#endif
 static uint8_t send(uint8_t address,uint8_t command,uint8_t n,const uint8_t *data)
 {
     if(address) {

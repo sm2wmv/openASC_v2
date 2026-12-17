@@ -143,11 +143,10 @@ void bsp_init(void) {
 void bsp_init_timer_2(void) {
   TCCR2 = 0;
   TCNT2 = 0;
-    /* Normal operation, toggle on compare, prescale clk/64 */
-  TCCR2 = (1 << WGM21) | (0 << WGM20) | (0 << CS22) | (1 << CS21) | (1 << CS20);
-  TIFR |= (1 << OCF2);
-    /* Will trigger an interrupt each with an interval of 130us */
-  OCR2 = 15;
+  /* 7.3728 MHz / (8 * 124) matches 14.7456 MHz / (64 * 31). */
+  OCR2 = 123;
+  TIFR = (1 << OCF2);
+  TCCR2 = (1 << WGM21) | (1 << CS21);
   TIMSK |= (1 << OCIE2);
 }
 

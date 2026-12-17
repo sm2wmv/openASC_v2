@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Offline screenshots of the real widgets using synthetic, in-memory settings.
 #include "appearance.h"
+#include "firmwarepreview.h"
+#include "busscan.h"
+#include <QTableWidget>
 #include "mainwindowimpl.h"
 #include "submenuimpl.h"
 #include <QApplication>
@@ -39,7 +42,7 @@ int main(int argc, char **argv)
     for (int i=0; i<BAND_MAX; ++i) sample.radioInterface.setBandPower(i,100);
     sample.settingsClass.setSK3WButtons(true);
     sample.settingsClass.setNetworkAddress(1);
-    sample.settingsClass.setNumberOfDevices(8);
+    sample.settingsClass.setNumberOfDevices(argc==3 ? 25 : 8);
     sample.settingsClass.setDeviceIsMaster(true);
     sample.settingsClass.setPowerMeterAddress(99,20);
     sample.settingsClass.setPowerMeterRefPower(99,3000);
@@ -115,6 +118,26 @@ int main(int argc, char **argv)
     window.comboBoxPowerMeterBand->setCurrentIndex(2);
     window.comboBoxRadioBaudRate->setCurrentIndex(window.comboBoxRadioBaudRate->findText("38400"));
     window.comboBoxRotators->setCurrentIndex(1);
+    if (argc==3) {
+        window.tabWidgetSettings->setCurrentIndex(0);
+        window.resize(1000,712);
+        CommClass offline;
+        BusScanDialog scan(offline);
+        BusInventory example;
+        example.local=4; example.limit=25; example.total=5;
+        constexpr quint8 available=UNIT_INFO|UNIT_LOADER|UNIT_IMAGE|UNIT_HOLD|UNIT_FRESH;
+        example.units[1]={1,FW_FRONT,available|UNIT_MASTER,0x39873cef};
+        example.units[4]={1,FW_FRONT,available|UNIT_LOCAL,0x39873cef};
+        example.units[6]={2,FW_DRIVER_V2,available,0x4f8d9596};
+        example.units[12]={7,FW_GENIO_PA,available,0x4abda392};
+        example.units[18]={4,FW_GENIO_SJ2W,available,0x938ce36c};
+        scan.showInventory(example);
+        scan.findChild<QTableWidget *>("busUnits")->selectRow(3);
+        if(!capture(scan,output.filePath("scan.png"))) return 5;
+        scan.hide();
+        return previewBusUpdate(window,QString::fromLocal8Bit(argv[2]),
+                 output.filePath("general-io-update.png")) ? 0 : 4;
+    }
     const QStringList names{"01-overview","02-radio-features","03-tx-antennas","04-rx-antennas",
         "05-sequencer","06-rotators","07-external-control","08-misc"};
     for (int i=0; i<window.tabWidgetSettings->count(); ++i) {

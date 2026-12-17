@@ -35,6 +35,12 @@
  * \brief Initialize the PA state machine
  */
 void pa_init(void);
+#ifdef WMV_UPDATE_PROTOTYPE
+void pa_hold_begin(void);
+uint8_t pa_hold_ready(uint8_t require_off);
+void pa_hold_end(void);
+uint8_t pa_held(void);
+#endif
 
 /**
  * \brief	Set the warmup timeout time

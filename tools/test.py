@@ -25,10 +25,45 @@ if __name__ == "__main__":
     parser.add_argument("--compiler", default=os.environ.get("CC") or shutil.which("gcc") or "C:/Qt/Tools/mingw1120_64/bin/gcc.exe")
     args = parser.parse_args()
     run_suite(args.compiler, "protocol", ["uC/wmv_bus/protocol.c", "tests/protocol_test.c"])
+    run_suite(args.compiler, "wmv2-crc", ["uC/wmv_bus/protocol.c", "tests/wmv_update/crc_bus_test.c"],
+              ["-DOPENASC_WMV_V2"])
+    sequences = ["uC/wmv_bus/protocol.c", "tests/wmv_update/sequence_test.c"]
+    run_suite(args.compiler, "wmv2-sequence", sequences, ["-DOPENASC_WMV_V2", "-DWMV_UPDATE_PROTOTYPE"])
+    run_suite(args.compiler, "wmv2-sequence-standard", sequences, ["-DOPENASC_WMV_V2"])
+    run_suite(args.compiler, "wmv2-scan", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus.c", "uC/wmv_bus/bus_ping.c",
+              "uC/wmv_bus/discovery.c", "uC/front_panel/bus_scan.c", "tests/wmv_update/bus_scan_test.c"],
+              ["-DOPENASC_WMV_V2", "-DDEVICE_TYPE_MAIN_FRONT_UNIT", "-I", str(ROOT / "tests/avr_mock")])
+    run_suite(args.compiler, "wmv2-update", ["uC/wmv_bus/protocol.c", "tests/wmv_update/loader_bus.c",
+              "uC/bootloader/bus_pages.c", "tests/wmv_update/simulation.c"], ["-DOPENASC_WMV_V2", "-DWMV_UPDATE_PROTOTYPE"])
+    run_suite(args.compiler, "wmv-update", ["uC/wmv_bus/protocol.c", "tests/wmv_update/loader_bus.c",
+              "uC/bootloader/bus_pages.c", "tests/wmv_update/simulation.c"], ["-DWMV_UPDATE_PROTOTYPE"])
     run_suite(args.compiler, "bus-api", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus.c", "tests/bus_api_test.c"])
+    run_suite(args.compiler, "bus-api-hold", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus.c", "tests/bus_api_test.c"],
+              ["-DWMV_UPDATE_PROTOTYPE"])
+    run_suite(args.compiler, "bus-api-wmv2", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus.c",
+              "uC/wmv_bus/discovery.c", "tests/bus_api_test.c"],
+              ["-DOPENASC_WMV_V2", "-DWMV_UPDATE_PROTOTYPE", "-I", str(ROOT / "tests/avr_mock")])
     run_suite(args.compiler, "presence", ["uC/wmv_bus/bus_ping.c", "tests/presence_test.c"])
     run_suite(args.compiler, "bus-maintenance", ["uC/wmv_bus/maintenance.c", "tests/bus_maintenance_test.c"])
     run_suite(args.compiler, "serial-link", ["uC/serial_link.c", "tests/serial_link_test.c"])
+    run_suite(args.compiler, "bootloader", ["uC/bootloader/update.c", "uC/serial_link.c", "tests/bootloader_test.c"])
+    for profile in (0x10, 0x11, 0x12, 0x13):
+        run_suite(args.compiler, f"gateway-{profile:02x}", ["uC/bootloader/general_io.c",
+                  "uC/bootloader/bus_pages.c", "uC/bootloader/update.c", "uC/wmv_bus/protocol.c",
+                  "uC/front_panel/gateway.c", "tests/wmv_update/gateway_test.c"],
+                  ["-DOPENASC_WMV_V2", "-DGATEWAY_TEST_MAIN", "-DWMV_UPDATE_PROTOTYPE", f"-DOPENASC_GENERAL_IO={profile}"])
+        run_suite(args.compiler, f"genio-loader-{profile:02x}", ["uC/bootloader/general_io.c",
+                  "uC/bootloader/bus_pages.c", "uC/bootloader/update.c", "tests/wmv_update/general_io_test.c"],
+                  [f"-DOPENASC_GENERAL_IO={profile}"])
+    run_suite(args.compiler, "genio-transport", ["uC/wmv_bus/protocol.c",
+              "tests/wmv_update/general_io_transport_test.c"],
+              ["-DOPENASC_WMV_V2", "-DOPENASC_WMV_BOOT", "-DBUS_RX_QUEUE_SIZE=1", "-DBUS_TX_QUEUE_SIZE=1"])
+    run_suite(args.compiler, "genio-app", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus.c",
+              "uC/wmv_bus/bus_ping.c", "tests/wmv_update/general_io_app_test.c"],
+              ["-I", str(ROOT / "tests/avr_mock"), "-I", str(ROOT / "uC/rotator"),
+               "-DWMV_UPDATE_PROTOTYPE", "-DOPENASC_GENERAL_IO=0x12"])
+    for board in ("FW_FRONT", "FW_MOTHERBOARD"):
+        run_suite(args.compiler, "loader-"+board, ["uC/bootloader/loader.c", "uC/bootloader/update.c", "tests/loader_test.c"], ["-DBOARD="+board])
     run_suite(args.compiler, "serial-link-front", ["uC/serial_link.c", "tests/serial_link_test.c"], ["-DSL_PAYLOAD_MAX=15"])
     run_suite(args.compiler, "sequencer", ["uC/front_panel/ptt_engine.c", "tests/sequencer_test.c"])
     run_suite(args.compiler, "events", ["uC/event_queue.c", "tests/events_test.c"])
@@ -42,19 +77,44 @@ if __name__ == "__main__":
     run_suite(args.compiler, "cat-stream", ["uC/front_panel/cat_stream.c", "tests/cat_stream_test.c"])
     run_suite(args.compiler, "setup-stream", ["uC/front_panel/setup_stream.c", "tests/setup_stream_test.c"])
     mock = ["-I", str(ROOT / "tests/avr_mock")]
+    for model in ("MAIN_FRONT_UNIT", "DRIVER_UNIT_V2", "ROTATOR_UNIT_RS232", "POWERMETER_PICKUP"):
+        run_suite(args.compiler, "wmv2-isr-"+model, ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_usart.c",
+                  "tests/avr_adapter_test.c"], [*mock, "-DOPENASC_WMV_V2", "-DDEVICE_TYPE_"+model,
+                  "-DCLOCK_FREQ_LOW" if model=="ROTATOR_UNIT_RS232" else "-DCLOCK_FREQ_HIGH"])
+    run_suite(args.compiler, "wmv-maintenance", ["uC/front_panel/rotator_commands.c", "uC/front_panel/output_routes.c", "uC/front_panel/route_codec.c",
+              "uC/front_panel/ptt_engine.c", "uC/driver_unit_v2/control.c", "uC/wmv_bus/protocol.c",
+              "uC/wmv_bus/bus_ping.c", "tests/wmv_update/interlock.c", "tests/wmv_update/interlock_test.c"],
+              [*mock, "-DWMV_UPDATE_PROTOTYPE"])
     run_suite(args.compiler, "inband-handoff", ["uC/support_op/controller.c", "uC/support_op/ext_control.c", "tests/inband_handoff_test.c"], mock)
     run_suite(args.compiler, "finnpa-presets", ["uC/amplifiers/finnpa/ctrl_board/presets.c", "tests/finnpa_presets_test.c"], mock)
     run_suite(args.compiler, "finnpa-uart", ["uC/amplifiers/finnpa/ctrl_board/usart.c", "tests/finnpa_uart_test.c"], mock)
-    run_suite(args.compiler, "finnpa", ["uC/amplifiers/finnpa/ctrl_board/"+s+".c" for s in ("controller", "presets", "ext_control", "motor_control")]+["tests/finnpa_test.c"], mock)
+    finnpa = ["uC/amplifiers/finnpa/ctrl_board/"+s+".c" for s in ("controller", "presets", "ext_control", "motor_control")]
+    run_suite(args.compiler, "finnpa", finnpa+["tests/finnpa_test.c"], mock)
+    run_suite(args.compiler, "finnpa-hold", finnpa+["tests/finnpa_test.c"], [*mock, "-DWMV_UPDATE_PROTOTYPE"])
+    run_suite(args.compiler, "finnpa-bus", finnpa+["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus.c",
+              "uC/wmv_bus/bus_ping.c", "uC/wmv_bus/discovery.c", "tests/finnpa_bus_test.c"],
+              [*mock, "-DDEVICE_TYPE_AMP_CTRL_BOARD2", "-DOPENASC_WMV_V2"])
     run_suite(args.compiler, "amplifier-presets", ["uC/front_panel/amplifier_presets.c", "tests/amplifier_presets_test.c"], mock)
     run_suite(args.compiler, "avr-finnpa-adapter", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_usart.c", "tests/avr_adapter_test.c"], [*mock, "-DDEVICE_TYPE_AMP_CTRL_BOARD2"])
 
     run_suite(args.compiler, "bus-ascii", ["uC/wmv_bus/bus_ascii_cmd.c", "tests/bus_ascii_test.c"], mock)
-    run_suite(args.compiler, "rotator-state", ["tests/rotator_state_test.c", "uC/qpn/source/qepn.c", "uC/qpn/source/qfn.c", "uC/qpn/source/qfn_init.c"], [*mock, "-I", str(ROOT/"uC/qpn/include"), "-I", str(ROOT/"uC/rotator/sj2w"), "-I", str(ROOT/"uC/rotator"), "-include", str(ROOT/"tests/qpn_host.h"), "-DQ_PARAM_SIZE=2", "-DQF_MAX_ACTIVE=1"])
+    rotor_state = ["tests/rotator_state_test.c", "uC/qpn/source/qepn.c", "uC/qpn/source/qfn.c", "uC/qpn/source/qfn_init.c"]
+    rotor_flags = [*mock, "-I", str(ROOT/"uC/qpn/include"), "-I", str(ROOT/"uC/rotator/sj2w"),
+                   "-I", str(ROOT/"uC/rotator"), "-include", str(ROOT/"tests/qpn_host.h"), "-DQ_PARAM_SIZE=2", "-DQF_MAX_ACTIVE=1"]
+    run_suite(args.compiler, "rotator-state", rotor_state, rotor_flags)
+    run_suite(args.compiler, "rotator-hold", rotor_state, [*rotor_flags, "-DWMV_UPDATE_PROTOTYPE"])
     run_suite(args.compiler, "sensor-telemetry", ["tests/sensor_telemetry_test.c"])
     for rotor in range(3):
-        run_suite(args.compiler, f"rotator-service-{rotor}", ["tests/rotator_serial_service_test.c", "uC/rotator_rs232/usart.c", "uC/rotator_rs232/rotor_protocol.c"], [*mock, f"-DROTATOR={rotor}", "-DBUS_BASE_ADDR=10"])
-    run_suite(args.compiler, "pa-controller", ["tests/pa_controller_test.c", "uC/general_io/sk3w_power_amp_ctrl/controller.c", "uC/qpn/source/qepn.c", "uC/qpn/source/qfn.c", "uC/qpn/source/qfn_init.c"], [*mock, "-I", str(ROOT/"uC/qpn/include"), "-I", str(ROOT/"uC/general_io/sk3w_power_amp_ctrl"), "-include", str(ROOT/"tests/qpn_host.h")])
+        serial_rotor = ["tests/rotator_serial_service_test.c", "uC/rotator_rs232/usart.c", "uC/rotator_rs232/rotor_protocol.c"]
+        serial_flags = [*mock, f"-DROTATOR={rotor}", "-DBUS_BASE_ADDR=10"]
+        run_suite(args.compiler, f"rotator-service-{rotor}", serial_rotor, serial_flags)
+        run_suite(args.compiler, f"rotator-hold-{rotor}", serial_rotor, [*serial_flags, "-DWMV_UPDATE_PROTOTYPE"])
+    pa_sources = ["tests/pa_controller_test.c", "uC/general_io/sk3w_power_amp_ctrl/controller.c",
+                  "uC/qpn/source/qepn.c", "uC/qpn/source/qfn.c", "uC/qpn/source/qfn_init.c"]
+    pa_flags = [*mock, "-I", str(ROOT/"uC/qpn/include"), "-I", str(ROOT/"uC/general_io/sk3w_power_amp_ctrl"),
+                "-include", str(ROOT/"tests/qpn_host.h")]
+    run_suite(args.compiler, "pa-controller", pa_sources, pa_flags)
+    run_suite(args.compiler, "pa-hold", pa_sources, [*pa_flags, "-DWMV_UPDATE_PROTOTYPE"])
     run_suite(args.compiler, "sensor-math", ["uC/powermeter/sensor_unit/input.c", "tests/sensor_math_test.c"], mock)
     run_suite(args.compiler, "sensor-v2-math", ["uC/powermeter/sensor_unit_v2/input.c", "tests/sensor_math_test.c"], [*mock, "-DSENSOR_V2", "-DPICKUP_UNIT_ID_2"])
     run_suite(args.compiler, "sensor-adc", ["uC/powermeter/sensor_unit_v2/ads1115.c", "tests/ads1115_test.c"])
@@ -65,9 +125,20 @@ if __name__ == "__main__":
     run_suite(args.compiler, "amplifier-bus-policy", ["uC/wmv_bus/bus.c", "uC/wmv_bus/protocol.c", "uC/front_panel/bus_service.c", "tests/amplifier_bus_policy_test.c"], mock)
     run_suite(args.compiler, "internal-uart", ["uC/internal_comm.c", "uC/serial_link.c", "tests/internal_uart_test.c"], [*mock, "-DINTERNAL_COMM_TX_QUEUE_SIZE=3", "-DINTERNAL_COMM_RX_QUEUE_SIZE=3"])
     run_suite(args.compiler, "driver-unit", ["uC/driver_unit_v2/control.c", "uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_ping.c", "tests/driver_unit_test.c"], mock)
-    run_suite(args.compiler, "switching-integration", ["uC/front_panel/output_routes.c", "uC/front_panel/route_codec.c", "uC/front_panel/ptt_engine.c", "uC/driver_unit_v2/control.c", "uC/motherboard/controller.c", "uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_ping.c", "uC/serial_link.c", "tests/switching_integration_test.c"], mock)
-    for mode in ["startup", "startup-no-ping", "startup-wmv-failure", "startup-uart-failure"]:
-        subprocess.run([str(ROOT / "build/tests" / ("switching-integration.exe" if os.name == "nt" else "switching-integration")), mode], check=True, timeout=30)
+    run_suite(args.compiler, "driver-restore", ["uC/driver_unit_v2/control.c", "uC/wmv_bus/protocol.c",
+              "uC/wmv_bus/bus_ping.c", "tests/wmv_update/driver_restore_test.c"],
+              [*mock, "-fpack-struct", "-DWMV_UPDATE_PROTOTYPE", "-DOPENASC_GENERAL_IO=0x10"])
+    switching = ["uC/front_panel/output_routes.c", "uC/front_panel/route_codec.c", "uC/front_panel/ptt_engine.c",
+                 "uC/driver_unit_v2/control.c", "uC/motherboard/controller.c", "uC/wmv_bus/protocol.c",
+                 "uC/wmv_bus/bus_ping.c", "uC/serial_link.c", "tests/switching_integration_test.c"]
+    for name, options in (("switching-integration", mock), ("wmv2-switching", [*mock, "-DOPENASC_WMV_V2"])):
+        run_suite(args.compiler, name, switching, options)
+        modes = ["startup", "startup-no-ping", "startup-wmv-failure", "startup-uart-failure"]
+        if name == "wmv2-switching":
+            modes.extend(["expired-ptt", "invalid-output"])
+        for mode in modes:
+            subprocess.run([str(ROOT / "build/tests" / (name+".exe" if os.name == "nt" else name)),
+                            mode], check=True, timeout=30)
     run_suite(args.compiler, "remote-control", ["uC/front_panel/remote_control.c", "tests/remote_control_test.c"], mock)
     run_suite(args.compiler, "rotator-commands", ["uC/front_panel/rotator_commands.c", "tests/rotator_commands_test.c"])
     run_suite(args.compiler, "rotator-heading", ["tests/rotator_heading_math_test.c"])
@@ -76,12 +147,18 @@ if __name__ == "__main__":
     run_suite(args.compiler, "keyboard", ["uC/motherboard/keyboard.c", "uC/motherboard/ps2_decoder.c", "tests/keyboard_test.c"], mock)
     run_suite(args.compiler, "radio-interface", ["uC/front_panel/radio_interface.c", "uC/front_panel/cat_stream.c", "uC/front_panel/cat_preamp.c", "uC/front_panel/cat_power.c", "uC/front_panel/powermeter.c", "tests/radio_interface_test.c"], mock)
     run_suite(args.compiler, "eeprom-records", ["uC/front_panel/eeprom.c", "tests/eeprom_records_test.c"], mock)
-    run_suite(args.compiler, "application", ["uC/front_panel/application.c", "uC/front_panel/amplifier_presets.c", "uC/front_panel/sequencer.c", "uC/front_panel/ptt_engine.c", "uC/front_panel/event_handler.c", "uC/wmv_bus/bus_ping.c", "tests/application_test.c", "uC/front_panel/errors.c"], mock)
+    application = ["uC/front_panel/application.c", "uC/front_panel/amplifier_presets.c", "uC/front_panel/sequencer.c",
+                   "uC/front_panel/ptt_engine.c", "uC/front_panel/event_handler.c", "uC/wmv_bus/bus_ping.c",
+                   "tests/application_test.c", "uC/front_panel/errors.c"]
+    run_suite(args.compiler, "application", application, mock)
+    run_suite(args.compiler, "application-maintenance", application, [*mock, "-DWMV_UPDATE_PROTOTYPE"])
+    run_suite(args.compiler, "application-wmv2", application, [*mock, "-DOPENASC_WMV_V2", "-DWMV_UPDATE_PROTOTYPE"])
     run_suite(args.compiler, "leds", ["uC/front_panel/led_control.c", "tests/led_test.c"], mock)
     run_suite(args.compiler, "inputs", ["uC/front_panel/input_actions.c", "uC/front_panel/rotary_encoder.c", "tests/input_actions_test.c"], mock)
     run_suite(args.compiler, "station-status", ["uC/front_panel/station_status.c", "uC/wmv_bus/bus_ping.c", "tests/station_status_test.c"], mock)
     run_suite(args.compiler, "runtime", ["uC/front_panel/runtime.c", "uC/event_queue.c", "tests/runtime_test.c"], mock)
-    run_suite(args.compiler, "shutdown", ["uC/front_panel/shutdown.c", "uC/front_panel/ptt_engine.c", "tests/shutdown_test.c"], mock)
+    gateway_flags = [*mock, "-DOPENASC_UPDATES", "-DOPENASC_GATEWAY", "-DOPENASC_WMV_V2", "-DWMV_UPDATE_PROTOTYPE"]
+    run_suite(args.compiler, "shutdown", ["uC/front_panel/shutdown.c", "uC/front_panel/ptt_engine.c", "tests/shutdown_test.c"], gateway_flags)
     for mode in ["timeout", "setup", "restart", "restart-setup", "restart-failure", "live-setup", "live-setup-failure", "preamp-restore", "preamp-timeout"]:
         subprocess.run([str(ROOT / "build/tests" / ("shutdown.exe" if os.name == "nt" else "shutdown")), mode], check=True, timeout=30)
     run_suite(args.compiler, "cat-power", ["uC/front_panel/cat_power.c", "tests/cat_power_test.c"], mock)
@@ -90,6 +167,11 @@ if __name__ == "__main__":
     run_suite(args.compiler, "front-uart", ["uC/front_panel/usart.c", "uC/front_panel/cat_stream.c", "tests/front_uart_test.c"], mock)
     run_suite(args.compiler, "cat-liveness", ["uC/front_panel/usart.c", "uC/front_panel/radio_interface.c", "uC/front_panel/cat_stream.c", "uC/front_panel/cat_preamp.c", "uC/front_panel/cat_power.c", "uC/front_panel/powermeter.c", "tests/cat_liveness_test.c"], mock)
     run_suite(args.compiler, "setup-integration", ["uC/front_panel/computer_interface.c", "uC/front_panel/setup_stream.c", "tests/computer_interface_test.c"], mock)
+    upgrade_entry = ["uC/front_panel/computer_interface.c", "uC/front_panel/setup_stream.c", "tests/computer_interface_test.c"]
+    run_suite(args.compiler, "upgrade-entry", upgrade_entry, [*mock, "-DOPENASC_UPDATES"])
+    run_suite(args.compiler, "gateway-upgrade-entry", upgrade_entry, gateway_flags)
+    run_suite(args.compiler, "gateway-port", ["uC/wmv_bus/protocol.c", "uC/front_panel/gateway.c",
+              "tests/wmv_update/gateway_port_test.c"], gateway_flags)
     run_suite(args.compiler, "configuration", ["uC/front_panel/configuration.c", "uC/front_panel/route_codec.c", "tests/configuration_test.c"], mock)
     configurator_frames = sorted((ROOT / "build/tests/configurator-frames").glob("*.bin"))
     if configurator_frames:

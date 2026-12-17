@@ -97,6 +97,19 @@ private slots:
             for(int i=0;i<15;++i) QCOMPARE(message.data[i],quint8(group*15+i));
         }
         QVERIFY(!client.messageInRXQueue());
+        const auto v2=QByteArray::fromHex("fefc010000010119a9ccfd");
+        auto damaged=v2;
+        damaged[7]=char(24);
+        peer->write(damaged+v2.left(9)); peer->flush();
+        QTest::qWait(10); client.receiveMsg();
+        QVERIFY(!client.messageInRXQueue());
+        peer->write(v2.right(2)); peer->flush();
+        QTRY_VERIFY((client.receiveMsg(),client.messageInRXQueue()));
+        const auto sync=client.getMessageInRXQueue();
+        QCOMPARE(sync.cmd,quint8(WMV_SYNC));
+        QCOMPARE(sync.checksum,quint16(0xcca9));
+        QCOMPARE(sync.data[0],quint8(25));
+        QVERIFY(!client.messageInRXQueue());
         QCOMPARE(peer->bytesAvailable(),qint64(0)); // Monitoring never injects ACKs onto the bus.
         client.stopProcess(); QVERIFY(!client.isConnected());
     }

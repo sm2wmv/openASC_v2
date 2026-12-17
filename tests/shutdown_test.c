@@ -26,6 +26,10 @@ uint8_t controller_remote_stop_all(void) { ++remote_stop_calls; return !remote_s
 static uint8_t serial_idle=1,delivery_failed;
 static unsigned resets;
 static unsigned setup_entries,setup_pings;
+#ifdef OPENASC_GATEWAY
+static uint8_t locked;
+uint8_t gateway_locked(void) { return locked; }
+#endif
 static uint8_t cat_ready;
 static uint8_t preamp_busy;
 static unsigned preamp_releases;
@@ -145,7 +149,12 @@ int main(int argc,char **argv)
             assert(off==1 && !resets); /* A stalled restart never disables the power button. */
         } else {
             delivery_failed=0; idle=0; advance(0); assert(!resets);
-            idle=1; advance(0); assert(resets==1);
+            idle=1;
+#ifdef OPENASC_GATEWAY
+            locked=1; advance(60000); assert(!resets && !off);
+            locked=0;
+#endif
+            advance(0); assert(resets==1);
             restart_request(); advance(0); assert(resets==1 && locks==1);
         }
         puts("Controlled restart: pending UI previews cancelled, PTT release/full tails, drained links, setup preservation and no failure timeout bypass passed");

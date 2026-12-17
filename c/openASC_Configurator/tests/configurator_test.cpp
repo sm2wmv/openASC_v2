@@ -193,6 +193,14 @@ private slots:
 #endif
         ConfiguratorAppearance::applyTheme();
     }
+    void firmwareActions() {
+        MainWindowImpl window;
+        auto *panel=window.findChild<QAction *>("updateFrontPanel");
+        auto *board=window.findChild<QAction *>("updateMotherboard");
+        QVERIFY(panel && board && panel->parent()==board->parent());
+        auto *menu=qobject_cast<QMenu *>(panel->parent());
+        QVERIFY(menu && !menu->isEnabled() && window.menuDevice->actions().contains(menu->menuAction()));
+    }
     void segmentTunePolicy() {
         MainWindowImpl window; QString error;
         QVERIFY(!window.findChild<QCheckBox*>("checkBoxEthernetLocalMode"));

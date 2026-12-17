@@ -17,6 +17,15 @@ analyzer and shares the Status Panel's segmented display, peak hold and averagin
 The Qt 6 Configurator supports repeat programming, serial-port discovery and
 reading stored front-panel settings into its GUI for saving to INI files. See
 [Configurator usage, protocol and builds](docs/CONFIGURATOR.md).
+The optional [front-panel and motherboard bootloaders](docs/FIRMWARE_UPDATES.md)
+let the Configurator update either application through the front USB port
+after one ISP installation per board. Build the pair with `python tools/build.py updates`.
+The [WMV2 gateway bench kit](docs/BUS_UPDATES.md) adds **Device > Scan bus**
+and automatic station lists for Driver V2 and three General I/O update profiles.
+Build the matching targets with `python tools/build.py bus-updates`. WMV2
+changes framing, CRC, acknowledgements and SYNC. Upgrade every bus participant
+together, including the four bus bootloader profiles. The USB and private
+motherboard protocols retain their original framing. Hardware qualification is pending.
 The standalone [CAT Bridge](docs/USB_CAT_BRIDGE.md) connects the front-panel USB
 port to microHAM Router's second CAT port in the background. FTDX101D/MP and K3
 can apply a MAIN preamp setting while RX ANT is enabled and restore it afterward.
@@ -79,9 +88,9 @@ ignored `build/`; no command flashes hardware. The test runner retrieves the
 original WMV source from this repository's history and compiles it unchanged with
 host UART/register shims for differential checks.
 
-Software tests establish code behavior and compatibility cases. Oscilloscope or
-logic-analyzer measurements and tests with actual old devices are still needed
-for release, particularly interrupt latency, clock drift and simultaneous traffic.
+Legacy wire comparisons run with the historical codec. WMV2 tests exercise the
+new framing, timing, discovery and station hold. Before release, measure
+interrupt latency, oscillator drift and simultaneous traffic on the bench.
 
 New firmware code is GPL-3.0-or-later, following the original WMV/openASC source.
 Retained third-party files keep their original license notices.

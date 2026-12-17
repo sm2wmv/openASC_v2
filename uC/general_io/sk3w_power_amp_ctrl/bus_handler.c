@@ -45,6 +45,9 @@
 #include "bsp.h"
 #include "controller.h"
 #include "bus_handler.h"
+#ifdef OPENASC_GENERAL_IO
+#include "bootloader/general_io_app.h"
+#endif
 #include "version.h"
 
 
@@ -158,9 +161,16 @@ void bus_handler_poll(void) {
   bus_handler_poll_core();
 
   BUS_MESSAGE msg;
+#ifdef OPENASC_GENERAL_IO
+  const uint8_t received=bus_check_rx_status(&msg);
+  if(received) {
+    if(!gi_app_poll(&msg)) bus_parse_message(&msg);
+  } else (void)gi_app_poll(0);
+#else
   if (bus_check_rx_status(&msg)) {
     bus_parse_message(&msg);
   }
+#endif
 
   uint8_t tx_active = bsp_get_tx_active();
   if (tx_active != cur_tx_active) {

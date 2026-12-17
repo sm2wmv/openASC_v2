@@ -70,6 +70,27 @@ int main(void)
     for(i=0;i<40;++i) { UDR0='x'; UCSR0A=0; USART0_RX_vect(); }
     service(0); assert(current_heading==5 && parser.count==0); /* RX overflow clears partial input. */
     service(3000); assert(reports==1); /* Stale readings are no longer broadcast as current. */
+#ifdef WMV_UPDATE_PROTOTYPE
+    bus_parse(&command); assert(pending_heading);
+    serial_rotator_hold_begin(); bus_parse(&command);
+    assert(!pending_heading && pending_stop && !serial_rotator_hold_ready());
+    check_frame(ROTOR_QUERY,0); /* An outstanding query must finish first. */
+    service(0); check_frame(ROTOR_STOP,0);
+    assert(!serial_rotator_hold_ready());
+    service(0); check_frame(ROTOR_QUERY,0);
+    if(ROTATOR==ROTOR_PROSISTEL) {
+        receive((const uint8_t *)"\002A,?,025,B\r",11); service(0);
+        assert(!serial_rotator_hold_end());
+        service(1000); check_frame(ROTOR_QUERY,0);
+        receive((const uint8_t *)"\002A,?,025,R\r",11); service(0);
+        assert(serial_rotator_hold_ready() && serial_rotator_hold_end());
+    } else {
+        if(ROTATOR==ROTOR_SPID) receive(spid,5);
+        else receive((const uint8_t *)"005;",4);
+        service(0); assert(!serial_rotator_hold_end());
+    }
+    service(0); assert(!pending_heading && !have_target);
+#endif
     puts("serial rotator service: bounded polling, full UART frames, STOP priority, malformed commands and stale readings passed");
     return 0;
 }

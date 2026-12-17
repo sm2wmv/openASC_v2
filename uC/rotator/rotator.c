@@ -107,6 +107,9 @@ static QEvent rotator_queue[ROTATOR_COUNT][SM_QUEUE_LEN];
 
 //! One state machine for each Rotator
 static Rotator rotator_sm[ROTATOR_COUNT];
+#ifdef WMV_UPDATE_PROTOTYPE
+static uint8_t held;
+#endif
 
 //! QF_active[] array defines all active object control blocks
 QActiveCB const Q_ROM Q_ROM_VAR QF_active[ROTATOR_COUNT + 1] = {
@@ -165,7 +168,49 @@ void rotator_init(void) {
 }
 
 
+#ifdef WMV_UPDATE_PROTOTYPE
+/* Called between QPN dispatches in foreground. Replace requests already
+ * queued with STOP, leaving timer and safety events in their original order.
+ * Dispatch STOP directly so a full queue cannot delay removing drive. */
+void rotator_hold_begin(void) {
+  if (held) return;
+  held = 1;
+  for (uint8_t i=0; i<ROTATOR_COUNT; ++i) {
+    Rotator *me = &rotator_sm[i];
+    me->target_heading = INT16_MAX;
+    QF_INT_DISABLE();
+    for (uint8_t j=0; j<SM_QUEUE_LEN; ++j) {
+      QEvent *e = &rotator_queue[i][j];
+      if (e->sig >= CAL_ENABLE_SIG && e->sig <= ROTATE_CCW_SIG) e->sig = STOP_SIG;
+    }
+    QF_INT_ENABLE();
+    Q_SIG(&me->super) = STOP_SIG;
+    Q_PAR(&me->super) = 0;
+    QHsm_dispatch(&me->super.super);
+  }
+}
+
+uint8_t rotator_hold_ready(void) {
+  if (!held) return 0;
+  for (uint8_t i=0; i<ROTATOR_COUNT; ++i) {
+    Rotator *me = &rotator_sm[i];
+    if (me->super.super.state != Q_STATE_CAST(&Rotator_Idle) ||
+        me->super.nUsed || me->is_running || bsp_rotator_is_running(i)) return 0;
+  }
+  return 1;
+}
+
+uint8_t rotator_hold_end(void) {
+  if (!rotator_hold_ready()) return 0;
+  held = 0;
+  return 1;
+}
+#endif
+
 void rotator_set_default_config(void) {
+#ifdef WMV_UPDATE_PROTOTYPE
+  if (held) return;
+#endif
   eeprom_set_default_config();
   eeprom_write_config();
   for (int i = 0; i < ROTATOR_COUNT; ++i) {
@@ -269,6 +314,9 @@ int16_t rotator_target_heading(uint8_t rot_idx) {
 
 
 int8_t rotator_set_target_heading(uint8_t rot_idx, int16_t target_heading_deg) {
+#ifdef WMV_UPDATE_PROTOTYPE
+  if (held) return -1;
+#endif
   if (rot_idx >= ROTATOR_COUNT) {
     return -1;
   }
@@ -363,6 +411,9 @@ const char *rotator_strerror(RotatorError error) {
 
 
 int8_t rotator_set_start_wait(uint8_t rot_idx, uint16_t time_ms) {
+#ifdef WMV_UPDATE_PROTOTYPE
+  if (held) return -1;
+#endif
   if (rot_idx >= ROTATOR_COUNT) {
     return -1;
   }
@@ -375,6 +426,9 @@ int8_t rotator_set_start_wait(uint8_t rot_idx, uint16_t time_ms) {
 
 
 int8_t rotator_set_stop_wait(uint8_t rot_idx, uint16_t time_ms) {
+#ifdef WMV_UPDATE_PROTOTYPE
+  if (held) return -1;
+#endif
   if (rot_idx >= ROTATOR_COUNT) {
     return -1;
   }
@@ -503,6 +557,10 @@ void bsp_heading_updated(uint8_t rot_idx, uint16_t adc) {
  * \param   par     The event parameter
  */
 static int8_t post_event(uint8_t rot_idx, enum RotatorSignals sig, QParam par) {
+#ifdef WMV_UPDATE_PROTOTYPE
+  if (held && sig >= CAL_ENABLE_SIG && sig <= ROTATE_CCW_SIG) return -1;
+  if (held && sig == STOP_SIG) return 0; /* Already stopping or stopped. */
+#endif
   if (rot_idx >= ROTATOR_COUNT) {
     return -1;
   }

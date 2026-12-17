@@ -4,8 +4,14 @@
 #include "main.h"
 #include "errors.h"
 #include "../internal_comm.h"
-uint8_t bus_application_tx_permitted(uint8_t address,uint8_t command)
+uint8_t bus_application_tx_permitted(const BUS_MESSAGE *message)
 {
+    uint8_t address=message->to_addr,command=message->cmd;
+#ifdef OPENASC_GATEWAY
+    /* The PA must be off to update it. Its normal mains policy cannot
+     * also suppress the session-scoped loader messages. */
+    if(command>=WMV_FRAGMENT && command<=WMV_RELEASED) return 1;
+#endif
     /* The legacy mains toggle is the power-on request while mains is OFF.
      * Apply this to all callers, including the remote terminal. */
     return !address || !main_get_amp_ctrl_enabled() || address!=main_get_amp_addr() ||

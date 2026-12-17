@@ -8,6 +8,7 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/ui")
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets Network Test)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Network Test)
+add_compile_definitions(OPENASC_WMV_V2)
 add_library(controller_ui STATIC
     ../common/powermeter.cpp ../common/powerbar.cpp ../common/analyzerpower.cpp ../common/analyzerpower.h
     src/appearance.cpp src/appearance.h appearance.qrc

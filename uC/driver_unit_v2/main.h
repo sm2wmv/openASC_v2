@@ -68,10 +68,23 @@ unsigned char get_ptt_interlock_input(unsigned char index);
 extern driver_status_struct driver_status;
 extern uint8_t ptt_status_current,ptt_polarity;
 void driver_control_init(void);
+#ifdef WMV_UPDATE_PROTOTYPE
+/* Replay owner commands into RAM with the physical relay bank held off. */
+uint8_t driver_stage_begin(void);
+uint8_t driver_stage_apply(void);
+#endif
 void activate_output(unsigned char owner,unsigned char output,unsigned char type);
 void deactivate_output(unsigned char owner,unsigned char output);
 void bus_parse_message(BUS_MESSAGE *message);
 uint8_t driver_message_ready(const BUS_MESSAGE *message);
 void driver_poll_ptt(uint8_t pins);
+#ifdef OPENASC_GENERAL_IO
+extern uint8_t driver_frozen;
+void driver_hold_tick(uint16_t elapsed);
+uint8_t driver_hold_capture(wmv_update_scope scope);
+uint8_t driver_hold_restore(wmv_update_scope scope);
+void driver_hold_end(void);
+void driver_hold_resume(void);
+#endif
 
 #endif

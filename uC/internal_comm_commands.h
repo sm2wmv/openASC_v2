@@ -40,6 +40,8 @@
 #define INT_COMM_GET_BAND_BCD_STATUS				0xC4
 //! A key was pressed on the external PS2 keypad
 #define INT_COMM_PS2_KEYPRESSED							0xC5
+/* Bootloader-aware builds accept only a checked motherboard HELLO here. */
+#define INT_COMM_FIRMWARE                         0xC6
 //! Command which tells the front panel to send and receive ASCII data to a certain device on the bus
 #define INT_COMM_PC_CONNECT_TO_ADDR         0xD0
 //! Command to send data to a device

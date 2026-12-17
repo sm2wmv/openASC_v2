@@ -16,7 +16,10 @@ def audit():
     profiles = []
     boards = set()
     supported = set(PRIMARY_BOARDS + PERIPHERAL_BOARDS)
-    for path in sorted((ROOT / "build").glob("*/inputs.json")):
+    manifests = list((ROOT / "build").glob("*/inputs.json"))
+    manifests.extend((ROOT / "build/updates").glob("*/inputs.json"))
+    manifests.extend((ROOT / "build/bus-updates").glob("*/inputs.json"))
+    for path in sorted(manifests):
         profile = json.loads(path.read_text(encoding="utf-8"))
         if profile["board"] not in supported:
             continue
@@ -27,7 +30,7 @@ def audit():
             raise SystemExit(f"Stale or invalid dependency manifest: {path}; rebuild this profile")
         inputs.update(dependencies)
         boards.add(profile["board"])
-        profiles.append(path.parent.name)
+        profiles.append(path.parent.relative_to(ROOT / "build").as_posix())
     missing = supported - boards
     if missing:
         raise SystemExit("Build missing profiles before auditing: " + ", ".join(sorted(missing)))

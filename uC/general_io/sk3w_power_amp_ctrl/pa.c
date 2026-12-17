@@ -69,6 +69,39 @@ static QEvent pa_queue[SM_COUNT][SM_QUEUE_LEN];
 
 //! One state machine for each PA
 static Pa pa_sm[SM_COUNT];
+#ifdef WMV_UPDATE_PROTOTYPE
+static uint8_t held;
+uint8_t pa_held(void) { return held; }
+
+/* Foreground QPN idle hook. Drop queued operator changes and unkey all
+ * bands through the normal state transitions. Preserve cooldown timers. */
+void pa_hold_begin(void) {
+  if (held) return;
+  held = 1;
+  for (uint8_t i=0; i<SM_COUNT; ++i) {
+    QActive *a = &pa_sm[i].super;
+    QF_INT_DISABLE();
+    for (uint8_t j=0; j<SM_QUEUE_LEN; ++j) {
+      QEvent *e = &pa_queue[i][j];
+      if (e->sig >= TOGGLE_MAINS_SIG && e->sig <= BAND_UNSELECTED_SIG)
+        e->sig = TX_ACTIVE_OFF_SIG;
+    }
+    QF_INT_ENABLE();
+    Q_SIG(a) = TX_ACTIVE_OFF_SIG;
+    Q_PAR(a) = 0;
+    QHsm_dispatch(&a->super);
+  }
+}
+uint8_t pa_hold_ready(uint8_t require_off) {
+  if (!held) return 0;
+  for (uint8_t i=0; i<SM_COUNT; ++i) {
+    if (pa_sm[i].super.nUsed || pa_sm[i].super.super.state == Q_STATE_CAST(&Pa_Transmitting) ||
+        (require_off && pa_sm[i].op_status != AMP_OP_STATUS_OFF)) return 0;
+  }
+  return 1;
+}
+void pa_hold_end(void) { held = 0; }
+#endif
 
 //! Band to state machine map
 static uint8_t band2sm[BAND_MAX + 1];
@@ -240,6 +273,9 @@ uint8_t pa_op_status(uint8_t band) {
  * \param   par   The event parameter
  */
 static int8_t post_event(uint8_t band, enum PaSignals sig, QParam par) {
+#ifdef WMV_UPDATE_PROTOTYPE
+  if (held) return sig==TX_ACTIVE_OFF_SIG ? 0 : -1;
+#endif
   Q_REQUIRE(band <= BAND_MAX);
   uint8_t sm = band2sm[band];
   if (sm != SM_UNUSED) {

@@ -10,11 +10,17 @@
 #include "../relay_commands.h"
 driver_status_struct driver_status;
 uint8_t ptt_status_current,ptt_polarity;
+#ifdef WMV_UPDATE_PROTOTYPE
+static uint8_t staging,stage_failed;
+#endif
 static uint32_t bit(uint8_t index) { return UINT32_C(1)<<index; }
 static void pin(uint8_t index,uint8_t on)
 {
     volatile uint8_t *port;
     uint8_t mask;
+#ifdef WMV_UPDATE_PROTOTYPE
+    if(staging && on) return;
+#endif
     if(index<=4) { port=&PORTB; mask=1u<<(index+3u); }
     else if(index<=6) { port=&PORTG; mask=1u<<(index-2u); }
     else if(index<=10) { port=&PORTD; mask=1u<<(index-3u); }
@@ -39,9 +45,29 @@ void deactivate_output(unsigned char owner,unsigned char index)
 void driver_control_init(void)
 {
     uint8_t i;
+#ifdef WMV_UPDATE_PROTOTYPE
+    staging=stage_failed=0;
+#endif
     memset(&driver_status,0,sizeof driver_status); ptt_status_current=0;
     for(i=1;i<=DRIVER_OUTPUTS;++i) deactivate_output(0,i);
 }
+#ifdef WMV_UPDATE_PROTOTYPE
+uint8_t driver_stage_begin(void)
+{
+    if(staging || ptt_status_current || driver_status.driver_output_state ||
+       driver_status.driver_output_state_tx_comb || driver_status.driver_output_state_rx_comb) return 0;
+    staging=1;
+    return 1;
+}
+uint8_t driver_stage_apply(void)
+{
+    uint8_t i;
+    if(!staging || stage_failed || ptt_status_current) return 0;
+    staging=0;
+    for(i=0;i<DRIVER_OUTPUTS;++i) pin(i+1u,!!(driver_status.driver_output_state&bit(i)));
+    return 1;
+}
+#endif
 unsigned char get_ptt_interlock_input(unsigned char owner)
 {
     uint8_t i;
@@ -74,6 +100,12 @@ void driver_poll_ptt(uint8_t pins)
     uint8_t value=((pins>>6)&1u)|((pins>>3)&2u)|(pins&4u)|((pins<<3)&8u)|
                   ((pins>>1)&16u)|((pins<<2)&32u)|((pins<<5)&64u);
     ptt_status_current=(ptt_polarity ? (uint8_t)~value : value)&127u;
+#ifdef WMV_UPDATE_PROTOTYPE
+    if(staging && ptt_status_current) stage_failed=1;
+#endif
+#ifdef OPENASC_GENERAL_IO
+    if(!driver_frozen)
+#endif
     for(i=0;i<DRIVER_INPUTS;++i) if((old^ptt_status_current)&(1u<<i))
         update_txrx_state(i,ptt_status_current&(1u<<i));
     PORTF=(PORTF&128u)|ptt_status_current; /* Preserve the driver-type pull-up. */
@@ -104,7 +136,13 @@ static uint8_t valid(const BUS_MESSAGE *m)
 uint8_t driver_message_ready(const BUS_MESSAGE *m)
 {
     uint8_t i;
-    if(!valid(m)) return 1; /* Consume malformed messages without touching state. */
+    if(!valid(m)) {
+#ifdef WMV_TRANSACTIONS
+        /* A malformed critical command must expire without a success ACK. */
+        if(m && m->to_addr && (m->flags&WMV_ACK_REQUEST) && wmv_is_critical(m->cmd)) return 0;
+#endif
+        return 1;
+    }
     if(m->cmd==BUS_CMD_SET_PTT_SETTINGS)
         return !active(m->data[0]) && !(ptt_status_current&(1u<<m->data[1]));
     if(relay_command_is_rx_only(m->cmd)) {

@@ -2,12 +2,14 @@
 """Package the Qt 6 Configurator with matching Windows/MinGW DLLs and plugins."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import zipfile
 from package_controller import ROOT, copy_dependencies
+from build import BUS_UPDATES, CALIBRATIONS, PERIPHERAL_BOARDS
 
 
 def main():
@@ -18,12 +20,50 @@ def main():
     parser.add_argument("--qt-licenses", type=Path, required=True, help="LICENSES directory from the matching Qt source")
     parser.add_argument("--build-dir", type=Path, default=ROOT / "build/configurator-release")
     parser.add_argument("--output", type=Path, default=ROOT / "build/openASC_Configurator_v2_windows_x64")
+    parser.add_argument("--updates", action="store_true", help="Include the paired ISP and remote update files from tools/build.py updates")
+    parser.add_argument("--bus-updates", action="store_true", help="Include USB gateway, Driver V2 and General I/O images")
+    parser.add_argument("--bus-peripherals", action="store_true", help="Also include WMV2 ISP-only images for the remaining peripherals")
     args = parser.parse_args()
+    if args.bus_peripherals:
+        args.bus_updates = True
+    if args.bus_updates:
+        args.updates = True
     qt_bin, compiler_bin = args.qt_bin.resolve(), args.compiler_bin.resolve()
     extra_bins = [args.serialport_bin.resolve()] if args.serialport_bin else []
     output = args.output.resolve()
     archive = output.with_suffix(".zip")
     executable = args.build_dir.resolve() / "openASC_Configurator.exe"
+    images = []
+    if args.updates:
+        for board in ("front_panel", "motherboard"):
+            images.extend(ROOT/"build/updates"/(board+suffix) for suffix in ("-isp.hex", ".ascfw"))
+        if args.bus_updates:
+            for board in BUS_UPDATES:
+                images.extend(ROOT/"build/bus-updates"/(board+suffix) for suffix in ("-isp.hex", ".ascfw"))
+        for image in images:
+            if not image.is_file():
+                parser.error(f"Missing {image}. Run tools/build.py updates first.")
+    peripherals = []
+    if args.bus_updates:
+        for name, profile in BUS_UPDATES.items():
+            header = (ROOT/"build/bus-updates"/(name+".ascfw")).read_bytes()[:8]
+            if header != b"OASC"+bytes([1,profile,2,0]):
+                parser.error(f"{name} needs a matching WMV2 bus-update build")
+        info = json.loads((ROOT/"build/updates/front_panel/inputs.json").read_text())
+        if not {"OPENASC_GATEWAY","OPENASC_WMV_V2"}.issubset(info["definitions"]):
+            parser.error("Build the WMV2 gateway front panel first")
+    if args.bus_peripherals:
+        for name in PERIPHERAL_BOARDS:
+            if name in BUS_UPDATES:
+                continue
+            for calibration in CALIBRATIONS if name=="sensor_unit_v2" else [None]:
+                stem = name+("_"+calibration if calibration else "")
+                directory = ROOT/"build"/stem
+                info = json.loads((directory/"inputs.json").read_text())
+                if (info["board"]!=name or info["calibration"]!=calibration or
+                    info["calibration_log"] or "OPENASC_WMV_V2" not in info["definitions"]):
+                    parser.error(f"Build the matching WMV2 profile for {stem} first")
+                peripherals.append((directory/(name+".hex"),stem+".hex"))
     for path in (executable, qt_bin / "Qt6Core.dll", compiler_bin / "objdump.exe",
                  args.qt_licenses / "LGPL-3.0-only.txt"):
         if not path.is_file():
@@ -34,6 +74,19 @@ def main():
         parser.error("Choose an empty --output directory; existing packages and settings are preserved.")
     output.mkdir(parents=True, exist_ok=True)
     shutil.copy2(executable, output / executable.name)
+    if args.updates:
+        (output/"Firmware").mkdir()
+        for image in images:
+            shutil.copy2(image, output/"Firmware")
+        if peripherals:
+            folder = output/"Firmware"/"ISP-only"
+            folder.mkdir()
+            for source, name in peripherals:
+                shutil.copy2(source,folder/name)
+        shutil.copy2(ROOT/"docs/FIRMWARE_UPDATES.md",output)
+        if args.bus_updates:
+            for name in ("BUS_UPDATES", "GENERAL_IO_BOOTLOADER", "WMV_FIRMWARE_UPDATES", "WMV_PROTOCOL"):
+                shutil.copy2(ROOT/"docs"/(name+".md"),output)
     for icon in (ROOT / "c/openASC_Configurator/bin").glob("*.ico"):
         shutil.copy2(icon, output / icon.name)
     plugins = qt_bin.parent / "plugins"
@@ -68,14 +121,16 @@ def main():
         "This edition has a dark theme, compact inputs, wider antenna names and settings\n"
         "tabs that fit without page scrollbars. The unused Multiband controls are removed;\n"
         "existing INIs still load with their legacy flags preserved.\n\n"
-        "Use the matching 2.1.7-dev front-panel firmware (setup/readback capability 9)\n"
-        "for writing settings, including the SK3W buttons option under TX Antennas.\n"
-        "Earlier INIs and box readbacks can still be imported. This visual update does\n"
-        "not change the EEPROM layout, settings format or bus protocol.\n\n"
+        "Writing settings requires the matching front-panel firmware with readback 10.\n"
+        "Earlier INIs and box readbacks can still be imported.\n\n"
+        "Firmware updates require the one-time ISP installation on both boards.\n"
+        "Read FIRMWARE_UPDATES.md in this package or in the repository docs before use.\n"
+        "Only use trusted .ascfw files with Device > Update firmware.\n"
+        "For Bus unit updates, read BUS_UPDATES.md before installing the matching gateway kit.\n\n"
         "Put the box in configuration mode. Select its serial port and choose Device > Connect.\n"
         "Device > Read settings from box fills the GUI. Review the values, then File > Save\n"
         "creates an INI file. Readback requires the updated v2 front-panel firmware.\n"
-        "Only the front panel needs updating for this feature; the WMV bus protocol is unchanged.\n"
+        "WMV2 requires matching firmware on every bus unit, including bus bootloaders.\n"
         "Device > Send settings still uses the legacy write commands. You can send repeatedly\n"
         "or disconnect and connect another box without restarting the Configurator.\n"
         "The selected port is saved with each INI and restored on load. Refresh rescans ports.\n"

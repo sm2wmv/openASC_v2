@@ -43,21 +43,19 @@ void init_timer_0(void) {
 /*!Initializes timer 2, used for the communication bus and the interrupt is caught in bus.c
 */
 void init_timer_2(void) {
-  #ifdef CLOCK_FREQ_LOW
     TCCR2 = 0;
     TCNT2 = 0;
-    TCCR2 = (1<<WGM21) | (0<<WGM20) | (0<<CS22) | (1<<CS21) | (1<<CS20); //Normal operation, toggle on compare, prescale clk/64	
-    TIFR |= (1<<OCF2);
-    OCR2 = 15; //Will trigger an interrupt each with an interval of 130us
+    /* Same 134.55 us tick as the front panel at both crystal frequencies. */
+#ifdef CLOCK_FREQ_LOW
+    OCR2 = 123;
+    TIFR = (1<<OCF2);
+    TCCR2 = (1<<WGM21) | (1<<CS21);
+#else
+    OCR2 = 30;
+    TIFR = (1<<OCF2);
+    TCCR2 = (1<<WGM21) | (1<<CS21) | (1<<CS20);
+#endif
     TIMSK |= (1<<OCIE2);
-  #else   
-    TCCR2 = 0;
-    TCNT2 = 0;
-    TCCR2 = (1<<WGM21) | (0<<WGM20) | (0<<CS22) | (1<<CS21) | (1<<CS20); //Normal operation, toggle on compare, prescale clk/64	
-    TIFR |= (1<<OCF2);
-    OCR2 = 30; //Will trigger an interrupt each with an interval of 130us
-    TIMSK |= (1<<OCIE2);
-  #endif    
 }
 
 /*!Set the direction of the ports

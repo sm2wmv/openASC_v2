@@ -45,6 +45,9 @@ void controller_init(void) {
 }
 
 int8_t controller_set_band(uint8_t ctrlr, uint8_t fm_addr, uint8_t band) {
+#ifdef WMV_UPDATE_PROTOTYPE
+  if (pa_held()) return -1;
+#endif
   if ((ctrlr >= MAX_CONTROLLERS) || (band > BAND_MAX)) {
     return -1;
   }

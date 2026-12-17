@@ -31,7 +31,7 @@ extern unsigned int main_flags;
 uint8_t PORTB;
 static uint32_t now;
 static uint8_t healthy=1,flags=1,allowed=1,route_busy,wire_busy,ptt_outputs,idle_inhibit;
-static uint8_t bus_ready;
+static uint8_t bus_ready,tx_busy;
 static uint16_t vswr,reflected,lock_mask;
 static enum enum_led_ptt_state ptt_led;
 static struct_ptt config;
@@ -46,7 +46,12 @@ void band_ctrl_reset_radio_tracking(void) { ++radio_tracking_resets; }
 static uint8_t menu_position,tx_leds;
 static unsigned cleared_band_warnings;
 static unsigned int visible_view=DISPLAY_HANDLER_VIEW_ANTENNAS;
-unsigned char antenna_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
+static uint8_t test_driver;
+unsigned char antenna_ctrl_check_address_in_use(unsigned char address) { return test_driver && address==test_driver; }
+#ifdef WMV_UPDATE_PROTOTYPE
+static uint8_t held_driver;
+uint8_t panel_held_driver(void) { return held_driver; }
+#endif
 unsigned char band_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
 void event_handler_process_ps2(unsigned char code) { (void)code; }
 static unsigned char decoded_bcd_band;
@@ -77,7 +82,12 @@ void display_handler_set_status_field_text(unsigned char length,char *text) { (v
 unsigned char antenna_ctrl_get_antenna_to_rotate(void) { return 255; }
 char *antenna_ctrl_get_antenna_text(unsigned char index) { (void)index; return ""; }
 uint8_t bus_allowed_to_send(void) { return bus_ready; }
-uint8_t bus_tx_idle(void) { return 1; }
+uint8_t bus_tx_idle(void) { return !tx_busy; }
+#ifdef WMV_TRANSACTIONS
+static uint8_t mode_unsent;
+uint8_t bus_tx_request_unsent(uint8_t address,uint8_t sequence)
+{ assert(address==8 && sequence && !(sequence&1)); return mode_unsent; }
+#endif
 uint8_t bus_tx_available(void) { return 0; }
 void main_update_mainbox_list(unsigned char address) { (void)address; }
 bus_result bus_add_tx_message(uint8_t f,uint8_t t,uint8_t flags,uint8_t c,uint8_t n,const uint8_t *d)
@@ -345,6 +355,19 @@ int main(void)
     event_check_pings(); assert(error_handler_get_state(ERROR_TYPE_BUS_RX_QUEUE_FULL));
     error_handler_clear_all(); check(INHIBIT_NOT_OK_TO_SEND); /* Acknowledge cannot hide incomplete discovery. */
     bus_ping_init(); error_handler_clear_all(); check(INHIBIT_OK_TO_SEND);
+#ifdef WMV_UPDATE_PROTOTYPE
+    held_driver=12; test_driver=12; check(INHIBIT_NOT_OK_TO_SEND);
+    bus_ping_new_stamp(12,DEVICE_ID_DRIVER_POS,0,NULL);
+    bus_ping_advance(BUS_PING_TIMEOUT_LIMIT+1u); event_check_pings();
+    assert(!error_handler_get_state(ERROR_TYPE_ANT_PING_TIMEOUT));
+    check(INHIBIT_NOT_OK_TO_SEND);
+    test_driver=13;
+    bus_ping_new_stamp(13,DEVICE_ID_DRIVER_NEG,0,NULL);
+    bus_ping_advance(BUS_PING_TIMEOUT_LIMIT+1u); event_check_pings();
+    assert(error_handler_get_state(ERROR_TYPE_ANT_PING_TIMEOUT));
+    held_driver=0; check(INHIBIT_NOT_OK_TO_SEND);
+    test_driver=0; bus_ping_init(); error_handler_clear_all(); check(INHIBIT_OK_TO_SEND);
+#endif
     /* An explicit amplifier inhibit must stop an active sequence and suppress
      * the held footswitch, even when it did not arrive as an error packet. */
     sequencer_footsw_released(); settings->amp_ctrl_enabled=1;
@@ -357,19 +380,159 @@ int main(void)
     status.amp_op_status=AMP_OP_STATUS_READY; main_update_ptt_status(); sequencer_poll();
     assert(!ptt_outputs); sequencer_footsw_released();
     {
+        BUS_MESSAGE report={8,1,0,0,BUS_CMD_AMPLIFIER_GET_STATUS,6,{0,1,AMP_OP_STATUS_STDBY,BAND_40M,0,1}};
+        settings->amp_addr=8;
+        event_bus_parse_message(report); check(INHIBIT_OK_TO_SEND);
+        tx_busy=1;
+        amplifier_mode_requested(0);
+        assert(main_get_inhibit_state()==INHIBIT_NOT_OK_TO_SEND);
+        sequencer_footsw_pressed(); assert(!ptt_outputs);
+        now+=2u*BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+        event_bus_parse_message(report); check(INHIBIT_NOT_OK_TO_SEND);
+        tx_busy=0; amplifier_presets_poll();
+        amplifier_presets_reset(); /* Selecting a different preset cannot release this inhibit. */
+        event_bus_parse_message(report); check(INHIBIT_NOT_OK_TO_SEND);
+        now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+        report.data[1]=3; report.data[2]=AMP_OP_STATUS_READY;
+        event_bus_parse_message(report); check(INHIBIT_NOT_OK_TO_SEND); /* Wrong band. */
+        report.data[3]=status.selected_band;
+        event_bus_parse_message(report); check(INHIBIT_OK_TO_SEND);
+        sequencer_poll(); assert(!ptt_outputs); sequencer_footsw_released();
+
+        report.data[1]=1; report.data[2]=AMP_OP_STATUS_STDBY;
+        event_bus_parse_message(report);
+        amplifier_mode_requested(0); amplifier_presets_poll();
+        now+=4u*BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+        event_check_pings(); check(INHIBIT_NOT_OK_TO_SEND);
+        assert(status.amp_op_status==AMP_OP_STATUS_ERROR && amplifier_mode_pending());
+        report.data[2]=AMP_OP_STATUS_ERROR;
+        event_bus_parse_message(report); check(INHIBIT_NOT_OK_TO_SEND);
+        report.data[2]=AMP_OP_STATUS_STDBY;
+        event_bus_parse_message(report); check(INHIBIT_NOT_OK_TO_SEND);
+        event_bus_parse_message(report); check(INHIBIT_NOT_OK_TO_SEND);
+        now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+        event_bus_parse_message(report); check(INHIBIT_OK_TO_SEND); /* Confirmed refusal. */
+        amplifier_mode_requested(0); amplifier_presets_poll();
+        now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+        report.data[1]=0; report.data[2]=AMP_OP_STATUS_OFF;
+        event_bus_parse_message(report); check(INHIBIT_OK_TO_SEND);
+    }
+#ifdef WMV_TRANSACTIONS
+    {
+        BUS_MESSAGE standby={8,1,0,0,BUS_CMD_AMPLIFIER_GET_STATUS,6,{0,1,AMP_OP_STATUS_STDBY,5,0,1}};
+        BUS_MESSAGE reply={8,1,0,0x33,BUS_CMD_AMPLIFIER_GET_STATUS,7,{0,3,AMP_OP_STATUS_READY,5,0,1,2}};
+        BUS_MESSAGE bad;
+        event_bus_parse_message(standby);
+        amplifier_mode_requested(0xfe);
+        amplifier_mode_requested(2); /* Newest toggle wins across sequence wrap. */
+        assert(amplifier_mode_pending() && main_get_inhibit_state()==INHIBIT_NOT_OK_TO_SEND);
+        tx_busy=1; mode_unsent=1;
+        event_bus_parse_message(reply); /* New command still queued behind OPEN. */
+        mode_unsent=0;
+        bad=reply; bad.data[6]=0xfe; event_bus_parse_message(bad);
+        bad=reply; bad.data[6]=0; event_bus_parse_message(bad);
+        bad=reply; bad.data[6]=3; event_bus_parse_message(bad);
+        bad=reply; bad.to_addr=0; event_bus_parse_message(bad);
+        bad=reply; bad.to_addr=2; event_bus_parse_message(bad);
+        bad=reply; bad.from_addr=9; event_bus_parse_message(bad);
+        bad=reply; bad.data[0]=1; event_bus_parse_message(bad);
+        bad=reply; bad.flags=0; event_bus_parse_message(bad);
+        bad=reply; bad.length=8; event_bus_parse_message(bad);
+        assert(amplifier_mode_pending() && status.amp_op_status==AMP_OP_STATUS_STDBY);
+        event_bus_parse_message(standby); check(INHIBIT_NOT_OK_TO_SEND);
+        /* No clock advance. The reply's own ACK still makes the bus busy. */
+        event_bus_parse_message(reply);
+        assert(!amplifier_mode_pending() && main_get_inhibit_state()==INHIBIT_OK_TO_SEND);
+        bad=reply; bad.data[1]=1; bad.data[2]=AMP_OP_STATUS_STDBY;
+        event_bus_parse_message(bad); /* Replayed tag cannot overwrite READY. */
+        assert(status.amp_op_status==AMP_OP_STATUS_READY);
+        amplifier_mode_requested(4);
+        bad.data[6]=4; event_bus_parse_message(bad);
+        assert(!amplifier_mode_pending() && status.amp_op_status==AMP_OP_STATUS_STDBY);
+
+        amplifier_mode_requested(6);
+        bad=reply; bad.data[6]=6; bad.data[3]=BAND_40M;
+        event_bus_parse_message(bad); check(INHIBIT_NOT_OK_TO_SEND);
+        assert(!amplifier_mode_pending());
+        event_bus_parse_message(standby);
+        amplifier_mode_requested(8);
+        bad=reply; bad.data[6]=8; bad.data[5]=2;
+        event_bus_parse_message(bad); check(INHIBIT_NOT_OK_TO_SEND);
+        assert(!amplifier_mode_pending());
+        event_bus_parse_message(standby);
+        amplifier_mode_requested(10);
+        bad=reply; bad.data[6]=10; bad.data[2]=AMP_OP_STATUS_ERROR;
+        event_bus_parse_message(bad); check(INHIBIT_NOT_OK_TO_SEND);
+        assert(status.amp_op_status==AMP_OP_STATUS_ERROR);
+
+        /* A non-ready confirmation falls back to fresh untagged status. */
+        tx_busy=0; amplifier_presets_poll();
+        reply.length=6; reply.flags=0;
+        event_bus_parse_message(reply); check(INHIBIT_NOT_OK_TO_SEND);
+        now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+        event_bus_parse_message(reply); check(INHIBIT_OK_TO_SEND);
+        assert(!amplifier_mode_pending());
+
+        /* A segment request queued behind Operate needs its own feedback. */
+        event_bus_parse_message(standby);
+        amplifier_mode_requested(12);
+        amplifier_presets_manual_recall(2);
+        bad=reply; bad.length=7; bad.flags=0x35; bad.data[6]=12;
+        event_bus_parse_message(bad); check(INHIBIT_NOT_OK_TO_SEND);
+        assert(!amplifier_mode_pending());
+        now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+        event_bus_parse_message(reply); check(INHIBIT_NOT_OK_TO_SEND);
+        reply.data[4]=2; event_bus_parse_message(reply); check(INHIBIT_OK_TO_SEND);
+
+        /* A lost confirmation must still work with ordinary reports. */
+        event_bus_parse_message(standby);
+        amplifier_mode_requested(14); amplifier_presets_poll();
+        event_bus_parse_message(reply); check(INHIBIT_NOT_OK_TO_SEND);
+        now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+        event_bus_parse_message(reply); check(INHIBIT_OK_TO_SEND);
+        assert(!amplifier_mode_pending());
+    }
+#endif
+    {
         BUS_MESSAGE push={8,1,0,0,BUS_CMD_SET_PTT_STATUS,2,{0,1}};
         BUS_MESSAGE report={8,1,0,0,BUS_CMD_AMPLIFIER_GET_STATUS,6,{0,1,AMP_OP_STATUS_STDBY,5,0,1}};
+        BUS_MESSAGE other=push;
         settings->amp_addr=8;
         event_bus_parse_message(report);
+        other.to_addr=0;
+        event_bus_parse_message(other); assert(!sequencer_inputs_held());
+        other.to_addr=2;
+        event_bus_parse_message(other); assert(!sequencer_inputs_held());
         event_bus_parse_message(push); sequencer_footsw_pressed();
         assert(sequencer_inputs_held()==9);
+        other.to_addr=0; other.data[1]=0;
+        event_bus_parse_message(other); assert(sequencer_inputs_held()==9);
+        other.to_addr=1; other.from_addr=9;
+        event_bus_parse_message(other); assert(sequencer_inputs_held()==9);
+        other.data[1]=1;
+        event_bus_parse_message(other); /* Cannot steal ownership and defeat the timeout. */
         now+=4u*BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
         event_check_pings(); assert(sequencer_inputs_held()==1);
+        event_bus_parse_message(other); assert(sequencer_inputs_held()==9);
+        other.data[1]=0;
+        event_bus_parse_message(other); assert(sequencer_inputs_held()==1);
         event_bus_parse_message(push); assert(sequencer_inputs_held()==1);
         event_bus_parse_message(report);
         event_bus_parse_message(push); assert(sequencer_inputs_held()==9);
+        status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS;
+        event_bus_parse_message(other); assert(sequencer_inputs_held()==9);
+        push.data[1]=0;
+        event_bus_parse_message(push); assert(sequencer_inputs_held()==1);
+        push.data[1]=1;
+        event_bus_parse_message(push); assert(sequencer_inputs_held()==1);
+        status.function_status&=~(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS);
+        event_bus_parse_message(push); assert(sequencer_inputs_held()==9);
         report.data[1]=0; report.data[2]=AMP_OP_STATUS_OFF;
         event_bus_parse_message(report); assert(sequencer_inputs_held()==1);
+        other.data[1]=1;
+        event_bus_parse_message(other); assert(sequencer_inputs_held()==9);
+        other.data[1]=0;
+        event_bus_parse_message(other); assert(sequencer_inputs_held()==1);
         event_bus_parse_message(push); assert(sequencer_inputs_held()==1);
         report.data[1]=1; report.data[2]=AMP_OP_STATUS_STDBY;
         event_bus_parse_message(report);

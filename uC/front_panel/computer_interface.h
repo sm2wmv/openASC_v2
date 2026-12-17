@@ -30,5 +30,10 @@ void computer_interface_activate_setup(void);
 void computer_interface_deactivate_setup(void);
 
 unsigned char computer_interface_is_active(void);
+#ifdef OPENASC_UPDATES
+void computer_interface_poll_upgrade(void);
+void computer_interface_poll_dtr(unsigned char level);
+void computer_interface_prepare_reset(void);
+#endif
 
 #endif

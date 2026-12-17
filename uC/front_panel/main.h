@@ -387,6 +387,7 @@ extern struct_status status;
 extern struct_runtime_settings runtime_settings;
 
 void main_update_ptt_status(void);
+unsigned char main_enter_setup_now(void);
 
 void main_update_mainbox_list(unsigned char from_addr);
 

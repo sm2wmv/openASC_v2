@@ -5,12 +5,13 @@
 #include "ext_control.h"
 static uint16_t inputs,previous_sample,sequence_start;
 static uint8_t selected_band,previous_band,active_band,mains,hv,sequence;
-enum { IDLE, PRE_TX, TX, POST_TX };
+enum { IDLE, PRE_TX, TX, WAIT_PTT_RELEASE, POST_TX };
+uint8_t ext_control_remote_ptt_pressed(void) { return !(PINA&1u); }
 static uint16_t sample_inputs(void)
 {
     uint16_t value=0;
     if(!(PINA&(1u<<1))) value|=1u<<EXT_CONTROL_MODE_SW_BIT;
-    if(!(PINA&(1u<<0))) value|=1u<<EXT_CONTROL_DISPLAY_UP_BIT;
+    if(ext_control_remote_ptt_pressed()) value|=1u<<EXT_CONTROL_DISPLAY_UP_BIT;
     if(!(PINK&(1u<<0))) value|=1u<<EXT_CONTROL_DISPLAY_DOWN_BIT;
     if(!(PINK&(1u<<1))) value|=1u<<EXT_CONTROL_SAVE_BIT;
     if(!(PINK&(1u<<2))) value|=1u<<EXT_CONTROL_RECALL_BIT;
@@ -102,7 +103,12 @@ void ext_control_ptt_service(uint8_t requested,uint16_t now)
         PORTE|=1u<<6;
     } else {
         PORTJ&=~(1u<<3); PORTE&=~(1u<<6);
-        if(sequence==PRE_TX || sequence==TX) { sequence=POST_TX; sequence_start=now; }
+        /* A fault removes grid immediately. Keep an already keyed TX/RX
+         * relay closed until the external PTT drops, then start its tail. */
+        if(sequence==PRE_TX || sequence==TX || sequence==WAIT_PTT_RELEASE) {
+            if(ext_control_get_ptt_input_state()) { sequence=WAIT_PTT_RELEASE; return; }
+            sequence=POST_TX; sequence_start=now;
+        }
         if(sequence==POST_TX && (uint16_t)(now-sequence_start)>=INTERVAL_POST_TIME_TXRX) {
             PORTJ&=~(1u<<0); sequence=IDLE;
         }

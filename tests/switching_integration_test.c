@@ -163,6 +163,21 @@ int main(int argc,char **argv)
     n=wmv_encode(&sync,wire); bus_feed(&network,wire,n); bus_feed(&driver,wire,n);
     mb_init(&motherboard); driver_control_init(); bus_ping_init();
     timing.ptt_input=1; timing.footswitch.active=7;
+#ifdef WMV_TRANSACTIONS
+    if(argc>1 && (!strcmp(argv[1],"expired-ptt") || !strcmp(argv[1],"invalid-output"))) {
+        uint8_t output=!strcmp(argv[1],"expired-ptt") ? 1 : 21;
+        driver_status.ptt_interlock_input[0]=1;
+        if(output==1) driver_poll_ptt(1u<<6);
+        assert(bus_add_tx_message(1,2,WMV_ACK_REQUEST,0x16,1,&output)==WMV_OK);
+        run(700);
+        assert(network.critical_failed && network.stats.exhausted==1 && network.failure.attempts==8);
+        assert(!driver.rx_count && !driver.reply_count && !driver_status.driver_output_state);
+        driver_poll_ptt(0); run(1000);
+        assert(!driver_status.driver_output_state && !ptt.outputs && busy());
+        puts("WMV2 driver: failed command never switched a relay after release");
+        return 0;
+    }
+#endif
     if(argc>1) { startup(argv[1]); return 0; }
     assert(output_route_set(ROUTE_ANT,(uint8_t[]){1,255,0},3)); drain(); assert(motherboard.outputs==1);
     watch=1; service_mb=0;
@@ -201,6 +216,12 @@ int main(int argc,char **argv)
     service_driver=0; assert(output_route_set(ROUTE_ANT,(uint8_t[]){1,255,0},3)); run(700);
     assert(network.critical_failed && !motherboard.outputs);
     network.faults=0; run(500); assert(busy() && !motherboard.outputs && !ptt.outputs);
+#ifdef WMV_TRANSACTIONS
+    /* Restoring foreground service after the sender failed must never
+     * energize or clear contacts from an expired reliable request. */
+    service_driver=1; run(100);
+    assert(driver_status.driver_output_state==(UINT32_C(1)<<18));
+#endif
     puts("Switching integration: real WMV/serial delivery, motherboard/driver outputs, delayed and lost ACKs, relay settling, rapid changes and held PTT passed");
     return 0;
 }

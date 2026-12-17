@@ -36,6 +36,14 @@
 #include "../event_queue.h"
 #include "../internal_comm.h"
 #include "../wmv_bus/bus.h"
+#ifdef OPENASC_GATEWAY
+#include "gateway_port.h"
+#endif
+#ifdef OPENASC_UPDATES
+#include "../bootloader/handoff.h"
+uint8_t main_boot_installed(void) { return boot_installed(FW_FRONT); }
+void main_boot_handoff(const uint8_t *hello) { boot_handoff(hello); }
+#endif
 extern unsigned int main_flags;
 static uint8_t online,bus_started;
 static uint32_t online_at;
@@ -54,6 +62,9 @@ unsigned char main_enter_setup_now(void)
 }
 void main_restart_now(void) {
   cli(); // disable interrupts 
+#ifdef OPENASC_UPDATES
+  computer_interface_prepare_reset();
+#endif
   wdt_enable(WDTO_15MS); // enable watchdog 
   while(1); // wait for watchdog to reset processor 
 }
@@ -61,6 +72,11 @@ void main_restart_now(void) {
 static void prepare_settings(void)
 {
     if(!(PIND&(1u<<5))) { PORTC|=1u<<7; computer_interface_activate_setup(); }
+#ifdef OPENASC_GATEWAY
+    /* Rejoin an interrupted station hold even if Sub was held at power-up.
+     * Invalid settings below still force offline setup, with writes blocked. */
+    if(gateway_record_pending()) computer_interface_deactivate_setup();
+#endif
     if(eeprom_read_startup_byte()!=0x06) {
         eeprom_create_table(); eeprom_read_table();
         runtime_settings.lcd_backlight_value=20;
@@ -118,6 +134,9 @@ static void poll_normal(void)
         rotary_encoder_init(); online=1;
     }
     if(online) {
+#ifdef OPENASC_UPDATES
+        if(!radio_get_cat_enabled()) computer_interface_poll_upgrade();
+#endif
         application_check_protection();
         if(main_flags&(1u<<FLAG_POLL_RADIO)) {
             main_flags&=~(1u<<FLAG_POLL_RADIO); band_ctrl_sync_radio(); radio_poll_status();
@@ -147,6 +166,10 @@ int main(void)
 {
     struct_setting *settings;
     cli(); MCUSR=0; wdt_disable(); event_queue_init();
+#ifdef OPENASC_UPDATES
+    if(BOOT_MAIL[0]==BOOT_SETUP) computer_interface_activate_setup();
+    BOOT_MAIL[0]=0;
+#endif
     delay_ms(250); init_ports(); delay_ms(250);
     glcd_init(); glcd_clear(); i2c_init(); prepare_settings();
     internal_comm_init(event_internal_comm_parse_message,0); init_usart();
@@ -155,8 +178,14 @@ int main(void)
         init_usart_computer(); display_handler_new_view(DISPLAY_HANDLER_VIEW_CONFIG_SPLASH);
     } else {
         radio_interface_init(); band_ctrl_load_band_limits();
+#ifdef OPENASC_UPDATES
+        if(!radio_get_cat_enabled()) init_usart_computer();
+#endif
         bus_set_address(settings->network_address); bus_init();
         bus_set_is_master(settings->network_device_is_master,settings->network_device_count);
+#ifdef OPENASC_GATEWAY
+        gateway_init();
+#endif
         powermeter_init(settings->powermeter_update_rate_text,settings->powermeter_update_rate_bargraph);
         {
             unsigned char text_hold,marker_hold,bar_samples;
@@ -184,13 +213,23 @@ int main(void)
         /* PTT releases must remain observable during startup and restart. */
         if(main_flags&(1u<<FLAG_POLL_EXT_DEVICES)) { main_flags&=~(1u<<FLAG_POLL_EXT_DEVICES); event_poll_ext_device(); }
         sequencer_poll();
+#ifdef OPENASC_UPDATES
+        if((online || computer_interface_is_active()) &&
+           !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)))
+            computer_interface_poll_dtr((PINJ>>EXT_USB1_DTR_BIT)&1u);
+#endif
         if(bus_started) {
             rotator_commands_poll();
             event_poll_aux_releases();
         }
         shutdown_poll();
         internal_comm_poll_rx_queue(); internal_comm_poll_tx_queue();
+#ifdef OPENASC_GATEWAY
+        if(bus_started) gateway_tick();
+        if(computer_interface_is_active() || gateway_locked()) {
+#else
         if(computer_interface_is_active()) {
+#endif
             if(bus_started) {
                 BUS_MESSAGE message;
                 if(bus_check_rx_status(&message)) event_bus_parse_message(message);
@@ -198,7 +237,10 @@ int main(void)
                 if(bus_allowed_to_send() && runtime.counter_ping_interval>=BUS_DEVICE_STATUS_MESSAGE_INTERVAL) {
                     send_ping(); runtime.counter_ping_interval=0;
                 }
-                ethernet_process(); glcd_mirror_poll();
+#ifdef OPENASC_GATEWAY
+                if(!gateway_locked())
+#endif
+                { ethernet_process(); glcd_mirror_poll(); }
             }
             if(!(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) {
                 computer_interface_send_data(); computer_interface_parse_data();
@@ -206,6 +248,11 @@ int main(void)
             display_handler_tick();
         } else poll_normal();
         if(event_queue_take_overflow()) error_handler_set(ERROR_TYPE_EVENT_QUEUE_FULL,1,0);
-        if(event_queue_pop_due(&event)) event.func();
+        if(event_queue_pop_due(&event)) {
+#ifdef OPENASC_GATEWAY
+            if(gateway_locked()) continue;
+#endif
+            event.func();
+        }
     }
 }

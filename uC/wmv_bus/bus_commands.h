@@ -120,12 +120,15 @@
 #define BUS_CMD_AMPLIFIER_RESET                       0x42
 //! Amplifier control command - Tune the amplifier
 #define BUS_CMD_AMPLIFIER_TUNE                        0x43
-/*! Amplifier control - Get amplififer status
+/*! Amplifier control - Get amplifier status
  *  Byte 0 = Sub address
  *  Byte 1 = Amp status flags
  *  Byte 2 = Amp op status 
  *  Byte 3 = Current tuned band
- *  Byte 4 = Current tuned band segment */
+ *  Byte 4 = Current tuned band segment
+ *  Byte 5 = Antenna combination (FinnPA)
+ *  Byte 6 = Original 0x41 sequence, flags & 0xfe, only on the directed
+ *           WMV2 confirmation of an applied Operate/Standby toggle. */
 #define BUS_CMD_AMPLIFIER_GET_STATUS                  0x46
 /*! Amplifier control - An error occured
  *  Byte 0 = Sub address

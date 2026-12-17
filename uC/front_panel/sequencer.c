@@ -78,3 +78,7 @@ unsigned char sequencer_get_radio_sense(void)
 { return !!(configuration.ptt_input & (1u<<PTT_INPUT_RADIO_SENSE_UP)); }
 void sequencer_lock_all(void)
 { ptt_engine_lock(&engine, event_queue_time()); sequencer_poll(); }
+#ifdef OPENASC_GATEWAY
+uint8_t sequencer_maintenance_idle(void)
+{ return engine.phase==PTT_IDLE && !engine.outputs && !engine.pending && !sequencer_inputs_held(); }
+#endif

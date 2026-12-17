@@ -79,6 +79,22 @@ int main(void)
         wmv_tick(&b); legacy_tick(); CHECK(b.phase == bus_status.frame_counter);
         CHECK(b.slot_active == !!(bus_status.flags & (1U << BUS_STATUS_TIME_SLOT_ACTIVE)));
     }
+    /* A stopped master is not a reliable bus mute. After the SYNC timeout
+     * inject one directed, ACK-requested message into both implementations. */
+    for (; i < 48100; ++i) { wmv_tick(&b); legacy_tick(); }
+    CHECK(!b.synchronized && !bus_allowed_to_send());
+    {
+        wmv_message request = {3,2,0,1,0x80,1,{0x55}};
+        length = wmv_encode(&request, frame);
+        feed_both(&b, frame, length);
+        legacy_length = 0;
+        for (tick = 0; tick < 200 && !legacy_length; ++tick) {
+            wmv_tick(&b); legacy_tick();
+            CHECK(!wmv_next_tx(&b, newer));
+            bus_check_tx_status();
+        }
+        CHECK(legacy_length == 9 && legacy_wire[6] == WMV_ACK);
+    }
     printf("Unmodified legacy firmware comparison: %u assertions passed\n", checks);
     return 0;
 }

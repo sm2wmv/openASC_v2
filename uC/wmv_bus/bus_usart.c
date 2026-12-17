@@ -96,10 +96,22 @@ ISR(UART_RX_VECTOR)
     uint8_t status = UART_A; /* Status BEFORE data, as required by the AVR. */
     uint8_t byte = UART_DATA;
     if (status & ((1U << 4) | (1U << 3) | (1U << 2))) wmv_rx_error(&bus_instance);
+#ifdef OPENASC_WMV_V2
+    else {
+        /* Use the receive edge before variable parser/queue work. A UART
+         * fault, partial frame, malformed SYNC or bad CRC never moves TCNT2. */
+        if(bus_instance.sync_ready && byte==0xfd) {
+            TCNT2=0;
+            BUS_TIMER_FLAGS=BUS_TIMER_COMPARE;
+        }
+        wmv_rx_byte(&bus_instance,byte);
+    }
+#else
     else if (wmv_rx_byte(&bus_instance, byte)) {
         TCNT2 = 0;
         BUS_TIMER_FLAGS = BUS_TIMER_COMPARE; /* Clear compare pending from the old phase. */
     }
+#endif
 }
 ISR(UART_DATA_VECTOR)
 {

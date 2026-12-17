@@ -20,6 +20,27 @@ static uint16_t current_heading, target_heading, poll_ms=1000, report_ms=1000;
 static uint16_t sample_age=UINT16_MAX, byte_age;
 static uint8_t pending_stop, pending_heading, have_heading, have_target;
 static int8_t moving;
+#ifdef WMV_UPDATE_PROTOTYPE
+static uint8_t held,queried_after_stop,idle_report;
+void serial_rotator_hold_begin(void)
+{
+    if(held) return;
+    held=1;
+    pending_heading=have_target=queried_after_stop=idle_report=0;
+    pending_stop=1;
+}
+uint8_t serial_rotator_hold_ready(void)
+{
+    /* Heading-only responses cannot confirm a stopped motor. */
+    return held && !pending_stop && queried_after_stop && idle_report && sample_age<3000;
+}
+uint8_t serial_rotator_hold_end(void)
+{
+    if(!serial_rotator_hold_ready()) return 0;
+    held=0;
+    return 1;
+}
+#endif
 
 static uint16_t elapsed_add(uint16_t current, uint16_t elapsed)
 {
@@ -33,6 +54,9 @@ static void bus_parse(const BUS_MESSAGE *message)
         return;
     }
     if(message->to_addr!=bus_get_address()) return;
+#ifdef WMV_UPDATE_PROTOTYPE
+    if(held && message->cmd!=BUS_CMD_ROTATOR_STOP) return;
+#endif
     if(message->cmd==BUS_CMD_ROTATOR_SET_ANGLE && message->length==3 && message->data[0]==0) {
         uint16_t target=((uint16_t)message->data[1]<<8)|message->data[2];
         uint8_t check[ROTOR_FRAME_MAX];
@@ -66,19 +90,32 @@ static void service(uint16_t elapsed)
             if(delta< -180) delta+=360;
             moving=have_heading && sample_age<3000 ? (delta>0 ? 1 : delta<0 ? -1 : 0) : 0;
             if(busy==0) moving=0;
+#ifdef WMV_UPDATE_PROTOTYPE
+            if(held) idle_report=queried_after_stop && busy==0;
+#endif
             current_heading=heading; have_heading=1; sample_age=0;
         }
     }
     /* Finish the current serial frame, then STOP takes priority. */
     if(pending_stop) {
         length=rotor_encode(ROTATOR,ROTOR_STOP,0,PROSISTEL_OFFSET,frame);
-        if(usart0_send_frame(frame,length)) { pending_stop=0; have_target=0; }
+        if(usart0_send_frame(frame,length)) {
+            pending_stop=0; have_target=0;
+#ifdef WMV_UPDATE_PROTOTYPE
+            if(held) { queried_after_stop=idle_report=parser.count=0; poll_ms=1000; }
+#endif
+        }
     } else if(pending_heading) {
         length=rotor_encode(ROTATOR,ROTOR_HEADING,target_heading,PROSISTEL_OFFSET,frame);
         if(usart0_send_frame(frame,length)) { pending_heading=0; have_target=1; }
     } else if(poll_ms>=1000) {
         length=rotor_encode(ROTATOR,ROTOR_QUERY,0,PROSISTEL_OFFSET,frame);
-        if(usart0_send_frame(frame,length)) poll_ms=0;
+        if(usart0_send_frame(frame,length)) {
+            poll_ms=0;
+#ifdef WMV_UPDATE_PROTOTYPE
+            if(held) queried_after_stop=1;
+#endif
+        }
     }
     if(report_ms>=1000 && have_heading && sample_age<3000 && bus_allowed_to_send() && bus_tx_available()) {
         uint16_t target=have_target ? target_heading%360 : current_heading;

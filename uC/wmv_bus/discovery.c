@@ -1,0 +1,58 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "discovery.h"
+#include "bus.h"
+#include <avr/io.h>
+#if defined(OPENASC_GATEWAY) || defined(OPENASC_GENERAL_IO)
+#include "../bootloader/handoff.h"
+#endif
+
+void wmv_identity(uint8_t row[SCAN_RECORD])
+{
+    memset(row,0,SCAN_RECORD);
+    row[0]=bus_get_address();
+    if(bus_is_master()) row[3]|=UNIT_MASTER;
+#ifdef WMV_MODEL
+    row[2]=WMV_MODEL;
+#endif
+#if defined(DEVICE_TYPE_MAIN_FRONT_UNIT)
+    row[1]=DEVICE_ID_MAINBOX; row[2]=FW_FRONT;
+#elif defined(DEVICE_TYPE_DRIVER_UNIT_V2)
+    row[1]=(PINF & (1u<<7)) ? DEVICE_ID_DRIVER_POS : DEVICE_ID_DRIVER_NEG;
+#elif defined(DEVICE_TYPE_AMP_CTRL_BOARD2)
+    row[1]=DEVICE_ID_AMP_CTRL_BOARD;
+#elif defined(DEVICE_TYPE_POWERMETER_PICKUP) || defined(DEVICE_TYPE_POWERMETER_PICKUP_V2)
+    row[1]=DEVICE_ID_POWERMETER_PICKUP;
+#elif defined(DEVICE_TYPE_GENERAL_IO) && WMV_MODEL==FW_GENIO_PA
+    row[1]=DEVICE_ID_GENERAL_IO;
+#else
+    row[1]=DEVICE_ID_ROTATOR_UNIT;
+#endif
+#if defined(OPENASC_GATEWAY) || defined(OPENASC_GENERAL_IO)
+    row[3]|=UNIT_HOLD;
+    if(boot_installed(row[2])) {
+        uint8_t h[FW_HEADER],i;
+        row[3]|=UNIT_LOADER;
+        for(i=0;i<FW_HEADER;i++) h[i]=pgm_read_byte_far(fw_limit(row[2])+i);
+        if(fw_header_valid(h,row[2])) {
+            row[3]|=UNIT_IMAGE;
+            memcpy(row+4,h+12,4);
+        }
+    }
+#endif
+}
+
+/* Called in foreground, after removing a validated frame from the RX queue.
+ * Discovery is best effort. Leave space for normal actions and never request ACK. */
+uint8_t wmv_discovery_reply(const wmv_message *m)
+{
+    uint8_t data[4+SCAN_RECORD];
+    if(m->cmd!=WMV_DISCOVER) return 0;
+    if(!m->to_addr && !m->flags && m->length==4 && fw_get(m->data) &&
+       m->from_addr && m->from_addr!=bus_get_address() && m->from_addr<bus_get_device_count() &&
+       bus_allowed_to_send() && bus_tx_available()>1) {
+        memcpy(data,m->data,4);
+        wmv_identity(data+4);
+        bus_add_tx_message(bus_get_address(),m->from_addr,0,WMV_UNIT_INFO,sizeof data,data);
+    }
+    return 1;
+}

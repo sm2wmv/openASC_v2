@@ -144,6 +144,11 @@ int8_t rotator_rotate_ccw(uint8_t rot_idx);
  * The rotation will stop immediately if the rotator is turning.
  */
 int8_t rotator_stop(uint8_t rot_idx);
+#ifdef WMV_UPDATE_PROTOTYPE
+void rotator_hold_begin(void);
+uint8_t rotator_hold_ready(void);
+uint8_t rotator_hold_end(void);
+#endif
 
 /**
  * \brief   Get rotation direction

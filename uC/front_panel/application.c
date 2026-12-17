@@ -255,7 +255,10 @@ void main_update_ptt_status(void) {
   if (radio_get_ptt_status() != 0)
     state = 2;
   
-  if (status.curr_critical_cmd_state != 0)
+#ifdef WMV_UPDATE_PROTOTYPE
+    if (panel_held_driver()) state = 3;
+#endif
+    if (status.curr_critical_cmd_state != 0)
     state = 3;
 
   if (main_get_amp_ctrl_enabled()) {

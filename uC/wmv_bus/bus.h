@@ -45,6 +45,14 @@ uint8_t bus_allowed_to_send(void);
 uint8_t bus_tx_available(void);
 uint8_t bus_tx_idle(void);
 bus_result bus_add_tx_message(uint8_t from, uint8_t to, uint8_t flags, uint8_t command, uint8_t length, const uint8_t *data);
+/* Return the allocated request sequence in its ACK representation (bits
+ * 7..1), or zero for failed submissions and unnumbered traffic. */
+bus_result bus_add_tx_message_tracked(uint8_t from, uint8_t to, uint8_t flags, uint8_t command,
+                                      uint8_t length, const uint8_t *data, uint8_t *sequence);
+#ifdef WMV_TRANSACTIONS
+/* True while the application frame is still behind other work or an OPEN. */
+uint8_t bus_tx_request_unsent(uint8_t address, uint8_t sequence);
+#endif
 bus_result bus_add_rx_message(uint8_t from, uint8_t to, uint8_t flags, uint8_t command, uint8_t length, const uint8_t *data);
 uint8_t bus_check_rx_status(BUS_MESSAGE *message);
 uint8_t bus_peek_rx_message(BUS_MESSAGE *message);
@@ -55,8 +63,10 @@ uint8_t bus_check_critical_cmd_state(void);
 /* ACK/NACK are consumed inside the transport. Retained for old application code. */
 void bus_message_acked(uint8_t address);
 void bus_message_nacked(uint8_t address, uint8_t error);
+#ifndef OPENASC_WMV_V2
 void bus_send_ack(uint8_t address);
 void bus_send_nack(uint8_t address, uint8_t error);
+#endif
 void bus_get_statistics(wmv_stats *stats);
 /* Atomic snapshot of the first bus failure since initialization. */
 uint8_t bus_get_failure(wmv_failure *failure);
@@ -64,5 +74,5 @@ uint8_t bus_get_failure(wmv_failure *failure);
 void bus_application_tx_changed(void);
 void bus_application_faults(uint8_t faults);
 /* Policy hook also runs under the ISR interrupt lock: no waits or side effects. */
-uint8_t bus_application_tx_permitted(uint8_t address, uint8_t command);
+uint8_t bus_application_tx_permitted(const BUS_MESSAGE *message);
 #endif

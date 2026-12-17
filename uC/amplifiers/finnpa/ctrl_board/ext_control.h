@@ -28,6 +28,7 @@ uint8_t ext_control_set_hv_on(void);
 uint8_t ext_control_set_hv_off(void);
 uint8_t ext_control_activate_band_relay(uint8_t band);
 uint8_t ext_control_get_active_band(void);
+uint8_t ext_control_remote_ptt_pressed(void);
 void ext_control_ptt_service(uint8_t requested,uint16_t now);
 uint8_t ext_control_get_ptt_input_state(void);
 uint8_t ext_control_get_ptt_status(void);

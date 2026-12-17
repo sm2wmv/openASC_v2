@@ -17,6 +17,9 @@ add_library(configurator_ui STATIC
     src/sequencerclass.cpp src/sequencerclass.h
     src/radiointerfaceclass.cpp src/radiointerfaceclass.h
     src/commclass.cpp src/commclass.h
+    src/firmwareupdate.cpp src/firmwareupdate.h
+    src/busupdate.cpp src/busupdate.h src/busprogress.h
+    src/busscan.cpp src/busscan.h
     src/rxantennaclass.cpp src/rxantennaclass.h
     src/submenuimpl.cpp src/submenuimpl.h
     src/external_input.cpp src/external_input.h
@@ -42,6 +45,23 @@ foreach(icon ${CONFIGURATOR_ICONS})
 endforeach()
 enable_testing()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/configurator_test.cpp")
+    enable_language(C)
+    add_library(gateway_sim STATIC ../../uC/front_panel/gateway.c ../../uC/wmv_bus/protocol.c
+        ../../uC/bootloader/general_io.c ../../uC/bootloader/bus_pages.c ../../uC/bootloader/update.c
+        ../../tests/wmv_update/gateway_test.c ../../tests/wmv_update/scan_sim.c
+        ../../uC/front_panel/bus_scan.c)
+    target_include_directories(gateway_sim PRIVATE ../../uC)
+    target_compile_definitions(gateway_sim PRIVATE OPENASC_GENERAL_IO=0x10 WMV_UPDATE_PROTOTYPE OPENASC_WMV_V2)
+    add_executable(gateway_tests tests/busupdate_test.cpp)
+    target_link_libraries(gateway_tests PRIVATE configurator_ui gateway_sim Qt6::Test)
+    add_test(NAME bus_update COMMAND gateway_tests)
+    set_tests_properties(bus_update PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+    add_executable(firmware_tests tests/firmwareupdate_test.cpp tests/firmware_loader_sim.c
+        ../../uC/bootloader/update.c ../../uC/bootloader/loader.c)
+    target_compile_definitions(firmware_tests PRIVATE "$<$<COMPILE_LANGUAGE:C>:BOARD=FW_FRONT>")
+    target_link_libraries(firmware_tests PRIVATE configurator_ui Qt6::Test)
+    add_test(NAME firmware_update COMMAND firmware_tests)
+    set_tests_properties(firmware_update PROPERTIES TIMEOUT 90)
     add_executable(configurator_tests tests/configurator_test.cpp)
     target_link_libraries(configurator_tests PRIVATE configurator_ui Qt6::Test)
     if(WIN32)

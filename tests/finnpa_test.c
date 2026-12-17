@@ -135,6 +135,99 @@ static void check_local_controls(void)
         motor_control_stepper_off(i);
     }
 }
+static void check_ptt_feedback(void)
+{
+    /* A PTT edge can arrive between Timer1 events. No pulse on bad feedback. */
+    ready(); adc[1]=0; PING&=~(1u<<5);
+    controller_poll(0,0);
+    assert(main_status.amp_op_status==AMP_OP_STATUS_ERROR && !(PORTJ&9u) && !(PORTE&64u));
+    adc[1]=300; poll(30); assert(!(PORTJ&9u));
+
+    /* A fault during TX removes grid, but must not switch the TX/RX relay
+     * until PG5 is released. Even one bad sample latches the fault. */
+    ready(); PING&=~(1u<<5); controller_poll(0,0); poll(INTERVAL_PRE_TIME_GRID);
+    assert((PORTJ&9u)==9u);
+    adc[0]=0; poll(1);
+    assert(main_status.amp_op_status==AMP_OP_STATUS_ERROR && (PORTJ&9u)==1u);
+    adc[0]=600; poll(500); assert((PORTJ&9u)==1u && ext_control_switching_blocked());
+    PING|=1u<<5; poll(1); poll(INTERVAL_POST_TIME_TXRX-1);
+    assert((PORTJ&9u)==1u && ext_control_switching_blocked());
+    poll(1); assert(!(PORTJ&9u) && !ext_control_switching_blocked());
+}
+static void check_retarget_stall(void)
+{
+    unsigned alternate;
+    for(alternate=0;alternate<2;++alternate) {
+        ready(); adc[1]=200;
+        if(alternate) assert(presets_save(0,0,4,150,600));
+        command(BUS_CMD_AMPLIFIER_TUNE,BAND_160M,0,3);
+        poll(4000);
+        command(BUS_CMD_AMPLIFIER_TUNE,BAND_160M,0,alternate ? 4 : 3);
+        poll(MOTOR_STALL_MS-4001);
+        assert(motor_control_result(0)==MOTOR_MOVING);
+        poll(1);
+        assert(main_status.amp_op_status==AMP_OP_STATUS_ERROR && !(PORTL&0xfcu) && !(PORTD&0x30u));
+        adc[1]=300; command(BUS_CMD_AMPLIFIER_TUNE,BAND_160M,0,3); debounce();
+        assert(main_status.amp_op_status==AMP_OP_STATUS_READY);
+    }
+}
+static void check_save_selection(void)
+{
+    uint16_t tune,load;
+    unsigned limit=64;
+    ready(); poll(OPERATE_MAINS_LIMIT);
+    command(BUS_CMD_AMPLIFIER_TOGGLE_MAINS_STATUS,0,0,0);
+    PINA&=~(1u<<1); PINK&=~(1u<<3); debounce();
+    PINK&=~(1u<<1); debounce();
+    assert(!presets_busy() && presets_get(0,1,3,&tune,&load) && tune==301 && load==601);
+    adc[1]=490; adc[0]=420; poll(OPERATE_MAINS_LIMIT);
+    power(); operate(); PING&=~(1u<<5); poll(1); poll(20);
+    assert(main_status.amp_op_status!=AMP_OP_STATUS_READY && !(PORTJ&9u));
+
+    /* In-range manual tuning under RF remains intentional. Store those
+     * positions, including when they differ greatly from the last recall. */
+    ready(); adc[1]=700; poll(2000); PING&=~(1u<<5); poll(1); poll(20);
+    assert(main_status.amp_op_status==AMP_OP_STATUS_READY && (PORTJ&9u)==9u);
+    PINA&=~(1u<<1); PINK&=~(1u<<3); debounce();
+    PINA&=~(1u<<7); debounce(); adc[1]=720; PINA|=1u<<7; debounce();
+    PINK&=~(1u<<1); debounce();
+    assert((PORTJ&9u)==9u && presets_get(0,1,3,&tune,&load) && tune==720 && load==600);
+
+    /* An empty A2 is a valid selection for establishing a preset. After
+     * switching to Local, Save must not touch the previous A1 position. */
+    reset(); power(); adc[1]=301; adc[0]=601;
+    command(BUS_CMD_AMPLIFIER_TUNE,BAND_160M,1,1); debounce();
+    assert(presets_save(0,1,2,0xffff,0xffff));
+    command(BUS_CMD_AMPLIFIER_TUNE,BAND_160M,1,2);
+    assert(main_status.amp_op_status==AMP_OP_STATUS_ERROR && main_status.curr_ant_comb==2);
+    command(BUS_CMD_AMPLIFIER_TUNE,BAND_160M,1,16); /* Malformed selection. */
+    PINA&=~(1u<<1); PINK&=~(1u<<3); debounce();
+    adc[1]=450; adc[0]=650; PINK&=~(1u<<1); debounce();
+    while(presets_busy()) { assert(--limit); poll(1); }
+    controller_init();
+    assert(presets_get(0,1,1,&tune,&load) && tune==301 && load==601);
+    assert(presets_get(0,1,2,&tune,&load) && tune==450 && load==650);
+
+    /* No previous preset exists on a fresh board. A remote selection must
+     * still carry its antenna mask through Local Recall, adjustment and Save. */
+    reset(); ee_reset(); controller_init(); power();
+    command(BUS_CMD_AMPLIFIER_TUNE,BAND_160M,1,4);
+    assert(main_status.amp_op_status==AMP_OP_STATUS_ERROR && !ext_control_get_active_band());
+    PINA&=~(1u<<1); PINK&=~(1u<<3); debounce();
+    PINK&=~(1u<<2); debounce(); PINK|=1u<<2; debounce();
+    assert(ext_control_get_active_band()==BAND_160M);
+    adc[1]=420; adc[0]=620; PINK&=~(1u<<1); debounce();
+    assert(presets_get(0,1,4,&tune,&load) && tune==420 && load==620);
+    assert(presets_get(0,1,0,&tune,&load) && tune==0xffff && load==0xffff);
+    operate(); assert(main_status.amp_op_status==AMP_OP_STATUS_READY);
+
+    /* An unreadable committed journal must surface as an amplifier fault. */
+    reset(); ee_bytes[PRESET_JOURNAL_ADDRESS+8u]=0xa7;
+    controller_init(); power(); operate();
+    command(BUS_CMD_AMPLIFIER_TUNE,BAND_160M,0,3); debounce();
+    assert(presets_faulted() && main_status.amp_op_status==AMP_OP_STATUS_ERROR);
+    PING&=~(1u<<5); poll(1); poll(20); assert(!(PORTJ&9u));
+}
 static void check_remote_release(void)
 {
     reset(); power(); PINA&=~1u; debounce();
@@ -211,5 +304,30 @@ int main(void)
     tx_full=1; PINA|=1u; poll(5); poll(5); assert(sent.data[1]==1);
     tx_full=0; poll(1); assert(sent.cmd==BUS_CMD_SET_PTT_STATUS && sent.to_addr==1 && sent.data[1]==0);
     check_feedback_faults(); check_local_controls(); check_remote_release();
+    check_ptt_feedback(); check_retarget_stall(); check_save_selection();
+#ifdef WMV_UPDATE_PROTOTYPE
+    ready(); finnpa_hold_begin();
+    PINA&=~(1u<<1); debounce();
+    assert(finnpa_hold_end() && main_status.mode==MODE_LOCAL);
+    command(BUS_CMD_AMPLIFIER_TUNE,BAND_80M,1,1);
+    assert(main_status.curr_band==BAND_160M);
+    finnpa_hold_begin(); PINA|=1u<<1; debounce();
+    assert(finnpa_hold_end() && main_status.mode==MODE_REMOTE);
+    command(BUS_CMD_AMPLIFIER_TUNE,BAND_80M,1,1);
+    assert(main_status.curr_band==BAND_80M);
+    reset(); power();
+    PINA&=~(1u<<1); poll(5); poll(5);
+    PINA&=~(1u<<7); poll(5); poll(5); assert(motor_control_result(0)==MOTOR_MOVING);
+    finnpa_hold_begin(); poll(10); assert(motor_control_result(0)==MOTOR_IDLE);
+    poll(10000); command(BUS_CMD_AMPLIFIER_TOGGLE_MAINS_STATUS,0,0,0);
+    assert(main_status.amp_flags&(1u<<AMP_STATUS_MAINS));
+    PINA|=1u<<7; poll(5); poll(5);
+    PINA&=~(1u<<7); poll(5); poll(5);
+    assert(finnpa_hold_end()); poll(5); poll(5);
+    assert(motor_control_result(0)==MOTOR_IDLE);
+    reset(); power(); PINA&=~1u; poll(5); poll(5); assert(remote_presses==1);
+    finnpa_hold_begin(); poll(5); assert(remote_releases==1); poll(5);
+    assert(finnpa_hold_end()); poll(10); assert(remote_presses==1);
+#endif
     puts("FinnPA controller: presets, both motors, input validation, local controls and PTT sequencing passed"); return 0;
 }

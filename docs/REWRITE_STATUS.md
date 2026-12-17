@@ -262,7 +262,8 @@ Discovery no longer sorts the station list under a table-wide interrupt lock on
 every ping. Foreground list construction and interlock checks take short per-peer
 snapshots; the redundant six-byte address cache is removed.
 
-The boards are programmed via ISP. The unsupported legacy setup bootloader
+The default builds use ISP. The [paired bootloader build](FIRMWARE_UPDATES.md)
+adds Configurator updates for both boards. The unsupported legacy setup bootloader
 command now returns NACK instead of using the old truncated function-pointer
 jump. Normal reset still waits for the physical completion of its ACK. Local
 motherboard TX/RX combination commands remain unsupported as in the original;

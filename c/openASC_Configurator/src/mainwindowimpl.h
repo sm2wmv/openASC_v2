@@ -11,6 +11,9 @@
 #include "rotatorclass.h"
 #include "configdocument.h"
 #include "readback.h"
+#include "firmwareupdate.h"
+#include "busupdate.h"
+class BusProgress;
 #include <QProgressDialog>
 #include <QElapsedTimer>
 
@@ -58,6 +61,15 @@ protected:
     SettingsReadback readback{serialPort};
 private:
     QAction *actionReadSettings=nullptr;
+    FirmwareUpdate firmware{serialPort};
+    BusUpdate busUpdate{serialPort};
+    BusProgress *busProgress=nullptr;
+    QDialog *busDialog=nullptr;
+    void updateBusFirmware();
+    QMenu *updateMenu=nullptr;
+    QAction *actionEnterSetup=nullptr;
+    QAction *actionScanBus=nullptr;
+    void updateFirmware(quint8 target);
     QProgressDialog *transferProgress=nullptr;
     QElapsedTimer transferTime;
     void collectGUIValues();

@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "rotator_commands.h"
+#ifdef WMV_UPDATE_PROTOTYPE
+#include "output_routes.h"
+#endif
 #include "errors.h"
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_commands.h"
@@ -28,6 +31,9 @@ uint8_t rotator_command(uint8_t address,uint8_t sub_address,uint8_t command,uint
 {
     uint8_t i,data[3]={sub_address,heading>>8,heading&255u};
     if(!address) return 0; /* Never broadcast movement or a stop. */
+#ifdef WMV_UPDATE_PROTOTYPE
+    if(panel_held_driver() && command!=BUS_CMD_ROTATOR_STOP) return 0;
+#endif
     if(command==BUS_CMD_ROTATOR_STOP) {
         for(i=0;i<count;++i)
             if(stops[i].address==address && stops[i].sub_address==sub_address) return 1;

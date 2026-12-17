@@ -127,58 +127,116 @@ See [unused-file audit](UNUSED_UC_FILES.md) for the 28 obsolete files subsequent
 removed with approval. The three wiring headers, QPN, generated models and FinnPA
 were retained unchanged during that cleanup.
 
-## FinnPA follow-up (2026-12-08)
+## FinnPA controller (2026-12-17)
 
-FinnPA was subsequently authorized for repair. `python tools/build.py finnpa`
-builds the ATmega2560 controller; it does not program hardware. This remains the
-existing six-band, three-segment, 16-antenna-combination controller, with the
-same motor wiring, limits, local jog/save/recall controls and WMV commands.
-Manual capacitor adjustment during TX is retained. Automatic recall, band
-relays, mains and HV changes require PTT idle, including the relay release tail.
+`python tools/build.py finnpa` and the controller makefile both select WMV2
+and bus discovery. FinnPA is programmed by ISP. It supports six bands, three
+segments and 16 antenna combinations. Automatic recall, band relays, mains
+and HV changes require PTT idle, including the relay release tail.
+
+**Manual tuning is supported during TX.** Once a recall completes, moving
+either capacitor within its travel limits keeps READY. Stop the motors and
+press Save in Local mode to store the adjusted positions. The settling
+tolerance applies only during automatic recall.
 
 The application, motors, input debounce and EEPROM saves now run in foreground.
-Timer ISRs only notify foreground work; the current WMV transport uses USART2
-and timer2. PTT sequencing keeps TX/RX on first, grid on after 20 ms, grid off
-first and TX/RX off after 10 ms. Re-keying cancels a pending release. Both
-capacitors must finish recall, including an already-at-target motor, before
-reporting completion. Feedback outside the existing limits or no progress for
-5 seconds stops the motors and reports an error. Local/remote changes stop
-motors so a release in another mode cannot leave one running.
+Timer ISRs notify foreground work. The current WMV transport uses USART2
+and Timer2. TX/RX closes first. Grid follows after a nominal 20 ms and drops
+first on release. TX/RX opens after a nominal 10 ms tail. A new PTT edge checks
+both pots before closing TX/RX, even between motor ticks. A feedback fault
+drops grid immediately. If TX/RX is already closed, its release timer starts
+when the external PTT input goes inactive. Re-keying cancels a pending release.
 
-EEPROM layout (byte addresses):
+Both capacitors must finish recall, including an already-at-target motor, before
+reporting completion. At the end of motion, each capacitor must be within
+four ADC counts of its target for two consecutive samples. The controller
+allows eight samples for settling. Out-of-range feedback, failure to settle or
+five seconds without progress stops both motors and reports an error. Repeating
+or changing a target during motion does not restart the stall timer. A new
+valid recall or local save is required to clear a failed tune. Changing mode
+stops both motors. Save is ignored with mains off, while moving or recalling.
+Recall takes priority when both buttons are pressed together.
+
+### EEPROM layout
 
 | Area | Address | Size |
 | --- | ---: | ---: |
 | Preserved original band/segment table | 1 | 72 |
 | Migration version/state in the old gap | 73 | 5 |
+| Recovery slot number and independent CRC16 | 78 | 4 |
 | Expanded TUNE then LOAD tables | 82 | 1152 |
 | Preset-save recovery journal | 1234 | 9 |
 
-An existing expanded table is adopted without copying the old table over it.
-If the expanded area is erased, the 18 original presets are copied into all
-16 combination slots, once. A migration marker lets an interrupted copy resume.
+An unmarked expanded table is preserved if any slot has both TUNE and LOAD
+words programmed, excluding an empty 0/0 pair. Otherwise, if the original
+table has a pair, the 18 original presets are copied into all 16 combination
+slots. A stray byte in the expanded
+area cannot prevent this copy. A migration marker lets an interrupted copy resume.
 The original 72 bytes are never written. Save updates only the selected TUNE/
 LOAD pair, skips unchanged values, and uses a journal to recover an interrupted
 save. Byte writes are started without waiting in the main loop, preserving
 PTT responsiveness. Saves queued during a previous save retain their latest
-values. Already-corrupted contents from the old wrong-address Save routine
-cannot be reconstructed automatically.
+values. Each Save verifies the recovery record before touching the table and
+checks the stored pair before clearing the journal. Both the original and new
+journals can be replayed. A damaged new journal with a trustworthy slot
+number but unrecoverable positions leaves only that slot empty. Re-establish
+it manually. If recovery cannot identify the slot reliably, FinnPA preserves
+the EEPROM, reports ERROR when powered, and blocks recall and Save until
+the EEPROM is repaired or restored from backup.
+
+### Setup and operation
 
 Back up flash, EEPROM and fuse settings before a hardware trial. For rollback,
-use the matching pre-upgrade flash and EEPROM backups: the original migration
-code can overwrite the expanded table again when booted. Test local jog/save/
+use the matching pre-upgrade flash and EEPROM backups together. The original
+migration code can overwrite the expanded table again when booted. After each
+mains cycle, recall a valid preset in Standby before selecting Operate. The
+controller discards the previous READY indication when mains goes off. During
+bench testing, check the settling tolerance against real feedback. Test local jog/save/
 recall, both motors finishing, power/operate states and PTT relay sequencing
-before use under RF. In local mode, Save uses the local band/segment selectors
-and the last remotely recalled antenna combination.
+before use under RF. In Local mode, Save uses the local band/segment selectors
+and the last antenna combination selected by an accepted Remote recall.
+This includes an empty preset. To set up the first preset, request the
+combination in Remote, switch to Local, select the band and segment, and press
+Recall to select the band relay. An empty preset reports ERROR without driving
+the motors. Adjust the capacitors and press Save.
 
 The Configurator's optional **Antenna presets** setting uses the original
 `AMPLIFIER_TUNE` payload `[subaddress, band, 99, TX antenna mask]`, where 99
 retains the amplifier's selected segment. It waits for antenna relay work and
 PTT release, coalesces rapid selection changes, and waits for amplifier status
-before permitting PTT. Original six-byte FinnPA status confirms the combination;
-older five-byte status uses ready/standby after a full status interval. The
+before permitting PTT. Original six-byte FinnPA status confirms the combination.
+Older five-byte status uses ready/standby after a full status interval. The
 option does not introduce automatic band tuning or submenu presets. Unchecked
 leaves the existing preset selection behavior intact.
+
+If FinnPA ignores an antenna recall in Local mode, the Main box waits for
+feedback. A different selection can supersede an unsuccessful request.
+Selecting the original antenna again requires fresh matching status. The
+Main box does not send repeated recalls in response to a mismatch.
+
+The updated front panel limits segment keys to the configured count (three
+for FinnPA). In Operate, a manual segment recall inhibits PTT until a matching
+READY report arrives at least one status interval (1.5 s) after the request.
+The panel checks the antenna combination when it is present in the report.
+An Operate/Standby command inhibits PTT immediately. With updated FinnPA
+and Main box firmware, a [sequence-matched status reply](WMV_PROTOCOL.md#finnpa-operate-and-standby)
+confirms the new mode without a fixed delay. Operate still requires READY,
+the correct band and antenna, and all other PTT checks. A mode reply cannot
+confirm a separate preset recall.
+
+If that reply is missing or the amplifier sends only ordinary status, the
+Main box waits for a fresh report at least one status interval after its
+transmit queue drains. If the mode stays unchanged, two reports at least
+one interval apart confirm that FinnPA declined the toggle. After four missed status
+intervals (6 s) in Operate or during a mode change, it marks the amplifier
+as in error and inhibits PTT until status returns. It releases an amplifier
+PTT request on status loss or mains off and rejects late presses until fresh
+powered status arrives. This does not clear a held footswitch. PTT commands
+must address one Main box. Other senders cannot release the amplifier's held
+request. FinnPA cancels queued presses and retries when the button is released.
+A frame already transmitting finishes, followed by the release. Failed releases
+are retried at most once per status interval. If the original box loses its bus
+slot, FinnPA still broadcasts status and retains the release for that address.
 
 Regression coverage includes every interruption point in migration and saving,
 preserved old EEPROM, multiple queued saves, both motors and exact targets,

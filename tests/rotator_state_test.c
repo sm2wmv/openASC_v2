@@ -44,6 +44,24 @@ int main(void)
     ticks(599); assert(brake_released); ticks(1); assert(!brake_released);
     rotator_rotate_ccw(0); drain(); ticks(1); rotator_stop(0); drain();
     ticks(700); assert(!moving && !brake_released); /* Cancel during brake release. */
+#ifdef WMV_UPDATE_PROTOTYPE
+    rotator_rotate_cw(0); drain(); ticks(600); assert(moving==1);
+    rotator_rotate_ccw(0); /* Reversal and pending motion cannot survive HOLD. */
+    rotator_hold_begin(); drain();
+    assert(!moving && brake_released && !rotator_hold_end());
+    assert(rotator_rotate_cw(0)<0 && rotator_rotate_ccw(0)<0);
+    assert(rotator_cal_on(0)<0 && rotator_set_target_heading(0,200)<0);
+    assert(!rotator_stop(0));
+    ticks(599); rotator_hold_begin(); assert(!rotator_hold_ready());
+    ticks(1); assert(!brake_released && rotator_hold_end());
+    ticks(700); assert(!moving && !brake_released);
+    rotator_rotate_cw(0); drain(); assert(brake_released);
+    rotator_hold_begin(); ticks(600); assert(!moving && !brake_released && rotator_hold_end());
+    rotator_rotate_ccw(0); rotator_rotate_cw(0); rotator_rotate_ccw(0);
+    rotator_hold_begin(); drain(); assert(rotator_hold_end());
+    ticks(700); assert(!moving && !brake_released);
+    puts("WMV freeze: queued moves, motion, brake timing and start wait passed");
+#endif
     puts("Rotator state machine: full 16-bit brake delays and Stop during startup passed");
     return 0;
 }

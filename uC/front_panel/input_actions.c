@@ -42,13 +42,18 @@ void event_handler_process_ps2(unsigned char code)
 }
 static void amp_command(uint8_t command,uint8_t band,uint8_t segment,uint8_t antenna)
 {
-    uint8_t address=main_get_amp_addr();
+    uint8_t address=main_get_amp_addr(),sequence;
     uint8_t data[4]={0,band,segment,antenna};
     if(!main_get_amp_ctrl_enabled() || !address || radio_get_ptt_status()) return;
     data[0]=main_get_amp_sub_addr();
+    if(command==BUS_CMD_AMPLIFIER_TOGGLE_OPERATE_STBY_STATUS) {
+        if(bus_add_tx_message_tracked(bus_get_address(),address,WMV_ACK_REQUEST,command,1,data,&sequence)==WMV_OK)
+            amplifier_mode_requested(sequence);
+        return;
+    }
     if(bus_add_tx_message(bus_get_address(),address,WMV_ACK_REQUEST,command,
-                       command==BUS_CMD_AMPLIFIER_TUNE ? 4 : 1,data)==WMV_OK && command==BUS_CMD_AMPLIFIER_TUNE)
-        amplifier_presets_manual_recall(segment);
+                       command==BUS_CMD_AMPLIFIER_TUNE ? 4 : 1,data)!=WMV_OK) return;
+    if(command==BUS_CMD_AMPLIFIER_TUNE) amplifier_presets_manual_recall(segment);
 }
 void event_process_task(unsigned char task)
 {

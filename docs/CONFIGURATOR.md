@@ -3,7 +3,16 @@
 The Configurator now uses Qt 6 SerialPort with one outstanding request at a time.
 It can load INI files, program successive boxes without restarting, and read a
 box's stored configuration into the GUI. File > Save then saves those values to
-an INI file. It does not flash firmware.
+an INI file. With the [paired bootloaders](FIRMWARE_UPDATES.md) installed,
+**Device > Update firmware** programs the front panel or motherboard over
+the same front-panel USB port. **Device > Enter setup remotely** uses USB1 DTR
+to request setup while CAT owns the serial port.
+**Device > Scan bus** and **Device > Update firmware > Bus unit** start a
+read-only WMV2 scan through a running panel in live setup. Select one Driver V2
+or General I/O follower for programming. The Main box and other participants
+are included automatically in the station hold. Verify the list before
+starting. See [the bench procedure](BUS_UPDATES.md) for the coordinated WMV2
+migration, image selection and recovery steps.
 
 The desktop editor uses a dark theme and opens at 860 pixels wide. Numeric inputs fit their maximum value,
 units and special values; dropdowns fit their choices. Extra window space stays

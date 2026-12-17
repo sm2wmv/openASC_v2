@@ -14,6 +14,9 @@
 #include "../internal_comm_commands.h"
 #include "../comm_interface.h"
 #include "../millisecond_clock.h"
+#ifdef OPENASC_UPDATES
+#include "../bootloader/handoff.h"
+#endif
 
 static mb_controller controller;
 static mb_power_button button;
@@ -36,6 +39,22 @@ static void apply_outputs(void)
 
 static void receive_internal(struct_comm_interface_msg message)
 {
+#ifdef OPENASC_UPDATES
+    if(message.cmd==INT_COMM_FIRMWARE) {
+        const uint8_t *hello=(const uint8_t *)message.data;
+        if(fw_hello(hello,message.length) && hello[5]==FW_MOTHERBOARD &&
+           controller.power && boot_installed(FW_MOTHERBOARD)) {
+            /* A hardware reset could release the supply relay. Quiesce the
+             * application and enter the installed boot reset vector directly. */
+            cli();
+            TIMSK=0; TCCR0=0; EIMSK=0; UCSR0B=0; UCSR1B=0;
+            init_ports();
+            boot_handoff(hello);
+            __asm__ __volatile__("jmp 0x1e000");
+        }
+        return;
+    }
+#endif
     mb_result result = mb_command(&controller, message.cmd, message.length, (uint8_t *)message.data);
     if (result == MB_APPLIED) apply_outputs();
     else if (result == MB_READ_BCD) bcd_pending = 1;

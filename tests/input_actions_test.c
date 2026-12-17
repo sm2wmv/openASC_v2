@@ -17,6 +17,8 @@ static struct_setting settings;
 struct_setting *main_get_settings_ptr(void) { return &settings; }
 static unsigned recalls;
 static uint8_t recalled_segment;
+static unsigned mode_requests;
+void amplifier_mode_requested(uint8_t sequence) { assert(sequence==0x7e); ++mode_requests; }
 void amplifier_presets_manual_recall(uint8_t segment) { ++recalls; recalled_segment=segment; }
 struct_runtime_settings runtime_settings;
 front_runtime_state runtime;
@@ -53,9 +55,18 @@ unsigned char main_get_amp_ctrl_enabled(void) { return 1; }
 unsigned char main_get_amp_sub_addr(void) { return 3; }
 static unsigned char active_band=5,last_segment;
 unsigned char main_get_current_band(void) { return active_band; }
+bus_result bus_add_tx_message_tracked(uint8_t f,uint8_t t,uint8_t flags,uint8_t c,uint8_t n,
+                                      const uint8_t *d,uint8_t *sequence)
+{
+    assert(f==1 && t==2 && flags==WMV_ACK_REQUEST && d[0]==3);
+    assert(c==BUS_CMD_AMPLIFIER_TOGGLE_OPERATE_STBY_STATUS && n==1 && sequence);
+    *sequence=amp_queue_full ? 0 : 0x7e;
+    return amp_queue_full ? WMV_FULL : WMV_OK;
+}
 bus_result bus_add_tx_message(uint8_t f,uint8_t t,uint8_t flags,uint8_t c,uint8_t n,const uint8_t *d)
 {
-    assert(f==1 && t==2 && flags==1 && c==BUS_CMD_AMPLIFIER_TUNE && n==4);
+    assert(f==1 && t==2 && flags==1 && d[0]==3);
+    assert(c==BUS_CMD_AMPLIFIER_TUNE && n==4);
     if(amp_queue_full) return WMV_FULL;
     ++amp_messages; memcpy(last_data,d,4); return WMV_OK;
 }
@@ -149,6 +160,12 @@ int main(void)
     active_band=BAND_6M; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_1);
     active_band=BAND_60M; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6);
     assert(amp_messages==2 && recalls==2); active_band=5;
+    amp_queue_full=1; event_process_task(EXT_CTRL_AMPLIFIER_TOGGLE_STANDBY);
+    assert(!mode_requests);
+    amp_queue_full=0; event_process_task(EXT_CTRL_AMPLIFIER_TOGGLE_STANDBY);
+    assert(mode_requests==1);
+    transmitting=1; event_process_task(EXT_CTRL_AMPLIFIER_TOGGLE_STANDBY);
+    assert(mode_requests==1); transmitting=0;
     runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
     for(active_segments=1;active_segments<=5;++active_segments) {
         status.current_band_portion=1; last_segment=0;

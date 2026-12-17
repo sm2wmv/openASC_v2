@@ -25,15 +25,19 @@
 #include "../event_queue.h"
 #include "../wmv_bus/bus_ping.h"
 #include "../remote_commands.h"
+#ifdef OPENASC_GATEWAY
+#include "gateway_port.h"
+#include "bus_scan.h"
+#endif
 
 static uint8_t ascii_destination, rotating, rotator_errors;
-static uint8_t amp_status_active,amp_remote_held;
+static uint8_t amp_status_active,amp_remote_owner;
 static uint32_t amp_last_status;
 
 static void release_amp_request(void)
 {
-    if(!amp_remote_held) return;
-    amp_remote_held=0;
+    if(!amp_remote_owner) return;
+    amp_remote_owner=0;
     sequencer_remote_ptt(0);
 }
 static void refresh_amplifier(void)
@@ -49,8 +53,8 @@ static void check_amplifier_timeout(void)
     if(!amp_status_active) return;
     if((uint32_t)(event_queue_time()-amp_last_status)<4UL*BUS_DEVICE_STATUS_MESSAGE_INTERVAL) return;
     amp_status_active=0;
-    if(main_get_amp_ctrl_enabled() && (status.amp_flags&(1u<<AMP_STATUS_MAINS)) &&
-       (status.amp_flags&(1u<<AMP_STATUS_OPR_STBY))) {
+    if(main_get_amp_ctrl_enabled() && (amplifier_mode_pending() ||
+       ((status.amp_flags&(1u<<AMP_STATUS_MAINS)) && (status.amp_flags&(1u<<AMP_STATUS_OPR_STBY))))) {
         status.amp_op_status=AMP_OP_STATUS_ERROR;
         main_update_ptt_status();
         refresh_amplifier();
@@ -68,6 +72,12 @@ void event_check_pings(void)
     if (!bus_ping_get_failed_count()) return;
     peer=bus_ping_get_failed_ping();
     main_update_mainbox_list(peer.addr);
+#ifdef WMV_UPDATE_PROTOTYPE
+    /* A planned absence may exceed 30 seconds. The session itself holds
+     * PTT locked. Preserve existing faults and all other peer timeouts. */
+    if(peer.addr && peer.addr==panel_held_driver() &&
+       (peer.device_type==DEVICE_ID_DRIVER_POS || peer.device_type==DEVICE_ID_DRIVER_NEG)) return;
+#endif
     if (peer.device_type==DEVICE_ID_DRIVER_POS || peer.device_type==DEVICE_ID_DRIVER_NEG ||
         peer.device_type==DEVICE_ID_GENERAL_IO) {
         if (antenna_ctrl_check_address_in_use(peer.addr)) error_handler_set(ERROR_TYPE_ANT_PING_TIMEOUT,1,peer.addr);
@@ -78,6 +88,9 @@ void event_internal_comm_parse_message(struct_comm_interface_msg message)
 {
     if (message.length>UC_MESSAGE_DATA_SIZE) return;
     if(computer_interface_is_active() && message.cmd!=INT_COMM_TURN_DEVICE_OFF) return;
+#ifdef OPENASC_GATEWAY
+    if(gateway_locked() && message.cmd!=INT_COMM_TURN_DEVICE_OFF) return;
+#endif
     switch (message.cmd) {
     case INT_COMM_TURN_DEVICE_OFF:
         if (!message.length) shutdown_request();
@@ -119,12 +132,18 @@ void event_bus_parse_message(BUS_MESSAGE message)
     uint8_t i;
     const uint8_t *data=message.data;
     if (!message.from_addr || message.from_addr==255 || message.length>BUS_MESSAGE_DATA_SIZE) return;
+#ifdef OPENASC_GATEWAY
+    if(gateway_receive(&message)) return;
+#endif
     switch (message.cmd) {
     case BUS_CMD_PING:
         if (!message.length) return;
         /* Legacy front panels send all four status bytes. A truncated update
          * must not replace a known band's ownership with zero-filled data. */
         if(data[0]==DEVICE_ID_MAINBOX && (message.length<5 || data[2]>BAND_MAX)) return;
+#ifdef OPENASC_GATEWAY
+        scan_observe(&message);
+#endif
         bus_ping_new_stamp(message.from_addr,data[0],message.length-1,message.data+1);
         if(data[0]==DEVICE_ID_DRIVER_POS || data[0]==DEVICE_ID_DRIVER_NEG) {
             output_routes_discovered(message.from_addr);
@@ -176,7 +195,20 @@ void event_bus_parse_message(BUS_MESSAGE message)
         else internal_comm_add_tx_message(INT_COMM_PC_SEND_TO_ADDR,message.length,(char*)message.data);
         break;
     case BUS_CMD_AMPLIFIER_GET_STATUS:
-        if (message.length<5 || main_get_amp_addr()!=message.from_addr || main_get_amp_sub_addr()!=data[0]) return;
+        if(message.length<5 || message.length>7 || main_get_amp_addr()!=message.from_addr ||
+           main_get_amp_sub_addr()!=data[0]) return;
+        if(message.length==7) {
+#ifdef WMV_TRANSACTIONS
+            /* The reply's own flags number traffic in the other direction.
+             * Drop stale confirmations before refreshing status or its timer. */
+            if(!message.to_addr || message.to_addr!=bus_get_address() ||
+               !(message.flags&WMV_ACK_REQUEST) || !(message.flags&WMV_SEQUENCE_MASK) ||
+               !data[6] || (data[6]&WMV_ACK_REQUEST) || bus_tx_request_unsent(message.from_addr,data[6]) ||
+               !amplifier_mode_confirmation(data[6],data[1],data[2])) return;
+#else
+            return;
+#endif
+        }
         amp_last_status=event_queue_time();
         amp_status_active=1;
         i=status.amp_flags!=data[1] || status.amp_op_status!=data[2] || status.amp_band!=data[3] ||
@@ -185,7 +217,8 @@ void event_bus_parse_message(BUS_MESSAGE message)
         status.amp_flags=data[1]; status.amp_op_status=data[2]; status.amp_band=data[3]; status.amp_segment=data[4];
         status.amp_antenna_known=message.length>=6;
         status.amp_antenna_comb=status.amp_antenna_known ? data[5] : 0;
-        amplifier_presets_status_received();
+        /* A mode confirmation cannot complete a separate preset request. */
+        if(message.length!=7) amplifier_presets_status_received();
         main_update_ptt_status();
         if(!(status.amp_flags&(1u<<AMP_STATUS_MAINS))) release_amp_request();
         if(i) refresh_amplifier();
@@ -195,20 +228,25 @@ void event_bus_parse_message(BUS_MESSAGE message)
             error_handler_set(ERROR_TYPE_PA_ERROR,1,0);
         break;
     case BUS_CMD_SET_PTT_STATUS:
-        /* Restart waits for held sources to release. Reject new presses while
-         * stopping, but never discard the release of an existing bus source. */
-        if (message.length==2 && data[1]<=1 &&
-            (!data[1] || (!computer_interface_is_active() && !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))))) {
-            uint8_t amp_press=data[1] && main_get_amp_ctrl_enabled() && message.from_addr==main_get_amp_addr();
-            if(amp_press) {
-                /* A delayed press must not renew an expired status or key
-                 * the radio after the amplifier has reported mains off. */
-                check_amplifier_timeout();
-                if(!amp_status_active || !(status.amp_flags&(1u<<AMP_STATUS_MAINS))) return;
-            }
-            amp_remote_held=amp_press;
-            sequencer_remote_ptt(data[1]);
+        /* There is one shared remote input. A second sender cannot key over
+         * an amplifier press, cancel it, or defeat its status timeout. */
+        if(!message.to_addr || message.to_addr!=bus_get_address() ||
+           message.length!=2 || data[1]>1) return;
+        if(amp_remote_owner && message.from_addr!=amp_remote_owner) return;
+        if(!data[1]) {
+            /* The owner must still be able to release during setup/shutdown. */
+            amp_remote_owner=0;
+            sequencer_remote_ptt(0);
+            return;
         }
+        if(computer_interface_is_active() || (status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return;
+        if(main_get_amp_ctrl_enabled() && message.from_addr==main_get_amp_addr()) {
+            /* A delayed press cannot renew an expired status. */
+            check_amplifier_timeout();
+            if(!amp_status_active || !(status.amp_flags&(1u<<AMP_STATUS_MAINS))) return;
+            amp_remote_owner=message.from_addr;
+        }
+        sequencer_remote_ptt(1);
         break;
     default: break; /* ACK/NACK belong to the transport, not the application. */
     }

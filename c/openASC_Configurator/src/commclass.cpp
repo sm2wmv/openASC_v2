@@ -1,11 +1,29 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "commclass.h"
 #include "../../../uC/config_readback.h"
+#include "../../../uC/bootloader/wake.h"
+#include "../../../uC/bootloader/scan_protocol.h"
 
 CommClass::CommClass(QIODevice *transport,QObject *parent) : QObject(parent), device(transport ? transport : &port) {
     timeout.setSingleShot(true);
     timeout.setInterval(5000);
     connect(&timeout,&QTimer::timeout,this,[this] {
+        if(waking) {
+            fail(tr("Setup was not confirmed. Check USB1 DTR wiring, release PTT and stop CAT software. You can also hold Rotate + Sub for three seconds."));
+            return;
+        }
+        if(!queue.isEmpty() && quint8(queue.head()[2])==SCAN_COMMAND) {
+            fail(tr("No reply to the bus scan. Check the WMV2 panel firmware and enter setup from a running box."));
+            return;
+        }
+        if(!queue.isEmpty() && quint8(queue.head()[2])==GW_COMMAND) {
+            fail(tr("No reply from the bus gateway. Keep the station off air. Check live setup, reconnect and repeat with the same image, target and station list."));
+            return;
+        }
+        if(!queue.isEmpty() && quint8(queue.head()[2])==FW_COMMAND) {
+            fail(tr("No verified bootloader reply. Check setup mode, PTT, the USB port and the one-time ISP installation. Reconnect and repeat the complete update."));
+            return;
+        }
         fail(tr("No reply from the box. Check the cable and configuration mode. Read settings requires firmware with readback support."));
     });
     connect(device,&QIODevice::readyRead,this,&CommClass::receive);
@@ -29,16 +47,43 @@ int CommClass::openPort(const QString &name) {
 }
 int CommClass::closePort() {
     ++generation;
-    timeout.stop(); waiting=notifying=false; queue.clear(); received.clear();
+    timeout.stop(); waking=waiting=notifying=false; queue.clear(); received.clear();
     completed=total=0;
     if(device && device->isOpen()) device->close();
     emit stateChanged(); return 0;
 }
 bool CommClass::isOpen() const { return device && device->isOpen(); }
+void CommClass::requestSetup() {
+    if(isBusy() || !port.isOpen()) return;
+    waking=true; received.clear(); timeout.start(20000);
+    const unsigned epoch=generation;
+    emit stateChanged();
+    // Establish the starting level regardless of the driver default. Let
+    // any transition from opening the port expire before the first edge.
+    if(epoch!=generation) return;
+    if(!port.setDataTerminalReady(false)) {
+        if(epoch==generation) fail(tr("This port cannot drive DTR. Hold Rotate + Sub to enter setup."));
+        return;
+    }
+    QTimer::singleShot(700,this,[this,epoch] { pulseDtr(epoch,0); });
+}
+void CommClass::pulseDtr(unsigned epoch,int index) {
+    if(epoch!=generation || !waking) return;
+    if(!port.setDataTerminalReady(!(index&1))) {
+        if(epoch==generation) fail(tr("This port cannot drive DTR. Hold Rotate + Sub to enter setup."));
+        return;
+    }
+    if(index<FW_WAKE_INTERVALS)
+        QTimer::singleShot(fw_wake_ms(index),Qt::PreciseTimer,this,[this,epoch,index] { pulseDtr(epoch,index+1); });
+}
 void CommClass::fail(const QString &message) {
     error=message; closePort(); emit failed(message);
 }
-void CommClass::cancel() { fail(tr("Transfer cancelled. Reconnect before starting another transfer.")); }
+void CommClass::cancel() {
+    fail(!queue.isEmpty() && quint8(queue.head()[2])==FW_COMMAND ?
+         tr("Firmware transfer cancelled. Keep power connected. Reconnect and repeat the complete update for this board.") :
+         tr("Transfer cancelled. Reconnect before starting another transfer."));
+}
 void CommClass::addTXMessage(unsigned char cmd,unsigned char length,const unsigned char *data) {
     if(length>50 || (length && !data) || queue.size()>=4096) {
         fail(tr("Invalid or oversized configuration command.")); return;
@@ -63,13 +108,24 @@ void CommClass::addTXMessage(unsigned char cmd,unsigned char length,const unsign
 void CommClass::addTXMessage(unsigned char cmd,unsigned char value) { addTXMessage(cmd,1,&value); }
 void CommClass::pump() {
     if(waiting || notifying || queue.isEmpty() || !isOpen()) return;
-    waiting=true; timeout.start();
     const QByteArray frame=queue.head();
+    waiting=true;
+    timeout.start(quint8(frame[2])==FW_COMMAND && frame.size()>10 && quint8(frame[10])==FW_HELLO ? 20000 : 5000);
     const unsigned epoch=generation;
     if(device->write(frame)!=frame.size() && epoch==generation) fail(tr("Could not send the complete command to the serial port."));
 }
 void CommClass::receive() {
+    // A previous fragment may have closed the port on a bad reply.
+    if(!isOpen()) return;
     received+=device->readAll();
+    if(waking) {
+        // Ignore CAT traffic until the panel confirms the switch to 115200.
+        QByteArray ready=QByteArray::fromHex("fefe");
+        ready.append(char(FW_WAKE_COMMAND)).append(char(5)).append(FW_WAKE_DATA,5).append(char(0xfd));
+        if(!received.contains(ready)) { received=received.right(ready.size()-1); return; }
+        received.clear(); timeout.stop(); waking=false;
+        emit stateChanged(); emit setupReady(); return;
+    }
     if(!waiting || queue.isEmpty()) { received.clear(); return; }
     if(received.size()>4096) { fail(tr("Serial receive buffer overflow.")); return; }
     while(!received.isEmpty()) {
@@ -89,6 +145,16 @@ void CommClass::receive() {
         const quint8 request=quint8(queue.head()[2]);
         const bool layoutCheck=request==CONFIG_READ_INFO && queue.size()>1 && quint8(queue.at(1)[2])==CTRL_CREATE_EEPROM_TABLE;
         if(command==COMPUTER_COMM_NACK) {
+            if(request==SCAN_COMMAND) {
+                fail(tr("This panel rejected the scan. Use the WMV2 gateway firmware and live setup mode."));
+                return;
+            }
+            if(request==GW_COMMAND) {
+                fail(tr("The panel rejected the bus update. Install the gateway front-panel firmware and enter setup from normal operation.")); return;
+            }
+            if(request==FW_COMMAND) {
+                fail(tr("The box rejected the firmware request. Check that the matching bootloaders and applications were installed by ISP.")); return;
+            }
             if(layoutCheck) {
                 fail(tr("This front panel does not support the required settings format (including SK3W buttons and segment AMP TUNE). Update its firmware to a version with this settings format before sending settings. No settings have been written.")); return;
             }
@@ -117,7 +183,7 @@ void CommClass::receive() {
                 tr("The box rejected command 0x%1. Transfer stopped; reconnect before trying again.").arg(request,2,16,QChar('0')));
             return;
         }
-        const quint8 expected=(request==CTRL_GET_FIRMWARE_REV || request==CTRL_DONE || request==CONFIG_READ_INFO || request==CONFIG_READ_RECORD) ? request : COMPUTER_COMM_ACK;
+        const quint8 expected=(request==FW_COMMAND || request==GW_COMMAND || request==SCAN_COMMAND || request==CTRL_GET_FIRMWARE_REV || request==CTRL_DONE || request==CONFIG_READ_INFO || request==CONFIG_READ_RECORD) ? request : COMPUTER_COMM_ACK;
         if(command!=expected || ((command==COMPUTER_COMM_ACK || command==CTRL_DONE) && length)) {
             fail(request==CONFIG_READ_INFO ? tr("This box does not support settings readback. Update its front-panel firmware first.") :
                 tr("Unexpected reply from the box. Transfer stopped.")); return;

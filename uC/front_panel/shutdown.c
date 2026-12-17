@@ -4,6 +4,9 @@
 #include "shutdown.h"
 #include "main.h"
 #include "computer_interface.h"
+#ifdef OPENASC_GATEWAY
+#include "gateway_port.h"
+#endif
 #include "radio_interface.h"
 #include "cat_preamp.h"
 #include "sequencer.h"
@@ -63,6 +66,11 @@ unsigned char setup_requested(void) { return restarting==REQUEST_SETUP; }
 void shutdown_poll(void)
 {
     uint32_t now=event_queue_time();
+#ifdef OPENASC_GATEWAY
+    /* A peer can acquire the station hold after the USB request was
+     * accepted, while routes or PTT are still draining. Keep servicing it. */
+    if(restarting && gateway_locked()) return;
+#endif
     switch(phase) {
     case RELEASE_PTT:
         /* Never trade a radio/amplifier release tail for a power-off timeout. */

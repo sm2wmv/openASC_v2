@@ -61,6 +61,18 @@ int main(void)
     pa_mains_on(BAND_80M); drain(); assert(pa_op_status(BAND_80M)==AMP_OP_STATUS_READY);
     ticks(20); assert(mains[BAND_80M]); /* Cancelled cooldown cannot shut it down later. */
     assert(!controller_set_band(0,0,BAND_UNDEFINED)); drain(); assert(controllers[0].addr==0);
+#ifdef WMV_UPDATE_PROTOTYPE
+    assert(!controller_set_band(0,1,BAND_80M)); drain();
+    controller_set_tx_active(0,1); drain(); assert(ptt[BAND_80M]);
+    pa_mains_on(BAND_40M); pa_hold_begin(); drain();
+    assert(!ptt[BAND_80M] && !mains[BAND_40M] && pa_hold_ready(0) && !pa_hold_ready(1));
+    assert(pa_toggle_mains(BAND_80M)<0 && controller_set_band(0,1,BAND_10M)<0);
+    controller_set_tx_active(0,1); drain(); assert(!ptt[BAND_80M]);
+    pa_hold_end(); assert(!pa_mains_off(BAND_80M)); drain();
+    pa_hold_begin(); assert(!pa_hold_ready(1));
+    ticks(2); assert(pa_hold_ready(1) && !mains[BAND_80M]);
+    pa_hold_end();
+#endif
     puts("SK3W PA controller: ownership rejection, idle timer during TX, stale timeout and cancelled cooldown passed");
     return 0;
 }

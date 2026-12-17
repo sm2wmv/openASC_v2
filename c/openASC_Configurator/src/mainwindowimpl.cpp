@@ -1,4 +1,8 @@
 #include <QHeaderView>
+#include <QDialogButtonBox>
+#include <QSpinBox>
+#include "busprogress.h"
+#include "busscan.h"
 #include <qmessagebox.h>
 #include <qsettings.h>
 #include <qfiledialog.h>
@@ -560,8 +564,124 @@ void MainWindowImpl::actionSendSettingsTriggered() {
 void MainWindowImpl::actionGetFirmwareRevTriggered() {
     if(serialPort.isOpen() && !serialPort.isBusy() && !readback.isActive()) serialPort.addTXMessage(CTRL_GET_FIRMWARE_REV,0,nullptr);
 }
+void MainWindowImpl::updateBusFirmware() {
+    if(!serialPort.isOpen() || serialPort.isBusy() || readback.isActive() || firmware.isActive() || busUpdate.isActive()) return;
+    BusScanDialog scan(serialPort,this);
+    scan.scan();
+    if(scan.exec()!=QDialog::Accepted || !serialPort.isOpen() || serialPort.isBusy()) return;
+    const auto path=QFileDialog::getOpenFileName(this,tr("Update bus unit"),{},tr("openASC firmware (*.ascfw)"));
+    if(path.isEmpty()) return;
+    QFile file(path);
+    if(!file.open(QIODevice::ReadOnly)) { QMessageBox::warning(this,tr("Update bus unit"),file.errorString()); return; }
+    const auto image=file.read(FW_MB_BOOT+1);
+    const auto error=BusUpdate::validate(image);
+    if(!error.isEmpty()) { QMessageBox::warning(this,tr("Update bus unit"),error); return; }
+    const quint8 profile=quint8(image[5]);
+    if(!scan.recovering() && (profile!=scan.profile() || !gw_target_valid(profile,scan.address()))) {
+        QMessageBox::warning(this,tr("Update bus unit"),
+            tr("Unit %1 requires a %2 image. No transfer was started.").arg(scan.address()).arg(BusUpdate::boardName(scan.profile())));
+        return;
+    }
+    const bool sj2w=profile==FW_GENIO_SJ2W;
+    QDialog confirm(this);
+    confirm.setWindowTitle(tr("Update a unit on the openASC bus"));
+    QFormLayout form(&confirm);
+    QSpinBox target;
+    target.setRange(sj2w ? 10 : 2,sj2w ? 25 : 15);
+    QLineEdit list;
+    list.setPlaceholderText(tr("All addresses, including the connected panel and target"));
+    if(!scan.recovering()) {
+        target.setValue(scan.address()); target.setReadOnly(true);
+        target.setButtonSymbols(QAbstractSpinBox::NoButtons);
+        list.setText(scan.addresses()); list.setReadOnly(true);
+    }
+    auto *instructions=new QLabel(scan.recovering() ?
+        tr("Recovery requires the original target and complete address list, including this panel and any silent unit in its bootloader.") :
+        tr("Confirm every station address. Powered-off or silent units can be missing. If the list is incomplete, cancel and rescan."));
+    instructions->setWordWrap(true);
+    instructions->setMinimumWidth(505);
+    form.addRow(instructions);
+    form.addRow(tr("Board"),new QLabel(BusUpdate::boardName(profile)));
+    auto *filename=new QLabel(QFileInfo(path).fileName());
+    filename->setTextFormat(Qt::PlainText);
+    form.addRow(tr("File"),filename);
+    const auto checksum=fw_get(reinterpret_cast<const uint8_t *>(image.constData())+12);
+    form.addRow(tr("File CRC-32"),new QLabel(QString("%1").arg(checksum,8,16,QChar('0')).toUpper()));
+    form.addRow(tr("Target address"),&target);
+    form.addRow(tr("Station addresses"),&list);
+    auto *advice=new QLabel(tr("Isolate RF and release all PTT inputs. Stop motion and power down the target amplifier. "
+        "Controls will be held across the station. A failed transfer can leave the station inhibited until recovery."));
+    advice->setWordWrap(true);
+    form.addRow(advice);
+    QCheckBox acknowledge(tr("The station is off air and the list is complete."));
+    form.addRow(&acknowledge);
+    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    buttons.button(QDialogButtonBox::Ok)->setText(tr("Start update"));
+    auto check=[&] {
+        const auto entries=BusUpdate::addresses(list.text());
+        buttons.button(QDialogButtonBox::Ok)->setEnabled(acknowledge.isChecked() && entries.contains(char(target.value())));
+    };
+    connect(&list,&QLineEdit::textChanged,&confirm,check);
+    connect(&target,&QSpinBox::valueChanged,&confirm,check);
+    connect(&acknowledge,&QCheckBox::toggled,&confirm,check);
+    connect(&buttons,&QDialogButtonBox::accepted,&confirm,&QDialog::accept);
+    connect(&buttons,&QDialogButtonBox::rejected,&confirm,&QDialog::reject);
+    form.addRow(&buttons);
+    check();
+    if(confirm.exec()!=QDialog::Accepted) return;
+    const auto entries=BusUpdate::addresses(list.text());
+    if(!busDialog) {
+        busDialog=new QDialog(this);
+        busDialog->setWindowTitle(tr("openASC bus update"));
+        busDialog->setWindowModality(Qt::WindowModal);
+        auto *layout=new QVBoxLayout(busDialog);
+        layout->setContentsMargins(0,0,0,0);
+        layout->addWidget(busProgress=new BusProgress(busDialog));
+        connect(busDialog,&QDialog::rejected,this,[this] {
+            if(busUpdate.isActive()) serialPort.abort(tr("Bus transfer interrupted. Keep the station off air. "
+                "Reconnect and repeat with the same image, target and station list to recover."));
+        });
+    }
+    busProgress->setBoard(profile,target.value(),QFileInfo(path).fileName());
+    busProgress->setProgress(GW_IDLE,0,entries.size(),0,(image.size()-FW_HEADER+255)/256);
+    if(!busUpdate.start(image,target.value(),entries)) {
+        QMessageBox::warning(this,tr("Update bus unit"),tr("Check the serial connection, target address and station list."));
+        return;
+    }
+    busDialog->adjustSize();
+    busDialog->show();
+    updateTransferState();
+}
+void MainWindowImpl::updateFirmware(quint8 target) {
+    if(!serialPort.isOpen() || serialPort.isBusy() || readback.isActive() || firmware.isActive() || busUpdate.isActive()) return;
+    const auto board=target==FW_FRONT ? tr("Front panel") : tr("Motherboard");
+    const auto path=QFileDialog::getOpenFileName(this,tr("Update firmware — %1").arg(board),{},
+                                                 tr("openASC firmware (*.ascfw)"));
+    if(path.isEmpty()) return;
+    QFile file(path);
+    if(!file.open(QIODevice::ReadOnly)) { QMessageBox::warning(this,board,file.errorString()); return; }
+    const auto image=file.read(FW_FRONT_BOOT+1);
+    const auto error=FirmwareUpdate::validate(image,target);
+    if(!error.isEmpty()) { QMessageBox::warning(this,board,error); return; }
+    const auto checksum=fw_get(reinterpret_cast<const uint8_t *>(image.constData())+12);
+    const auto prompt=tr("Install %1 on the %2 via %3?\n\n%4 bytes   ·   CRC32 %5\n\n"
+                         "Take the station off air, isolate radio and amplifier keying and release PTT. Stop CAT software. If CAT is enabled on the box, choose Enter setup remotely first. "
+                         "Both boards need the one-time ISP installation. Bus service will pause. Keep power and USB connected until verification finishes.")
+        .arg(QFileInfo(path).fileName(),board,selectedSerialPort(comboBoxDevicePort))
+        .arg(image.size()-FW_HEADER).arg(checksum,8,16,QChar('0'));
+    if(QMessageBox::question(this,tr("Install firmware"),prompt,QMessageBox::Yes|QMessageBox::Cancel,
+                             QMessageBox::Cancel)!=QMessageBox::Yes) return;
+    if(!serialPort.isOpen() || serialPort.isBusy()) return;
+    beginTransfer(board);
+    if(!firmware.start(image,target)) transferProgress->hide();
+    updateTransferState();
+}
 void MainWindowImpl::updateTransferState() {
-    const bool busy=serialPort.isBusy() || readback.isActive(), connected=serialPort.isOpen();
+    const bool busy=serialPort.isBusy() || readback.isActive() || firmware.isActive() || busUpdate.isActive(), connected=serialPort.isOpen();
+    if(busDialog && !busUpdate.isActive()) busDialog->hide();
+    updateMenu->setEnabled(connected && !busy);
+    actionScanBus->setEnabled(connected && !busy);
+    actionEnterSetup->setEnabled(connected && !busy);
     comboBoxDevicePort->setEnabled(!connected && !busy); pushButtonRefreshPorts->setEnabled(!connected && !busy);
     actionConnect->setEnabled(!connected && !busy); actionDisconnect->setEnabled(connected);
     actionSendSettings->setEnabled(connected && !busy); actionReadSettings->setEnabled(connected && !busy);
@@ -1788,6 +1908,38 @@ MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWind
     actionReadSettings=new QAction(tr("Read settings from box"),this);
     actionReadSettings->setObjectName("actionReadSettings");
     menuDevice->insertAction(actionSendSettings,actionReadSettings);
+    actionEnterSetup=new QAction(tr("Enter setup remotely"),this);
+    menuDevice->insertAction(actionReadSettings,actionEnterSetup);
+    connect(actionEnterSetup,&QAction::triggered,this,[this] {
+        if(!serialPort.isOpen() || serialPort.isBusy()) return;
+        if(QMessageBox::question(this,tr("Enter setup remotely"),
+            tr("Request setup over the front-panel USB port? Stop CAT software and release PTT first. The box will clear its routes and inhibit transmission."),
+            QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes) return;
+        if(!serialPort.isOpen()) return;
+        beginTransfer(tr("Waiting for setup over USB1 DTR…")); serialPort.requestSetup();
+    });
+    connect(&serialPort,&CommClass::setupReady,this,[this] {
+        statusbar->showMessage(tr("Setup confirmed. You can now update firmware or settings."));
+    });
+    actionScanBus=new QAction(tr("Scan bus…"),this);
+    actionScanBus->setObjectName("scanBus");
+    connect(actionScanBus,&QAction::triggered,this,&MainWindowImpl::updateBusFirmware);
+    menuDevice->insertAction(actionExitConfMode,actionScanBus);
+    updateMenu=new QMenu(tr("Update firmware"),menuDevice);
+    menuDevice->insertMenu(actionExitConfMode,updateMenu);
+    updateMenu->addAction(tr("Front panel…"),this,[this]{ updateFirmware(FW_FRONT); })->setObjectName("updateFrontPanel");
+    updateMenu->addAction(tr("Motherboard…"),this,[this]{ updateFirmware(FW_MOTHERBOARD); })->setObjectName("updateMotherboard");
+    updateMenu->addSeparator();
+    updateMenu->addAction(tr("Bus unit…"),this,&MainWindowImpl::updateBusFirmware)->setObjectName("updateBusUnit");
+    connect(&busUpdate,&BusUpdate::progress,this,[this](int phase,int confirmed,int count,int pages,int total) {
+        if(busProgress) busProgress->setProgress(phase,confirmed,count,pages,total);
+    });
+    connect(&busUpdate,&BusUpdate::completed,this,[this](quint32 crc) {
+        updateTransferState();
+        QMessageBox::information(this,tr("Bus update complete"),
+            tr("The restarted unit confirmed the image size and CRC-32 %1. All listed units confirmed release. Check the station before transmitting.")
+                .arg(QString("%1").arg(crc,8,16,QChar('0')).toUpper()));
+    });
     connect(actionReadSettings,&QAction::triggered,this,&MainWindowImpl::actionReadSettingsTriggered);
     connect(actionNew_2,&QAction::triggered,this,[this] { applyDocument(ConfigDocument()); });
     refreshSerialPorts(comboBoxDevicePort);
@@ -1831,7 +1983,17 @@ MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWind
         QMessageBox::warning(this,tr("Transfer stopped"),message);
     });
     connect(&serialPort,&CommClass::progress,this,[this](int done,int total) {
-        if(transferProgress && !readback.isActive()) { transferProgress->setRange(0,total); transferProgress->setValue(done); }
+        if(transferProgress && !readback.isActive() && !firmware.isActive() && !busUpdate.isActive()) { transferProgress->setRange(0,total); transferProgress->setValue(done); }
+    });
+    connect(&firmware,&FirmwareUpdate::progress,this,[this](const QString &phase,int done,int total) {
+        if(!transferProgress) return;
+        transferProgress->setLabelText(phase);
+        transferProgress->setRange(0,total); transferProgress->setValue(done);
+    });
+    connect(&firmware,&FirmwareUpdate::completed,this,[this] {
+        updateTransferState();
+        QMessageBox::information(this,tr("Firmware verified"),
+            tr("The bootloader verified the image. Wait for setup to return, then reconnect to update the other board or choose Device > Exit conf mode."));
     });
     connect(&readback,&SettingsReadback::progress,this,[this](const QString &message) { if(transferProgress) transferProgress->setLabelText(message); });
     connect(&readback,&SettingsReadback::completed,this,[this] {

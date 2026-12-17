@@ -5,12 +5,16 @@ import os
 from pathlib import Path
 import shutil
 import shlex
+import struct
 import subprocess
 import sys
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONT = "main application amplifier_presets input_actions station_status shutdown runtime init usart ks0108 glcd glcd_mirror fonts view_model remote_stream net_engine radio_interface cat_stream cat_preamp cat_power frequency_display setup_stream configuration route_codec output_routes sequencer ptt_engine led_control interrupt_handler eeprom ds1307 computer_interface antenna_ctrl antenna_actions rotator_commands band_ctrl eeprom_m24 menu rotary_encoder event_handler remote_control sub_menu powermeter errors display_handler ethernet ethernet_io panel_status controller_remote bus_service".split()
 PRIMARY_BOARDS = ["front_panel", "motherboard", "driver_unit_v2"]
+GENERAL_IO_UPDATES = {"general_io_sk3w": 0x11, "rotator_sj2w_genio": 0x12, "rotator_sk3w": 0x13}
+BUS_UPDATES = {"driver_unit_v2": 0x10, **GENERAL_IO_UPDATES}
 PERIPHERAL_BOARDS = ["rotator_sj2w", "rotator_sj2w_genio", "rotator_sk3w",
                      "rotator_rs232_alfaspid", "rotator_rs232_prosistel", "rotator_rs232_green_heron",
                      "general_io_sk3w", "sensor_unit", "sensor_unit_v2", "finnpa"]
@@ -28,12 +32,15 @@ def compiler_path(explicit):
     raise SystemExit("AVR compiler missing: set AVR_CC or pass --compiler")
 
 
-def build(board, compiler, calibration=None, calibration_log=False):
+def build(board, compiler, calibration=None, calibration_log=False, updates=False):
     if board == "sensor_unit_v2" and calibration not in CALIBRATIONS:
         raise SystemExit("sensor_unit_v2 requires --calibration matching the physical pickup; no default is assumed")
     if calibration_log and board not in ("sensor_unit", "sensor_unit_v2"):
         raise SystemExit("Calibration logging applies only to power-meter sensors")
     out = ROOT / "build" / (board + ("_"+calibration if board == "sensor_unit_v2" else "") + ("_calibration" if calibration_log else ""))
+    general_io = updates and board in BUS_UPDATES
+    if updates:
+        out = ROOT / ("build/bus-updates" if general_io else "build/updates") / board
     out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env["PATH"] = str(compiler.parent) + os.pathsep + env.get("PATH", "")
@@ -97,6 +104,27 @@ def build(board, compiler, calibration=None, calibration_log=False):
         raise ValueError(f"Unknown board: {board}")
     if calibration_log:
         definitions.append("CAL_MODE=1")
+    if "wmv_bus/protocol" in sources:
+        definitions.append("OPENASC_WMV_V2")
+        sources.append("wmv_bus/discovery")
+        if board in BUS_UPDATES:
+            definitions.append(f"WMV_MODEL={BUS_UPDATES[board]}")
+    link_flags = []
+    if updates:
+        if general_io:
+            target, boot, stack = BUS_UPDATES[board], 0x1e000, 0x10ef
+            if board=="driver_unit_v2":
+                sources.append("driver_unit_v2/update_state")
+            definitions += ["WMV_UPDATE_PROTOTYPE", f"OPENASC_GENERAL_IO={target}"]
+            sources.append("bootloader/general_io_app")
+        else:
+            definitions.append("OPENASC_UPDATES")
+            if board=="front_panel":
+                definitions += ["OPENASC_GATEWAY", "WMV_UPDATE_PROTOTYPE"]
+                sources += ["front_panel/gateway", "front_panel/gateway_port", "front_panel/bus_scan"]
+            target, boot, stack = (1, 0x3e000, 0x21ef) if board=="front_panel" else (2, 0x1e000, 0x10ef)
+        # Reserve the top 16 bytes of SRAM across the application/loader handoff.
+        link_flags = [f"-Wl,--defsym=__stack={stack:#x}"]
     flags = ["-mmcu=" + mcu, "-std=gnu99", "-fgnu89-inline", "-fcommon", "-Os", "-g",
              "-funsigned-char", "-funsigned-bitfields", "-fpack-struct", "-fshort-enums",
              "-ffunction-sections", "-fdata-sections", "-Wall", "-Wextra", "-Wstrict-prototypes", "-Werror",
@@ -116,10 +144,21 @@ def build(board, compiler, calibration=None, calibration_log=False):
                 print(text[-6000:])
                 raise SystemExit(f"Build failed; details: {log_path}")
             return text
-        for source in sources:
-            obj = out / (source.replace("/", "_") + ".o")
+        boot_sources = ["bootloader/avr", "bootloader/loader", "bootloader/update"] if updates else []
+        if general_io:
+            boot_sources = ["wmv_bus/bus_usart", "wmv_bus/protocol", "bootloader/general_io_avr",
+                            "bootloader/general_io", "bootloader/bus_pages", "bootloader/update"]
+        boot_objects = []
+        for i, source in enumerate(sources + boot_sources):
+            in_boot = i >= len(sources)
+            obj = out / (("loader_" if general_io and in_boot else "") + source.replace("/", "_") + ".o")
             dependency = obj.with_suffix(".d")
-            run([compiler, *flags, "-MMD", "-MF", dependency, "-MT", "firmware",
+            extra = ["-fno-jump-tables"] if in_boot else []
+            if general_io and in_boot:
+                extra += ["-UWMV_UPDATE_PROTOTYPE", "-DOPENASC_WMV_BOOT", "-mcall-prologues",
+                          "-UBUS_RX_QUEUE_SIZE", "-UBUS_TX_QUEUE_SIZE",
+                          "-DBUS_RX_QUEUE_SIZE=1", "-DBUS_TX_QUEUE_SIZE=1"]
+            run([compiler, *flags, *extra, "-MMD", "-MF", dependency, "-MT", "firmware",
                  "-c", ROOT / "uC" / (source + ".c"), "-o", obj])
             dependencies = dependency.read_text().replace("\\\n", " ").partition(":")[2]
             for name in shlex.split(dependencies):
@@ -130,17 +169,48 @@ def build(board, compiler, calibration=None, calibration_log=False):
                     inputs.add(path.relative_to(ROOT).as_posix())
                 except ValueError:
                     pass  # Compiler/system headers are not repository files.
-            objects.append(obj)
+            (boot_objects if in_boot else objects).append(obj)
         elf = out / (board + ".elf")
         diagnostic_libs = ["-Wl,-u,vfprintf", "-lprintf_flt"] if calibration_log else []
-        run([compiler, "-mmcu=" + mcu, *objects, "-Wl,--gc-sections,-Map=" + str(out / (board + ".map")), *diagnostic_libs, "-lm", "-o", elf])
+        run([compiler, "-mmcu=" + mcu, *objects, *link_flags, "-Wl,--gc-sections,-Map=" + str(out / (board + ".map")), *diagnostic_libs, "-lm", "-o", elf])
         suffix = compiler.suffix
         run([compiler.with_name("avr-objcopy" + suffix), "-O", "ihex", "-R", ".eeprom", elf, elf.with_suffix(".hex")])
         print(run([compiler.with_name("avr-size" + suffix), "-C", "--mcu=" + mcu, elf]).strip())
+        if updates:
+            objcopy = compiler.with_name("avr-objcopy"+suffix)
+            loader = out / "loader.elf"
+            if general_io:
+                sections = run([compiler.with_name("avr-size"+suffix), "-A", elf])
+                for line in sections.splitlines():
+                    if line.startswith(".eeprom") and int(line.split()[1]) > 4096-16:
+                        raise SystemExit(f"{board}: configuration overlaps the update hold in EEPROM")
+                link_flags.append("-Wl,--relax")
+            run([compiler, "-mmcu="+mcu, *boot_objects,
+                 *link_flags, f"-Wl,--section-start=.text={boot:#x},--section-start=.boottag={boot+8184:#x}",
+                 "-Wl,--gc-sections,-u,boot_tag,-Map="+str(out/"loader.map"), "-o", loader])
+            run([objcopy, "-O", "ihex", "-R", ".eeprom", loader, loader.with_suffix(".hex")])
+            for image in (elf, loader):
+                run([objcopy, "-O", "binary", "--gap-fill=0xff", "-R", ".eeprom", image, image.with_suffix(".bin")])
+            app, code = elf.with_suffix(".bin").read_bytes(), loader.with_suffix(".bin").read_bytes()
+            entry = 2 * (int.from_bytes(app[2:4], "little") + ((app[0] & 1) << 16)) if app else 0
+            if (not (4 <= entry < len(app) <= boot-256) or len(app)%2 or
+                    app[:2] not in (b"\x0c\x94", b"\x0d\x94")):
+                raise SystemExit(f"{board}: invalid application or overlap with the manifest/boot section")
+            prefix = b"OASC"+bytes([1,target])
+            if len(code)!=8192 or code[-8:]!=prefix+(b"B2" if general_io else b"BL") or code[:2]==b"\xff\xff":
+                raise SystemExit(f"{board}: invalid boot section, tag or origin")
+            header = prefix + struct.pack("<HI", 2 if general_io else 0, len(app))
+            header += struct.pack("<I", zlib.crc32(header+app))
+            # The ISP and update paths use identical application and manifest bytes.
+            combined = app.ljust(boot-256,b"\xff")+header.ljust(256,b"\xff")+code
+            (out/"install.bin").write_bytes(combined)
+            run([objcopy, "-I", "binary", "-O", "ihex", out/"install.bin", out.parent/(board+"-isp.hex")])
+            (out.parent/(board+".ascfw")).write_bytes(header+app)
+            print(f"{board}: {len(app)} application bytes, boot section at {boot:#x}, CRC {zlib.crc32(header[:12]+app):08x}")
     (out / "inputs.json").write_text(json.dumps({
         "board": board, "mcu": mcu, "calibration": calibration if board == "sensor_unit_v2" else None,
         "calibration_log": calibration_log,
-        "definitions": definitions, "sources": ["uC/"+s+".c" for s in sources],
+        "definitions": definitions, "sources": ["uC/"+s+".c" for s in sources + boot_sources],
         "inputs": sorted(inputs),
     }, indent=2)+"\n", encoding="utf-8")
     print(f"{board}: built; diagnostics in {log_path}")
@@ -148,7 +218,7 @@ def build(board, compiler, calibration=None, calibration_log=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("board", choices=[*PRIMARY_BOARDS, *PERIPHERAL_BOARDS, "support_op", "peripherals", "everything", "all"], default="all", nargs="?")
+    parser.add_argument("board", choices=[*PRIMARY_BOARDS, *PERIPHERAL_BOARDS, "support_op", "peripherals", "everything", "all", "updates", "general-io-updates", "bus-updates"], default="all", nargs="?")
     parser.add_argument("--compiler")
     parser.add_argument("--calibration", choices=CALIBRATIONS, help="Required for sensor_unit_v2; select the physical pickup's existing calibration")
     parser.add_argument("--calibration-log", action="store_true", help="Sensor diagnostic build: send calibration text as framed WMV messages")
@@ -156,6 +226,18 @@ if __name__ == "__main__":
     if args.calibration_log and args.board not in ("sensor_unit", "sensor_unit_v2"):
         parser.error("--calibration-log requires sensor_unit or sensor_unit_v2")
     compiler = compiler_path(args.compiler)
+    if args.board == "bus-updates":
+        for board in BUS_UPDATES:
+            build(board,compiler,updates=True)
+        sys.exit(0)
+    if args.board == "general-io-updates":
+        for board in GENERAL_IO_UPDATES:
+            build(board,compiler,updates=True)
+        sys.exit(0)
+    if args.board == "updates":
+        for board in ("motherboard", "front_panel"):
+            build(board, compiler, updates=True)
+        sys.exit(0)
     boards = PRIMARY_BOARDS + PERIPHERAL_BOARDS if args.board == "everything" else PRIMARY_BOARDS if args.board == "all" else PERIPHERAL_BOARDS if args.board == "peripherals" else [args.board]
     for board in boards:
         build(board, compiler, args.calibration, args.calibration_log)

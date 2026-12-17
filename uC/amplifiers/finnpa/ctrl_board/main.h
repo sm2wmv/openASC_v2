@@ -26,6 +26,11 @@ typedef struct {
 } main_struct_status;
 extern main_struct_status main_status;
 void controller_init(void);
+#ifdef WMV_UPDATE_PROTOTYPE
+void finnpa_hold_begin(void);
+uint8_t finnpa_hold_ready(void);
+uint8_t finnpa_hold_end(void);
+#endif
 void controller_poll(uint16_t elapsed,uint8_t motor_due);
 void bus_parse_message(const BUS_MESSAGE *message);
 uint8_t main_get_band_index(uint8_t band);
