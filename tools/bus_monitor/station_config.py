@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 from urllib.parse import unquote
 
-from .station import BANDS, validate_config
+from .station import BANDS, RX_ANTENNAS, validate_config
 
 
 def read_ini(path):
@@ -59,7 +59,7 @@ def import_configs(paths, controller=None, rotator_details=None):
         if address in config["radios"]:
             raise ValueError("Duplicate radio address " + address)
         radio = {"name": labels.get(address, "Radio %s" % ordinal), "bands": {},
-                 "rx_antennas": [ini.get("rxantennas", {}).get("antennaname%s" % n, "") for n in range(1, 9)]}
+                 "rx_antennas": [ini.get("rxantennas", {}).get("antennaname%s" % n, "") for n in range(1, RX_ANTENNAS + 1)]}
         config["radios"][address] = radio
         rotators = ini.get("rotatorsettings", {})
         indices = sorted({int(m.group(1)) for key in rotators for m in [re.match(r"rotator\\(\d+)\\", key)] if m})

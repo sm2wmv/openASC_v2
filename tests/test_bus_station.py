@@ -14,7 +14,7 @@ from bus_monitor.app import Capture, make_server
 from bus_monitor.protocol import inspect
 from bus_monitor.station import StationState, load_config, validate_config
 from bus_monitor.station_config import import_configs
-from test_bus_debugger import frame
+from test_bus_debugger import frame, frame2
 
 
 class StationTests(unittest.TestCase):
@@ -80,7 +80,7 @@ class StationTests(unittest.TestCase):
 
     def test_invalid_corrupt_and_old_status_cannot_overwrite_good_data(self):
         self.put(7, 2, [1, 0, 9, 7, 0])
-        self.put(7, 2, [1, 0, 10, 7, 0], 101)  # Unknown band, valid checksum.
+        self.put(7, 2, [1, 0, 12, 7, 0], 101)  # Unknown band, valid checksum.
         self.put(7, 2, [1, 0, 1, 7], 102)  # Short status.
         self.put(19, 0x66, [4, 1, 255, 255, 0, 0, 6], 103)
         self.put(15, 0x70, [6, 0], 103)
@@ -106,6 +106,17 @@ class StationTests(unittest.TestCase):
         self.assertEqual(replay["radios"][0]["age_seconds"], 0)
         self.assertEqual(replay["radios"][0]["freshness"], "current")
         self.assertEqual(self.snapshot(90000)["radios"][0]["freshness"], "stale")
+
+    def test_wmv2_mainbox_and_directed_finnpa_status(self):
+        for band, name in ((10, "60m"), (11, "6m")):
+            ping = inspect(frame2(2, [1, 0, band, 1, 12], source=7, destination=0), 100)
+            self.state.add(ping)
+            radio = self.snapshot()["radios"][0]
+            self.assertEqual((radio["band"], radio["rx_antenna"]), (name, "RX antenna 12"))
+        status = inspect(frame2(0x46, [0, 3, 0, 5, 1, 3, 8], source=13, destination=7, flags=3), 101)
+        self.state.add(status)
+        self.assertEqual(status["fields"]["Confirmed Operate/Standby sequence"], 4)
+        self.assertEqual(self.snapshot()["amplifiers"][0]["antenna_mask"], 3)
 
     def test_amplifier_requests_and_rotator_error_clear(self):
         self.put(13, 0x46, [0, 3, 2, 5, 1, 3])

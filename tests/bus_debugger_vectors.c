@@ -16,6 +16,9 @@ int main(void)
             message.from_addr = 3;
             message.to_addr = 5;
             message.flags = WMV_ACK_REQUEST;
+#ifdef OPENASC_WMV_V2
+            message.flags |= (uint8_t)(((value % 127) + 1) << 1);
+#endif
             message.cmd = 0x80;
             message.length = (uint8_t)length;
             memset(message.data, (int)value, length);

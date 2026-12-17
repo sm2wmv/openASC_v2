@@ -17,7 +17,10 @@ OUTPUT_COMMANDS = set(range(0x12, 0x1D)) | {0x1E, 0x26, 0x27, 0x29, 0x2A, 0x2C, 
 AMP_STATES = {0: "Ready", 1: "Error", 2: "Tuning", 3: "Off", 4: "Warming up", 5: "Cooling down", 6: "Standby"}
 
 
-def describe(command, data, source):
+def describe(command, data, source, *, v2=False):
+    if v2 and command == 0xA8:
+        return {"name": "SEQUENCE_OPEN", "description": "Open a numbered WMV2 transaction sequence.",
+                "summary": "Open transaction sequence", "fields": {}, "warnings": [], "known_command": True}
     entry = COMMANDS.get(command, {"name": f"UNKNOWN_0x{command:02X}", "description": "Command not defined in openASC_v2 bus_commands.h."})
     fields, warnings = {}, []
     summary = entry["description"].split(". ")[0]
@@ -93,11 +96,21 @@ def describe(command, data, source):
                            "Band ID": data[3], "Band segment": data[4]})
             if len(data) >= 6:
                 fields["Antenna combination"] = data[5]
+            if v2 and len(data) == 7:
+                fields["Confirmed Operate/Standby sequence"] = data[6] >> 1
             summary = f"Amplifier {data[0]}: {fields['Operational state']} · band {data[3]}"
     elif command in (0x40, 0x41, 0x42, 0x43, 0x47, 0x48) and need(1):
         fields["Amplifier subaddress"] = data[0]
         if command == 0x48 and need(3):
             fields.update({"Band ID": data[1], "Band segment": data[2]})
+    elif v2 and command in (0xFA, 0xFB):
+        if need(2):
+            fields["Request CRC"] = f"0x{int.from_bytes(data[:2], 'little'):04X}"
+        if command == 0xFA:
+            summary = "ACK: transport acknowledgement (does not prove physical actuation)"
+        elif need(3):
+            fields["Error code"] = data[2]
+            summary = "NACK: sequence open required" if data[2] == 1 else f"NACK: error {data[2]}"
     elif command == 0xFA:
         summary = "ACK: transport acknowledgement (does not prove physical actuation)"
     elif command == 0xFB and need(1):

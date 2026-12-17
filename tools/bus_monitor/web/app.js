@@ -13,7 +13,7 @@ function node(tag, text, className) {
   if (className) element.className = className;
   return element;
 }
-function hex(value) { return value === null ? "—" : "0x" + value.toString(16).toUpperCase().padStart(2, "0"); }
+function hex(value, width = 2) { return value === null ? "—" : "0x" + value.toString(16).toUpperCase().padStart(width, "0"); }
 function address(value) { return value === null ? "—" : value === 0 ? "0 (broadcast)" : `${value} (${hex(value)})`; }
 function params() { return new URLSearchParams(new FormData(form)); }
 function localTime(timestamp) {
@@ -52,15 +52,21 @@ function select(record) {
   packet.replaceChildren(pill(record), node("h3", `${hex(record.command)} · ${record.name}`), node("p", record.description));
   for (const message of record.errors) packet.append(node("div", message, "issue"));
   for (const message of record.warnings) packet.append(node("div", message, "issue warning"));
-  packet.append(definitionList({"Received (UTC)": record.time, "Source": address(record.source),
+  const v2 = record.protocol === "WMV2";
+  const width = v2 ? 4 : 2;
+  packet.append(definitionList({"Received (UTC)": record.time, "Protocol": record.protocol || "Unknown",
+    "Source": address(record.source),
     "Destination": address(record.destination), "Flags": hex(record.flags),
+    ...(v2 && record.sequence !== null ? {"Sequence": record.sequence} : {}),
     "ACK requested": record.flags === null ? "Unknown" : (record.flags & 1 ? "Yes" : "No"),
     "Payload length": record.length === null ? "Unknown" : `${record.length} bytes`,
-    "Checksum / expected": `${hex(record.checksum)} / ${hex(record.expected_checksum)}`}));
+    [v2 ? "CRC-16 / expected" : "Checksum / expected"]: `${hex(record.checksum, width)} / ${hex(record.expected_checksum, width)}`}));
   if (Object.keys(record.fields).length) packet.append(node("h4", "Decoded payload"), definitionList(record.fields));
   if (record.status === "corrupt") packet.append(node("p", "Decoded values above are tentative because this frame is corrupt."));
-  packet.append(node("h4", `Raw bytes · ${record.size} captured`), node("div", record.raw_hex, "raw"),
-    node("h4", "Wire layout"), node("p", "FE FE · FROM · TO · SUM · FLAGS · CMD · LEN · DATA · FD"));
+  packet.append(node("h4", `Raw bytes · ${record.size} captured`), node("div", record.raw_hex, "raw"));
+  if (record.protocol) packet.append(node("h4", "Wire layout"), node("p", v2
+    ? "FE FC · FROM · TO · FLAGS · CMD · LEN · DATA · CRC LO · CRC HI · FD"
+    : "FE FE · FROM · TO · SUM · FLAGS · CMD · LEN · DATA · FD"));
 }
 function addRows(records) {
   if (!records.length) return;

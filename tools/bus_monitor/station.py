@@ -12,8 +12,9 @@ import time
 from .descriptors import AMP_STATES
 
 BANDS = {i + 1: name for i, name in enumerate(
-    ("160m", "80m", "40m", "30m", "20m", "17m", "15m", "12m", "10m"))}
+    ("160m", "80m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "60m", "6m"))}
 STALE_SECONDS = 30
+RX_ANTENNAS = 12
 
 
 def validate_config(value):
@@ -53,13 +54,13 @@ def validate_config(value):
                 if entry.get("amplifier") is not None:
                     key(entry["amplifier"], True)
                 rx = entry.setdefault("rx_antennas", [])
-                if not isinstance(rx, list) or len(rx) > 8:
-                    raise ValueError("rx_antennas must contain up to eight names")
+                if not isinstance(rx, list) or len(rx) > RX_ANTENNAS:
+                    raise ValueError(f"rx_antennas must contain up to {RX_ANTENNAS} names")
                 for name in rx:
                     label(name)
                 for band_id, band in obj(entry.setdefault("bands", {})).items():
                     if band_id not in {str(n) for n in BANDS}:
-                        raise ValueError("Station band IDs must be 1 through 9")
+                        raise ValueError(f"Station band IDs must be 1 through {len(BANDS)}")
                     obj(band)
                     if band.get("power_meter") is not None:
                         key(band["power_meter"])
@@ -118,7 +119,7 @@ class StationState:
         identity = address
         values = {}
         if command == 2 and data and data[0] == 1:
-            if len(data) == 5 and data[1] <= 7 and data[2] <= 9 and (data[4] & 127) <= 8:
+            if len(data) == 5 and data[1] <= 7 and data[2] <= len(BANDS) and (data[4] & 127) <= RX_ANTENNAS:
                 target = self.radios
                 values = {"band_id": data[2], "ptt_input": data[1], "ptt": bool(data[4] & 128),
                           "tx_mask": data[3] & 15, "rx_mask": data[3] >> 4, "rx_index": data[4] & 127}
@@ -141,11 +142,12 @@ class StationState:
         elif command == 0x46:
             if len(data) == 1:  # Request, not a status response.
                 return
-            if len(data) in (5, 6) and data[2] in AMP_STATES and data[3] <= 9:
+            confirmation = record.get("protocol") == "WMV2" and len(data) == 7
+            if (len(data) in (5, 6) or confirmation) and data[2] in AMP_STATES and data[3] <= len(BANDS):
                 target, identity = self.amplifiers, "%s:%s" % (source, data[0])
                 values = {"mains": bool(data[1] & 1), "operate": bool(data[1] & 2),
                           "state": AMP_STATES[data[2]], "band_id": data[3], "segment": data[4],
-                          "antenna_mask": data[5] if len(data) == 6 else None}
+                          "antenna_mask": data[5] if len(data) >= 6 else None}
         else:
             return
         if target is None:

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Protocol, capture, serial and HTTP regression checks. No serial hardware needed."""
+from binascii import crc_hqx
 import io
 import json
 import os
@@ -29,6 +30,17 @@ SYNC = bytes.fromhex("FE FE 01 00 1C 00 01 01 19 FD")
 OUTPUT = bytes.fromhex("FE FE 03 05 26 01 16 02 01 04 FD")
 ACK = bytes.fromhex("FE FE 05 03 02 00 FA 00 FD")
 NACK = bytes.fromhex("FE FE 05 03 04 00 FB 01 00 FD")
+SYNC2 = bytes.fromhex("FE FC 01 00 00 01 01 19 A9 CC FD")
+OPEN2 = bytes.fromhex("FE FC 03 05 02 A8 00 2C B9 FD")
+OPEN_ACK2 = bytes.fromhex("FE FC 05 03 00 FA 02 2C B9 76 AA FD")
+OUTPUT2 = bytes.fromhex("FE FC 03 05 03 16 02 01 04 74 A5 FD")
+ACK2 = bytes.fromhex("FE FC 05 03 02 FA 02 74 A5 5E BA FD")
+NACK2 = bytes.fromhex("FE FC 05 03 02 FB 03 74 A5 01 55 94 FD")
+
+
+def frame2(command, payload=b"", source=3, destination=5, flags=0):
+    body = bytes((source, destination, flags, command, len(payload))) + bytes(payload)
+    return b"\xfe\xfc" + body + crc_hqx(body, 0xffff).to_bytes(2, "little") + b"\xfd"
 
 
 def frame(command, payload=b"", source=3, destination=5, flags=0):
@@ -38,6 +50,56 @@ def frame(command, payload=b"", source=3, destination=5, flags=0):
 
 
 class DecoderTests(unittest.TestCase):
+    def test_numbered_wmv2_transactions(self):
+        records = StreamDecoder().feed(SYNC2 + OPEN2 + OPEN_ACK2 + OUTPUT2 + ACK2 + NACK2)
+        self.assertTrue(all(r["status"] == "valid" and not r["warnings"] for r in records))
+        self.assertEqual([r["sequence"] for r in records], [None, 1, 0, 1, 1, 1])
+        self.assertEqual(records[0]["checksum"], 0xCCA9)
+        self.assertEqual(records[1]["name"], "SEQUENCE_OPEN")
+        self.assertTrue(records[1]["known_command"])
+        self.assertEqual(records[2]["fields"]["Request CRC"], "0xB92C")
+        self.assertEqual(records[3]["fields"]["Outputs (1-based)"], [1, 4])
+        self.assertEqual(records[4]["fields"]["Request CRC"], "0xA574")
+        self.assertEqual(records[5]["fields"]["Error code"], 1)
+        self.assertIn("sequence open", records[5]["summary"])
+
+    def test_mixed_formats_and_delimiters_every_split(self):
+        wire = SYNC + frame2(0x80, b"\xfe\xfe\xfc\xfd\xfe\xfc") + ACK2 + NACK
+        for split in range(len(wire) + 1):
+            decoder = StreamDecoder()
+            records = decoder.feed(wire[:split]) + decoder.feed(wire[split:]) + decoder.flush()
+            self.assertEqual([r["protocol"] for r in records], ["WMV", "WMV2", "WMV2", "WMV"])
+            self.assertTrue(all(r["status"] == "valid" for r in records))
+            self.assertEqual(b"".join(bytes.fromhex(r["raw_hex"]) for r in records), wire)
+
+    def test_wmv2_crc_and_truncation(self):
+        for index in (2, 4, 5, 7, -3, -2):
+            broken = bytearray(OUTPUT2)
+            broken[index] ^= 1
+            corrupt, good = StreamDecoder().feed(broken + SYNC2)
+            self.assertEqual(corrupt["status"], "corrupt")
+            self.assertIn("CRC-16 mismatch", corrupt["errors"][0])
+            self.assertEqual(good["status"], "valid")
+        for end in range(1, len(OUTPUT2)):
+            decoder = StreamDecoder()
+            self.assertEqual(decoder.feed(OUTPUT2[:end], 100), [])
+            record, = decoder.flush()
+            self.assertEqual(record["status"], "corrupt")
+            self.assertEqual(bytes.fromhex(record["raw_hex"]), OUTPUT2[:end])
+        for broken in (OUTPUT2[:-1], frame2(0x80, SYNC2 + OUTPUT)):
+            corrupt, good = StreamDecoder().feed(broken + ACK)
+            self.assertEqual(corrupt["status"], "corrupt")
+            self.assertEqual(good["status"], "valid")
+
+    def test_wmv2_malformed_control_and_sequence(self):
+        invalid = [frame2(0xFA), frame2(0xFB, [1, 2]), frame2(0xFA, [1, 2], flags=3),
+                   frame2(0xA8), frame2(0xA8, [2], flags=2), frame2(0xA8, flags=3),
+                   frame2(0x80, flags=1), frame2(0x80, flags=2), frame2(0x80, flags=3, destination=0),
+                   frame2(0x80, source=255), frame2(0x80, destination=255),
+                   frame2(1, [0], destination=0), frame2(2)]
+        for raw in invalid:
+            self.assertEqual(inspect(raw)["status"], "corrupt", raw)
+
     def test_hex_output_supports_python37_bytes_api(self):
         class Python37Bytes(bytes):
             def hex(self):
@@ -125,7 +187,7 @@ class DecoderTests(unittest.TestCase):
         decoder, records = StreamDecoder(), []
         for offset in range(0, len(raw), 17):
             records.extend(decoder.feed(raw[offset:offset + 17], 100))
-            self.assertLessEqual(len(decoder.buffer), 263)
+            self.assertLessEqual(len(decoder.buffer), 264)  # 255 bytes plus WMV2 overhead minus FD
         records.extend(decoder.flush())
         self.assertEqual(b"".join(bytes.fromhex(r["raw_hex"]) for r in records), raw)
 
@@ -135,12 +197,18 @@ class DecoderTests(unittest.TestCase):
             compiler = "C:/Qt/Tools/mingw1120_64/bin/gcc.exe"
         if not compiler:
             self.skipTest("Host C compiler unavailable; set CC for production-encoder differential check")
+        for v2 in (False, True):
+            with self.subTest(v2=v2):
+                self.check_vectors(compiler, v2)
+
+    def check_vectors(self, compiler, v2):
         output = ROOT / "build/tests"
         output.mkdir(parents=True, exist_ok=True)
         executable = output / ("bus_debugger_vectors.exe" if os.name == "nt" else "bus_debugger_vectors")
         env = dict(os.environ)
         env["PATH"] = str(Path(compiler).parent) + os.pathsep + env.get("PATH", "")
-        build = subprocess.run([compiler, "-std=c99", "-Wall", "-Wextra", "-Werror", "-O2", "-I", str(ROOT / "uC"),
+        flags = ["-DOPENASC_WMV_V2"] if v2 else []
+        build = subprocess.run([compiler, *flags, "-std=c99", "-Wall", "-Wextra", "-Werror", "-O2", "-I", str(ROOT / "uC"),
                                 str(ROOT / "uC/wmv_bus/protocol.c"), str(ROOT / "tests/bus_debugger_vectors.c"),
                                 "-o", str(executable)], capture_output=True, env=env)
         self.assertEqual(build.returncode, 0, build.stderr.decode(errors="replace"))
@@ -153,6 +221,8 @@ class DecoderTests(unittest.TestCase):
                 records.extend(decoder.feed(bytes((byte,)), 100))
             record, = records
             self.assertEqual(record["status"], "valid")
+            self.assertEqual(record["protocol"], "WMV2" if v2 else "WMV")
+            self.assertEqual(record["sequence"], (index % 256) % 127 + 1 if v2 else None)
             self.assertEqual(record["payload"], [index % 256] * (index // 256))
 
 
