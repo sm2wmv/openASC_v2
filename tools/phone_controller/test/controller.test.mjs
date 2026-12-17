@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {readFile} from 'node:fs/promises';
+import {CMD, BUTTONS, BANDS, VERSION, ITEM, Decoder, actionPayload, applyFrame, emptyState, freshState} from '../protocol.mjs';
+import {Bridge, validateConfig} from '../bridge.mjs';
+import {createApp} from '../server.mjs';
+import {reply, waitFor, panel, details, fakeBox} from './fixtures.mjs';
+
+test('wire IDs agree with the firmware headers', async () => {
+  const headers = await Promise.all(['remote_commands.h','ext_events.h','band_plan.h','controller_protocol.h','panel_protocol.h'].map(name => readFile(new URL(`../../../uC/${name}`, import.meta.url), 'utf8')));
+  const macros = Object.fromEntries([...headers.join('\n').matchAll(/^#define\s+(\w+)\s+(0x[0-9a-fA-F]+|\d+)\b/gm)].map(m => [m[1], Number(m[2])]));
+  for (const [name, macro] of Object.entries({BUTTON:'BUTTON_EVENT',RX_NAME:'RX_ANT_INFO',KEYPAD:'KEYPAD_BUTTON_EVENT',STATUS:'STATUS',BAND:'SET_NEW_BAND',CONNECTED:'CONNECTED',HEADING:'ROTATOR_SET_HEADING',STOP:'ROTATOR_STOP',CW:'ROTATOR_TURN_CW',CCW:'ROTATOR_TURN_CCW',ARRAY:'SET_ARRAY_DIR',PEERS:'BAND_INFO',MODE:'SET_BAND_MODE'}))
+    assert.equal(CMD[name], macros[`REMOTE_COMMAND_${macro}`]);
+  for (const [name, macro] of Object.entries({rxMode:'TOGGLE_RX_ANT_MODE',txrx:'TOGGLE_TXRX_MODE',rxNone:'SEL_RX_NONE',ampPower:'AMPLIFIER_TOGGLE_ON_OFF',ampStandby:'AMPLIFIER_TOGGLE_STANDBY',ampReset:'AMPLIFIER_RESET',segmentPrevious:'SEGMENT_PREVIOUS',segmentNext:'SEGMENT_NEXT'}))
+    assert.equal(BUTTONS[name], macros[`EXT_CTRL_${macro}`]);
+  for (let id = 1; id < BANDS.length; id++) assert.equal(id, macros[`BAND_${BANDS[id].toUpperCase()}`]);
+  assert.equal(macros.EXT_CTRL_TOGGLE_TX_ANT1, 13); assert.equal(macros.EXT_CTRL_TOGGLE_RX_ANT1, 17);
+  for (const name of ['HELLO','READ','WRITE','REPLY','ACTION']) assert.equal(CMD[name],macros['CONTROLLER_'+name]);
+  assert.equal(CMD.PANEL,macros.PANEL_STATUS); assert.equal(CMD.DETAILS,macros.CONTROLLER_STATUS);
+  assert.equal(VERSION,macros.CONTROLLER_VERSION);
+  for (const [name,value] of Object.entries(ITEM)) assert.match(headers[3],new RegExp('CTRL_'+name+'\\s*=\\s*'+value+'\\b'));
+});
+
+test('fragmented and coalesced native replies preserve payload delimiter bytes', () => {
+  const p = panel('fdfefefd'), d = details('fdfefefd');
+  const stream = Buffer.concat([Buffer.from([9,254]),reply(CMD.PANEL,p),reply(CMD.DETAILS,d)]);
+  for (let split = 0; split <= stream.length; split++) {
+    const parser = new Decoder();
+    const frames = [...parser.push(stream.subarray(0,split)),...parser.push(stream.subarray(split))];
+    assert.equal(frames.length, 2); assert.equal(frames[0].command,CMD.PANEL); assert.deepEqual(frames[1].data,d);
+  }
+  assert.deepEqual(actionPayload('01020304',17,CMD.HEADING,[0,1,14]),Buffer.from([1,1,2,3,4,0,17,186,0,1,14]));
+});
+
+test('malformed framing is bounded and status payloads are validated', () => {
+  const parser = new Decoder();
+  const frames = parser.push(Buffer.concat([Buffer.from([254,254,180,255,255,0,254,254,180,0,1,2,0]),reply(CMD.STATUS,[1,32,2,10,0])]));
+  assert.equal(frames.length,1);
+  assert.throws(() => parser.push(Buffer.alloc(9000)),/limit/);
+  const s = {...emptyState(),connected:true,wireSession:'01020304'};
+  assert.equal(applyFrame(s,{command:CMD.STATUS,data:Buffer.from([2,0])}),false);
+  assert.equal(applyFrame(s,frames[0],1000),false); assert.equal(s.statusAt,0);
+  assert.equal(applyFrame(s,{command:CMD.PANEL,data:panel('00000000')},1000),false);
+  applyFrame(s,{command:CMD.PANEL,data:panel(s.wireSession,{band:10,age:255})},1000);
+  assert.equal(freshState(s,1000),false); assert.equal(s.rotators[0].sampleAge,null);
+  applyFrame(s,{command:CMD.DETAILS,data:details(s.wireSession,{context:18})},1000); assert.equal(freshState(s,1000),false);
+  applyFrame(s,{command:CMD.DETAILS,data:details(s.wireSession)},2000);
+  assert.equal(s.band,10); assert.equal(s.frequency,14200000); assert.equal(s.pickup,5);
+  assert.equal(freshState(s,2000),true); assert.equal(freshState(s,4000),false);
+  assert.equal(applyFrame(s,{command:0xb0,data:Buffer.alloc(1024)}),false);
+  assert.equal(applyFrame(s,{command:CMD.RX_NAME,data:Buffer.from([12,65])}),false);
+});
+
+test('invalid layouts cannot expose an array as a rotator', () => {
+  assert.throws(() => validateConfig({rotators:[{index:4,type:'rotator',label:'X'}]}));
+  assert.throws(() => validateConfig({rotators:[{index:0,type:'array',label:'X',directions:[]}]}));
+  assert.throws(() => validateConfig({box:{port:0}}));
+  assert.throws(() => validateConfig({bands:{'20m':{antennas:['one']}}}));
+});
+
+test('hold watchdog stops, and delayed renew/start cannot restart a released hold', t => {
+  let now = 100000;
+  const b = new Bridge({demo:true,now:()=>now}); t.after(()=>b.close()); b.connect();
+  const send = (action, data={}) => b.command({action,session:b.state.session,...data},'phone-one');
+  send('hold',{index:0,direction:'cw',gesture:'gesture-one'});
+  assert.equal(b.state.rotators[0].flags,8);
+  now += 1300; b.tick(); assert.equal(b.manual,null); assert.equal(b.state.rotators[0].flags,0);
+  assert.throws(()=>send('renew',{index:0,gesture:'gesture-one'}),/ended|expired/);
+  send('release',{gesture:'gesture-two'});
+  assert.throws(()=>send('hold',{index:0,direction:'cw',gesture:'gesture-two'}),/ended/);
+  send('hold',{index:0,direction:'ccw',gesture:'gesture-three'});
+  assert.throws(()=>b.command({action:'renew',session:b.state.session,index:0,gesture:'gesture-three'},'phone-two'),/expired/);
+  for (let i=0;i<14;i++) { now+=1000; send('renew',{index:0,gesture:'gesture-three'}); b.tick(); }
+  now+=1001; b.tick(); assert.equal(b.manual,null);
+});
+
+test('stale status, transmit, incorrect session and wrong control types reject commands; STOP remains available', t => {
+  let now = 100000;
+  const b = new Bridge({demo:true,now:()=>now}); t.after(()=>b.close()); b.connect();
+  const command = (action, data={}) => b.command({action,session:b.state.session,...data},'phone-one');
+  b.state.ptt=2; assert.throws(()=>command('tx',{index:0}),/transmitting/);
+  command('stop'); b.state.ptt=0;
+  assert.throws(()=>command('heading',{index:2,heading:80}),/fixed-direction/);
+  assert.throws(()=>command('array',{index:0,direction:1}),/Invalid/);
+  assert.throws(()=>command('heading',{index:0,heading:360}),/0 to 359/);
+  assert.throws(()=>command('band',{band:5.5}),/Invalid/);
+  assert.throws(()=>command('button',{name:'constructor'}),/Unsupported/);
+  assert.throws(()=>b.command({action:'tx',session:'old',index:0}),/current box status/);
+  const old = b.state.session; command('stop');
+  assert.throws(()=>b.command({action:'tx',session:old,index:0}),/current box status/);
+  now+=16000; assert.throws(()=>command('band',{band:5}),/current box status/); command('stop');
+  command('disconnect'); assert.equal(b.state.connected,false); command('release',{gesture:'still-release'});
+});
+
+test('loopback native box receives session-bound actions and manual STOP on disconnect', async t => {
+  const box=await fakeBox(); const b=new Bridge({config:{box:box.address}});
+  t.after(()=>{b.close();box.close();}); b.connect();
+  await waitFor(()=>b.snapshot().fresh && b.state.antennaInfo[3]);
+  assert.equal(b.snapshot().antennas[0],'Box ant 0'); assert.equal(b.state.pickup,5);
+  assert.equal(box.frames[0].command,CMD.HELLO); assert.equal(box.frames[0].data.length,5);
+  const session=box.session;
+  b.command({action:'tx',session:b.state.session,index:3},'phone-one');
+  b.command({action:'hold',session:b.state.session,index:0,direction:'cw',gesture:'gesture-tcp'},'phone-one');
+  b.disconnect();
+  await waitFor(()=>box.frames.filter(f=>f.command===CMD.ACTION).length===3);
+  assert.deepEqual(box.frames.filter(f=>f.command===CMD.ACTION).map(f=>f.data),
+    [actionPayload(session,17,CMD.BUTTON,[16]),actionPayload(session,17,CMD.CW,[0]),actionPayload(session,17,CMD.STOP,[0])]);
+  b.connect(); await waitFor(()=>b.snapshot().fresh);
+  assert.notEqual(box.session,session); assert.equal(b.state.display,undefined);
+  box.sockets.at(-1).destroy(); await waitFor(()=>!b.state.connected); assert.equal(b.manual,null);
+});
+
+test('HTTP pairing, origin checks, bad input, static assets and live state', async t => {
+  const b = new Bridge({demo:true}); b.connect();
+  const key = 'test-access-key-only-123';
+  const server = createApp({bridge:b,key}); server.listen(0,'127.0.0.1'); await once(server,'listening');
+  t.after(()=>{ b.close(); server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const headers = {'X-OpenASC-Key':key,'X-OpenASC-Client':'phone-test','Content-Type':'application/json'};
+  assert.equal((await fetch(`${base}/api/state`)).status,401);
+  assert.equal((await fetch(`${base}/api/state`,{headers:{'X-OpenASC-Key':'wrong'}})).status,401);
+  const initial = await (await fetch(`${base}/api/state`,{headers})).json(); assert.equal(initial.band,5);
+  const cmd = body => fetch(`${base}/api/command`,{method:'POST',headers,body:JSON.stringify({session:b.state.session,...body})});
+  assert.equal((await fetch(`${base}/api/command`,{method:'POST',headers:{...headers,Origin:'https://evil.invalid'},body:'{}'})).status,403);
+  assert.equal((await cmd({action:'band',band:10})).status,200); assert.equal(b.state.band,10);
+  assert.equal((await cmd({action:'tx',index:999})).status,400);
+  assert.equal((await fetch(`${base}/api/command`,{method:'POST',headers,body:'{'})).status,400);
+  assert.equal((await fetch(`${base}/api/command`,{method:'POST',headers,body:' '.repeat(2050)})).status,413);
+  assert.equal((await fetch(`${base}/../server.mjs`)).status,404);
+  const page = await fetch(base); assert.equal(page.status,200); assert.match(page.headers.get('content-security-policy'),/frame-ancestors 'none'/);
+  const html = await page.text(); assert.match(html,/Station control/);
+  for (const asset of ['/app.js','/style.css','/icon.svg','/icon-192.png','/icon-512.png','/manifest.webmanifest'])
+    assert.equal((await fetch(base+asset)).status,200,asset);
+  const manifest = await (await fetch(`${base}/manifest.webmanifest`)).json(); assert.equal(manifest.display,'standalone');
+  assert.throws(()=>createApp({bridge:new Bridge()}),/access key/);
+});

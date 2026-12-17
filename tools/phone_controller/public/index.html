@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101619">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="openASC">
+  <meta name="description" content="A touch controller for your openASC station.">
+  <title>openASC · Phone Controller</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="openASC home"><img src="/icon.svg" alt="" width="36" height="36"><span>open<span class="brand-light">ASC</span><small>PHONE CONTROLLER</small></span></a>
+      <button id="connection-button" class="connection-pill" type="button"><span id="connection-dot" class="status-dot"></span><span id="connection-label">Starting</span></button>
+    </header>
+    <div id="demo-banner" class="demo-banner" hidden>Demo station <span>Explore the controls · no hardware connected</span></div>
+    <div id="connection-notice" class="notice" role="status" hidden></div>
+    <main>
+      <section id="panel-station" class="tab-panel" aria-labelledby="tab-station">
+        <div class="page-title"><div><p class="eyebrow" id="station-name">YOUR STATION</p><h1>Station control</h1></div><span class="live-label" id="live-label">Offline</span></div>
+        <section class="band-card" aria-label="Band and radio status">
+          <div class="band-top"><div><p class="eyebrow">OPERATING BAND</p><p class="big-band" id="band-value">—</p></div><div class="radio-state"><span id="ptt" class="badge">Status unknown</span><button id="auto-button" data-action="auto" data-control type="button" class="mode-button" aria-pressed="false">Auto band</button></div></div>
+          <label for="band-select" class="sr-only">Select operating band</label>
+          <select id="band-select" data-control><option value="">Choose band</option></select>
+          <p class="hint" id="band-hint">Connect to see the box’s current band.</p>
+          <div class="native-summary"><span id="frequency-value">Frequency —</span><span id="segment-value">Segment —</span></div>
+        </section>
+        <section class="power-card" aria-labelledby="power-title">
+          <div class="section-title"><h2 id="power-title">Power meter</h2><span id="power-badge" class="tag">No sample</span></div>
+          <div class="power-top"><div><p class="eyebrow">FORWARD · SAMPLED PEAK</p><p class="power-number"><strong id="power-peak">—</strong><span>W</span></p></div><div class="power-current"><span>Current</span><strong id="power-current">— W</strong></div></div>
+          <div id="forward-bar" class="power-bar" role="meter" aria-label="Average forward power" aria-valuemin="0" aria-valuemax="2000" aria-valuetext="No fresh sample"></div>
+          <div class="power-scale"><span>0</span><span id="forward-scale-mid">1,000</span><span id="forward-scale">2,000 W</span></div>
+          <div class="power-secondary"><div><span>Reflected</span><strong id="power-reflected">— W</strong></div><div><span>SWR</span><strong id="power-swr">— : 1</strong></div></div>
+          <div id="reflected-bar" class="power-bar small" role="meter" aria-label="Reflected power" aria-valuemin="0" aria-valuemax="200" aria-valuetext="No fresh sample"></div>
+          <div class="power-scale"><span>0</span><span id="reflected-scale">200 W</span></div>
+          <p id="power-status" class="hint">Set the analyzer URL in your station profile.</p>
+          <details class="power-details"><summary>Meter details</summary><p id="power-source" class="hint"></p><p id="power-settings" class="hint"></p><p class="hint">The number holds the peak of received samples; the forward bar shows the sample average.</p></details>
+        </section>
+        <section class="control-section" aria-labelledby="tx-title">
+          <div class="section-title"><h2 id="tx-title">Transmit antennas</h2><span class="tag">TX</span></div>
+          <div id="tx-antennas" class="antenna-grid"></div>
+          <p class="hint">Tap to toggle a combination. Highlights follow the box.</p>
+        </section>
+        <section id="split-section" class="control-section" aria-labelledby="split-title" hidden>
+          <div class="section-title"><h2 id="split-title">Receive combinations</h2><span class="tag">RX</span></div>
+          <div id="split-antennas" class="split-grid"></div>
+        </section>
+        <section class="control-section" aria-labelledby="rx-title">
+          <div class="section-title"><h2 id="rx-title">Receive antennas</h2><button class="small-toggle" data-action="button" data-name="rxMode" id="rx-toggle" data-control aria-pressed="false" type="button">RX off</button></div>
+          <div id="rx-antennas" class="rx-grid"></div>
+          <p id="rx-empty" class="empty-note">Receive antenna names appear when the box connects.</p>
+          <div class="mode-row"><button data-action="button" data-name="rxNone" data-control type="button">No RX antenna</button><button id="txrx-button" data-action="button" data-name="txrx" data-control type="button" aria-pressed="false">Split TX / RX</button></div>
+        </section>
+        <section class="status-strip" aria-label="Box indicators"><span id="box-error">No reported error</span><span id="aux-status">AUX off</span><span id="rotation-status">Rotation idle</span></section>
+      </section>
+
+      <section id="panel-direction" class="tab-panel" aria-labelledby="tab-direction" hidden>
+        <div class="page-title"><div><p class="eyebrow">POINT YOUR SIGNAL</p><h1>Direction</h1></div></div>
+        <div id="direction-empty" class="empty-card"><h2>No direction controls available</h2><p>Rotators, arrays and stack choices appear from the box for the selected band.</p></div>
+        <div id="direction-controls" hidden></div>
+        <button id="stop-button" class="stop-button" data-action="stop" type="button">STOP ROTATION</button>
+        <p class="hint centered">Sends STOP to all four antenna slots.</p>
+      </section>
+
+      <section id="panel-front" class="tab-panel" aria-labelledby="tab-front" hidden>
+        <div class="page-title"><div><p class="eyebrow">YOUR BOX SETTINGS</p><h1>Box settings</h1></div></div>
+        <label for="settings-page">Settings category</label>
+        <select id="settings-page"><option value="radio">Radio</option><option value="antennas">Antennas</option><option value="amplifier">Amplifier</option><option value="display">Display &amp; meter</option><option value="network">Network</option><option value="information">Errors &amp; information</option></select>
+        <p class="hint" id="settings-status">Connect to read the current settings.</p>
+        <div id="settings-fields"></div>
+        <section class="settings-extra help-card" data-settings-page="antennas" hidden><h2>Array &amp; stack choices</h2><div id="submenus"></div><div class="mode-row"><button data-action="button" data-name="segmentPrevious" data-control type="button">Previous segment</button><button data-action="button" data-name="segmentNext" data-control type="button">Next segment</button></div></section>
+        <section class="settings-extra help-card" data-settings-page="amplifier" hidden><h2 id="amp-status">Amplifier —</h2><p id="amp-detail" class="hint"></p><div class="amp-buttons"><button data-action="button" data-name="ampPower" data-control type="button">Power on / off</button><button data-action="button" data-name="ampStandby" data-control type="button">Operate / standby</button><button data-action="button" data-name="ampReset" data-control type="button">Reset</button></div></section>
+        <section class="settings-extra help-card" data-settings-page="network" hidden><h2>Box network</h2><dl id="network-details"></dl></section>
+        <section class="settings-extra help-card" data-settings-page="information" hidden><h2>Box information</h2><p id="firmware-info"></p><ul id="box-errors"></ul><button data-action="setting" data-item="22" data-expected="0" data-value="0" data-control type="button">Clear latched errors</button></section>
+        <button id="settings-reload" class="text-button" type="button">Reload settings · discard edits</button>
+        <details class="keypad-details"><summary>Programmable keypad</summary><p class="hint">These keys use the assignments stored in your box.</p><div id="keypad" class="keypad-grid"></div></details>
+      </section>
+
+      <section id="panel-connection" class="tab-panel" aria-labelledby="tab-connection" hidden>
+        <div class="page-title"><div><p class="eyebrow">YOUR LOCAL CONNECTION</p><h1>Connection</h1></div></div>
+        <section class="profile-card"><label for="profile-select">Box profile</label><select id="profile-select"></select><p class="hint">Switching profiles disconnects the current box. Tap Connect to use the selected box.</p></section>
+        <section class="connection-card"><div class="connection-art" aria-hidden="true"><span>PHONE</span><i></i><span>BRIDGE</span><i></i><span>openASC</span></div><dl><div><dt>Station</dt><dd id="connection-station">—</dd></div><div><dt>Box address</dt><dd id="box-address">—</dd></div><div><dt>Connection</dt><dd id="connection-state">—</dd></div><div><dt>Last status</dt><dd id="status-age">—</dd></div></dl><button id="connect-toggle" type="button" class="primary full-width">Connect to box</button><p class="hint">Disconnects after 10 minutes without a control action.</p></section>
+        <section class="help-card"><h2>On your phone</h2><p>Open the bridge’s address while connected to your station Wi-Fi or VPN. Bookmark it for quick access.</p><p>For an app icon, use your browser’s <strong>Add to Home Screen</strong> option when available. Full app installation needs a trusted HTTPS connection.</p></section>
+        <section class="help-card"><h2>Using the desktop Controller too?</h2><p>Use a different TCP port for each controller, usually 64335 and 64336. Both provide the same controls and status. This phone controller requires front-panel firmware 2.2.0-dev or newer.</p></section>
+        <button id="lock-button" class="text-button" type="button" hidden>Lock this phone</button>
+      </section>
+    </main>
+    <nav class="bottom-nav" aria-label="Controller screens">
+      <button id="tab-station" data-tab="station" aria-current="page" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M7 20h10M8 16h8M9 12h6M4 5a11 11 0 0 0 0 7M20 5a11 11 0 0 1 0 7M7 6a7 7 0 0 0 0 5M17 6a7 7 0 0 1 0 5"/></svg>Station</button>
+      <button id="tab-direction" data-tab="direction" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m16 8-2 6-6 2 2-6Z"/></svg>Direction</button>
+      <button id="tab-front" data-tab="front" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 8h10M7 12h5M7 16h2M12 16h2M17 16h1"/></svg>Settings</button>
+      <button id="tab-connection" data-tab="connection" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a12 12 0 0 1 16 0M7 12a8 8 0 0 1 10 0M10 16a3 3 0 0 1 4 0"/><circle cx="12" cy="20" r=".5"/></svg>Connect</button>
+    </nav>
+  </div>
+  <template id="direction-rotator-template">
+    <div class="compass" aria-label="Reported antenna heading"><span class="north">N</span><span class="east">E</span><span class="south">S</span><span class="west">W</span><svg viewBox="0 0 240 240" aria-hidden="true"><circle cx="120" cy="120" r="92" class="compass-ring"/><circle cx="120" cy="120" r="72" class="compass-inner"/><g class="compass-needle"><path d="M120 32 L113 65 L127 65 Z"/><line x1="120" y1="68" x2="120" y2="86"/></g></svg><div class="compass-reading"><strong class="heading-value">—</strong><span class="rotator-state">No heading received</span></div></div>
+    <p class="hint centered heading-age">Heading is the last report received from the box.</p>
+    <form class="heading-form"><label class="heading-label">Turn to heading</label><div><div class="number-field"><input class="target-heading" type="number" min="0" max="359" step="1" inputmode="numeric" value="0" required data-control><span>°</span></div><button class="primary" type="submit" data-control>Turn</button></div></form>
+    <div class="preset-row" aria-label="Heading presets"><button type="button" data-preset="0" data-control>N <span>0°</span></button><button type="button" data-preset="90" data-control>E <span>90°</span></button><button type="button" data-preset="180" data-control>S <span>180°</span></button><button type="button" data-preset="270" data-control>W <span>270°</span></button></div>
+    <div class="manual-row"><button class="hold-button" data-hold="ccw" type="button" data-control>CCW<small>Hold to turn</small></button><button class="hold-button" data-hold="cw" type="button" data-control>CW<small>Hold to turn</small></button></div>
+    <p class="hint centered">Release to stop. A hold ends after 15 seconds.</p>
+  </template>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <dialog id="login-dialog" aria-labelledby="login-title"><form id="login-form"><img src="/icon.svg" width="48" height="48" alt=""><h2 id="login-title">Connect your phone</h2><p>Enter the access key shown on the computer running the openASC bridge.</p><label for="access-key">Access key</label><input id="access-key" type="password" autocomplete="current-password" spellcheck="false" required><p id="login-error" class="error-text" role="alert"></p><button class="primary full-width" type="submit">Unlock controller</button></form></dialog>
+</body>
+</html>

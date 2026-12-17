@@ -1,0 +1,18 @@
+{
+  "defaultProfile": "box-a",
+  "profiles": [
+    {
+      "id": "box-a",
+      "name": "Radio A",
+      "box": {"host": "openasc-a.local", "port": 64336},
+      "powerMeter": {"url": "http://raspberrypi:8765", "pickup": "box", "scale": 0, "holdMs": 500, "averageSamples": 4},
+      "bands": {"80m": {"powerMeter": {"scale": 2000}}}
+    },
+    {
+      "id": "box-b",
+      "name": "Radio B",
+      "box": {"host": "openasc-b.local", "port": 64336},
+      "powerMeter": {"url": "http://raspberrypi:8765", "pickup": "box", "scale": 0, "holdMs": 500, "averageSamples": 4}
+    }
+  ]
+}

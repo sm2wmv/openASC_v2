@@ -97,6 +97,17 @@ Retained third-party files keep their original license notices.
 
 ## Qt Controller v2
 
+For phone and tablet operation, the [Phone Controller](tools/phone_controller/README.md)
+runs a browser UI and local TCP bridge on a Raspberry Pi or PC. It supports
+named box profiles, antenna/band selection, RX modes, box-reported rotators and
+array/stack choices, acknowledged native settings, and passive power readings from
+the Pi analyzer (forward/reflected power, SWR and sampled peak). It uses the native
+protocol in front-panel firmware 2.2.0-dev or newer on either TCP port, with no LCD
+stream. Try
+`node tools/phone_controller/server.mjs --demo`
+without hardware (Node.js 22+; no npm dependencies). This is a software-tested
+addition awaiting hardware and real-phone qualification.
+
 Install Qt Widgets, Network and Test plus CMake and a C++17 compiler. Select the
 Qt installation with `CMAKE_PREFIX_PATH` if CMake cannot discover it.
 
