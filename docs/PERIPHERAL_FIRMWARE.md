@@ -6,15 +6,19 @@ hardware and no delivery package was created for this review.
 
 ## Scope and compatibility
 
-The SJ2W/SK3W rotator boards, serial rotator interface, SK3W general-I/O amplifier
-controller and both power-meter pickup boards now use the current WMV core and AVR
-UART adapters. Frame encoding, command numbers, addresses and payload layouts stay
-compatible. No additional polling protocol or driver-board update is required for
-these changes or for the optional [SK3W buttons](CONFIGURATOR.md#sk3w-antenna-buttons).
-Existing documented startup/TX-RX limitations of old driver firmware still apply.
+The current build uses numbered [WMV2](WMV_PROTOCOL.md) on the front panel,
+drivers, rotators, power meters and amplifier boards. Upgrade all participants
+on one bus together. See the [migration guide](BUS_UPDATES.md) for the
+distinction between ISP and bus updates. The motherboard uses its own link.
 
-FinnPA and the separate amplifier-control project were not modified. The unused
-`powermeter/display_unit` has been removed as requested.
+For an installation that still uses the original WMV bus, the
+[December 17 prerelease](https://github.com/sm2wmv/openASC_v2/releases/tag/v2.2.3-9adx.20261217)
+retains the original frame format. The optional [SK3W buttons](CONFIGURATOR.md#sk3w-antenna-buttons)
+work with that release and older driver boards. The startup and TX/RX
+limitations of those drivers still apply.
+
+The FinnPA review below covers the existing control
+board. The separate amplifier-control project remains independent.
 
 No QPN framework code was changed. Generated board state machines and their matching
 QM model files have only these confirmed timer fixes:

@@ -1,5 +1,21 @@
 # openASC v2
 
+## Choose the firmware for your bus
+
+* **Stations using the original WMV protocol** can use the
+  [9A DX prerelease from December 17, 2026](https://github.com/sm2wmv/openASC_v2/releases/tag/v2.2.3-9adx.20261217).
+  It includes the Windows applications, front panel and motherboard. Existing
+  driver boards and FinnPA can stay on their original firmware. Leave **Antenna
+  presets** unchecked for manual amplifier preset selection. Review the
+  amplifier limitations in the release notes.
+* **This development branch uses numbered WMV2.** All transmitting devices
+  on a physical WMV bus must use the same protocol. Plan a coordinated
+  [bus migration](docs/BUS_UPDATES.md) before connecting new firmware.
+  The passive debugger can inspect either format. It does not translate
+  traffic between devices.
+
+## Project overview
+
 Rewrite of SM2WMV's openASC AVR firmware, based on `sm2wmv/openasc` commit
 `6440242`. The original Git history is retained. Development belongs in
 `sm2wmv/openASC_v2`; the original repository and amplifier-control are reference
@@ -29,7 +45,7 @@ motherboard protocols retain their original framing. Hardware qualification is p
 The standalone [CAT Bridge](docs/USB_CAT_BRIDGE.md) connects the front-panel USB
 port to microHAM Router's second CAT port in the background. FTDX101D/MP and K3
 can apply a MAIN preamp setting while RX ANT is enabled and restore it afterward.
-The `codex/radio-band-features` branch adds verified per-band radio power,
+Radio support includes verified per-band power,
 frequency status, AUX segment selection and BCD bands with independent CAT.
 See [radio band features](docs/RADIO_BAND_FEATURES.md) for setup and limits.
 See [rewrite status](docs/REWRITE_STATUS.md), [wire contract](docs/WMV_PROTOCOL.md),
@@ -59,13 +75,13 @@ without hardware, or use `tools/deploy_bus_debugger.ps1` to copy it to a Pi.
 * Rotator boards: ATmega128, SJ2W, SJ2W general-I/O and SK3W variants.
 * Serial rotator interface: ATmega128, AlfaSpid, Prosistel and Green Heron variants.
 * SK3W amplifier power controller: ATmega128 general-I/O board.
-* Power-meter pickup units 1/2: ATmega32; v2 requires an explicit calibration profile.
+* Power-meter pickup units 1/2: ATmega32. V2 requires an explicit calibration profile.
+* FinnPA control board: ATmega2560. Build with `python tools/build.py finnpa` for ISP.
 
 These peripheral targets now use the same WMV bus core. See
 [peripheral firmware changes and validation](docs/PERIPHERAL_FIRMWARE.md) and
 [files outside the supported builds](docs/UNUSED_UC_FILES.md).
-FinnPA remains a separate future project. The unused power-meter display unit
-has been removed; the QPN framework and model files are retained.
+The QPN framework and model files are retained.
 
 ## Build and test
 
@@ -75,6 +91,7 @@ ATmega32/128/2560 headers is needed for firmware builds. No Python packages are 
 ```text
 python tools/test.py
 python tools/build.py all
+python -m unittest discover -s tests -p "test_bus*.py"
 ```
 
 `all` retains its existing meaning: front panel, motherboard and driver.

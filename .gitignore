@@ -9,3 +9,4 @@
 *.d
 __pycache__/
 /station.json
+/conf_examples/

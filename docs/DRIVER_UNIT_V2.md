@@ -2,17 +2,19 @@
 
 Target: the existing 14.7456 MHz ATmega128 board, with twenty outputs, seven PTT
 inputs, external address switches and the original active-high/active-low jumper.
-The original WMV framing, command numbers and output numbering are unchanged.
-The front-panel and driver USART adapters share the tested WMV transport.
+Command numbers and output numbering are unchanged. The front panel and
+driver now use [numbered WMV2](WMV_PROTOCOL.md). The frame format and
+acknowledgements changed. Follow the [migration guide](BUS_UPDATES.md)
+before connecting either board to an existing station.
 
-## Testing the box with existing driver firmware
+## Testing with existing driver firmware
 
-The front panel and motherboard can be updated and tested while driver boards
-keep their existing firmware. This is a compatibility requirement for the driver
-rewrite: normal operation must not require a driver update, a version handshake,
-or new command support. Drivers can be updated separately.
+Use the [December 17 release](https://github.com/sm2wmv/openASC_v2/releases/tag/v2.2.3-9adx.20261217)
+to test the front panel and motherboard with original WMV drivers. Those
+drivers cannot communicate with this branch's WMV2 front panel.
 
-The mixed-version regression runs the current route worker and WMV sender against
+The mixed-version regression runs the current route worker with the legacy
+codec against
 the original WMV receiver and driver command/PTT handlers from `6440242`. It checks
 all normal output groups and twenty GPIO outputs, local/external output changes,
 TX/RX selections, PTT-edge switching, startup clears and original acknowledgements.
@@ -20,7 +22,7 @@ It also verifies the retained-TX/RX limitation below. The host test does not emu
 AVR instruction timing or fix the original AVR integer-width and PTT-edge bugs.
 
 Menus, display, settings, CAT, Ethernet, sequencing and local motherboard behavior
-can therefore be tested without reprogramming a driver. The existing driver's
+can be tested with original drivers using the December 17 release. The existing driver's
 bugs remain, and full startup/restart recovery requires the rewritten driver.
 For a clean initial test with old drivers, power-cycle the affected drivers while
 idle. If TX/RX combinations are used, do this again after a panel-only restart:
@@ -85,8 +87,8 @@ contact position. Correct unique PTT-input assignments and the configured sequen
 delays remain essential.
 
 Old driver firmware retains the ownership and PTT-edge bugs described above even
-when connected to a new panel. Updating the driver is necessary to fix those bugs;
-communication compatibility alone does not correct old receiver behavior.
+when connected to the December 17 panel. Updating the driver is necessary to
+fix those bugs. Plan the full bus migration first.
 
 The front panel now performs startup recovery using one acknowledged `0x21` clear
 per discovered/used output receiver, before applying new routes. This driver clears
