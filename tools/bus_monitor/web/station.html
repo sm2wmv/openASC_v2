@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>openASC · Station overview</title>
+  <link rel="stylesheet" href="/station.css">
+  <script src="/station.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/station" aria-label="openASC station overview"><span class="brand-mark" aria-hidden="true">≈</span><strong>open<span>ASC</span></strong><span class="brand-caption">STATION CONTROL</span></a>
+    <nav aria-label="Main navigation"><a class="selected" href="/station" aria-current="page">Overview</a><a href="/">Bus inspector <span aria-hidden="true">↗</span></a></nav>
+    <div class="passive"><span class="dot"></span> PASSIVE MONITOR</div>
+  </header>
+  <main>
+    <section class="intro" aria-labelledby="page-title">
+      <div><p class="eyebrow">THE STATION AT A GLANCE</p><h1 id="page-title">Station overview<span class="title-dot">.</span></h1><p class="subtitle">Radio paths, antenna bearings and RF power.</p></div>
+      <div class="connection"><span id="connection-state" class="badge muted">CONNECTING</span><time id="clock">—</time><p id="connection-detail" role="status">Waiting for the capture service</p></div>
+    </section>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <section class="band-strip" aria-label="Band occupancy"><span class="strip-label">ON THE AIR<br><small>Reported band / PTT</small></span><div id="bands"></div></section>
+    <section aria-labelledby="radios-title">
+      <div class="section-title"><h2 id="radios-title">Radio paths <span id="radio-count" class="count">0</span></h2><p>Selections reported by each main box</p></div>
+      <div id="radios" class="radio-grid"><p class="empty">Waiting for radio status…</p></div>
+    </section>
+    <section aria-labelledby="rotators-title">
+      <div class="section-title"><h2 id="rotators-title">Antenna bearings <span id="rotator-count" class="count">0</span></h2><p>Reported heading · clockwise from north</p></div>
+      <div id="rotators" class="rotator-grid"><p class="empty">Waiting for rotator status…</p></div>
+    </section>
+    <div class="bottom-grid">
+      <section aria-labelledby="power-title"><div class="section-title"><h2 id="power-title">RF power</h2><p>Measured at the pickup</p></div><div id="power" class="power-list"></div></section>
+      <section aria-labelledby="equipment-title"><div class="section-title"><h2 id="equipment-title">Equipment &amp; capture</h2></div><div id="equipment" class="equipment-list"></div></section>
+    </div>
+    <footer><span><span class="dot"></span> Receive only · no bus commands sent</span><span>Readings become stale after <b>30 seconds</b> without an update.</span><a href="/api/station" target="_blank" rel="noopener">Station JSON ↗</a></footer>
+  </main>
+</body>
+</html>

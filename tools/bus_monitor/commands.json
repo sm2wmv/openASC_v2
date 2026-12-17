@@ -1,0 +1,238 @@
+{
+  "250": {
+    "name": "ACK",
+    "description": "Send an acknowledge"
+  },
+  "251": {
+    "name": "NACK",
+    "description": "Send an NOT acknowledge"
+  },
+  "1": {
+    "name": "SYNC",
+    "description": "Transmit the SYNC signal. The SYNC signal contains one variable which describes the number of devices connected to the bus."
+  },
+  "2": {
+    "name": "PING",
+    "description": "Sends a ping which all devices can use to see what's connected to the bus"
+  },
+  "3": {
+    "name": "SET_PTT_STATUS",
+    "description": "Will set a certain mainbox into PTT ON or OFF"
+  },
+  "16": {
+    "name": "DRIVER_ACTIVATE_TXRX_MODE",
+    "description": "Activate TX/RX mode"
+  },
+  "17": {
+    "name": "DRIVER_DEACTIVATE_TXRX_MODE",
+    "description": "Deactivate TX/RX mode"
+  },
+  "18": {
+    "name": "DRIVER_ACTIVATE_TX_ANT_COMBO",
+    "description": "Activate a driver combo, type = TX ANT combo"
+  },
+  "19": {
+    "name": "DRIVER_DEACTIVATE_TX_ANT_COMBO",
+    "description": "Deactivate a driver combo, type = TX ANT combo"
+  },
+  "20": {
+    "name": "DRIVER_ACTIVATE_RX_ANT_COMBO",
+    "description": "Activate a driver combo, type = RX ANT combo"
+  },
+  "21": {
+    "name": "DRIVER_DEACTIVATE_RX_ANT_COMBO",
+    "description": "Deactivate a driver combo, type = RX ANT combo"
+  },
+  "22": {
+    "name": "DRIVER_ACTIVATE_ANT_OUTPUT",
+    "description": "Activate a driver output, type = ANT"
+  },
+  "23": {
+    "name": "DRIVER_DEACTIVATE_ANT_OUTPUT",
+    "description": "Deactivate a driver output, type = ANT"
+  },
+  "24": {
+    "name": "DRIVER_ACTIVATE_BAND_OUTPUT",
+    "description": "Activate a driver output, type = BAND"
+  },
+  "25": {
+    "name": "DRIVER_DEACTIVATE_BAND_OUTPUT",
+    "description": "Deactivate a driver output, type = BAND"
+  },
+  "26": {
+    "name": "DRIVER_ACTIVATE_RX_ANT_OUTPUT",
+    "description": "Activate a driver output, type = RX Antenna"
+  },
+  "27": {
+    "name": "DRIVER_DEACTIVATE_RX_ANT_OUTPUT",
+    "description": "Deactivate a driver output, type = RX Antenna"
+  },
+  "28": {
+    "name": "DRIVER_DEACTIVATE_RX_BAND_OUTPUT",
+    "description": "Deactivate RX BAND output"
+  },
+  "29": {
+    "name": "DRIVER_DEACTIVATE_ALL_RX_BAND_OUTPUTS",
+    "description": "Deactivate ALL RX BAND outputs"
+  },
+  "30": {
+    "name": "DRIVER_ACTIVATE_RX_BAND_OUTPUT",
+    "description": "Activate RX BAND output"
+  },
+  "31": {
+    "name": "DRIVER_GET_STATUS",
+    "description": "Get the driver status"
+  },
+  "32": {
+    "name": "GET_TEMPERATURE",
+    "description": "Retrieve the temperature"
+  },
+  "33": {
+    "name": "DRIVER_DEACTIVATE_ALL_OUTPUTS",
+    "description": "Deactivate all the outputs enabled by this device"
+  },
+  "34": {
+    "name": "DRIVER_DEACTIVATE_ALL_ANT_OUTPUTS",
+    "description": "Deactivate all the ant outputs enabled by this device"
+  },
+  "35": {
+    "name": "DRIVER_DEACTIVATE_ALL_BAND_OUTPUTS",
+    "description": "Deactivate all the band outputs enabled by this device"
+  },
+  "36": {
+    "name": "DRIVER_DEACTIVATE_ALL_RX_ANTENNA_OUTPUTS",
+    "description": "Deactivate all the RX ANTENNA outputs"
+  },
+  "37": {
+    "name": "SET_PTT_SETTINGS",
+    "description": "Set the PTT settings, which PTT input that corresponds to which device"
+  },
+  "38": {
+    "name": "DRIVER_ACTIVATE_SUBMENU_ANT1_OUTPUT",
+    "description": "Activate sub menu output"
+  },
+  "39": {
+    "name": "DRIVER_DEACTIVATE_SUBMENU_ANT1_OUTPUT",
+    "description": "Deactivate sub menu output"
+  },
+  "40": {
+    "name": "DRIVER_DEACTIVATE_ALL_SUBMENU_ANT1_OUTPUTS",
+    "description": "Deactivate all sub menu outputs"
+  },
+  "41": {
+    "name": "DRIVER_ACTIVATE_SUBMENU_ANT2_OUTPUT",
+    "description": "Activate sub menu output"
+  },
+  "42": {
+    "name": "DRIVER_DEACTIVATE_SUBMENU_ANT2_OUTPUT",
+    "description": "Deactivate sub menu output"
+  },
+  "43": {
+    "name": "DRIVER_DEACTIVATE_ALL_SUBMENU_ANT2_OUTPUTS",
+    "description": "Deactivate all sub menu outputs"
+  },
+  "44": {
+    "name": "DRIVER_ACTIVATE_SUBMENU_ANT3_OUTPUT",
+    "description": "Activate sub menu output"
+  },
+  "45": {
+    "name": "DRIVER_DEACTIVATE_SUBMENU_ANT3_OUTPUT",
+    "description": "Deactivate sub menu output"
+  },
+  "46": {
+    "name": "DRIVER_DEACTIVATE_ALL_SUBMENU_ANT3_OUTPUTS",
+    "description": "Deactivate all sub menu outputs"
+  },
+  "47": {
+    "name": "DRIVER_ACTIVATE_SUBMENU_ANT4_OUTPUT",
+    "description": "Activate sub menu output"
+  },
+  "48": {
+    "name": "DRIVER_DEACTIVATE_SUBMENU_ANT4_OUTPUT",
+    "description": "Deactivate sub menu output"
+  },
+  "49": {
+    "name": "DRIVER_DEACTIVATE_ALL_SUBMENU_ANT4_OUTPUTS",
+    "description": "Deactivate all sub menu outputs"
+  },
+  "50": {
+    "name": "DRIVER_DEACTIVATE_ALL_TX_ANT_COMB_OUTPUTS",
+    "description": "Deactivate all the ant outputs enabled by this device"
+  },
+  "51": {
+    "name": "DRIVER_DEACTIVATE_ALL_RX_ANT_COMB_OUTPUTS",
+    "description": "Deactivate all the ant outputs enabled by this device"
+  },
+  "64": {
+    "name": "AMPLIFIER_TOGGLE_MAINS_STATUS",
+    "description": "Amplifier control command - Set mains status"
+  },
+  "65": {
+    "name": "AMPLIFIER_TOGGLE_OPERATE_STBY_STATUS",
+    "description": "Amplifier control command - Set operate/standby status"
+  },
+  "66": {
+    "name": "AMPLIFIER_RESET",
+    "description": "Amplifier control command - Amplifier reset"
+  },
+  "67": {
+    "name": "AMPLIFIER_TUNE",
+    "description": "Amplifier control command - Tune the amplifier"
+  },
+  "70": {
+    "name": "AMPLIFIER_GET_STATUS",
+    "description": "Amplifier control - Get amplififer status Byte 0 = Sub address Byte 1 = Amp status flags Byte 2 = Amp op status Byte 3 = Current tuned band Byte 4 = Current tuned band segment"
+  },
+  "71": {
+    "name": "AMPLIFIER_ERROR",
+    "description": "Amplifier control - An error occured Byte 0 = Sub address Byte 1 = Current band"
+  },
+  "72": {
+    "name": "AMPLIFIER_BAND_CHANGE",
+    "description": "Amplifier control command - Band change command (Gets sent after a band change) Byte 0 - Sub address Byte 1 - Current band Byte 2 - Current segment"
+  },
+  "96": {
+    "name": "ROTATOR_SET_ANGLE",
+    "description": "Set the target rotation direction and start rotation"
+  },
+  "97": {
+    "name": "ROTATOR_GET_STATUS",
+    "description": "Get the current direction"
+  },
+  "98": {
+    "name": "ROTATOR_ROTATE_CW",
+    "description": "Rotate ClockWise"
+  },
+  "99": {
+    "name": "ROTATOR_ROTATE_CCW",
+    "description": "Rotate CounterClockWise"
+  },
+  "100": {
+    "name": "ROTATOR_STOP",
+    "description": "Stop the rotation of the rotator"
+  },
+  "101": {
+    "name": "ROTATOR_TRANSPARENT",
+    "description": "Transparent command which just redirects the data to the serial port"
+  },
+  "102": {
+    "name": "ROTATOR_STATUS_UPDATE",
+    "description": "Rotator unit status message"
+  },
+  "103": {
+    "name": "ROTATOR_ERROR",
+    "description": "Rotator error condition Byte 0 - Sub address Byte 1 - Status (1=error set, 0=error cleared) Byte 2 - Error code (only valid when status == 1)"
+  },
+  "112": {
+    "name": "POWERMETER_STATUS",
+    "description": "PowerMeter information"
+  },
+  "128": {
+    "name": "ASCII_DATA",
+    "description": "Bus command for ASCII comm transfer of data"
+  },
+  "240": {
+    "name": "SHUTTING_DOWN",
+    "description": "Shutting down"
+  }
+}
