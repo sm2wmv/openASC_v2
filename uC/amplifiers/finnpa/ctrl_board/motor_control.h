@@ -10,6 +10,7 @@
 #define MOTOR1_LIMIT_CCW 950u
 #define MOTOR2_LIMIT_CCW 950u
 #define MOTOR_STALL_MS 5000u
+#define MOTOR_TARGET_TOLERANCE 4u /* ADC counts, inclusive */
 #define MOTOR_IDLE 0u
 #define MOTOR_MOVING 1u
 #define MOTOR_DONE 2u
@@ -27,4 +28,6 @@ uint16_t motor_control_get_curr_pos(uint8_t motor);
 uint8_t motor_control_result(uint8_t motor);
 uint8_t motor_control_position_valid(uint8_t motor,uint16_t position);
 uint8_t motor_control_feedback_valid(void);
+/* Recheck both automatic targets against the latest feedback sample. */
+uint8_t motor_control_targets_reached(void);
 #endif

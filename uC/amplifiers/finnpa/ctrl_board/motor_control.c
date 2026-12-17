@@ -27,7 +27,7 @@
 #include "ext_control.h"
 typedef struct {
     uint16_t position,target,best,last_progress;
-    uint8_t phase,direction,result;
+    uint8_t phase,direction,result,jog;
 } motor_state;
 static motor_state motors[MOTOR_COUNT];
 static const uint16_t low[MOTOR_COUNT]={MOTOR1_LIMIT_CW,MOTOR2_LIMIT_CW};
@@ -56,19 +56,44 @@ uint8_t motor_control_feedback_valid(void)
     for(i=0;i<MOTOR_COUNT;++i) if(motors[i].position<low[i] || motors[i].position>high[i]) return 0;
     return 1;
 }
-static void sample(void)
+uint8_t motor_control_targets_reached(void)
+{
+    uint8_t i;
+    if(!motor_control_feedback_valid()) return 0;
+    for(i=0;i<MOTOR_COUNT;++i) {
+        const motor_state *m=&motors[i];
+        if(m->result!=MOTOR_DONE || m->position>m->target+MOTOR_TARGET_TOLERANCE ||
+           m->target>m->position+MOTOR_TARGET_TOLERANCE) return 0;
+    }
+    return 1;
+}
+static uint8_t sample(void)
 {
     /* One owner of the ADC. In particular, no conversions in timer ISRs. */
     motors[0].position=a2dConvert10bit(1);
     motors[1].position=a2dConvert10bit(0);
-    if(motor_control_feedback_valid()) ext_control_out_of_bounds_deactive();
-    else ext_control_out_of_bounds_active();
+    if(!motor_control_feedback_valid()) {
+        ext_control_out_of_bounds_active();
+        return 0;
+    }
+    ext_control_out_of_bounds_deactive();
+    return 1;
 }
 void motor_control_init(void)
 {
     memset(motors,0,sizeof motors); output(0,0); output(1,0); sample();
 }
-uint8_t motor_control_goto(uint8_t motor,uint16_t target,uint16_t now)
+static uint8_t stop_at_target(uint8_t motor)
+{
+    const motor_state *m=&motors[motor];
+    if((m->direction==MOTOR_DIR_CW && m->position<=m->target) ||
+       (m->direction==MOTOR_DIR_CCW && m->position>=m->target)) {
+        finish(motor,m->jog ? MOTOR_IDLE : MOTOR_DONE);
+        return 1;
+    }
+    return 0;
+}
+static uint8_t start_move(uint8_t motor,uint16_t target,uint16_t now,uint8_t jog_direction)
 {
     motor_state *m;
     if(motor>=MOTOR_COUNT) return 0;
@@ -78,15 +103,19 @@ uint8_t motor_control_goto(uint8_t motor,uint16_t target,uint16_t now)
         finish(motor,MOTOR_FAULT); return 0;
     }
     m->target=target; m->best=m->position; m->last_progress=now;
-    if(m->position==target) { finish(motor,MOTOR_DONE); return 1; }
-    m->direction=target>m->position ? MOTOR_DIR_CCW : MOTOR_DIR_CW;
+    /* A jog beyond its stop must never reverse to seek that stop. */
+    m->jog=jog_direction!=MOTOR_DIR_NONE;
+    m->direction=m->jog ? jog_direction : (target>m->position ? MOTOR_DIR_CCW : MOTOR_DIR_CW);
+    if(stop_at_target(motor)) return 1;
     m->result=MOTOR_MOVING; return 1;
 }
+uint8_t motor_control_goto(uint8_t motor,uint16_t target,uint16_t now)
+{ return start_move(motor,target,now,MOTOR_DIR_NONE); }
 void motor_control_jog(uint8_t motor,uint8_t direction,uint16_t now)
 {
     if(motor>=MOTOR_COUNT) return;
-    if(direction==MOTOR_DIR_CW) motor_control_goto(motor,low[motor]+5u,now);
-    else if(direction==MOTOR_DIR_CCW) motor_control_goto(motor,high[motor]-5u,now);
+    if(direction==MOTOR_DIR_CW) start_move(motor,low[motor]+5u,now,direction);
+    else if(direction==MOTOR_DIR_CCW) start_move(motor,high[motor]-5u,now,direction);
     else motor_control_stepper_off(motor);
 }
 uint16_t motor_control_get_curr_pos(uint8_t motor) { return motor<MOTOR_COUNT ? motors[motor].position : 0; }
@@ -94,13 +123,16 @@ uint8_t motor_control_result(uint8_t motor) { return motor<MOTOR_COUNT ? motors[
 void motor_control_process(uint16_t now)
 {
     uint8_t i;
-    sample();
+    if(!sample()) {
+        /* Neither motor may take another step after either feedback fails. */
+        for(i=0;i<MOTOR_COUNT;++i)
+            if(motors[i].result==MOTOR_MOVING) finish(i,MOTOR_FAULT);
+        return;
+    }
     for(i=0;i<MOTOR_COUNT;++i) {
         motor_state *m=&motors[i];
         if(m->result!=MOTOR_MOVING) continue;
-        if(m->position<low[i] || m->position>high[i]) { finish(i,MOTOR_FAULT); continue; }
-        if((m->direction==MOTOR_DIR_CW && m->position<=m->target) ||
-           (m->direction==MOTOR_DIR_CCW && m->position>=m->target)) { finish(i,MOTOR_DONE); continue; }
+        if(stop_at_target(i)) continue;
         if((m->direction==MOTOR_DIR_CW && m->position<m->best) ||
            (m->direction==MOTOR_DIR_CCW && m->position>m->best)) {
             m->best=m->position; m->last_progress=now;

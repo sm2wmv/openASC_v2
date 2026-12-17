@@ -193,6 +193,22 @@ int main(void)
     message.data[1]=(1u<<AMP_STATUS_MAINS)|(1u<<AMP_STATUS_OPR_STBY);
     message.data[2]=AMP_OP_STATUS_READY; message.data[3]=5;
     event_bus_parse_message(message); assert(!status.amp_antenna_known); check(INHIBIT_OK_TO_SEND);
+    {
+        uint32_t previous=now;
+        BUS_MESSAGE unrelated=message;
+        now=UINT32_MAX-2000u;
+        event_bus_parse_message(message);
+        now+=4u*BUS_DEVICE_STATUS_MESSAGE_INTERVAL-1u;
+        event_check_pings(); check(INHIBIT_OK_TO_SEND);
+        unrelated.from_addr=9; event_bus_parse_message(unrelated);
+        ++now; event_check_pings(); check(INHIBIT_NOT_OK_TO_SEND);
+        assert(status.amp_op_status==AMP_OP_STATUS_ERROR);
+        event_bus_parse_message(message); check(INHIBIT_OK_TO_SEND);
+        unrelated=message; unrelated.data[1]=1u<<AMP_STATUS_MAINS;
+        event_bus_parse_message(unrelated);
+        now+=4u*BUS_DEVICE_STATUS_MESSAGE_INTERVAL; event_check_pings(); check(INHIBIT_OK_TO_SEND);
+        now=previous;
+    }
     message.data[3]=2; event_bus_parse_message(message); check(INHIBIT_NOT_OK_TO_SEND);
     message.data[1]=1u<<AMP_STATUS_MAINS; event_bus_parse_message(message); check(INHIBIT_OK_TO_SEND); /* Standby. */
     message.data[1]=0; event_bus_parse_message(message); check(INHIBIT_OK_TO_SEND); /* Off. */
@@ -205,11 +221,19 @@ int main(void)
     message.length=4; event_bus_parse_message(message); assert(status.amp_antenna_comb==2);
     message.length=6; message.data[5]=1; event_bus_parse_message(message);
     check(INHIBIT_OK_TO_SEND);
+    /* A segment key must lock PTT immediately, even when the previous band
+     * and antenna still match and antenna presets are disabled. */
+    amplifier_presets_manual_recall(2);
+    assert(main_get_inhibit_state()==INHIBIT_NOT_OK_TO_SEND);
+    message.data[4]=2; event_bus_parse_message(message); check(INHIBIT_NOT_OK_TO_SEND);
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+    message.data[4]=1; event_bus_parse_message(message); check(INHIBIT_NOT_OK_TO_SEND);
+    message.data[4]=2; event_bus_parse_message(message); check(INHIBIT_OK_TO_SEND);
     /* With old five-byte amplifier status, opt-in recall must inhibit from
      * the instant of a selection change, before the foreground sends it. */
     status.amp_antenna_known=0;
     settings->amp_func_conf=1u<<AMP_ANTENNA_PRESETS_ENABLED;
-    amplifier_presets_manual_recall(); status.selected_ant=2;
+    amplifier_presets_reset(); status.selected_ant=2;
     check(INHIBIT_NOT_OK_TO_SEND);
     settings->amp_func_conf=0; check(INHIBIT_OK_TO_SEND);
     amplifier_presets_poll(); status.selected_ant=1; settings->amp_ctrl_enabled=0;
@@ -331,7 +355,32 @@ int main(void)
     now+=50; sequencer_poll(); now+=50; sequencer_poll(); now+=100; sequencer_poll();
     assert(!ptt_outputs);
     status.amp_op_status=AMP_OP_STATUS_READY; main_update_ptt_status(); sequencer_poll();
-    assert(!ptt_outputs); sequencer_footsw_released(); settings->amp_ctrl_enabled=0;
+    assert(!ptt_outputs); sequencer_footsw_released();
+    {
+        BUS_MESSAGE push={8,1,0,0,BUS_CMD_SET_PTT_STATUS,2,{0,1}};
+        BUS_MESSAGE report={8,1,0,0,BUS_CMD_AMPLIFIER_GET_STATUS,6,{0,1,AMP_OP_STATUS_STDBY,5,0,1}};
+        settings->amp_addr=8;
+        event_bus_parse_message(report);
+        event_bus_parse_message(push); sequencer_footsw_pressed();
+        assert(sequencer_inputs_held()==9);
+        now+=4u*BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+        event_check_pings(); assert(sequencer_inputs_held()==1);
+        event_bus_parse_message(push); assert(sequencer_inputs_held()==1);
+        event_bus_parse_message(report);
+        event_bus_parse_message(push); assert(sequencer_inputs_held()==9);
+        report.data[1]=0; report.data[2]=AMP_OP_STATUS_OFF;
+        event_bus_parse_message(report); assert(sequencer_inputs_held()==1);
+        event_bus_parse_message(push); assert(sequencer_inputs_held()==1);
+        report.data[1]=1; report.data[2]=AMP_OP_STATUS_STDBY;
+        event_bus_parse_message(report);
+        now+=4u*BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+        /* RX parsing may run before the ping check on the expiry tick. */
+        event_bus_parse_message(push); assert(sequencer_inputs_held()==1);
+        sequencer_footsw_released();
+        now+=50; sequencer_poll(); now+=50; sequencer_poll(); now+=100; sequencer_poll();
+        assert(!ptt_outputs && !sequencer_inputs_held());
+    }
+    settings->amp_ctrl_enabled=0;
     saved_settings.network_address=1; saved_settings.network_device_is_master=1; saved_settings.network_device_count=2;
     saved_runtime.lcd_backlight_value=255; saved_runtime.radio_ptt_output=255;
     application_load_settings(); assert(!setup && runtime_settings.lcd_backlight_value==20 && !runtime_settings.radio_ptt_output);

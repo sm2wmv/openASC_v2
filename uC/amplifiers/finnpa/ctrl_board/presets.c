@@ -34,35 +34,51 @@ static void read_table(void)
     eeprom_read_block(tune_table,ee(PRESET_TABLE_ADDRESS),sizeof tune_table);
     eeprom_read_block(load_table,ee(PRESET_TABLE_ADDRESS+sizeof tune_table),sizeof load_table);
 }
+/* An interrupted legacy copy can leave just the TUNE half programmed.
+ * Preserve any unmarked table with even one complete pair. */
+static uint8_t has_pair(const uint16_t *tune,const uint16_t *load,uint16_t count)
+{
+    uint16_t i;
+    for(i=0;i<count;++i)
+        if(tune[i]!=0xffffu && load[i]!=0xffffu) return 1;
+    return 0;
+}
+static void copy_legacy_presets(void)
+{
+    uint16_t old_tune[PRESET_BANDS*PRESET_SEGMENTS],old_load[PRESET_BANDS*PRESET_SEGMENTS];
+    uint16_t slot;
+    uint8_t i;
+    eeprom_read_block(old_tune,ee(PRESET_OLD_ADDRESS),sizeof old_tune);
+    eeprom_read_block(old_load,ee(PRESET_OLD_ADDRESS+sizeof old_tune),sizeof old_load);
+    /* With no source pair, leave partial data available for recovery. */
+    if(!has_pair(old_tune,old_load,PRESET_BANDS*PRESET_SEGMENTS)) return;
+    for(i=0;i<sizeof format_magic;++i)
+        eeprom_update_byte(ee(PRESET_FORMAT_ADDRESS+i),format_magic[i]);
+    /* Commit the migration intent BEFORE touching the expanded table.
+     * A restart during the copy resumes from the preserved original. */
+    eeprom_update_byte(ee(PRESET_FORMAT_ADDRESS+4u),FORMAT_COPYING);
+    for(slot=0;slot<PRESET_COUNT;++slot) {
+        uint8_t bytes[4],j;
+        tune_table[slot]=old_tune[slot/PRESET_COMBINATIONS];
+        load_table[slot]=old_load[slot/PRESET_COMBINATIONS];
+        put_word(bytes,tune_table[slot]); put_word(bytes+2,load_table[slot]);
+        for(j=0;j<4;++j) eeprom_update_byte(ee(table_address(slot,j)),bytes[j]);
+    }
+}
 void presets_init(void)
 {
-    uint8_t magic[4],state,known,empty=1,i;
+    uint8_t magic[4],state,known,i;
     uint16_t slot;
     eeprom_read_block(magic,ee(PRESET_FORMAT_ADDRESS),sizeof magic);
     state=eeprom_read_byte(ee(PRESET_FORMAT_ADDRESS+4u));
     known=memcmp(magic,format_magic,sizeof magic)==0;
     read_table();
-    for(slot=0;slot<PRESET_COUNT;++slot)
-        if(tune_table[slot]!=0xffffu || load_table[slot]!=0xffffu) { empty=0; break; }
-    if((known && state==FORMAT_COPYING) || (!known && empty) || (known && state!=FORMAT_READY && empty)) {
-        uint16_t old_tune[18],old_load[18];
-        eeprom_read_block(old_tune,ee(PRESET_OLD_ADDRESS),sizeof old_tune);
-        eeprom_read_block(old_load,ee(PRESET_OLD_ADDRESS+sizeof old_tune),sizeof old_load);
-        for(i=0;i<sizeof format_magic;++i)
-            eeprom_update_byte(ee(PRESET_FORMAT_ADDRESS+i),format_magic[i]);
-        /* Commit the migration intent BEFORE touching the expanded table.
-         * A restart during the copy resumes from the preserved original. */
-        eeprom_update_byte(ee(PRESET_FORMAT_ADDRESS+4u),FORMAT_COPYING);
-        for(slot=0;slot<PRESET_COUNT;++slot) {
-            uint8_t bytes[4],j;
-            tune_table[slot]=old_tune[slot/PRESET_COMBINATIONS];
-            load_table[slot]=old_load[slot/PRESET_COMBINATIONS];
-            put_word(bytes,tune_table[slot]); put_word(bytes+2,load_table[slot]);
-            for(j=0;j<4;++j) eeprom_update_byte(ee(table_address(slot,j)),bytes[j]);
-        }
+    if((known && state==FORMAT_COPYING) ||
+       ((!known || state!=FORMAT_READY) && !has_pair(tune_table,load_table,PRESET_COUNT))) {
+        copy_legacy_presets();
     }
     if(!known || state!=FORMAT_READY) {
-        /* An existing unmarked expanded table is adopted, never overwritten. */
+        /* A complete unmarked expanded table is adopted in place. */
         eeprom_update_byte(ee(PRESET_JOURNAL_ADDRESS+8u),0);
         for(i=0;i<sizeof format_magic;++i)
             eeprom_update_byte(ee(PRESET_FORMAT_ADDRESS+i),format_magic[i]);

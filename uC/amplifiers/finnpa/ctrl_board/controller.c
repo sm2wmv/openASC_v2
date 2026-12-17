@@ -11,7 +11,11 @@
 main_struct_status main_status;
 static uint16_t now,mains_elapsed,operate_elapsed,inputs_elapsed,status_elapsed,relay_started;
 static uint8_t tuning,tuned,tune_error,ptt_accepted,previous_ptt,report_to;
-static uint8_t remote_desired,remote_sent,remote_address;
+static uint8_t target_samples,settle_samples;
+enum { TARGET_STABLE_SAMPLES=2, TARGET_SETTLE_SAMPLES=8 };
+static uint8_t remote_desired,remote_state,remote_address,release_failed;
+static uint16_t release_retry;
+enum { REMOTE_IDLE, REMOTE_PRESSED, REMOTE_RELEASING, REMOTE_RETRY };
 static uint8_t local_band,local_segment;
 static uint16_t advance(uint16_t value,uint16_t elapsed,uint16_t limit)
 { return elapsed>=limit-value ? limit : value+elapsed; }
@@ -45,6 +49,40 @@ static void stop_motors(void)
 }
 static void fail_tune(void)
 { stop_motors(); tune_error=1; tuned=0; update_status(); changed(); }
+static void check_motion(uint8_t motor_due)
+{
+    uint8_t i;
+    if(motor_due) motor_control_process(now);
+    if((tuning || tuned) && !motor_control_feedback_valid()) {
+        fail_tune();
+        return;
+    }
+    for(i=0;i<MOTOR_COUNT;++i) {
+        uint8_t result=motor_control_result(i);
+        if(result==MOTOR_FAULT) {
+            fail_tune();
+            return;
+        }
+        if(tuning && result==MOTOR_DONE) main_status.tune_sequence_flags&=~(1u<<i);
+    }
+    if(!tuning) return;
+    if((uint16_t)(now-relay_started)>=BAND_RELAY_SETTLE_MS)
+        main_status.tune_sequence_flags&=~(1u<<TUNE_SEQUENCE_RELAY_DONE);
+    /* A single ADC spike can cross a target. Recheck both pots after the
+     * motors stop, including a motor already at its target on entry. */
+    if(motor_due && !(main_status.tune_sequence_flags&((1u<<TUNE_SEQUENCE_TUNE_DONE)|(1u<<TUNE_SEQUENCE_LOAD_DONE)))) {
+        if(!motor_control_targets_reached()) target_samples=0;
+        else if(target_samples<TARGET_STABLE_SAMPLES) ++target_samples;
+        if(++settle_samples>=TARGET_SETTLE_SAMPLES && target_samples<TARGET_STABLE_SAMPLES) {
+            fail_tune();
+            return;
+        }
+    }
+    if(!main_status.tune_sequence_flags && target_samples>=TARGET_STABLE_SAMPLES) {
+        tuning=0;
+        tuned=1;
+    }
+}
 static uint8_t recall(uint8_t band,uint8_t segment,uint8_t combination,uint8_t local)
 {
     uint16_t tune,load; uint8_t index=main_get_band_index(band);
@@ -62,6 +100,7 @@ static uint8_t recall(uint8_t band,uint8_t segment,uint8_t combination,uint8_t l
     if(!ext_control_activate_band_relay(band)) return 0;
     main_status.curr_band=band; main_status.curr_segment=segment; main_status.curr_ant_comb=combination;
     tuning=1; tuned=tune_error=0; relay_started=now;
+    target_samples=settle_samples=0;
     main_status.tune_sequence_flags=(1u<<TUNE_SEQUENCE_TUNE_DONE)|(1u<<TUNE_SEQUENCE_LOAD_DONE)|(1u<<TUNE_SEQUENCE_RELAY_DONE);
     if(!motor_control_goto(0,tune,now) || !motor_control_goto(1,load,now)) { fail_tune(); return 0; }
     update_status(); changed(); return 1;
@@ -84,7 +123,8 @@ static void local_inputs(uint16_t edges)
     }
     if(edges&(1u<<EXT_CONTROL_DISPLAY_UP_BIT))
         remote_desired=(bits&(1u<<EXT_CONTROL_DISPLAY_UP_BIT)) && main_status.parent_addr &&
-                       (main_status.amp_flags&(1u<<AMP_STATUS_MAINS));
+                       (main_status.amp_flags&(1u<<AMP_STATUS_MAINS)) && bus_allowed_to_send() &&
+                       remote_state!=REMOTE_RETRY;
     if(main_status.mode!=MODE_LOCAL) return;
     read_local_selection();
     if(!mode_changed) for(motor=0;motor<MOTOR_COUNT;++motor) {
@@ -92,18 +132,25 @@ static void local_inputs(uint16_t edges)
         uint16_t down=1u<<(motor ? EXT_CONTROL_LOAD_DOWN_BIT : EXT_CONTROL_TUNE_DOWN_BIT);
         if(edges&(up|down)) {
             uint16_t pressed=bits&(up|down);
-            if(tuning) fail_tune();
+            if(tuning) {
+                /* Releasing a key held before Recall is not a new jog. */
+                if(!(edges&pressed)) continue;
+                fail_tune();
+            }
             /* Manual capacitor adjustment under RF is an intentional feature. */
             motor_control_jog(motor,pressed==up ? MOTOR_DIR_CCW : pressed==down ? MOTOR_DIR_CW : MOTOR_DIR_NONE,now);
         }
     }
-    if((edges&bits)&(1u<<EXT_CONTROL_RECALL_BIT))
+    if((edges&bits)&(1u<<EXT_CONTROL_RECALL_BIT)) {
         recall(local_band,local_segment,main_status.curr_ant_comb,1);
+        return;
+    }
     if((edges&bits)&(1u<<EXT_CONTROL_SAVE_BIT)) {
         uint16_t tune=motor_control_get_curr_pos(0),load=motor_control_get_curr_pos(1);
+        if(tuning || motor_control_result(0)==MOTOR_MOVING || motor_control_result(1)==MOTOR_MOVING) return;
         if(motor_control_position_valid(0,tune) && motor_control_position_valid(1,load) &&
            presets_save(main_get_band_index(local_band),local_segment,main_status.curr_ant_comb,tune,load)) {
-            if(!tuning && local_band==ext_control_get_active_band()) {
+            if(local_band==ext_control_get_active_band()) {
                 tuned=1; tune_error=0; main_status.curr_segment=local_segment; update_status(); changed();
             }
         }
@@ -113,7 +160,8 @@ void controller_init(void)
 {
     memset(&main_status,0,sizeof main_status); now=inputs_elapsed=status_elapsed=relay_started=0;
     mains_elapsed=OPERATE_MAINS_LIMIT; operate_elapsed=OPERATE_STBY_OPERATE_LIMIT;
-    tuning=tuned=tune_error=ptt_accepted=report_to=remote_desired=remote_sent=remote_address=0;
+    tuning=tuned=tune_error=ptt_accepted=report_to=remote_desired=remote_address=0;
+    remote_state=REMOTE_IDLE; release_failed=0; release_retry=0;
     ext_control_init(); motor_control_init(); presets_init();
     previous_ptt=ext_control_get_ptt_input_state(); /* Never key on a held input at boot. */
     main_status.mode=(ext_control_get_curr_state()&(1u<<EXT_CONTROL_MODE_SW_BIT)) ? MODE_LOCAL : MODE_REMOTE;
@@ -141,7 +189,7 @@ void bus_parse_message(const BUS_MESSAGE *m)
     if(m->cmd==BUS_CMD_AMPLIFIER_TOGGLE_MAINS_STATUS && mains_elapsed>=OPERATE_MAINS_LIMIT) {
         if(main_status.amp_flags&(1u<<AMP_STATUS_MAINS)) {
             if(!ext_control_set_mains_off()) return;
-            stop_motors(); remote_desired=0; main_status.amp_flags=0; update_status(); changed();
+            stop_motors(); tuned=0; remote_desired=0; main_status.amp_flags=0; update_status(); changed();
             main_status.parent_addr=0;
         } else {
             if(!ext_control_set_mains_on()) return;
@@ -168,19 +216,43 @@ static uint8_t send_status(uint8_t destination)
     return bus_add_tx_message(BUS_ADDR,destination,destination ? WMV_ACK_REQUEST : 0,
                              BUS_CMD_AMPLIFIER_GET_STATUS,sizeof data,data)==WMV_OK;
 }
+void bus_application_faults(uint8_t faults)
+{
+    if(!(faults&(WMV_FAULT_SYNC|WMV_FAULT_DELIVERY|WMV_FAULT_TX))) return;
+    /* A lost press must never turn into a delayed key after recovery. */
+    remote_desired=0;
+    if(remote_state==REMOTE_RELEASING) release_failed=1;
+}
 static void report(void)
 {
-    if(!bus_allowed_to_send() || !bus_tx_available()) return;
-    /* Release the same owner we keyed, even if mains/ownership has changed. */
-    if(remote_sent && (!remote_desired || remote_address!=main_status.parent_addr)) {
-        uint8_t data[2]={0,0};
-        if(bus_add_tx_message(BUS_ADDR,remote_address,WMV_ACK_REQUEST,BUS_CMD_SET_PTT_STATUS,2,data)==WMV_OK) remote_sent=0;
+    if(!bus_allowed_to_send()) {
+        remote_desired=0;
         return;
     }
-    if(remote_desired && !remote_sent && main_status.parent_addr) {
+    if(remote_state==REMOTE_RELEASING) {
+        /* Enqueueing OFF is not delivery. Drain any fault raised by the ISR
+         * that removed the last entry before accepting an empty queue. */
+        if(bus_tx_available()!=BUS_TX_QUEUE_SIZE) return;
+        bus_check_tx_status();
+        remote_state=release_failed ? REMOTE_RETRY : REMOTE_IDLE;
+        release_retry=0;
+    }
+    if(!bus_tx_available()) return;
+    /* Retain the original destination through a mains/ownership change.
+     * Only OFF is retried, at most once per status interval. */
+    if((remote_state==REMOTE_PRESSED && (!remote_desired || remote_address!=main_status.parent_addr)) ||
+       (remote_state==REMOTE_RETRY && release_retry>=BUS_DEVICE_STATUS_MESSAGE_INTERVAL)) {
+        uint8_t data[2]={0,0};
+        if(bus_add_tx_message(BUS_ADDR,remote_address,WMV_ACK_REQUEST,BUS_CMD_SET_PTT_STATUS,2,data)==WMV_OK) {
+            release_failed=0;
+            remote_state=REMOTE_RELEASING;
+        }
+        return;
+    }
+    if(remote_desired && remote_state==REMOTE_IDLE && main_status.parent_addr) {
         uint8_t data[2]={0,1};
         if(bus_add_tx_message(BUS_ADDR,main_status.parent_addr,WMV_ACK_REQUEST,BUS_CMD_SET_PTT_STATUS,2,data)==WMV_OK) {
-            remote_address=main_status.parent_addr; remote_sent=1;
+            remote_address=main_status.parent_addr; remote_state=REMOTE_PRESSED;
         }
         return;
     }
@@ -189,28 +261,26 @@ static void report(void)
 }
 void controller_poll(uint16_t elapsed,uint8_t motor_due)
 {
-    uint8_t raw=ext_control_get_ptt_input_state(),i;
+    uint8_t raw=ext_control_get_ptt_input_state();
     now+=elapsed;
     mains_elapsed=advance(mains_elapsed,elapsed,OPERATE_MAINS_LIMIT);
     operate_elapsed=advance(operate_elapsed,elapsed,OPERATE_STBY_OPERATE_LIMIT);
     status_elapsed=advance(status_elapsed,elapsed,BUS_DEVICE_STATUS_MESSAGE_INTERVAL);
+    if(remote_state==REMOTE_RETRY)
+        release_retry=advance(release_retry,elapsed,BUS_DEVICE_STATUS_MESSAGE_INTERVAL);
     /* Release PTT before slower input/storage work. A rejected rising edge
      * needs a release/repress, so completing a recall cannot key a held input. */
     if(!raw) ptt_accepted=0;
     else if(!previous_ptt && main_status.amp_op_status==AMP_OP_STATUS_READY) ptt_accepted=1;
     previous_ptt=raw;
     if(main_status.amp_op_status!=AMP_OP_STATUS_READY) ptt_accepted=0;
-    ext_control_ptt_service(ptt_accepted,now);
-    if(motor_due) motor_control_process(now);
-    for(i=0;i<MOTOR_COUNT;++i) if(motor_control_result(i)==MOTOR_FAULT) { fail_tune(); break; }
-    if(tuning) {
-        for(i=0;i<MOTOR_COUNT;++i) if(motor_control_result(i)==MOTOR_DONE) main_status.tune_sequence_flags&=~(1u<<i);
-        if((uint16_t)(now-relay_started)>=BAND_RELAY_SETTLE_MS) main_status.tune_sequence_flags&=~(1u<<TUNE_SEQUENCE_RELAY_DONE);
-        if(!main_status.tune_sequence_flags) { tuning=0; tuned=1; }
-    }
+    if(!ptt_accepted) ext_control_ptt_service(0,now);
+    check_motion(motor_due);
     inputs_elapsed=advance(inputs_elapsed,elapsed,5);
     if(inputs_elapsed>=5) { inputs_elapsed=0; local_inputs(ext_control_poll_inputs()); }
     update_status();
-    if(main_status.amp_op_status!=AMP_OP_STATUS_READY) { ptt_accepted=0; ext_control_ptt_service(0,now); }
+    if(main_status.amp_op_status!=AMP_OP_STATUS_READY || !ext_control_get_ptt_input_state())
+        ptt_accepted=0;
+    if(raw) ext_control_ptt_service(ptt_accepted,now);
     presets_poll(); report();
 }

@@ -1,4 +1,4 @@
-void amplifier_presets_manual_recall(void) {}
+#include "front_panel/amplifier_presets.h"
 static unsigned char active_segments=2;
 unsigned char band_ctrl_segment_count(void) { return active_segments; }
 #include "front_panel/event_handler.h"
@@ -13,6 +13,11 @@ unsigned char band_ctrl_segment_count(void) { return active_segments; }
 #include <stdio.h>
 #include <string.h>
 struct_status status;
+static struct_setting settings;
+struct_setting *main_get_settings_ptr(void) { return &settings; }
+static unsigned recalls;
+static uint8_t recalled_segment;
+void amplifier_presets_manual_recall(uint8_t segment) { ++recalls; recalled_segment=segment; }
 struct_runtime_settings runtime_settings;
 front_runtime_state runtime;
 unsigned int main_flags;
@@ -39,7 +44,7 @@ unsigned char computer_interface_is_active(void) { return setup; }
 void setup_request(void) { ++setup_requests; status.function_status|=1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS; }
 static uint8_t transmitting,rotatable=4,last_rotator,aux=EXT_CTRL_ROTATE_CW,sub_position;
 static unsigned keys,tx1,tx2,rx4,txrx,stops,critical,menu_actions,rotations,amp_messages,rx_toggles,views;
-static uint8_t last_data[4];
+static uint8_t last_data[4],amp_queue_full;
 static uint8_t rotator_base=30,stop_address,stop_sub,accept_rotation=1,accept_stop=1;
 unsigned char ext_key_get_assignment(unsigned char index) { assert(index<21); ++keys; return 0; }
 uint8_t bus_get_address(void) { return 1; }
@@ -49,7 +54,11 @@ unsigned char main_get_amp_sub_addr(void) { return 3; }
 static unsigned char active_band=5,last_segment;
 unsigned char main_get_current_band(void) { return active_band; }
 bus_result bus_add_tx_message(uint8_t f,uint8_t t,uint8_t flags,uint8_t c,uint8_t n,const uint8_t *d)
-{ assert(f==1 && t==2 && flags==1 && c==BUS_CMD_AMPLIFIER_TUNE && n==4); ++amp_messages; memcpy(last_data,d,4); return WMV_OK; }
+{
+    assert(f==1 && t==2 && flags==1 && c==BUS_CMD_AMPLIFIER_TUNE && n==4);
+    if(amp_queue_full) return WMV_FULL;
+    ++amp_messages; memcpy(last_data,d,4); return WMV_OK;
+}
 void clear_screensaver_timer(void) {}
 void display_handler_repaint(void) {}
 void display_handler_prev_view(void) {}
@@ -124,12 +133,22 @@ int main(void)
     assert(rx4==1 && txrx==1);
     event_process_task(EXT_CTRL_SEGMENT_PREVIOUS); event_process_task(EXT_CTRL_SEGMENT_NEXT);
     assert(segment_previous==1 && segment_next==1);
-    status.selected_ant=3; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6);
+    status.selected_ant=3;
+    settings.amp_band_seg_count=3;
+    event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_4);
+    event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6);
+    assert(!amp_messages && !recalls);
+    amp_queue_full=1; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_3);
+    assert(!amp_messages && !recalls);
+    amp_queue_full=0; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_3);
+    assert(amp_messages==1 && recalls==1 && recalled_segment==2 && last_data[2]==2);
+    settings.amp_band_seg_count=6; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6);
     assert(last_data[0]==3 && last_data[1]==5 && last_data[2]==5 && last_data[3]==3);
-    assert(amp_messages==1); event_process_task(EXT_CTRL_AMPLIFIER_TUNE); assert(amp_messages==1);
+    assert(amp_messages==2 && recalls==2 && recalled_segment==5);
+    event_process_task(EXT_CTRL_AMPLIFIER_TUNE); assert(amp_messages==2);
     active_band=BAND_6M; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_1);
     active_band=BAND_60M; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6);
-    assert(amp_messages==1); active_band=5;
+    assert(amp_messages==2 && recalls==2); active_band=5;
     runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
     for(active_segments=1;active_segments<=5;++active_segments) {
         status.current_band_portion=1; last_segment=0;

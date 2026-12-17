@@ -48,6 +48,41 @@ static void segment_complete(void)
     status.amp_segment=payload[2]; complete(payload[3]);
     assert(!amplifier_presets_inhibited());
 }
+static void manual_segment_tests(void)
+{
+    unsigned before=sent;
+    flags=segment_enabled=0;
+    status.selected_band=status.amp_band=BAND_20M;
+    status.selected_ant=0x43; status.amp_antenna_comb=3; status.amp_antenna_known=1;
+    status.amp_flags=3; status.amp_op_status=AMP_OP_STATUS_READY;
+    status.amp_segment=2; idle=0; now=UINT32_MAX-50u;
+    amplifier_presets_manual_recall(2);
+    assert(amplifier_presets_inhibited());
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+    amplifier_presets_status_received(); assert(amplifier_presets_inhibited()); /* Still in transport. */
+    idle=1;
+    amplifier_presets_segment_selected(); /* Relay-only selection cannot acknowledge an amp command. */
+    assert(amplifier_presets_inhibited());
+    status.amp_band=BAND_40M; complete(3); assert(amplifier_presets_inhibited());
+    status.amp_band=BAND_20M; complete(1); assert(amplifier_presets_inhibited());
+    status.amp_antenna_comb=3; status.amp_op_status=AMP_OP_STATUS_TUNING;
+    amplifier_presets_status_received(); assert(amplifier_presets_inhibited());
+    /* An explicit retry replaces the old target, even on a previously failed recall. */
+    status.amp_op_status=AMP_OP_STATUS_ERROR;
+    amplifier_presets_manual_recall(1);
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+    complete(3); assert(amplifier_presets_inhibited()); /* Earlier segment. */
+    status.amp_segment=1; complete(3); assert(!amplifier_presets_inhibited());
+    /* Five-byte status has no combination. Require a fresh matching band and segment. */
+    status.amp_antenna_known=0;
+    amplifier_presets_manual_recall(1);
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL-1;
+    complete(0); assert(amplifier_presets_inhibited());
+    ++now; status.amp_segment=0; complete(0); assert(amplifier_presets_inhibited());
+    status.amp_segment=1; complete(0); assert(!amplifier_presets_inhibited());
+    status.amp_flags=1; amplifier_presets_manual_recall(0); assert(!amplifier_presets_inhibited());
+    assert(sent==before); /* No automatic transmissions from the manual confirmation path. */
+}
 static void segment_tests(void)
 {
     unsigned before=sent,i;
@@ -55,7 +90,7 @@ static void segment_tests(void)
     status.selected_band=status.amp_band=BAND_20M; status.selected_ant=3;
     status.current_band_portion=cat_segment=2; status.amp_flags=1; cat_frequency=14200;
     idle=1; status.amp_antenna_known=1; status.amp_antenna_comb=3; status.amp_op_status=AMP_OP_STATUS_READY;
-    amplifier_presets_manual_recall(); amplifier_presets_poll(); assert(sent==before);
+    amplifier_presets_reset(); amplifier_presets_poll(); assert(sent==before);
     status.amp_flags=3; assert(amplifier_presets_inhibited());
     held=1; amplifier_presets_poll(); assert(sent==before);
     status.current_band_portion=cat_segment=4; amplifier_presets_poll();
@@ -98,7 +133,7 @@ static void segment_tests(void)
     amplifier_presets_poll(); amplifier_presets_segment_selected(); amplifier_presets_poll(); assert(sent==before);
     settings.amp_band_seg_count=5;
     /* Combine an antenna preset and segment request into one command. */
-    flags=1u<<AMP_ANTENNA_PRESETS_ENABLED; amplifier_presets_manual_recall();
+    flags=1u<<AMP_ANTENNA_PRESETS_ENABLED; amplifier_presets_reset();
     status.selected_ant=5; status.current_band_portion=cat_segment=2;
     amplifier_presets_poll(); assert(sent==++before && payload[2]==1 && payload[3]==5); segment_complete();
     puts("Segment tuning: CAT/Operate edges, manual fallback, TX/route guards, matching feedback, no repeats, stale cancellation and coalescing passed");
@@ -111,7 +146,7 @@ int main(void)
     /* With the flag clear, every TX/RX combination leaves the old behavior
      * alone: no automatic tune command and no new PTT inhibit. */
     for(i=0;i<256;++i) { status.selected_ant=i; amplifier_presets_poll(); assert(!amplifier_presets_inhibited() && !sent); }
-    status.selected_ant=1; flags=1u<<AMP_ANTENNA_PRESETS_ENABLED; amplifier_presets_manual_recall();
+    status.selected_ant=1; flags=1u<<AMP_ANTENNA_PRESETS_ENABLED; amplifier_presets_reset();
     status.selected_ant=3; routes=1; amplifier_presets_poll(); assert(!sent && amplifier_presets_inhibited());
     assert(inhibit_updates==1); /* Poll applies inhibit even without a button callback. */
     status.selected_ant=5; amplifier_presets_poll(); routes=0; transmitting=1; amplifier_presets_poll(); assert(!sent);
@@ -134,7 +169,7 @@ int main(void)
     /* Band selection retains the existing manual preset/band policy. */
     status.selected_band=BAND_40M; status.selected_ant=1; amplifier_presets_poll(); assert(sent==3);
     status.selected_ant=2; amplifier_presets_poll(); assert(sent==3); /* Amplifier still on 80m. */
-    amplifier_presets_manual_recall(); status.amp_band=BAND_40M; complete(2); assert(sent==3);
+    amplifier_presets_reset(); status.amp_band=BAND_40M; complete(2); assert(sent==3);
     status.selected_ant=3; amplifier_presets_poll(); assert(sent==4);
     /* Original five-byte status remains supported without pretending it
      * contains antenna feedback. No early ready from a stale status frame. */
@@ -144,5 +179,6 @@ int main(void)
     status.selected_ant=2; amplifier_presets_poll(); assert(sent==4 && !amplifier_presets_inhibited());
     status.selected_band=BAND_6M; amplifier_presets_poll(); status.selected_ant=4; amplifier_presets_poll(); assert(sent==4);
     segment_tests();
+    manual_segment_tests();
     puts("Amplifier presets: opt-in policy, old commands/status, TX gating, coalescing, off/RX/submenu exclusions passed"); return 0;
 }

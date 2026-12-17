@@ -22,16 +22,48 @@
 #include "remote_control.h"
 #include "computer_interface.h"
 #include "../internal_comm.h"
+#include "../event_queue.h"
 #include "../wmv_bus/bus_ping.h"
 #include "../remote_commands.h"
 
 static uint8_t ascii_destination, rotating, rotator_errors;
+static uint8_t amp_status_active,amp_remote_held;
+static uint32_t amp_last_status;
+
+static void release_amp_request(void)
+{
+    if(!amp_remote_held) return;
+    amp_remote_held=0;
+    sequencer_remote_ptt(0);
+}
+static void refresh_amplifier(void)
+{
+    main_update_status_field();
+    if(display_handler_get_view()==DISPLAY_HANDLER_VIEW_MENU && menu_curr_pos()==MENU_POS_AMP_STATUS)
+        display_handler_repaint();
+}
+static void check_amplifier_timeout(void)
+{
+    /* A healthy WMV master can keep sending SYNC after the amplifier has
+     * disappeared. Use only its own regular status, never an unrelated ping. */
+    if(!amp_status_active) return;
+    if((uint32_t)(event_queue_time()-amp_last_status)<4UL*BUS_DEVICE_STATUS_MESSAGE_INTERVAL) return;
+    amp_status_active=0;
+    if(main_get_amp_ctrl_enabled() && (status.amp_flags&(1u<<AMP_STATUS_MAINS)) &&
+       (status.amp_flags&(1u<<AMP_STATUS_OPR_STBY))) {
+        status.amp_op_status=AMP_OP_STATUS_ERROR;
+        main_update_ptt_status();
+        refresh_amplifier();
+    }
+    release_amp_request();
+}
 unsigned char event_check_critical_cmd_list(void)
 { return bus_check_critical_cmd_state() || internal_comm_check_critical_cmd_state(); }
 
 void event_check_pings(void)
 {
     bus_struct_ping_status peer;
+    check_amplifier_timeout();
     if(bus_ping_capacity_exceeded()) error_handler_set(ERROR_TYPE_BUS_RX_QUEUE_FULL,1,0);
     if (!bus_ping_get_failed_count()) return;
     peer=bus_ping_get_failed_ping();
@@ -145,6 +177,8 @@ void event_bus_parse_message(BUS_MESSAGE message)
         break;
     case BUS_CMD_AMPLIFIER_GET_STATUS:
         if (message.length<5 || main_get_amp_addr()!=message.from_addr || main_get_amp_sub_addr()!=data[0]) return;
+        amp_last_status=event_queue_time();
+        amp_status_active=1;
         i=status.amp_flags!=data[1] || status.amp_op_status!=data[2] || status.amp_band!=data[3] ||
             status.amp_segment!=data[4] || status.amp_antenna_known!=(message.length>=6) ||
             status.amp_antenna_comb!=(message.length>=6 ? data[5] : 0);
@@ -153,11 +187,8 @@ void event_bus_parse_message(BUS_MESSAGE message)
         status.amp_antenna_comb=status.amp_antenna_known ? data[5] : 0;
         amplifier_presets_status_received();
         main_update_ptt_status();
-        if(i) {
-            main_update_status_field();
-            if(display_handler_get_view()==DISPLAY_HANDLER_VIEW_MENU && menu_curr_pos()==MENU_POS_AMP_STATUS)
-                display_handler_repaint();
-        }
+        if(!(status.amp_flags&(1u<<AMP_STATUS_MAINS))) release_amp_request();
+        if(i) refresh_amplifier();
         break;
     case BUS_CMD_AMPLIFIER_ERROR:
         if (message.length && main_get_amp_addr()==message.from_addr && main_get_amp_sub_addr()==data[0])
@@ -167,8 +198,17 @@ void event_bus_parse_message(BUS_MESSAGE message)
         /* Restart waits for held sources to release. Reject new presses while
          * stopping, but never discard the release of an existing bus source. */
         if (message.length==2 && data[1]<=1 &&
-            (!data[1] || (!computer_interface_is_active() && !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS)))))
+            (!data[1] || (!computer_interface_is_active() && !(status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))))) {
+            uint8_t amp_press=data[1] && main_get_amp_ctrl_enabled() && message.from_addr==main_get_amp_addr();
+            if(amp_press) {
+                /* A delayed press must not renew an expired status or key
+                 * the radio after the amplifier has reported mains off. */
+                check_amplifier_timeout();
+                if(!amp_status_active || !(status.amp_flags&(1u<<AMP_STATUS_MAINS))) return;
+            }
+            amp_remote_held=amp_press;
             sequencer_remote_ptt(data[1]);
+        }
         break;
     default: break; /* ACK/NACK belong to the transport, not the application. */
     }

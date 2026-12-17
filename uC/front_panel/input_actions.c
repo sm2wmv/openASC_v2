@@ -48,7 +48,7 @@ static void amp_command(uint8_t command,uint8_t band,uint8_t segment,uint8_t ant
     data[0]=main_get_amp_sub_addr();
     if(bus_add_tx_message(bus_get_address(),address,WMV_ACK_REQUEST,command,
                        command==BUS_CMD_AMPLIFIER_TUNE ? 4 : 1,data)==WMV_OK && command==BUS_CMD_AMPLIFIER_TUNE)
-        amplifier_presets_manual_recall();
+        amplifier_presets_manual_recall(segment);
 }
 void event_process_task(unsigned char task)
 {
@@ -66,7 +66,9 @@ void event_process_task(unsigned char task)
     }
     if(task>=EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_1 && task<=EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6) {
         if(!band_selected() || main_get_current_band()>BAND_LEGACY_COUNT) return; /* Installed amplifiers have nine band slots. */
-        amp_command(BUS_CMD_AMPLIFIER_TUNE,main_get_current_band(),task-EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_1,status.selected_ant&15u); return;
+        uint8_t segment=task-EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_1;
+        if(segment>=main_get_settings_ptr()->amp_band_seg_count) return;
+        amp_command(BUS_CMD_AMPLIFIER_TUNE,main_get_current_band(),segment,status.selected_ant&15u); return;
     }
     switch(task) {
     case EXT_CTRL_TOGGLE_TX_ANT1: event_tx_button1_pressed(); break;

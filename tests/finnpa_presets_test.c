@@ -18,6 +18,17 @@ int main(void)
 {
     static uint8_t old[72],snapshot[4096];
     unsigned b,s,a,writes,cut;
+    /* A partial first copy is recoverable if no complete expanded pair
+     * exists. Never replace a complete pair or a table with a ready marker. */
+    ee_legacy(); ee_bytes[PRESET_TABLE_ADDRESS]=0; presets_init();
+    expected(0,0,0,300,600); expected(5,2,15,317,617);
+    ee_legacy(); ee_word(PRESET_TABLE_ADDRESS,450);
+    ee_word(PRESET_TABLE_ADDRESS+2*PRESET_COUNT,650); presets_init();
+    expected(0,0,0,450,650); expected(0,0,1,0xffff,0xffff);
+    memset(ee_bytes+PRESET_TABLE_ADDRESS,255,PRESET_TABLE_SIZE);
+    presets_init(); expected(0,0,0,0xffff,0xffff);
+    ee_reset(); ee_word(PRESET_TABLE_ADDRESS,450); presets_init();
+    expected(0,0,0,450,0xffff);
     ee_legacy(); memcpy(old,ee_bytes+1,sizeof old); presets_init();
     for(b=0;b<6;++b) for(s=0;s<3;++s) for(a=0;a<16;++a) expected(b,s,a,300+b*3+s,600+b*3+s);
     assert(!memcmp(old,ee_bytes+1,sizeof old));
