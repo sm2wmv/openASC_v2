@@ -8,6 +8,8 @@
 struct_status status;
 static uint8_t flags,transmitting,held,routes,idle=1,queue_ok=1,setup;
 static unsigned sent,inhibit_updates;
+static uint8_t fresh_amp_report;
+uint8_t event_amplifier_status_fresh(void) { return fresh_amp_report; }
 static uint32_t now;
 static uint8_t payload[4];
 static struct_setting settings;
@@ -138,6 +140,41 @@ static void segment_tests(void)
     amplifier_presets_poll(); assert(sent==++before && payload[2]==1 && payload[3]==5); segment_complete();
     puts("Segment tuning: CAT/Operate edges, manual fallback, TX/route guards, matching feedback, no repeats, stale cancellation and coalescing passed");
 }
+static void legacy_startup_test(void)
+{
+    unsigned before=sent;
+    uint8_t expected_segment=1;
+    flags=1u<<AMP_AUTO_BAND_CTRL_ENABLED;
+    settings.amp_band_seg_count=3; segment_enabled=1;
+    status.selected_band=BAND_15M; status.selected_ant=3;
+    status.current_band_portion=cat_segment=2; cat_frequency=21150;
+    status.amp_band=BAND_UNDEFINED; status.amp_segment=0;
+    status.amp_antenna_known=1; status.amp_antenna_comb=0;
+    status.amp_op_status=AMP_OP_STATUS_ERROR; status.amp_flags=1;
+    fresh_amp_report=idle=1; amplifier_presets_reset();
+    amplifier_presets_poll(); assert(sent==before); /* STDBY */
+    status.amp_flags=3; fresh_amp_report=0;
+    amplifier_presets_poll(); assert(sent==before && amplifier_presets_inhibited());
+    fresh_amp_report=1; held=1; amplifier_presets_poll(); assert(sent==before);
+    held=0; routes=1; amplifier_presets_poll(); assert(sent==before);
+    routes=0; transmitting=1; amplifier_presets_poll(); assert(sent==before);
+    transmitting=0;
+    status.selected_band=BAND_17M; amplifier_presets_poll(); assert(sent==before);
+    status.selected_band=BAND_15M; settings.amp_band_seg_count=5;
+    status.current_band_portion=cat_segment=4; amplifier_presets_poll(); assert(sent==before);
+    status.current_band_portion=cat_segment=2; status.amp_antenna_comb=3;
+    amplifier_presets_poll(); assert(sent==before);
+    status.amp_antenna_comb=0;
+    status.amp_band=BAND_15M; amplifier_presets_poll(); assert(sent==before); /* Real error on a selected band. */
+    status.amp_band=BAND_UNDEFINED; amplifier_presets_poll();
+    assert(sent==before+1 && payload[1]==BAND_15M && payload[2]==expected_segment && payload[3]==3);
+    idle=1; now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+    amplifier_presets_status_received(); amplifier_presets_poll();
+    assert(sent==before+1 && amplifier_presets_inhibited()); /* Repeated ERROR cannot retry or unlock. */
+    status.amp_band=BAND_15M; status.amp_segment=0; complete(3);
+    assert(amplifier_presets_inhibited());
+    status.amp_segment=expected_segment; complete(3); assert(!amplifier_presets_inhibited());
+}
 int main(void)
 {
     unsigned i;
@@ -180,5 +217,6 @@ int main(void)
     status.selected_band=BAND_6M; amplifier_presets_poll(); status.selected_ant=4; amplifier_presets_poll(); assert(sent==4);
     segment_tests();
     manual_segment_tests();
+    legacy_startup_test();
     puts("Amplifier presets: opt-in policy, old commands/status, TX gating, coalescing, off/RX/submenu exclusions passed"); return 0;
 }

@@ -42,12 +42,17 @@ static void refresh_amplifier(void)
     if(display_handler_get_view()==DISPLAY_HANDLER_VIEW_MENU && menu_curr_pos()==MENU_POS_AMP_STATUS)
         display_handler_repaint();
 }
+uint8_t event_amplifier_status_fresh(void)
+{
+    return amp_status_active &&
+        (uint32_t)(event_queue_time()-amp_last_status)<4UL*BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+}
 static void check_amplifier_timeout(void)
 {
     /* A healthy WMV master can keep sending SYNC after the amplifier has
      * disappeared. Use only its own regular status, never an unrelated ping. */
     if(!amp_status_active) return;
-    if((uint32_t)(event_queue_time()-amp_last_status)<4UL*BUS_DEVICE_STATUS_MESSAGE_INTERVAL) return;
+    if(event_amplifier_status_fresh()) return;
     amp_status_active=0;
     if(main_get_amp_ctrl_enabled() && (status.amp_flags&(1u<<AMP_STATUS_MAINS)) &&
        (status.amp_flags&(1u<<AMP_STATUS_OPR_STBY))) {

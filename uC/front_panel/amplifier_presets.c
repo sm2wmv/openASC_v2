@@ -6,6 +6,7 @@
 #include "output_routes.h"
 #include "computer_interface.h"
 #include "band_ctrl.h"
+#include "event_handler.h"
 #include "../event_queue.h"
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_commands.h"
@@ -20,6 +21,18 @@ static uint8_t segment_enabled(void)
     return main_get_amp_ctrl_enabled() && main_get_amp_addr() && operating() &&
         status.selected_band && status.selected_band<=BAND_LEGACY_COUNT &&
         band_ctrl_segment_tune_enabled() && status.current_band_portion<=main_get_settings_ptr()->amp_band_seg_count;
+}
+/* Original FinnPA reports the numeric operate/standby flag (1, also ERROR)
+ * at power-up. Its first TUNE selects the band. Only its six HF bands and
+ * three preset slots are safe to address in this otherwise ambiguous state. */
+static uint8_t legacy_startup_recall(void)
+{
+    return segment_pending && segment_pending<=3 && operating() &&
+        (band==BAND_160M || band==BAND_80M || band==BAND_40M ||
+         band==BAND_20M || band==BAND_15M || band==BAND_10M) &&
+        status.amp_op_status==AMP_OP_STATUS_ERROR && status.amp_band==BAND_UNDEFINED &&
+        !status.amp_segment && (!status.amp_antenna_known || !status.amp_antenna_comb) &&
+        event_amplifier_status_fresh();
 }
 static uint8_t fresh_segment(void)
 {
@@ -112,7 +125,8 @@ void amplifier_presets_poll(void)
         if(pending && !waiting && status.amp_antenna_known && status.amp_antenna_comb==antenna && status.amp_band==band)
             pending=0;
         if(mask && (segment_pending || (pending && status.amp_band==band)) && !waiting &&
-           (status.amp_op_status==AMP_OP_STATUS_READY || (!segment_pending && status.amp_op_status==AMP_OP_STATUS_STDBY)) &&
+           (status.amp_op_status==AMP_OP_STATUS_READY || (!segment_pending && status.amp_op_status==AMP_OP_STATUS_STDBY) ||
+            legacy_startup_recall()) &&
            !radio_get_ptt_status() && !sequencer_inputs_held() && !output_routes_critical_busy() &&
            !status.curr_critical_cmd_state && bus_allowed_to_send() && bus_tx_idle()) {
             /* 99 means retain the amplifier's current segment, supported by

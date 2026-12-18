@@ -604,6 +604,34 @@ int main(void)
     now=100000; assert(antenna_ctrl_get_direction_age(0)==254);
     { unsigned int context=antenna_ctrl_get_context(); antenna_ctrl_ant_read_eeprom(0);
       assert(antenna_ctrl_get_direction_age(0)==255 && antenna_ctrl_get_context()==(uint16_t)(context+1)); }
+    /* The station's three 15 m rows use the same local and remote relays.
+     * Cross both boundaries in each direction without changing the TX antenna. */
+    clear(); memset(&fixture_band,0,sizeof fixture_band);
+    fixture_band.segment_count=3;
+    {
+        const uint16_t limits[]={21000,21150,21300,21500};
+        const uint16_t frequencies[]={21149,21150,21299,21300,21299,21149};
+        const uint8_t portions[]={1,2,2,3,2,1};
+        const uint8_t outputs[]={5,255,0,11,255,5};
+        for(i=0;i<3;++i) {
+            struct_band_segment *row=fixture_band.segments+i;
+            row->low=limits[i]; row->high=limits[i+1];
+            row->length=sizeof outputs; memcpy(row->outputs,outputs,sizeof outputs);
+        }
+        radio_interface=RADIO_INTERFACE_CAT_POLL; radio_band=BAND_15M; radio_portion=1;
+        runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
+        band_ctrl_change_band(radio_band);
+        status.selected_ant=1;
+        output_route_set(ROUTE_ANT,(uint8_t[]){3,255,5},3);
+        drain(); n=sent_count;
+        for(i=0;i<sizeof portions;++i) {
+            radio_portion=band_ctrl_frequency_segment(radio_band,frequencies[i]);
+            band_ctrl_sync_radio(); drain();
+            assert(status.current_band_portion==portions[i] && status.selected_ant==1);
+            assert(sent_count==n && output_route_uses(ROUTE_ANT,5));
+            assert(output_route_uses(ROUTE_BAND,0) && output_route_uses(ROUTE_BAND,5));
+        }
+    }
     puts("Routing integration: queue backpressure/coalescing, five destinations, empty routes, TX/RX ownership, menu retention, sparse RX slots, remote manual bands and PTT release guards passed");
     return 0;
 }

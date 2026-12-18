@@ -199,9 +199,10 @@ int main(void)
         now=UINT32_MAX-2000u;
         event_bus_parse_message(message);
         now+=4u*BUS_DEVICE_STATUS_MESSAGE_INTERVAL-1u;
-        event_check_pings(); check(INHIBIT_OK_TO_SEND);
+        event_check_pings(); check(INHIBIT_OK_TO_SEND); assert(event_amplifier_status_fresh());
         unrelated.from_addr=9; event_bus_parse_message(unrelated);
-        ++now; event_check_pings(); check(INHIBIT_NOT_OK_TO_SEND);
+        ++now; assert(!event_amplifier_status_fresh());
+        event_check_pings(); check(INHIBIT_NOT_OK_TO_SEND);
         assert(status.amp_op_status==AMP_OP_STATUS_ERROR);
         event_bus_parse_message(message); check(INHIBIT_OK_TO_SEND);
         unrelated=message; unrelated.data[1]=1u<<AMP_STATUS_MAINS;
