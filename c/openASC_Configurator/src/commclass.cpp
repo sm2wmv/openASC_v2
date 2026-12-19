@@ -123,7 +123,9 @@ void CommClass::receive() {
                 tr("Unexpected reply from the box. Transfer stopped.")); return;
         }
         if(layoutCheck) {
-            bool valid=payload.size()==8+2*CONFIG_RECORD_COUNT && quint8(payload[0])==CONFIG_READ_VERSION &&
+            const quint8 required=quint8(queue.at(1)[4]); // Layout in the queued table-create request.
+            bool valid=payload.size()==8+2*CONFIG_RECORD_COUNT && quint8(payload[0])>=required &&
+                quint8(payload[0])<=CONFIG_READ_VERSION &&
                 quint8(payload[1])==CONFIG_READ_CHUNK && quint8(payload[2])==BAND_MAX &&
                 quint8(payload[3])==12 && quint8(payload[4])==4 && quint8(payload[5])==CONFIG_RECORD_COUNT;
             if(valid) {
@@ -133,6 +135,9 @@ void CommClass::receive() {
                     valid=valid && ((quint8(payload[4+2*i])<<8)|quint8(payload[5+2*i]))==config_read_size(i);
             }
             if(!valid) {
+                if(required==CONFIG_READ_VERSION && !payload.isEmpty() && quint8(payload[0])==CONFIG_SEGMENT_TUNE_VERSION) {
+                    fail(tr("This firmware does not support allowing other boxes to join its band. Update this box or clear the checkbox. No settings have been written.")); return;
+                }
                 fail(tr("The box did not confirm the required settings format (including SK3W buttons and segment AMP TUNE). Update its firmware to a version with this settings format and reconnect. No settings have been written.")); return;
             }
         }

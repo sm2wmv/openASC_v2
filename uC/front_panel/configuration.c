@@ -14,10 +14,10 @@
 static uint8_t rotator_repeat_band, rotator_repeat_address, rotator_repeats;
 static uint8_t band_assembly, segment_mask;
 static uint16_t saved_bands,saved_antennas;
-static uint8_t saved_globals,upload_active;
+static uint8_t saved_globals,upload_version;
 void configuration_reset(void) {
     rotator_repeats=band_assembly=segment_mask=0;
-    saved_bands=saved_antennas=saved_globals=upload_active=0;
+    saved_bands=saved_antennas=saved_globals=upload_version=0;
 }
 static uint16_t word(const uint8_t *data) { return ((uint16_t)data[0]<<8)|data[1]; }
 static uint8_t variable(uint8_t n,const uint8_t *d,uint8_t prefix,uint8_t maximum)
@@ -213,8 +213,8 @@ static uint8_t settings(uint8_t n,const uint8_t *d)
         if(n!=5) return 0;
         s->powermeter_update_rate_text=word(d+1); s->powermeter_update_rate_bargraph=word(d+3); return 1;
     case 9:
-        if((n!=2 && n!=3) || d[1]>1 || (n==3 && d[2]>1)) return 0;
-        if(n==3) { eeprom_save_button_policy(d[1],d[2]); return eeprom_is_healthy(); }
+        if(n<2 || n>4 || d[1]>1 || (n>=3 && d[2]>1) || (n==4 && d[3]>1)) return 0;
+        if(n>=3) { eeprom_save_button_policy(d[1],d[2],n==4 ? d[3] : 0); return eeprom_is_healthy(); }
         eeprom_save_txrx_enabled(d[1]); return eeprom_is_healthy();
     default: return 0;
     }
@@ -230,16 +230,16 @@ uint8_t configuration_apply(uint8_t command,uint8_t length,const uint8_t *data)
     rotator_repeats=0;
     if(command==0x12) {
         const uint16_t all_bands=((uint16_t)1u<<BAND_MAX)-1u;
-        if(!data || !length || data[0]!=CONFIG_READ_VERSION) return 0;
+        if(!data || !length || (data[0]!=CONFIG_READ_VERSION && data[0]!=CONFIG_SEGMENT_TUNE_VERSION)) return 0;
         if(length==2 && data[1]==1) {
-            if(!upload_active || saved_bands!=all_bands || saved_antennas!=all_bands ||
+            if(upload_version!=data[0] || saved_bands!=all_bands || saved_antennas!=all_bands ||
                saved_globals!=15 || !eeprom_is_healthy()) return 0;
             /* A reset during an incomplete upload must return to setup. */
-            eeprom_write_startup_byte(0x06); upload_active=0; return 1;
+            eeprom_write_startup_byte(0x06); upload_version=0; return 1;
         }
         if(length!=1) return 0;
         configuration_reset(); eeprom_write_startup_byte(0);
-        eeprom_create_table(); eeprom_read_table(); upload_active=eeprom_is_healthy(); return upload_active;
+        eeprom_create_table(); eeprom_read_table(); upload_version=eeprom_is_healthy() ? data[0] : 0; return upload_version!=0;
     }
     if(!length || !data) return 0;
     switch(command) {

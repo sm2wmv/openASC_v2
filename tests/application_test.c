@@ -89,7 +89,8 @@ void antenna_ctrl_rx_ant_read_eeprom(void) {}
 void eeprom_get_runtime_settings(struct_runtime_settings *data) { *data=saved_runtime; }
 void eeprom_get_settings_structure(struct_setting *data) { *data=saved_settings; }
 static unsigned char saved_txrx_enabled=1;
-static unsigned char saved_sk3w_buttons;
+static unsigned char saved_sk3w_buttons, saved_allow_followers;
+unsigned char eeprom_get_allow_band_followers(void) { return saved_allow_followers; }
 unsigned char eeprom_get_sk3w_buttons(void) { return saved_sk3w_buttons; }
 unsigned char eeprom_get_txrx_enabled(void) { return saved_txrx_enabled; }
 void computer_interface_activate_setup(void) { setup=1; }
@@ -385,6 +386,38 @@ int main(void)
     saved_settings.network_address=1; saved_settings.network_device_is_master=1; saved_settings.network_device_count=2;
     saved_runtime.lcd_backlight_value=255; saved_runtime.radio_ptt_output=255;
     application_load_settings(); assert(!setup && runtime_settings.lcd_backlight_value==20 && !runtime_settings.radio_ptt_output);
+    /* An unmodified support box reports occupancy only through its normal ping. */
+    {
+        BUS_MESSAGE support={208,1,0,0,BUS_CMD_PING,5,{DEVICE_ID_MAINBOX,1,BAND_20M,1,0}};
+        BUS_MESSAGE other=support;
+        other.from_addr=254; other.data[2]=BAND_17M;
+        saved_allow_followers=1;
+        application_load_settings();
+        bus_ping_init(); error_handler_clear_all();
+        lock_mask=(1u<<(BAND_20M-1))|(1u<<(BAND_17M-1));
+        assert(main_set_new_band(0));
+        assert(main_band_change_ok(BAND_20M) && main_set_new_band(BAND_20M));
+        status.selected_ant=1;
+        unsigned changes=band_changes;
+        for(i=0;i<2;++i) {
+            event_bus_parse_message(support);
+            application_check_protection();
+            assert(!error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+            assert(main_band_change_ok(BAND_20M) && status.selected_ant==1 && band_changes==changes);
+            check(INHIBIT_OK_TO_SEND);
+        }
+        event_bus_parse_message(other); application_check_protection();
+        assert(error_handler_get_state(ERROR_TYPE_BAND_IN_USE) && error_handler_get_band_address()==254);
+        check(INHIBIT_NOT_OK_TO_SEND);
+        bus_ping_clear_device(254); application_check_protection();
+        assert(!error_handler_get_state(ERROR_TYPE_BAND_IN_USE));
+        assert(main_set_new_band(0) && !main_band_change_ok(BAND_20M));
+        main_report_band_conflict(BAND_20M); application_check_protection();
+        assert(error_handler_get_state(ERROR_TYPE_BAND_IN_USE) && error_handler_get_band_address()==208);
+        support.data[2]=0; event_bus_parse_message(support); application_check_protection();
+        assert(!error_handler_get_state(ERROR_TYPE_BAND_IN_USE) && main_band_change_ok(BAND_20M));
+        saved_allow_followers=0; lock_mask=0; application_load_settings();
+    }
     /* Legacy Local mode bytes are ignored. Other runtime settings retain
      * their established restart/power-off persistence. */
     for(i=0;i<2;++i) {

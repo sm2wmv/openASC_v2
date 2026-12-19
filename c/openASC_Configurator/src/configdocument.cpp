@@ -52,9 +52,9 @@ bool ConfigDocument::load(QSettings &s,QString &error) {
             bool ok=false; const int value=s.value(key).toString().toInt(&ok);
             if(!ok || value<0 || value>1) { error="CAT connection must be the radio connector or USB via a PC bridge."; return false; }
         }
-        if((key=="Settings/TXRXEnabled" || key=="Settings/SK3WButtons") &&
+        if((key=="Settings/TXRXEnabled" || key=="Settings/SK3WButtons" || key=="Settings/AllowBandFollowers") &&
             !QStringList{"true","false","0","1"}.contains(s.value(key).toString().trimmed().toLower())) {
-            error="Antenna button option must be true or false: "+key; return false;
+            error="Setting must be true or false: "+key; return false;
         }
         if(key.startsWith("Settings/PowerMeterFullScale[")) {
             bool ok; const qlonglong n=s.value(key).toString().toLongLong(&ok);
@@ -184,14 +184,16 @@ void ConfigDocument::send(CommClass &port) {
     // Query capabilities before any write: original firmware ignored the create
     // command's payload, so a versioned create alone is not a safe probe.
     port.addTXMessage(CONFIG_READ_INFO,0,nullptr);
-    const unsigned char layout=CONFIG_READ_VERSION;
+    const bool followers=settingsClass.getAllowBandFollowers();
+    const unsigned char layout=followers ? CONFIG_READ_VERSION : CONFIG_SEGMENT_TUNE_VERSION;
     port.addTXMessage(CTRL_CREATE_EEPROM_TABLE,1,&layout);
     // Send extensions before station records, so older firmware can reject
     // an unsupported option without a partly updated station configuration.
     const unsigned char txrx[]={CTRL_SET_TXRX_POLICY,
         static_cast<unsigned char>(settingsClass.getTXRXEnabled()),
-        static_cast<unsigned char>(settingsClass.getSK3WButtons())};
-    port.addTXMessage(CTRL_SET_DEVICE_SETTINGS,sizeof txrx,txrx);
+        static_cast<unsigned char>(settingsClass.getSK3WButtons()),
+        static_cast<unsigned char>(followers)};
+    port.addTXMessage(CTRL_SET_DEVICE_SETTINGS,followers ? sizeof txrx : sizeof txrx-1,txrx);
     unsigned char scales[1+2*CONFIG_METER_SCALE_BANDS]={CTRL_SET_POWERMETER_SCALES};
     for(int i=0;i<BAND_MAX;++i) {
         const auto value=settingsClass.getPowerMeterFullScale(i);
@@ -224,7 +226,7 @@ void ConfigDocument::send(CommClass &port) {
     sequencerFootswitch.inhibitActiveHigh=inhibitActiveHigh;
     sequencerFootswitch.sendSettings(port); sequencerComputer.sendSettings(port); sequencerRadioSense.sendSettings(port);
     port.addTXMessage(CTRL_SET_SEQUENCER_SETTINGS,CTRL_SET_SEQUENCER_SAVE);
-    const unsigned char complete[]={CONFIG_READ_VERSION,1};
+    const unsigned char complete[]={layout,1};
     port.addTXMessage(CTRL_CREATE_EEPROM_TABLE,sizeof complete,complete);
     port.addTXMessage(CTRL_DONE,0,nullptr);
 }
@@ -267,6 +269,7 @@ bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,
         if(!config_txrx_policy_valid(reinterpret_cast<const uint8_t*>(policy.constData()))) valid=false;
         s.setTXRXEnabled((byte(policy,3)&1)!=0);
         s.setSK3WButtons((byte(policy,3)&2)!=0);
+        s.setAllowBandFollowers((byte(policy,3)&4)!=0);
     } // Older boxes always allowed TX/RX mode; keep that default.
     s.setNetworkAddress(byte(settings,2)); s.setNumberOfDevices(byte(settings,3)); s.setDeviceIsMaster(byte(settings,4)!=0);
     for(int i=0;i<21;++i) { d.extInput.setCurrSelectedButton(i); d.extInput.setButtonFunction(byte(settings,5+i)); }

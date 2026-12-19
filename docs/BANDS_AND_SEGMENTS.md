@@ -37,6 +37,24 @@ Use consistent output assignments across those groups.
 existing 160/80/40/30 m rows. Its stored slot is appended after the four legacy
 slots so their meaning is retained.
 
+## Let a support box join the RUN band
+
+In the RUN box configuration, open **TX Antennas → Active band locks** and
+check **Allow other boxes to join later**. The checkbox applies to all bands
+on this box and defaults to off for existing INI files and EEPROM records.
+Keep the RUN box's normal band locks checked.
+
+With RUN on a band first, a support box with its own same-band lock disabled can
+join without interrupting RUN. If support is already on the band, RUN's entry
+check still blocks it. This also applies if RUN leaves and tries to return.
+The decision uses the band reported in each box's normal WMV ping. Cross-band
+locks and the separate PTT interlock continue to operate.
+
+Use the 9A DX front-panel build `2.2.3-9A-F1` and the matching Configurator
+to enable the option on RUN. The support box uses its existing firmware and
+configuration. The Configurator can still write 9A DX layout 10 when the
+option is off. Enabling it requires layout 11 and is checked before any write.
+
 ## Compatibility and controls
 
 - Legacy band IDs 1–9 are unchanged. 60 m is ID 10; 6 m is ID 11.
