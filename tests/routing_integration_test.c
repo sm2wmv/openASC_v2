@@ -1,4 +1,5 @@
 #include "front_panel/antenna_ctrl.h"
+#include "front_panel/amplifier_presets.h"
 #include "front_panel/output_routes.h"
 #include "front_panel/event_handler.h"
 #include "front_panel/sub_menu.h"
@@ -27,9 +28,12 @@ static uint8_t bus_pending,internal_pending;
 static uint8_t remote_status[7],setup,band_rejected;
 static uint8_t rejected_band;
 static uint32_t now;
-static unsigned manual_segments;
-unsigned char eeprom_get_segment_tune(unsigned char band) { (void)band; return 0; }
-void amplifier_presets_segment_selected(void) { ++manual_segments; }
+static uint8_t amp_configured;
+static struct_setting amp_settings;
+unsigned char eeprom_get_segment_tune(unsigned char band) { return amp_configured && band==BAND_15M ? 7 : 0; }
+struct_setting *main_get_settings_ptr(void) { return &amp_settings; }
+unsigned char event_amplifier_status_fresh(void) { return 1; }
+unsigned char bus_tx_idle(void) { return !bus_pending; }
 uint32_t event_queue_time(void) { return now; }
 unsigned char bus_check_critical_cmd_state(void) { return bus_pending; }
 unsigned char internal_comm_check_critical_cmd_state(void) { return internal_pending; }
@@ -42,7 +46,10 @@ enum enum_inhibit_state main_get_inhibit_state(void) { return runtime_settings.i
 unsigned char main_band_change_ok(unsigned char band) { return band<=BAND_MAX && (!band || !band_rejected); }
 static unsigned char change_band(unsigned char band,unsigned char restore_mode) {
     if(band>BAND_MAX || transmitting || setup || (status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return 0;
-    if(!band && restore_mode) main_set_band_change_mode(main_get_default_band_change_mode());
+    if(!band && restore_mode) {
+      band_ctrl_clear_segment_override();
+      main_set_band_change_mode(main_get_default_band_change_mode());
+    }
     status.new_band=band;
     if(band==status.selected_band) return 1;
     status.current_band_portion=BAND_LOW;
@@ -59,10 +66,10 @@ void main_set_band_change_mode(unsigned char mode) {
 unsigned char main_get_default_band_change_mode(void) {
     return radio_interface==RADIO_INTERFACE_MANUAL ? BAND_CHANGE_MODE_MANUAL : BAND_CHANGE_MODE_AUTO;
 }
-unsigned char main_get_amp_func_flags(void) { return 0; }
-unsigned char main_get_amp_ctrl_enabled(void) { return 0; }
+unsigned char main_get_amp_func_flags(void) { return amp_configured ? 1u<<AMP_AUTO_BAND_CTRL_ENABLED : 0; }
+unsigned char main_get_amp_ctrl_enabled(void) { return amp_configured; }
 unsigned char main_get_amp_sub_addr(void) { return 0; }
-unsigned char main_get_amp_addr(void) { return 0; }
+unsigned char main_get_amp_addr(void) { return amp_configured ? 13 : 0; }
 uint8_t main_get_ptt_interlock_input(void) { return 1; }
 static uint8_t txrx_enabled=1;
 static uint8_t sk3w_buttons;
@@ -590,20 +597,114 @@ int main(void)
     transmitting=0; band_ctrl_step_segment(0); drain(); assert(status.current_band_portion==3);
     band_ctrl_step_segment(1); drain(); band_ctrl_step_segment(1); drain(); n=sent_count;
     band_ctrl_step_segment(1); drain(); assert(status.current_band_portion==5 && sent_count==n);
-    for(i=1;i<=5;++i) { band_ctrl_select_segment(i); drain(); assert(status.current_band_portion==i); }
-    n=manual_segments; band_ctrl_select_segment(5); assert(manual_segments==n+1); /* Explicit retry without CAT. */
-    band_ctrl_select_segment(0); band_ctrl_select_segment(6); assert(status.current_band_portion==5);
-    cat_frequency=50310; band_ctrl_select_segment(1); assert(status.current_band_portion==5);
-    runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
-    band_ctrl_select_segment(1); drain(); assert(status.current_band_portion==1);
-    runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO; cat_frequency=0;
-    radio_band=0; band_ctrl_sync_radio(); drain(); assert(!status.selected_band && !power_band);
+    for(i=1;i<=5;++i) { band_ctrl_select_segment(i,1); drain(); assert(status.current_band_portion==i); }
+    n=segment_popups; band_ctrl_select_segment(5,1); assert(segment_popups==n+1); /* Explicit retry without CAT. */
+    band_ctrl_select_segment(0,1); band_ctrl_select_segment(6,1); assert(status.current_band_portion==5);
+    cat_frequency=50310; band_ctrl_select_segment(1,1); band_ctrl_sync_radio(); drain();
+    assert(status.current_band_portion==1 && band_ctrl_segment_overridden());
+    assert(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && radio_get_cat_frequency()==50310);
+    main_set_band_change_mode(BAND_CHANGE_MODE_MANUAL);
+    band_ctrl_select_segment(1,1); drain(); assert(status.current_band_portion==1);
+    radio_band=0; radio_offline=1; band_ctrl_sync_radio(); drain();
+    assert(!status.selected_band && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+    radio_band=BAND_6M; radio_offline=0; band_ctrl_sync_radio(); drain();
+    assert(status.current_band_portion==1 && band_ctrl_segment_overridden());
+    /* Explicit None cancels the override. CAT is on S4. */
+    assert(main_set_new_band(BAND_UNDEFINED)); drain(); band_ctrl_sync_radio(); drain();
+    assert(status.current_band_portion==4 && !band_ctrl_segment_overridden());
+    band_ctrl_select_segment(1,1); drain(); cat_frequency=0;
+    radio_band=0; band_ctrl_sync_radio(); drain(); assert(!status.selected_band && !power_band && !band_ctrl_segment_overridden());
     now=UINT32_MAX-50u; antenna_ctrl_set_direction(278,0);
     assert(antenna_ctrl_get_direction_age(0)==0);
     now=49; assert(antenna_ctrl_get_direction_age(0)==1);
     now=100000; assert(antenna_ctrl_get_direction_age(0)==254);
     { unsigned int context=antenna_ctrl_get_context(); antenna_ctrl_ant_read_eeprom(0);
       assert(antenna_ctrl_get_direction_age(0)==255 && antenna_ctrl_get_context()==(uint16_t)(context+1)); }
+    /* The station's three 15 m rows use the same local and remote relays.
+     * Cross both boundaries in each direction without changing the TX antenna. */
+    clear(); memset(&fixture_band,0,sizeof fixture_band);
+    fixture_band.segment_count=3;
+    {
+        const uint16_t limits[]={21000,21150,21300,21500};
+        const uint16_t frequencies[]={21149,21150,21299,21300,21299,21149};
+        const uint8_t portions[]={1,2,2,3,2,1};
+        const uint8_t outputs[]={5,255,0,11,255,5};
+        for(i=0;i<3;++i) {
+            struct_band_segment *row=fixture_band.segments+i;
+            row->low=limits[i]; row->high=limits[i+1];
+            row->length=sizeof outputs; memcpy(row->outputs,outputs,sizeof outputs);
+        }
+        radio_interface=RADIO_INTERFACE_CAT_POLL; radio_band=BAND_15M; radio_portion=1;
+        runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
+        band_ctrl_change_band(radio_band);
+        status.selected_ant=1;
+        output_route_set(ROUTE_ANT,(uint8_t[]){3,255,5},3);
+        drain(); n=sent_count;
+        for(i=0;i<sizeof portions;++i) {
+            radio_portion=band_ctrl_frequency_segment(radio_band,frequencies[i]);
+            band_ctrl_sync_radio(); drain();
+            assert(status.current_band_portion==portions[i] && status.selected_ant==1);
+            assert(sent_count==n && output_route_uses(ROUTE_ANT,5));
+            assert(output_route_uses(ROUTE_BAND,0) && output_route_uses(ROUTE_BAND,5));
+        }
+    }
+    /* Exercise the band/CAT/amp handover with the actual relay selector and
+     * preset worker. BCD leads CAT into 15 m, with S1 on both bands. */
+    radio_interface=RADIO_INTERFACE_BCD; amp_configured=1; amp_settings.amp_band_seg_count=3;
+    fixture_ant.default_antenna=0; fixture_ant.antenna_flag[0]=1u<<ANTENNA_EXIST_FLAG;
+    fixture_ant.antenna_comb_allowed=0xffff;
+    band_limits[BAND_20M-1]=(struct_band_limits){14000,14350};
+    band_limits[BAND_15M-1]=(struct_band_limits){21000,21500};
+    radio_band=BAND_20M; cat_frequency=0; band_ctrl_sync_radio(); drain(); main_update_critical_list();
+    status.amp_flags=3; status.amp_op_status=AMP_OP_STATUS_READY;
+    status.amp_band=BAND_20M; status.amp_segment=0; status.amp_antenna_known=1; status.amp_antenna_comb=1;
+    amplifier_presets_reset();
+    radio_band=BAND_15M; cat_frequency=14040; band_ctrl_sync_radio(); drain(); main_update_critical_list();
+    assert(status.selected_band==BAND_15M && status.current_band_portion==1 && !band_ctrl_segment_overridden());
+    n=sent_count; amplifier_presets_poll(); assert(sent_count==n);
+    cat_frequency=21040; band_ctrl_sync_radio(); amplifier_presets_poll();
+    assert(sent_count==n+1 && sent[n].cmd==BUS_CMD_AMPLIFIER_TUNE && sent[n].data[1]==BAND_15M && sent[n].data[2]==0);
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL; status.amp_band=BAND_15M;
+    amplifier_presets_status_received(); assert(!amplifier_presets_inhibited());
+
+    transmitting=1; band_ctrl_select_segment(2,1); transmitting=0;
+    band_ctrl_select_segment(4,1); assert(!band_ctrl_segment_overridden());
+    band_ctrl_select_segment(1,1); /* Even an already-selected S1 pins the band. */
+    cat_frequency=21200; band_ctrl_sync_radio(); amplifier_presets_poll();
+    assert(band_ctrl_segment_overridden() && status.current_band_portion==1);
+    assert(sent_count==n+2 && sent[n+1].cmd==BUS_CMD_AMPLIFIER_TUNE && sent[n+1].data[2]==0);
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL; amplifier_presets_status_received();
+    band_ctrl_select_segment(3,1); band_ctrl_sync_radio(); drain(); main_update_critical_list(); n=sent_count; amplifier_presets_poll();
+    assert(status.current_band_portion==3 && sent_count==n+1 && sent[n].cmd==BUS_CMD_AMPLIFIER_TUNE && sent[n].data[2]==2);
+    cat_frequency=0; band_ctrl_sync_radio(); cat_frequency=21040; band_ctrl_sync_radio();
+    assert(status.current_band_portion==3 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+    radio_interface=RADIO_INTERFACE_CAT_POLL; radio_portion=2; band_ctrl_sync_radio();
+    assert(status.current_band_portion==3 && band_ctrl_segment_overridden());
+    /* Temporary radio band loss releases all routes, then restores the
+     * keyed segment before any CAT-selected preset can be queued. */
+    radio_band=BAND_UNDEFINED; band_ctrl_sync_radio(); drain(); main_update_critical_list(); amplifier_presets_poll();
+    assert(!status.selected_band && !status.selected_ant && !band_ctrl_segment_overridden());
+    assert(!output_route_uses(ROUTE_BAND,5) && !output_route_uses(ROUTE_BAND,0));
+    radio_band=BAND_15M; cat_frequency=21200; band_ctrl_sync_radio(); drain(); main_update_critical_list();
+    assert(status.current_band_portion==3 && band_ctrl_segment_overridden());
+    n=sent_count; amplifier_presets_poll();
+    assert(sent_count==n+1 && sent[n].cmd==BUS_CMD_AMPLIFIER_TUNE && sent[n].data[2]==2);
+
+    /* A fresh TUNING report can be redirected with one key press, even if
+     * CAT keeps reporting S2. A late S3 READY cannot confirm the new S1. */
+    status.amp_op_status=AMP_OP_STATUS_TUNING; status.amp_segment=2;
+    amplifier_presets_status_received(); band_ctrl_select_segment(1,1);
+    band_ctrl_sync_radio(); amplifier_presets_poll();
+    assert(sent_count==n+2 && sent[n+1].cmd==BUS_CMD_AMPLIFIER_TUNE && sent[n+1].data[2]==0);
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL; status.amp_op_status=AMP_OP_STATUS_READY;
+    amplifier_presets_status_received(); assert(amplifier_presets_inhibited());
+    status.amp_segment=0; amplifier_presets_status_received(); assert(!amplifier_presets_inhibited());
+    band_ctrl_sync_radio(); amplifier_presets_poll();
+    assert(sent_count==n+2 && status.current_band_portion==1 && band_ctrl_segment_overridden());
+    radio_band=BAND_20M; band_ctrl_sync_radio(); drain(); main_update_critical_list(); amplifier_presets_poll();
+    assert(status.selected_band==BAND_20M && !band_ctrl_segment_overridden());
+    radio_band=BAND_15M; cat_frequency=21200; band_ctrl_sync_radio(); drain(); main_update_critical_list(); n=sent_count; amplifier_presets_poll();
+    assert(status.current_band_portion==2 && sent_count==n+1 && sent[n].cmd==BUS_CMD_AMPLIFIER_TUNE && sent[n].data[2]==1);
     puts("Routing integration: queue backpressure/coalescing, five destinations, empty routes, TX/RX ownership, menu retention, sparse RX slots, remote manual bands and PTT release guards passed");
     return 0;
 }

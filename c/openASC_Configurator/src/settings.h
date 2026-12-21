@@ -14,6 +14,8 @@ class SettingsClass {
 		void sendSettings(CommClass& serialPort);
 		bool getTXRXEnabled() const { return txrxEnabled; }
 		void setTXRXEnabled(bool enabled) { txrxEnabled=enabled; }
+        bool getAllowBandFollowers() const { return allowBandFollowers; }
+        void setAllowBandFollowers(bool enabled) { allowBandFollowers=enabled; }
         bool getSK3WButtons() const { return sk3wButtons; }
         void setSK3WButtons(bool enabled) { sk3wButtons=enabled; }
 		
@@ -76,6 +78,7 @@ class SettingsClass {
 	private:
 		bool txrxEnabled=true;
         bool sk3wButtons=false;
+        bool allowBandFollowers=false;
 		int networkAddress;
 		bool deviceIsMaster;
 		int nrOfDevices;

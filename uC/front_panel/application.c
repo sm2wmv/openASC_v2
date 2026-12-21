@@ -29,6 +29,7 @@ struct_runtime_settings runtime_settings;
 unsigned int main_flags;
 static struct_setting settings;
 static uint16_t rejected_band_locks;
+static uint8_t allow_band_followers;
 static unsigned char txrx_enabled=1;
 static unsigned char sk3w_buttons;
 unsigned char main_get_txrx_enabled(void) { return txrx_enabled; }
@@ -91,10 +92,19 @@ unsigned char main_get_status_field_index(void) {
   return(settings.status_field_index);
 }
 
+/* Only a band that passed the ordinary entry check can be selected. A peer
+ * reporting that same band afterwards is a follower. All cross-band locks
+ * and every new entry still use the configured mask. */
+static uint16_t active_band_locks(uint16_t locks) {
+  if(allow_band_followers && status.selected_band && status.selected_band<=BAND_MAX)
+    locks &= ~((uint16_t)1u << (status.selected_band-1u));
+  return locks;
+}
+
 static void check_band_conflict(void) {
   uint8_t peer=0;
   if(status.selected_band && status.selected_band<=BAND_MAX)
-    peer=bus_ping_band_conflict(bus_get_address(),band_ctrl_get_lock_conf());
+    peer=bus_ping_band_conflict(bus_get_address(),active_band_locks(band_ctrl_get_lock_conf()));
   if(!peer && rejected_band_locks)
     peer=bus_ping_band_conflict(bus_get_address(),rejected_band_locks);
   if(peer) error_handler_set(ERROR_TYPE_BAND_IN_USE,1,peer);
@@ -106,7 +116,10 @@ static void check_band_conflict(void) {
 
 static unsigned char change_band(unsigned char band,unsigned char restore_mode) {
   if (band > BAND_MAX || computer_interface_is_active() || radio_get_ptt_status() || (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return 0;
-  if(!band && restore_mode) main_set_band_change_mode(main_get_default_band_change_mode());
+  if(!band && restore_mode) {
+    band_ctrl_clear_segment_override();
+    main_set_band_change_mode(main_get_default_band_change_mode());
+  }
   status.new_band = band;
   /* Selecting the active band only cancels a preview. Reloading it would
    * discard antenna/editor choices and reset the high/low portion. */
@@ -128,6 +141,7 @@ void main_report_band_conflict(unsigned char band) {
   rejected_band_locks=0;
   if(band && band<=BAND_MAX) {
     uint16_t locks=eeprom_get_band_lock_conf(band);
+    if(band==status.selected_band) locks=active_band_locks(locks);
     if(eeprom_is_healthy() && bus_ping_band_conflict(bus_get_address(),locks))
       rejected_band_locks=locks;
   }
@@ -154,6 +168,7 @@ unsigned char main_band_change_ok(unsigned char band) {
     /* A permission check must not replace the live antenna/submenu settings. */
     lock_conf=eeprom_get_band_lock_conf(band);
     if (!eeprom_is_healthy() || bus_ping_capacity_exceeded()) return 0;
+    if(band==status.selected_band) lock_conf=active_band_locks(lock_conf);
     return !bus_ping_band_conflict(bus_get_address(),lock_conf);
 }
 
@@ -369,7 +384,10 @@ void main_update_status_field(void ) {
       display_handler_set_status_field_text_P(10,PSTR("Amp: ERROR"));
     }
     else if (status.amp_op_status == AMP_OP_STATUS_TUNING) {
-      display_handler_set_status_field_text_P(11,PSTR("Amp: Tuning"));      
+      if(band_ctrl_segment_overridden()) {
+        snprintf_P(frequency,sizeof frequency,PSTR("S%u* Amp: Tuning"),(unsigned)status.current_band_portion);
+        display_handler_set_status_field_text(strlen(frequency),frequency);
+      } else display_handler_set_status_field_text_P(11,PSTR("Amp: Tuning"));
     }
     else if (status.amp_op_status == AMP_OP_STATUS_OFF) {
       display_handler_set_status_field_text_P(8,PSTR("Amp: Off"));      
@@ -387,9 +405,11 @@ void main_update_status_field(void ) {
 
   if (main_get_status_field_index() == STATUS_FIELD_AMP_BAND_SEGMENT_STATUS) {
     char temp[25];
-    if(status.amp_band && status.amp_band<=BAND_LEGACY_COUNT && status.amp_segment<6)
-      snprintf_P(temp,sizeof temp,PSTR("S%u"),(unsigned)status.amp_segment+1u);
-    else strcpy_P(temp,PSTR("S-"));
+    char reported=status.amp_band && status.amp_band<=BAND_LEGACY_COUNT && status.amp_segment<6 ?
+        '1'+status.amp_segment : '-';
+    if(band_ctrl_segment_overridden())
+      snprintf_P(temp,sizeof temp,PSTR("S%u* Amp S%c"),(unsigned)status.current_band_portion,reported);
+    else snprintf_P(temp,sizeof temp,PSTR("S%c"),reported);
 
     display_handler_set_status_field_text(strlen(temp),temp);
   }
@@ -447,6 +467,7 @@ void application_load_settings(void)
     eeprom_get_settings_structure(&settings); sequencer_load_eeprom();
     txrx_enabled=eeprom_get_txrx_enabled();
     sk3w_buttons=eeprom_get_sk3w_buttons();
+    allow_band_followers=eeprom_get_allow_band_followers();
     ptt=sequencer_get_ptt_ptr();
     /* Old record-size fields were not consistently initialized, so validate
      * values without imposing a new EEPROM format/signature. */

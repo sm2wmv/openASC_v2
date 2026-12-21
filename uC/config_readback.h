@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Setup readback v10. This is separate from the unchanged WMV bus protocol.
+ * Setup readback v11. This is separate from the unchanged WMV bus protocol.
  * Record bytes use the versioned AVR EEPROM layout (packed, LE 16-bit words).
  * Changes to this layout require a new version, not reinterpretation of v1.
  */
@@ -9,7 +9,8 @@
 #include "band_plan.h"
 #define CONFIG_READ_INFO 0x20
 #define CONFIG_READ_RECORD 0x21
-#define CONFIG_READ_VERSION 10
+#define CONFIG_READ_VERSION 11
+#define CONFIG_SEGMENT_TUNE_VERSION 10
 #define CONFIG_SEGMENT_TUNE_RECORD_SIZE (5u+BAND_MAX)
 #define CONFIG_RADIO_FEATURES_RECORD_SIZE (8u+BAND_MAX)
 #define CONFIG_RADIO_POWER_MAX 200u
@@ -48,6 +49,7 @@ enum {
  * radio power and status-display durations in the same unused extension space.
  * v9 adds SK3W buttons in bit 1 of the version-2 TX/RX policy record.
  * v10 adds five optional amplifier-tune flags per band in an extension record.
+ * v11 adds a box-wide same-band follower option in bit 2 of policy record v3.
  * Read request: kind, index,
  * offset BE16, count. Reply echoes the request, followed by bytes and CRC.
  * CRC-16/CCITT-FALSE covers all reply payload bytes except the CRC itself.
@@ -168,13 +170,14 @@ static inline void config_txrx_policy_encode(uint8_t *data,uint8_t enabled)
 static inline uint8_t config_txrx_policy_valid(const uint8_t *data)
 {
     return data[0]==CONFIG_TXRX_POLICY_RECORD_SIZE && !data[1] &&
-        ((data[2]==1 && data[3]<=1) || (data[2]==2 && data[3]<=3)) &&
+        ((data[2]==1 && data[3]<=1) || (data[2]==2 && data[3]<=3) || (data[2]==3 && data[3]<=7)) &&
         config_read_crc(data,4)==(((uint16_t)data[4]<<8)|data[5]);
 }
-static inline void config_button_policy_encode(uint8_t *data,uint8_t txrx,uint8_t sk3w)
+static inline void config_button_policy_encode(uint8_t *data,uint8_t txrx,uint8_t sk3w,uint8_t allow_followers)
 {
     uint16_t crc;
-    data[0]=CONFIG_TXRX_POLICY_RECORD_SIZE; data[1]=0; data[2]=2; data[3]=txrx|(sk3w<<1);
+    data[0]=CONFIG_TXRX_POLICY_RECORD_SIZE; data[1]=0; data[2]=allow_followers ? 3 : 2;
+    data[3]=txrx|(sk3w<<1)|(allow_followers<<2);
     crc=config_read_crc(data,4); data[4]=crc>>8; data[5]=crc&255;
 }
 /* Low two bits: MAIN preamp override. Bit 2: CAT on front-panel USB instead

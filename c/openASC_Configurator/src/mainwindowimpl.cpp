@@ -161,6 +161,7 @@ void MainWindowImpl::loadInitialGUIValues() {
     RefreshGuard refreshing(this);
     checkBoxTXRXEnabled->setChecked(settingsClass.getTXRXEnabled());
     checkBoxSK3WButtons->setChecked(settingsClass.getSK3WButtons());
+    checkBoxAllowBandFollowers->setChecked(settingsClass.getAllowBandFollowers());
 
 	comboBoxBandCurrentIndexChanged(comboBoxBand->currentIndex());
 	
@@ -1671,6 +1672,7 @@ void MainWindowImpl::setupConnections() {
 	connect(sliderPollInterval, SIGNAL(valueChanged(int)), this, SLOT(sliderPollIntervalChanged(int)));
     connect(checkBoxRadioNoPollDuringTX,&QCheckBox::toggled,this,[this](bool checked) { radioInterface.setNoPollDuringTX(checked); });
     connect(checkBoxTXRXEnabled,&QCheckBox::toggled,this,[this](bool checked) { settingsClass.setTXRXEnabled(checked); });
+    connect(checkBoxAllowBandFollowers,&QCheckBox::toggled,this,[this](bool checked) { settingsClass.setAllowBandFollowers(checked); });
     connect(checkBoxSK3WButtons,&QCheckBox::toggled,this,[this](bool checked) { settingsClass.setSK3WButtons(checked); });
     connect(comboBoxRXPreamp,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int value) { radioInterface.setRXPreamp(value); });
     connect(comboBoxCATConnection,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int value) { radioInterface.setCATConnection(value); });

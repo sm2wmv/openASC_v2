@@ -108,8 +108,10 @@ unsigned char antenna_ctrl_next_rx(unsigned char current,unsigned char up) { (vo
 unsigned char radio_get_ptt_status(void) { return transmitting; }
 unsigned char radio_interface_get_interface(void) { return 0; }
 void band_ctrl_change_band_portion(unsigned char portion) { assert(portion>=1 && portion<=active_segments); last_segment=portion; }
-void band_ctrl_select_segment(unsigned char portion) {
+static unsigned char override_requested;
+void band_ctrl_select_segment(unsigned char portion,unsigned char override_cat) {
     if(!status.selected_band || transmitting || !portion || portion>active_segments) return;
+    override_requested=override_cat;
     status.current_band_portion=status.new_band_portion=portion; band_ctrl_change_band_portion(portion);
 }
 void sub_menu_set_array_dir(unsigned char pos) { assert(pos<8); }
@@ -171,10 +173,15 @@ int main(void)
         status.current_band_portion=1; last_segment=0;
         for(i=1;i<=active_segments;++i) {
             event_process_task(EXT_CTRL_SEL_BAND_PORTION);
-            assert(last_segment==(i==active_segments ? 1 : i+1));
+            assert(last_segment==(i==active_segments ? 1 : i+1) && !override_requested);
         }
         transmitting=1; event_process_task(EXT_CTRL_SEL_BAND_PORTION);
         assert(last_segment==1 && status.current_band_portion==1); transmitting=0;
+    }
+    active_segments=5;
+    for(i=1;i<=active_segments;++i) {
+        event_process_task(EXT_CTRL_SELECT_SEGMENT_1+i-1u);
+        assert(last_segment==i && override_requested);
     }
     active_segments=2;
     event_process_task(EXT_CTRL_TOGGLE_ROTATE_BUTTON);

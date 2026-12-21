@@ -272,7 +272,7 @@ private slots:
         for(int mode=0;mode<3;++mode) {
             auto records=fixture(); auto &bad=records[CONFIG_RECORD_TXRX_POLICY<<8];
             if(mode==0) bad[3]^=1;
-            else { bad[mode==1 ? 2 : 3]=mode==1 ? 3 : 2; bad=withCrc(bad.left(4)); }
+            else { bad[mode==1 ? 2 : 3]=mode==1 ? 4 : 2; bad=withCrc(bad.left(4)); }
             QVERIFY(!ConfigDocument::decode(records,loaded,error));
         }
         FakeBox box; CommClass port(&box); SettingsReadback read(port);
@@ -363,7 +363,7 @@ private slots:
         QVERIFY(loaded.load(ini,error)); QVERIFY(!loaded.settingsClass.getSK3WButtons());
         ini.setValue("Settings/SK3WButtons","2"); QVERIFY(!loaded.load(ini,error));
         QVERIFY(!loaded.settingsClass.getSK3WButtons());
-        FakeBox box; config_button_policy_encode(reinterpret_cast<uint8_t*>(box.records[CONFIG_RECORD_TXRX_POLICY<<8].data()),1,1);
+        FakeBox box; config_button_policy_encode(reinterpret_cast<uint8_t*>(box.records[CONFIG_RECORD_TXRX_POLICY<<8].data()),1,1,0);
         CommClass port(&box); SettingsReadback read(port); QSignalSpy complete(&read,&SettingsReadback::completed);
         QVERIFY(read.start()); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),1,10000);
         window.applyDocument(read.document()); QVERIFY(window.checkBoxSK3WButtons->isChecked());
@@ -374,6 +374,38 @@ private slots:
         QVERIFY(window.checkBoxSK3WButtons->width()>=window.checkBoxSK3WButtons->sizeHint().width());
         const QString path=QCoreApplication::applicationDirPath()+"/screenshots"; QDir().mkpath(path);
         QVERIFY(window.grab().save(path+"/sk3w-buttons.png"));
+    }
+    void allowBandFollowers() {
+        MainWindowImpl run;
+        QVERIFY(run.groupBoxBandLock->isAncestorOf(run.checkBoxAllowBandFollowers));
+        QVERIFY(!run.checkBoxAllowBandFollowers->isChecked());
+        auto original=messages(run);
+        run.checkBoxAllowBandFollowers->click();
+        QVERIFY(run.settingsClass.getAllowBandFollowers());
+        auto enabled=messages(run);
+        exportFrames("allow-band-followers",enabled);
+        QCOMPARE(enabled[1],frame(CTRL_CREATE_EEPROM_TABLE,QByteArray(1,CONFIG_READ_VERSION)));
+        QCOMPARE(enabled[2],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("09010001")));
+        QTemporaryDir tmp; QSettings ini(tmp.filePath("run.ini"),QSettings::IniFormat);
+        run.save(ini); ConfigDocument loaded; QString error;
+        QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),enabled);
+        FakeBox old; old.version=CONFIG_SEGMENT_TUNE_VERSION; CommClass oldPort(&old);
+        QSignalSpy failure(&oldPort,&CommClass::failed);
+        loaded.send(oldPort); QTRY_COMPARE(failure.count(),1);
+        QCOMPARE(old.writes,QList<QByteArray>{frame(CONFIG_READ_INFO,{})});
+        ini.remove("Settings/AllowBandFollowers"); QVERIFY(loaded.load(ini,error));
+        QCOMPARE(messages(loaded),original); run.applyDocument(loaded);
+        QVERIFY(!run.checkBoxAllowBandFollowers->isChecked());
+        FakeBox oldWritable; oldWritable.version=CONFIG_SEGMENT_TUNE_VERSION;
+        CommClass oldWritePort(&oldWritable); loaded.send(oldWritePort);
+        QTRY_COMPARE_WITH_TIMEOUT(oldWritable.writes.size(),original.size(),10000);
+        QCOMPARE(oldWritable.writes,original);
+        auto records=fixture();
+        auto &policy=records[CONFIG_RECORD_TXRX_POLICY<<8];
+        config_button_policy_encode(reinterpret_cast<uint8_t*>(policy.data()),1,0,1);
+        QVERIFY2(ConfigDocument::decode(records,loaded,error),qPrintable(error));
+        run.applyDocument(loaded); QVERIFY(run.checkBoxAllowBandFollowers->isChecked());
+        QVERIFY(ConfigDocument::decode(fixture(10),loaded,error)); QVERIFY(!loaded.settingsClass.getAllowBandFollowers());
     }
     void fiveSegmentsAnd60mRX() {
         FakeBox box;
@@ -428,7 +460,7 @@ private slots:
         QVERIFY(window.grab().save(QCoreApplication::applicationDirPath()+"/screenshots/rx-60m.png"));
         // All older readback layouts and original firmware with no readback must
         // be rejected before even the EEPROM-table creation command is sent.
-        for(int version=0;version<CONFIG_READ_VERSION;++version) {
+        for(int version=0;version<CONFIG_SEGMENT_TUNE_VERSION;++version) {
             FakeBox old; old.version=version; old.unsupported=!version;
             CommClass oldPort(&old); QSignalSpy failures(&oldPort,&CommClass::failed);
             loaded.send(oldPort); QTRY_COMPARE(failures.count(),1);

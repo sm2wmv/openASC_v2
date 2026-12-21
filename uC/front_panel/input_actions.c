@@ -60,7 +60,7 @@ void event_process_task(unsigned char task)
     if((computer_interface_is_active() || (status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) && task!=EXT_CTRL_ROTATE_STOP) return;
     clear_screensaver_timer();
     if(task>=EXT_CTRL_SELECT_SEGMENT_1 && task<=EXT_CTRL_SELECT_SEGMENT_5) {
-        band_ctrl_select_segment(task-EXT_CTRL_SELECT_SEGMENT_1+1u); return;
+        band_ctrl_select_segment(task-EXT_CTRL_SELECT_SEGMENT_1+1u,1); return;
     }
     if(task>=EXT_CTRL_SEL_RX_ANT1 && task<=EXT_CTRL_SEL_RX_ANT12) { event_set_rx_antenna(task); return; }
     if(task>=EXT_CTRL_SET_ARRAY_DIR1 && task<=EXT_CTRL_SET_ARRAY_DIR8) {
@@ -110,7 +110,7 @@ void event_process_task(unsigned char task)
             main_set_new_band(status.selected_band-1u);
         break;
     case EXT_CTRL_SEL_BAND_PORTION:
-        band_ctrl_select_segment(status.current_band_portion>=band_ctrl_segment_count() ? BAND_LOW : status.current_band_portion+1u);
+        band_ctrl_select_segment(status.current_band_portion>=band_ctrl_segment_count() ? BAND_LOW : status.current_band_portion+1u,0);
         break;
     case EXT_CTRL_SEGMENT_PREVIOUS: band_ctrl_step_segment(0); break;
     case EXT_CTRL_SEGMENT_NEXT: band_ctrl_step_segment(1); break;

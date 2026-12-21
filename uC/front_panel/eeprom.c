@@ -131,10 +131,15 @@ unsigned char eeprom_get_sk3w_buttons(void)
     unsigned char data[CONFIG_TXRX_POLICY_RECORD_SIZE];
     txrx_policy_record(data); return (data[3]>>1)&1u;
 }
-void eeprom_save_button_policy(unsigned char txrx,unsigned char sk3w)
+unsigned char eeprom_get_allow_band_followers(void)
 {
     unsigned char data[CONFIG_TXRX_POLICY_RECORD_SIZE];
-    config_button_policy_encode(data,txrx,sk3w);
+    txrx_policy_record(data); return (data[3] >> 2) & 1u;
+}
+void eeprom_save_button_policy(unsigned char txrx,unsigned char sk3w,unsigned char allow_followers)
+{
+    unsigned char data[CONFIG_TXRX_POLICY_RECORD_SIZE];
+    config_button_policy_encode(data,txrx,sk3w,allow_followers);
     write_record(TXRX_POLICY_ADDRESS,data,sizeof data);
 }
 void eeprom_save_txrx_enabled(unsigned char enabled)
