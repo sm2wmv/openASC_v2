@@ -333,7 +333,7 @@ void MainWindowImpl::setupSegmentEditor() {
         auto *cell=new QWidget(tableBandSegments); auto *layout=new QHBoxLayout(cell);
         layout->setContentsMargins(0,0,0,0); layout->setAlignment(Qt::AlignCenter);
         auto *tune=new QCheckBox(cell); tune->setObjectName(QString("segment%1AmpTune").arg(i+1));
-        tune->setToolTip(tr("Recall this amplifier preset when entering the segment or switching to Operate. Requires fresh CAT for automatic tuning. Select segment 1–5 on the keypad/AUX for manual fallback. The amplifier must be on and in Operate."));
+        tune->setToolTip(tr("Recall this preset when entering the segment or switching to Operate. The amplifier must be on and in Operate. Automatic selection requires fresh CAT data. A Select segment key overrides CAT. Each segment uses the shared A1 preset unless Antenna presets is checked."));
         layout->addWidget(tune); tableBandSegments->setCellWidget(i,3,cell);
         connect(tune,&QCheckBox::toggled,this,[this,i](bool enabled) { bandData[comboBoxBand->currentIndex()].setSegmentAmpTune(i,enabled); });
     }

@@ -121,14 +121,14 @@ uint8_t amplifier_presets_inhibited(void)
 {
     return (main_get_amp_ctrl_enabled() && amplifier_mode_pending()) ||
         (enabled() && band==status.selected_band && band && band<=BAND_LEGACY_COUNT &&
-        (pending || waiting==WAIT_ANTENNA || antenna!=(status.selected_ant&15u) ||
+        (pending || waiting==WAIT_ANTENNA || antenna!=amplifier_preset_antenna() ||
          status.amp_op_status==AMP_OP_STATUS_ERROR)) ||
         (main_get_amp_ctrl_enabled() && operating() && waiting_for_segment()) ||
         (segment_enabled() && (segment_edge() ? (band_ctrl_segment_overridden() || fresh_segment()) : authorized_segment()));
 }
 void amplifier_presets_reset(void)
 {
-    pending=waiting=0; band=status.selected_band; antenna=status.selected_ant&15u;
+    pending=waiting=0; band=status.selected_band; antenna=amplifier_preset_antenna();
     segment_pending=segment_manual=0; remember_segment();
 }
 static void await_recall(uint8_t segment,uint8_t kind)
@@ -162,7 +162,7 @@ static uint8_t current_cat_target_reported(void)
     return (waiting==WAIT_CAT_SEGMENT || waiting==WAIT_CAT_RECHECK) && !segment_manual &&
         band==status.selected_band && !segment_edge() && segment_enabled() &&
         status.amp_segment+1u==status.current_band_portion &&
-        sent_antenna==(status.selected_ant&15u) && fresh_segment();
+        sent_antenna==amplifier_preset_antenna() && fresh_segment();
 }
 static void reselect_antenna(void)
 {
@@ -187,7 +187,7 @@ void amplifier_presets_status_received(void)
          * antenna needs fresh feedback after the operator changes selection. */
         if(recall_state!=RECALL_QUEUED &&
            (uint32_t)(event_queue_time()-recall_idle_at)>=BUS_DEVICE_STATUS_MESSAGE_INTERVAL) {
-            if((status.selected_ant&15u)==sent_antenna) recall_state=RECALL_RESELECT;
+            if(amplifier_preset_antenna()==sent_antenna) recall_state=RECALL_RESELECT;
             else reselect_antenna();
         }
         return;
@@ -235,20 +235,20 @@ static uint8_t recall_allowed(uint8_t segment)
 }
 void amplifier_presets_poll(void)
 {
-    uint8_t mask=status.selected_ant&15u,blocked,segment;
+    uint8_t target=amplifier_preset_antenna(),blocked,segment;
     check_queue();
     if(!main_get_amp_ctrl_enabled() || !main_get_amp_addr() || !(status.amp_flags&(1u<<AMP_STATUS_MAINS)) ||
        !status.selected_band || status.selected_band>BAND_LEGACY_COUNT ||
        computer_interface_is_active() || (status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) {
         amplifier_presets_reset();
     } else {
-        if(band!=status.selected_band) { band=status.selected_band; antenna=mask; pending=waiting=0; }
+        if(band!=status.selected_band) { band=status.selected_band; antenna=target; pending=waiting=0; }
         if(!enabled()) pending=0;
-        if(mask!=antenna) {
-            antenna=mask; pending=enabled() && mask!=0;
-            if(waiting && recall_state==RECALL_RESELECT && pending && mask!=sent_antenna &&
+        if(target!=antenna) {
+            antenna=target; pending=enabled() && target!=0;
+            if(waiting && recall_state==RECALL_RESELECT && pending && target!=sent_antenna &&
                (status.amp_op_status==AMP_OP_STATUS_ERROR ||
-                (settled() && status.amp_antenna_known && status.amp_antenna_comb!=mask))) reselect_antenna();
+                (settled() && status.amp_antenna_known && status.amp_antenna_comb!=target))) reselect_antenna();
         }
         if(segment_edge()) {
             segment_pending=status.current_band_portion;
@@ -259,7 +259,7 @@ void amplifier_presets_poll(void)
         segment=authorized_segment();
         if(pending && !waiting && settled() && status.amp_antenna_known && status.amp_antenna_comb==antenna && status.amp_band==band)
             pending=0;
-        if(mask && (segment || (pending && status.amp_band==band)) && recall_allowed(segment) &&
+        if((status.selected_ant&15u) && (segment || (pending && status.amp_band==band)) && recall_allowed(segment) &&
            !radio_get_ptt_status() && !sequencer_inputs_held() && !output_routes_critical_busy() &&
            !status.curr_critical_cmd_state && bus_allowed_to_send() && bus_tx_idle()) {
             /* 99 means retain the amplifier's current segment, supported by

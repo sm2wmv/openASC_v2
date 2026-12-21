@@ -254,6 +254,18 @@ int main(void)
     message.length=4; event_bus_parse_message(message); assert(status.amp_antenna_comb==2);
     message.length=6; message.data[5]=1; event_bus_parse_message(message);
     check(INHIBIT_OK_TO_SEND);
+    /* A1 identifies the shared amplifier preset, even when A2+A3 are routed.
+     * The physical relays still use their own combination and lockouts. */
+    status.selected_ant=6; amplifier_presets_reset();
+    check(INHIBIT_OK_TO_SEND);
+    runtime_settings.antenna_disabled[4]=2; check(INHIBIT_NOT_OK_TO_SEND);
+    runtime_settings.antenna_disabled[4]=0; check(INHIBIT_OK_TO_SEND);
+    message.data[5]=6; event_bus_parse_message(message); check(INHIBIT_NOT_OK_TO_SEND);
+    settings->amp_func_conf=1u<<AMP_ANTENNA_PRESETS_ENABLED;
+    amplifier_presets_reset(); check(INHIBIT_OK_TO_SEND);
+    message.data[5]=1; event_bus_parse_message(message); check(INHIBIT_NOT_OK_TO_SEND);
+    settings->amp_func_conf=0;
+    amplifier_presets_reset(); check(INHIBIT_OK_TO_SEND);
     /* A segment key must lock PTT immediately, even when the previous band
      * and antenna still match and antenna presets are disabled. */
     amplifier_presets_manual_recall(2);
@@ -275,11 +287,14 @@ int main(void)
     now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
     message.data[2]=AMP_OP_STATUS_READY; event_bus_parse_message(message);
     assert(!strcmp(status_text,"S2* Amp S3")); check(INHIBIT_NOT_OK_TO_SEND);
+    status.selected_ant=8; amplifier_presets_poll();
+    assert(tune_commands==1 && status.selected_ant==8);
     message.data[2]=AMP_OP_STATUS_TUNING; message.data[4]=1;
     event_bus_parse_message(message); amplifier_presets_poll();
     assert(tune_commands==1); check(INHIBIT_NOT_OK_TO_SEND);
     message.data[2]=AMP_OP_STATUS_READY; event_bus_parse_message(message);
     assert(!strcmp(status_text,"S2* Amp S2")); check(INHIBIT_OK_TO_SEND);
+    status.selected_ant=1;
     bus_ready=segment_tune_enabled=segment_override=0;
     main_update_status_field(); assert(!strcmp(status_text,"S2"));
     settings->status_field_index=STATUS_FIELD_NONE; status.current_band_portion=1;

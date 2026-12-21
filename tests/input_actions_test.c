@@ -15,6 +15,7 @@ unsigned char band_ctrl_segment_count(void) { return active_segments; }
 struct_status status;
 static struct_setting settings;
 struct_setting *main_get_settings_ptr(void) { return &settings; }
+unsigned char main_get_amp_func_flags(void) { return settings.amp_func_conf; }
 static unsigned recalls;
 static uint8_t recalled_segment;
 static unsigned mode_requests;
@@ -155,6 +156,8 @@ int main(void)
     assert(!amp_messages && !recalls);
     amp_queue_full=0; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_3);
     assert(amp_messages==1 && recalls==1 && recalled_segment==2 && last_data[2]==2);
+    assert(last_data[3]==1 && status.selected_ant==3);
+    settings.amp_func_conf=1u<<AMP_ANTENNA_PRESETS_ENABLED;
     settings.amp_band_seg_count=6; event_process_task(EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6);
     assert(last_data[0]==3 && last_data[1]==5 && last_data[2]==5 && last_data[3]==3);
     assert(amp_messages==2 && recalls==2 && recalled_segment==5);

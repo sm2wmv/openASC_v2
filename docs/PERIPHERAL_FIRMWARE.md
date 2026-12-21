@@ -204,14 +204,34 @@ combination in Remote, switch to Local, select the band and segment, and press
 Recall to select the band relay. An empty preset reports ERROR without driving
 the motors. Adjust the capacitors and press Save.
 
-The Configurator's optional **Antenna presets** setting uses the original
-`AMPLIFIER_TUNE` payload `[subaddress, band, 99, TX antenna mask]`, where 99
-retains the amplifier's selected segment. It waits for antenna relay work and
-PTT release, coalesces rapid selection changes, and waits for amplifier status
-before permitting PTT. Original six-byte FinnPA status confirms the combination.
-Older five-byte status uses ready/standby after a full status interval. The
-option does not introduce automatic band tuning or submenu presets. Unchecked
-leaves the existing preset selection behavior intact.
+The Main box sends `AMPLIFIER_TUNE` with the existing four-byte payload
+`[subaddress, band, segment, combination]`. The Configurator's **Antenna
+presets** setting controls the last byte for manual and automatic recalls.
+
+- With **Antenna presets** off (default), the Main box sends combination
+  `1` (A1) for every segment recall. Store one A1 preset per band and segment.
+  The selected TX antennas still control the station relays. Changing them
+  alone keeps the current preset, and an A1 report is valid for any TX
+  combination.
+- With **Antenna presets** on, the Main box sends the selected A1-A4 TX
+  mask. A TX combination change triggers a recall with segment `99`, which
+  keeps the amplifier on its current segment. RX and submenu selections
+  share the TX preset.
+
+The Main box makes this choice using the existing preset table and command
+format. For **AMP TUNE** and TX antenna changes it waits for relay work and
+PTT release, then sends the latest selection. When the amplifier report
+includes a combination, it must match A1 in shared mode or the selected TX
+mask in per-antenna mode.
+
+On an original WMV installation with FinnPA revision `43a9aa3`, leave
+**Antenna presets** off and set **Band segments** to **3**. That firmware
+uses the segment byte directly as a table index (`0` to `2` for S1 to S3).
+It ignores the combination byte and cannot process antenna-only recalls with
+segment `99`. Its five-byte report supplies band, segment, power and operating
+status. The Main box accepts this report without a combination field. Use
+matching bus firmware throughout the station. The WMV2 integration build
+requires a coordinated bus upgrade.
 
 If FinnPA ignores an antenna recall in Local mode, the Main box waits for
 feedback. A different selection can supersede an unsuccessful request.
@@ -221,12 +241,12 @@ Main box does not send repeated recalls in response to a mismatch.
 The updated front panel limits segment keys to the configured count (three
 for FinnPA). In Operate, a manual segment recall inhibits PTT until a matching
 READY report arrives at least one status interval (1.5 s) after the request.
-The panel checks the antenna combination when it is present in the report.
+The panel checks the requested preset combination when the report includes it.
 An Operate/Standby command inhibits PTT immediately. With updated FinnPA
 and Main box firmware, a [sequence-matched status reply](WMV_PROTOCOL.md#finnpa-operate-and-standby)
 confirms the new mode without a fixed delay. Operate still requires READY,
-the correct band and antenna, and all other PTT checks. A mode reply cannot
-confirm a separate preset recall.
+the correct band, the applicable preset checks and all other PTT checks.
+A mode reply cannot confirm a separate preset recall.
 
 If that reply is missing or the amplifier sends only ordinary status, the
 Main box waits for a fresh report at least one status interval after its

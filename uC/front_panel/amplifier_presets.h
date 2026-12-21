@@ -1,7 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #ifndef OPENASC_AMPLIFIER_PRESETS_H
 #define OPENASC_AMPLIFIER_PRESETS_H
-#include <stdint.h>
+#include "main.h"
+
+/* The common TUNE/LOAD pair lives in A1. This is a preset address only,
+ * independent of the physical TX relays and their protection checks. */
+static inline uint8_t amplifier_preset_antenna(void)
+{
+    return (main_get_amp_func_flags() & (1u<<AMP_ANTENNA_PRESETS_ENABLED)) ?
+        (status.selected_ant & 15u) : 1u;
+}
+
 void amplifier_presets_poll(void);
 void amplifier_presets_status_received(void);
 void amplifier_presets_reset(void);

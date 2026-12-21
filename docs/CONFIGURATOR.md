@@ -67,13 +67,12 @@ a list entry to see its device description and full port path.
 Windows execution and both Windows/Linux port-selection fixtures are tested;
 execution on a Linux desktop has not yet been tested.
 
-Amplifier tuning is explicit: assign `Amp tune to segment 1` through `6` to the
-desired buttons. The old generic `Amp tune` assignment keeps its stored numeric
-value but is labelled unused and has no action in front-panel 2.0.2. Band and
-antenna selection no longer send the automatic `TUNE` antenna notification.
-While the amplifier reports mains OFF, only its power-on action is sent; segment,
-standby/reset, band and terminal commands to it are blocked. The selected antenna
-is included with each explicit segment command while mains is ON.
+For an amplifier-only recall, assign `Amp tune to segment 1` through `6` to
+the desired buttons. To select the box's relay segment as well, assign
+**Select segment** and enable **AMP TUNE** on that segment. Both actions use
+the **Antenna presets** setting below. The old generic `Amp tune` assignment
+keeps its stored numeric value and is labelled unused. While the amplifier
+reports mains OFF, the box sends only its power-on action.
 
 Readback supports versions 1–10. Layout 6 adds 60 m, 6 m, one to five segments
 per band, and the 60 m RX band route. In **TX Antennas**, select the band and set
@@ -307,22 +306,50 @@ bands before CAT catches up, it waits for a fresh frequency matching the new
 band and segment. This includes moves such as 20 m/S1 to 15 m/S1. A later
 band or segment selection replaces any unsent request.
 
-The worker waits for PTT and held sequencer inputs to release, relay routes to
-settle, and the bus to become idle. It coalesces changes while waiting and sends
-one existing `BUS_CMD_AMPLIFIER_TUNE` command, with the selected TX combination.
+### Antenna presets
+
+The **Antenna presets** checkbox in the amplifier settings determines which
+stored preset the box requests for both automatic and manual segment recalls.
+
+- **Unchecked (default)** uses the A1 preset for every TX antenna combination
+  on the same band and segment. For example, on 15 m/S2 with A2 and A3 selected,
+  the box recalls 15 m/S2/A1. The relays still select A2 and A3. Switching TX
+  antennas alone keeps the amplifier on the same preset, and an A1 report
+  matches the request.
+- **Checked** uses a separate preset for each TX combination of A1–A4.
+  Changing the TX combination recalls its preset on the amplifier's current
+  segment. RX selections and submenu positions share the same TX preset.
+
+The checkbox uses bit 5 of the existing `AmpFuncStatus` word. The front panel
+selects the preset using the existing FinnPA command. The same INI, upload
+and readback formats apply to both settings.
+
+For the original three-preset FinnPA (`43a9aa3`), set **Band segments** to
+**3** and leave **Antenna presets** unchecked. That firmware supports S1–S3
+and uses one preset per band and segment. It treats the antenna-only command's
+segment value `99` as a table index. Use a matching original WMV front panel
+with that firmware. This integration build requires WMV2 on all bus devices.
+
+### Recall and confirmation
+
+For **AMP TUNE** and TX antenna changes, the box waits for PTT and held
+sequencer inputs to release, relay routes to settle and the bus to become idle.
+It combines pending changes into one `BUS_CMD_AMPLIFIER_TUNE` command with
+the requested preset combination.
+
 While the amp reports TUNING, a new checked segment from CAT or a key can
 redirect the tune. Pressing the same numbered key requests a retry. The box
 sends the latest pending selection once the path is clear. Repeated TUNING
 reports alone never request a tune. PTT stays inhibited until READY confirms
-the latest band, segment and TX combination when reported. Simultaneous
+the latest band, segment and preset combination when reported. Simultaneous
 antenna and segment changes can use one recall.
 
 In LOCAL, a FinnPA may ignore a bus tune command. If CAT returns to the
 checked segment already selected on the amp, READY feedback for that band and
 segment can complete the superseded automatic recall. The box checks again
-at least one status interval after the first match with the bus idle. The TX
-antenna combination must still match when reported. An explicit keypad recall
-still waits for the requested preset.
+at least one status interval after the first match with the bus idle. When
+the amplifier reports a combination, it must match the requested preset.
+An explicit keypad recall still waits for the requested preset.
 
 Assign **Select segment 1** through **Select segment 5** to the keypad or AUX
 buttons to override CAT for the current band. Pressing a numbered key selects
@@ -338,11 +365,10 @@ The front panel marks a manual segment with an asterisk. In the amplifier
 segment status field, `S3* Amp S2` means the operator selected S3 and the
 amplifier still reports S2. The Controller's Auto label refers to band control.
 
-The amplifier's configured segment count must include every checked active
-segment. Installed amplifier firmware has nine band slots, so automatic preset
-recall excludes 60 m and 6 m. The Configurator reports incompatible enabled
-settings before upload. No driver, motherboard or amplifier protocol change is
-required.
+Set the amplifier segment count to cover every segment with **AMP TUNE**
+checked. The Configurator excludes 60 m and 6 m from automatic recalls.
+FinnPA supports S1–S3 on 160, 80, 40, 20, 15 and 10 m. Enable **AMP TUNE**
+only on bands and segments supported by the installed amplifier.
 
 INI values are `Segments/<row>/AmpTune` inside each band group. Missing values
 default off. The new record occupies EEPROM **8248–8263**: LE16 size=16,
@@ -465,19 +491,6 @@ rejection. Radio-policy tests cover both checkbox values, INI round trips and
 old-file defaults, all three readback versions, corrupt/unknown policy records,
 and early NACK before station writes. Offscreen screenshot checks on Windows can use
 `QT_QPA_FONTDIR=C:/Windows/Fonts` so controls render with installed fonts.
-
-The amplifier panel's **Antenna presets** checkbox is off by default. It uses
-bit 5 of the existing `AmpFuncStatus` word, so the INI, upload and readback use
-the existing settings layout. Unchecked preserves existing preset selection.
-Checked recalls the amplifier's preset when the TX combination of A1-A4 changes
-on the current band, retaining the amplifier's segment. RX selections and
-submenu combinations do not select separate presets. Band changes retain their
-existing behavior; explicit segment buttons remain available. No commands are
-sent to an off amplifier. The original FinnPA four-byte tune command is used;
-an amplifier firmware upgrade is not required to understand this option.
-Separate stored values still depend on the installed amplifier firmware's
-preset storage support. The EEPROM/motor/sequencing repairs in this review take
-effect only after updating FinnPA itself.
 
 The first panel test should verify readback/save/reload, two consecutive uploads,
 an upload after reconnecting another box, and the reported upload times for

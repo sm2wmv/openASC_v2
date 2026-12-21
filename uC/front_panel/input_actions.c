@@ -73,7 +73,7 @@ void event_process_task(unsigned char task)
         if(!band_selected() || main_get_current_band()>BAND_LEGACY_COUNT) return; /* Installed amplifiers have nine band slots. */
         uint8_t segment=task-EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_1;
         if(segment>=main_get_settings_ptr()->amp_band_seg_count) return;
-        amp_command(BUS_CMD_AMPLIFIER_TUNE,main_get_current_band(),segment,status.selected_ant&15u); return;
+        amp_command(BUS_CMD_AMPLIFIER_TUNE,main_get_current_band(),segment,amplifier_preset_antenna()); return;
     }
     switch(task) {
     case EXT_CTRL_TOGGLE_TX_ANT1: event_tx_button1_pressed(); break;

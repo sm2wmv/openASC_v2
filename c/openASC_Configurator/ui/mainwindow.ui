@@ -3880,7 +3880,7 @@ a function to it</string>
          <item>
           <widget class="QCheckBox" name="checkBoxAmplifierAntennaPresets">
            <property name="text"><string>Antenna presets</string></property>
-           <property name="toolTip"><string>Recall the amplifier's preset when the TX combination of A1-A4 changes. Keeps its current band segment. Uses the existing FinnPA tune command; submenu combinations do not select separate presets. Unchecked preserves the existing preset selection behavior.</string></property>
+           <property name="toolTip"><string>Leave unchecked to share the A1 amplifier preset across all TX antennas for each band and segment. Switching antennas keeps that preset. Check to recall separate presets for each TX combination (A1–A4). For older FinnPA units with three presets per band, leave unchecked and set Band segments to 3.</string></property>
           </widget>
          </item>
         </layout>

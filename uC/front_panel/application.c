@@ -284,9 +284,8 @@ void main_update_ptt_status(void) {
       if (status.amp_band != status.selected_band)
         state = 3;
 
-			//Check so we have tuned to the correct antenna combination
-			if (status.amp_antenna_known && status.amp_antenna_comb != (status.selected_ant & 0x0F))
-				state = 3;
+      if (status.amp_antenna_known && status.amp_antenna_comb != amplifier_preset_antenna())
+        state = 3;
     }
   }
 
