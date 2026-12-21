@@ -10,7 +10,7 @@
 #include "../event_queue.h"
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_commands.h"
-enum { WAIT_NONE, WAIT_ANTENNA, WAIT_SEGMENT };
+enum { WAIT_NONE, WAIT_ANTENNA, WAIT_MANUAL_SEGMENT, WAIT_CAT_SEGMENT, WAIT_CAT_RECHECK };
 static uint8_t band,antenna,pending,waiting,sent_antenna,notified_inhibit;
 static uint8_t segment_band,segment_number,was_operating,segment_pending,segment_manual,sent_segment;
 static uint32_t sent_at;
@@ -50,11 +50,13 @@ static uint8_t enabled(void)
         (main_get_amp_func_flags()&(1u<<AMP_ANTENNA_PRESETS_ENABLED)) &&
         (status.amp_flags&(1u<<AMP_STATUS_MAINS));
 }
+static uint8_t waiting_for_segment(void)
+{ return waiting!=WAIT_NONE && waiting!=WAIT_ANTENNA; }
 uint8_t amplifier_presets_inhibited(void)
 {
     return (enabled() && band==status.selected_band && band && band<=BAND_LEGACY_COUNT &&
         (pending || waiting==WAIT_ANTENNA || antenna!=(status.selected_ant&15u))) ||
-        (main_get_amp_ctrl_enabled() && operating() && waiting==WAIT_SEGMENT) ||
+        (main_get_amp_ctrl_enabled() && operating() && waiting_for_segment()) ||
         (segment_enabled() && (segment_pending || (segment_edge() && fresh_segment())));
 }
 void amplifier_presets_reset(void)
@@ -62,11 +64,11 @@ void amplifier_presets_reset(void)
     pending=waiting=0; band=status.selected_band; antenna=status.selected_ant&15u;
     segment_pending=segment_manual=0; remember_segment();
 }
-static void await_recall(uint8_t segment)
+static void await_recall(uint8_t segment,uint8_t kind)
 {
     sent_segment=segment;
     sent_antenna=antenna;
-    waiting=segment==99 ? WAIT_ANTENNA : WAIT_SEGMENT;
+    waiting=segment==99 ? WAIT_ANTENNA : kind;
     sent_at=event_queue_time();
 }
 void amplifier_presets_manual_recall(uint8_t segment)
@@ -74,7 +76,7 @@ void amplifier_presets_manual_recall(uint8_t segment)
     /* A transport ACK only confirms delivery. Each successful key press,
      * including a retry, supersedes the earlier target and starts a fresh wait. */
     amplifier_presets_reset();
-    if(operating()) await_recall(segment);
+    if(operating()) await_recall(segment,WAIT_MANUAL_SEGMENT);
     main_update_ptt_status();
 }
 void amplifier_presets_segment_selected(void)
@@ -89,19 +91,39 @@ void amplifier_presets_segment_selected(void)
     segment_manual=1;
     main_update_ptt_status();
 }
+static uint8_t current_cat_target_reported(void)
+{
+    return (waiting==WAIT_CAT_SEGMENT || waiting==WAIT_CAT_RECHECK) && !segment_manual &&
+        band==status.selected_band && !segment_edge() && segment_enabled() &&
+        status.amp_segment+1u==status.current_band_portion &&
+        sent_antenna==(status.selected_ant&15u) && fresh_segment();
+}
 void amplifier_presets_status_received(void)
 {
+    uint32_t now=event_queue_time();
     if(!waiting || !bus_tx_idle() || status.amp_band!=band) return;
     if(status.amp_op_status!=AMP_OP_STATUS_READY && status.amp_op_status!=AMP_OP_STATUS_STDBY) return;
-    if(waiting==WAIT_SEGMENT && ((operating() && status.amp_op_status!=AMP_OP_STATUS_READY) ||
-       status.amp_segment!=sent_segment ||
-       (uint32_t)(event_queue_time()-sent_at)<BUS_DEVICE_STATUS_MESSAGE_INTERVAL)) return;
-    if(status.amp_antenna_known) {
-        if(status.amp_antenna_comb!=sent_antenna) return;
-    } else if((uint32_t)(event_queue_time()-sent_at)<BUS_DEVICE_STATUS_MESSAGE_INTERVAL) return;
-    /* Older five-byte status has no combination feedback. Wait at least a
-     * complete status interval; six-byte FinnPA status confirms it directly. */
-    if(waiting==WAIT_SEGMENT && segment_pending==sent_segment+1u) segment_pending=0;
+    if(status.amp_antenna_known && status.amp_antenna_comb!=sent_antenna) return;
+    /* Five-byte status has no combination feedback. All segment recalls
+     * need at least one full status interval, even with six-byte feedback. */
+    if((waiting_for_segment() || !status.amp_antenna_known) &&
+       (uint32_t)(now-sent_at)<BUS_DEVICE_STATUS_MESSAGE_INTERVAL) return;
+    if(waiting_for_segment()) {
+        if(operating() && status.amp_op_status!=AMP_OP_STATUS_READY) return;
+        if(status.amp_segment!=sent_segment) {
+            /* A LOCAL FinnPA can ignore the earlier CAT recall. Only a live
+             * automatic target may supersede it. A just-delivered command
+             * could still move the amp: recheck after an entire interval
+             * measured from a matching report with the transport drained. */
+            if(!current_cat_target_reported()) return;
+            if(waiting==WAIT_CAT_SEGMENT) {
+                waiting=WAIT_CAT_RECHECK;
+                sent_at=now;
+                return;
+            }
+        }
+        if(segment_pending==status.amp_segment+1u) segment_pending=0;
+    }
     waiting=WAIT_NONE;
     if(antenna==sent_antenna) pending=0;
 }
@@ -133,7 +155,7 @@ void amplifier_presets_poll(void)
              * the original FinnPA. No new command or band numbering is used. */
             uint8_t data[4]={main_get_amp_sub_addr(),band,segment_pending ? segment_pending-1u : 99,antenna};
             if(bus_add_tx_message(bus_get_address(),main_get_amp_addr(),WMV_ACK_REQUEST,
-                                  BUS_CMD_AMPLIFIER_TUNE,4,data)==WMV_OK) await_recall(data[2]);
+                                  BUS_CMD_AMPLIFIER_TUNE,4,data)==WMV_OK) await_recall(data[2],segment_manual ? WAIT_MANUAL_SEGMENT : WAIT_CAT_SEGMENT);
         }
     }
     blocked=amplifier_presets_inhibited();

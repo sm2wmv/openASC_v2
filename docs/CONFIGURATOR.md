@@ -303,6 +303,13 @@ It inhibits PTT while waiting for matching ready feedback. Status heartbeats
 never retrigger tuning. The separate **Antenna presets** option keeps its previous
 behavior; simultaneous antenna and segment changes can use one recall.
 
+In LOCAL, a FinnPA may ignore a bus tune command. If CAT returns to the
+checked segment already selected on the amp, READY feedback for that band and
+segment can complete the superseded automatic recall. The box checks again
+at least one status interval after the first match with the bus idle. The TX
+antenna combination must still match when reported. An explicit keypad recall
+still waits for the requested preset.
+
 Assign **Select segment 1** through **Select segment 5** to the keypad or AUX
 buttons for manual fallback. These change the box's relay segment and recall a
 checked preset even without CAT. Repeating the current selection permits an
