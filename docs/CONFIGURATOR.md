@@ -293,8 +293,10 @@ over an existing layout-6 configuration.
 Each active row in **TX Antennas → Band segments** has an **AMP TUNE** checkbox,
 off by default. Entering a checked segment with fresh CAT data queues the matching
 amplifier preset. Switching from Standby to Operate does the same for the current
-checked segment. Mains must be on and Operate selected. Automatic requests are
-cancelled if CAT is stale or no longer matches the band's selected segment.
+checked segment. Mains must be on and Operate selected. If the box changes
+bands before CAT catches up, it waits for a fresh frequency matching the new
+band and segment. This includes moves such as 20 m/S1 to 15 m/S1. A later
+band or segment selection replaces any unsent request.
 
 The worker waits for PTT and held sequencer inputs to release, relay routes to
 settle, and the bus to become idle. It coalesces changes while waiting and sends
@@ -311,11 +313,13 @@ antenna combination must still match when reported. An explicit keypad recall
 still waits for the requested preset.
 
 Assign **Select segment 1** through **Select segment 5** to the keypad or AUX
-buttons for manual fallback. These change the box's relay segment and recall a
-checked preset even without CAT. Repeating the current selection permits an
-explicit retry. Live automatic CAT owns the segment until it becomes unavailable;
-Manual band mode also permits explicit segment selection. Existing **Amp tune**
-assignments retain their original explicit amplifier-only meaning.
+buttons to override CAT for the current band. Pressing a numbered key selects
+the relay segment even with live CAT. If **AMP TUNE** is checked, the box
+requests that amplifier preset. Press the same key again to retry. The selection
+also applies when switching from Standby to Operate. CAT frequency reporting and
+automatic band changes continue. Leaving the band clears the override, including
+when the box goes to Band None. The next band follows CAT normally. Existing
+**Amp tune** assignments still address the amplifier only.
 
 The amplifier's configured segment count must include every checked active
 segment. Installed amplifier firmware has nine band slots, so automatic preset

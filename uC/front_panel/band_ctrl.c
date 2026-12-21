@@ -21,6 +21,8 @@ struct_band_limits band_limits[BAND_MAX];
 static struct_band current_band;
 static uint8_t radio_was_offline;
 static uint8_t segment_tune_mask;
+static uint8_t segment_override;
+unsigned char band_ctrl_segment_overridden(void) { return segment_override; }
 unsigned char band_ctrl_segment_tune_enabled(void)
 {
     return status.selected_band && status.current_band_portion && status.current_band_portion<=band_ctrl_segment_count() &&
@@ -43,14 +45,12 @@ void band_ctrl_change_band_portion(unsigned char portion)
     main_update_ptt_status();
     main_update_status_field(); /* Segment label can change at an unchanged CAT frequency. */
 }
-void band_ctrl_select_segment(unsigned char portion)
+void band_ctrl_select_segment(unsigned char portion,unsigned char override_cat)
 {
-    uint16_t frequency=radio_get_cat_frequency();
     if(!status.selected_band || !portion || portion>band_ctrl_segment_count() || radio_get_ptt_status()) return;
-    /* A live automatic CAT selection owns the segment. Missing or unrelated
-     * CAT data permits keypad/AUX recovery without changing band-control mode. */
-    if(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && frequency &&
-       radio_freq_to_band(frequency)==status.selected_band) return;
+    if(override_cat) segment_override=1;
+    else if(!segment_override && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO &&
+            radio_freq_to_band(radio_get_cat_frequency())==status.selected_band) return;
     if(portion!=status.current_band_portion) {
         status.new_band_portion=status.current_band_portion=portion;
         band_ctrl_change_band_portion(portion); display_handler_repaint();
@@ -64,7 +64,7 @@ void band_ctrl_step_segment(unsigned char next)
     if(!portion || portion>count) portion=1;
     else if(next) { if(portion<count) ++portion; }
     else if(portion>1) --portion;
-    band_ctrl_select_segment(portion);
+    band_ctrl_select_segment(portion,0);
 }
 void band_ctrl_load_band(unsigned char band)
 {
@@ -93,6 +93,7 @@ void band_ctrl_change_band(unsigned char band)
     antenna_ctrl_disable_txrx_mode(); antenna_ctrl_deactivate_all_rx_band();
     antenna_ctrl_deactivate_all(); antenna_ctrl_change_rx_ant(0);
     band_ctrl_deactivate_all(); sub_menu_deactivate_all();
+    if(status.selected_band!=band) segment_override=0;
     status.selected_band=status.new_band=band;
     frequency_display_clear();
     cat_power_band_changed(band);
@@ -173,7 +174,7 @@ void band_ctrl_sync_radio(void)
         }
     }
     interface=radio_interface_get_interface();
-    if(!band || status.selected_band!=band) return;
+    if(!band || status.selected_band!=band || segment_override) return;
     if(interface==RADIO_INTERFACE_BCD) {
         unsigned int frequency=radio_get_cat_frequency();
         if(!frequency || radio_freq_to_band(frequency)!=band) return;

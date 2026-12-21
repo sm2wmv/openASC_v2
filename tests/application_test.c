@@ -1,5 +1,6 @@
 unsigned char band_ctrl_segment_count(void) { return 2; }
 unsigned char band_ctrl_segment_tune_enabled(void) { return 0; }
+unsigned char band_ctrl_segment_overridden(void) { return 0; }
 unsigned int radio_get_cat_frequency(void) { return 0; }
 unsigned char radio_freq_to_band(unsigned int f) { (void)f; return 0; }
 unsigned char band_ctrl_frequency_segment(unsigned char b,unsigned int f) { (void)b; (void)f; return 0; }

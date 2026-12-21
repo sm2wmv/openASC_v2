@@ -25,9 +25,9 @@ static uint8_t segment_enabled(void)
 /* Original FinnPA reports the numeric operate/standby flag (1, also ERROR)
  * at power-up. Its first TUNE selects the band. Only its six HF bands and
  * three preset slots are safe to address in this otherwise ambiguous state. */
-static uint8_t legacy_startup_recall(void)
+static uint8_t legacy_startup_recall(uint8_t segment)
 {
-    return segment_pending && segment_pending<=3 && operating() &&
+    return segment && segment<=3 && operating() &&
         (band==BAND_160M || band==BAND_80M || band==BAND_40M ||
          band==BAND_20M || band==BAND_15M || band==BAND_10M) &&
         status.amp_op_status==AMP_OP_STATUS_ERROR && status.amp_band==BAND_UNDEFINED &&
@@ -52,12 +52,15 @@ static uint8_t enabled(void)
 }
 static uint8_t waiting_for_segment(void)
 { return waiting!=WAIT_NONE && waiting!=WAIT_ANTENNA; }
+/* Band entry and the first matching CAT reply can arrive in either order. */
+static uint8_t authorized_segment(void)
+{ return segment_pending && (segment_manual || fresh_segment()) ? segment_pending : 0; }
 uint8_t amplifier_presets_inhibited(void)
 {
     return (enabled() && band==status.selected_band && band && band<=BAND_LEGACY_COUNT &&
         (pending || waiting==WAIT_ANTENNA || antenna!=(status.selected_ant&15u))) ||
         (main_get_amp_ctrl_enabled() && operating() && waiting_for_segment()) ||
-        (segment_enabled() && (segment_pending || (segment_edge() && fresh_segment())));
+        (segment_enabled() && (segment_edge() ? (band_ctrl_segment_overridden() || fresh_segment()) : authorized_segment()));
 }
 void amplifier_presets_reset(void)
 {
@@ -81,13 +84,9 @@ void amplifier_presets_manual_recall(uint8_t segment)
 }
 void amplifier_presets_segment_selected(void)
 {
-    /* Explicit selection is also the retry path without CAT. Repeating the
-     * current segment is intentional; a normal status packet never retries. */
+    /* A key press requests a new recall even when the segment is unchanged. */
     remember_segment();
     segment_pending=segment_enabled() ? status.current_band_portion : 0;
-    if(waiting && (waiting==WAIT_ANTENNA || segment_pending) &&
-       bus_tx_idle() && status.amp_op_status==AMP_OP_STATUS_READY &&
-       (uint32_t)(event_queue_time()-sent_at)>=BUS_DEVICE_STATUS_MESSAGE_INTERVAL) waiting=WAIT_NONE;
     segment_manual=1;
     main_update_ptt_status();
 }
@@ -122,14 +121,14 @@ void amplifier_presets_status_received(void)
                 return;
             }
         }
-        if(segment_pending==status.amp_segment+1u) segment_pending=0;
+        if(!segment_manual && segment_pending==status.amp_segment+1u) segment_pending=0;
     }
     waiting=WAIT_NONE;
     if(antenna==sent_antenna) pending=0;
 }
 void amplifier_presets_poll(void)
 {
-    uint8_t mask=status.selected_ant&15u,blocked;
+    uint8_t mask=status.selected_ant&15u,blocked,segment,manual_retry;
     if(!main_get_amp_ctrl_enabled() || !main_get_amp_addr() || !(status.amp_flags&(1u<<AMP_STATUS_MAINS)) ||
        !status.selected_band || status.selected_band>BAND_LEGACY_COUNT ||
        computer_interface_is_active() || (status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) {
@@ -139,23 +138,31 @@ void amplifier_presets_poll(void)
         if(!enabled()) pending=0;
         if(mask!=antenna) { antenna=mask; pending=enabled() && mask!=0; }
         if(segment_edge()) {
-            segment_pending=segment_enabled() && fresh_segment() ? status.current_band_portion : 0;
-            segment_manual=0;
+            segment_pending=status.current_band_portion;
+            segment_manual=band_ctrl_segment_overridden();
         }
         remember_segment();
-        if(!segment_enabled() || (!segment_manual && !fresh_segment())) segment_pending=0;
+        if(!segment_enabled()) segment_pending=0;
+        segment=authorized_segment();
+        /* A key may arrive while the previous command is still on the bus.
+         * Keep its inhibit until feedback confirms it or the replacement queues. */
+        manual_retry=segment && segment_manual && status.amp_op_status==AMP_OP_STATUS_READY &&
+            (uint32_t)(event_queue_time()-sent_at)>=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
         if(pending && !waiting && status.amp_antenna_known && status.amp_antenna_comb==antenna && status.amp_band==band)
             pending=0;
-        if(mask && (segment_pending || (pending && status.amp_band==band)) && !waiting &&
-           (status.amp_op_status==AMP_OP_STATUS_READY || (!segment_pending && status.amp_op_status==AMP_OP_STATUS_STDBY) ||
-            legacy_startup_recall()) &&
+        if(mask && (segment || (pending && status.amp_band==band)) && (!waiting || manual_retry) &&
+           (status.amp_op_status==AMP_OP_STATUS_READY || (!segment && status.amp_op_status==AMP_OP_STATUS_STDBY) ||
+            legacy_startup_recall(segment)) &&
            !radio_get_ptt_status() && !sequencer_inputs_held() && !output_routes_critical_busy() &&
            !status.curr_critical_cmd_state && bus_allowed_to_send() && bus_tx_idle()) {
             /* 99 means retain the amplifier's current segment, supported by
              * the original FinnPA. No new command or band numbering is used. */
-            uint8_t data[4]={main_get_amp_sub_addr(),band,segment_pending ? segment_pending-1u : 99,antenna};
+            uint8_t data[4]={main_get_amp_sub_addr(),band,segment ? segment-1u : 99,antenna};
             if(bus_add_tx_message(bus_get_address(),main_get_amp_addr(),WMV_ACK_REQUEST,
-                                  BUS_CMD_AMPLIFIER_TUNE,4,data)==WMV_OK) await_recall(data[2],segment_manual ? WAIT_MANUAL_SEGMENT : WAIT_CAT_SEGMENT);
+                                  BUS_CMD_AMPLIFIER_TUNE,4,data)==WMV_OK) {
+                if(segment) segment_pending=0;
+                await_recall(data[2],segment_manual ? WAIT_MANUAL_SEGMENT : WAIT_CAT_SEGMENT);
+            }
         }
     }
     blocked=amplifier_presets_inhibited();

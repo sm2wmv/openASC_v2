@@ -13,12 +13,18 @@ uint8_t event_amplifier_status_fresh(void) { return fresh_amp_report; }
 static uint32_t now;
 static uint8_t payload[4];
 static struct_setting settings;
-static uint8_t segment_enabled,cat_segment;
+static uint8_t segment_enabled,cat_segment,segment_override;
 static uint16_t cat_frequency;
 struct_setting *main_get_settings_ptr(void) { return &settings; }
 unsigned char band_ctrl_segment_tune_enabled(void) { return segment_enabled; }
+unsigned char band_ctrl_segment_overridden(void) { return segment_override; }
 unsigned int radio_get_cat_frequency(void) { return cat_frequency; }
-unsigned char radio_freq_to_band(unsigned int f) { return f ? status.selected_band : 0; }
+unsigned char radio_freq_to_band(unsigned int f)
+{
+    if(f>=14000 && f<=14350) return BAND_20M;
+    if(f>=21000 && f<=21500) return BAND_15M;
+    return BAND_UNDEFINED;
+}
 unsigned char band_ctrl_frequency_segment(unsigned char b,unsigned int f) { (void)b; (void)f; return cat_segment; }
 unsigned char main_get_amp_ctrl_enabled(void) { return 1; }
 unsigned char main_get_amp_addr(void) { return 13; }
@@ -190,6 +196,96 @@ static void local_segment_test(void)
     assert(sent==before+2 && payload[2]==0 && amplifier_presets_inhibited());
     segment_complete();
 }
+static void band_entry_tests(void)
+{
+    unsigned before=sent;
+    flags=1u<<AMP_AUTO_BAND_CTRL_ENABLED;
+    settings.amp_band_seg_count=3; segment_enabled=1;
+    status.selected_band=status.amp_band=BAND_20M; status.amp_flags=3;
+    status.selected_ant=status.amp_antenna_comb=3; status.amp_antenna_known=1;
+    status.amp_op_status=AMP_OP_STATUS_READY; status.amp_segment=0;
+    status.current_band_portion=cat_segment=1; cat_frequency=14040; idle=1;
+    amplifier_presets_reset();
+
+    /* A BCD band change initially selects S1. The last CAT reply can still
+     * belong to 20 m, and the next reply on 15 m may also resolve to S1. */
+    status.selected_band=BAND_15M;
+    amplifier_presets_poll(); assert(sent==before && !amplifier_presets_inhibited());
+    cat_frequency=21040;
+    assert(amplifier_presets_inhibited());
+    routes=1; amplifier_presets_poll(); assert(sent==before);
+    cat_frequency=0; routes=0;
+    amplifier_presets_poll(); assert(sent==before && !amplifier_presets_inhibited());
+    cat_frequency=21040;
+    amplifier_presets_poll();
+    assert(sent==++before && payload[1]==BAND_15M && payload[2]==0 && payload[3]==3);
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL; complete(3);
+    assert(amplifier_presets_inhibited()); /* Still reporting 20 m/S1. */
+    status.amp_band=BAND_15M; complete(3); assert(!amplifier_presets_inhibited());
+    cat_frequency=0; amplifier_presets_poll(); cat_frequency=21040;
+    amplifier_presets_poll(); assert(sent==before && !amplifier_presets_inhibited());
+
+    /* The other timing order: CAT leads band selection and lands in S2. */
+    cat_frequency=14200; cat_segment=2; amplifier_presets_poll(); assert(sent==before);
+    status.selected_band=BAND_20M; status.current_band_portion=2;
+    amplifier_presets_poll();
+    assert(sent==++before && payload[1]==BAND_20M && payload[2]==1);
+    status.amp_band=BAND_20M; segment_complete();
+
+    /* BCD enters S1 before CAT, but the eventual 15 m frequency belongs
+     * to S2. Never send the provisional S1, or revive it on leaving 15 m. */
+    status.selected_band=BAND_15M; status.current_band_portion=1;
+    amplifier_presets_poll(); assert(sent==before);
+    cat_frequency=21200; amplifier_presets_poll(); assert(sent==before);
+    status.current_band_portion=2; amplifier_presets_poll();
+    assert(sent==++before && payload[1]==BAND_15M && payload[2]==1);
+    status.amp_band=BAND_15M; segment_complete();
+    status.selected_band=BAND_20M; status.current_band_portion=1;
+    amplifier_presets_poll(); assert(sent==before);
+    status.selected_band=BAND_UNDEFINED; amplifier_presets_poll();
+    cat_frequency=14040; cat_segment=1; amplifier_presets_poll();
+    assert(sent==before && !amplifier_presets_inhibited());
+    status.selected_band=BAND_20M; segment_enabled=0; amplifier_presets_poll();
+    assert(sent==before && !amplifier_presets_inhibited());
+}
+static void override_recall_test(void)
+{
+    unsigned before=sent;
+    flags=0; settings.amp_band_seg_count=3; segment_enabled=1;
+    status.selected_band=status.amp_band=BAND_15M;
+    status.current_band_portion=cat_segment=1; cat_frequency=21040;
+    status.selected_ant=status.amp_antenna_comb=3; status.amp_antenna_known=1;
+    status.amp_segment=0; status.amp_flags=3; status.amp_op_status=AMP_OP_STATUS_READY;
+    idle=1; amplifier_presets_reset();
+    status.current_band_portion=cat_segment=2; cat_frequency=21200;
+    amplifier_presets_poll(); assert(sent==++before && payload[2]==1);
+
+    /* Press S3 while the unanswered automatic S2 is still in transport.
+     * The single press must survive the wait and retain all dispatch guards. */
+    segment_override=1; status.current_band_portion=3;
+    amplifier_presets_segment_selected(); now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+    amplifier_presets_poll(); assert(sent==before && amplifier_presets_inhibited());
+    idle=1; status.amp_op_status=AMP_OP_STATUS_TUNING;
+    amplifier_presets_poll(); assert(sent==before);
+    status.amp_op_status=AMP_OP_STATUS_READY; held=1;
+    amplifier_presets_poll(); assert(sent==before);
+    held=0; queue_ok=0; amplifier_presets_poll(); assert(sent==before && amplifier_presets_inhibited());
+    queue_ok=1; amplifier_presets_poll(); assert(sent==++before && payload[2]==2);
+    segment_complete();
+
+    /* A repeat arriving before feedback still asks for one new S3 recall. */
+    amplifier_presets_segment_selected(); amplifier_presets_poll(); assert(sent==++before);
+    amplifier_presets_segment_selected(); idle=1; now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+    amplifier_presets_status_received(); assert(amplifier_presets_inhibited());
+    amplifier_presets_poll(); assert(sent==++before && payload[2]==2);
+    segment_complete(); amplifier_presets_poll(); assert(sent==before);
+
+    status.amp_flags=1; amplifier_presets_poll();
+    cat_frequency=0; status.amp_flags=3;
+    assert(amplifier_presets_inhibited());
+    amplifier_presets_poll(); assert(sent==++before && payload[2]==2);
+    segment_complete(); segment_override=0;
+}
 static void legacy_startup_test(void)
 {
     unsigned before=sent;
@@ -268,6 +364,8 @@ int main(void)
     segment_tests();
     manual_segment_tests();
     local_segment_test();
+    band_entry_tests();
+    override_recall_test();
     legacy_startup_test();
     puts("Amplifier presets: opt-in policy, old commands/status, TX gating, coalescing, off/RX/submenu exclusions passed"); return 0;
 }

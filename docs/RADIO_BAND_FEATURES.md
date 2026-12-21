@@ -101,13 +101,15 @@ Assign **Previous band segment** and **Next band segment** to AUX buttons under
 **External control**. They clamp at the band's configured first/last segment,
 use the existing relay-delta/ACK/settling path and never tune the radio. TX blocks
 the action. In Auto mode, live CAT segment selection takes precedence; a BCD box
-without fresh CAT data permits these manual steps. Explicit **Select segment 1–5**
-assignments are also available on the keypad and AUX buttons. A box without CAT, or with
-manual band control, permits them normally.
+without fresh CAT data permits these manual steps. Pressing a numbered
+**Select segment 1–5** key on the keypad or AUX overrides CAT for that band.
+The segment stays under manual control until the box leaves the band. CAT
+frequency reporting and automatic band selection continue during the override.
 
 A checked **AMP TUNE** flag also recalls that segment's amplifier preset after
-an explicit manual selection, including without CAT. Automatic segment entry
-and Standby-to-Operate recall require fresh matching CAT. See
+an explicit manual selection, including without CAT. Switching to Operate
+recalls the manually selected segment during an override. In automatic segment
+control, a recall waits for fresh CAT matching both the band and segment. See
 [CONFIGURATOR.md](CONFIGURATOR.md#amp-tune-per-band-segment) for the guards and
 settings format. The Controller shows `S2 - 7.085.00` before its antenna names.
 
