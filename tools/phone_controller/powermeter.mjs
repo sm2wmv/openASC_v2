@@ -40,7 +40,12 @@ export class PowerReading {
   }
   snapshot(now) {
     const fresh = this.fresh(now);
-    return {fresh, age: this.received === null ? null : Math.max(0, now - this.received),
+    const age = this.received === null ? null : Math.max(0, now - this.received);
+    // As on the Status Panel, allow one missed two-second idle report. Only
+    // measured zeros get this display grace period, never the peak or bars.
+    const idle = age !== null && now >= this.received && age < 5000 && this.forward === 0
+      ? {forward: 0, reflected: this.reflected === 0 ? 0 : null} : null;
+    return {fresh, age, idle,
       forward: fresh ? this.forward : null, reflected: fresh ? this.reflected : null,
       average: fresh ? this.history.reduce((a, b) => a + b, 0) / this.history.length : null,
       peak: fresh ? (now < this.peakUntil ? this.peak : this.forward) : null,

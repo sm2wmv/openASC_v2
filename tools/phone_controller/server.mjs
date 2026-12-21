@@ -131,7 +131,7 @@ The live box is contacted only when you tap Connect. See README.md.`);
   console.log(`Local: ${scheme}://127.0.0.1:${actualPort}`);
   if (listen === '0.0.0.0') for (const list of Object.values(networkInterfaces()))
     for (const iface of list || []) if (!iface.internal && iface.family === 'IPv4') console.log(`Phone: ${scheme}://${iface.address}:${actualPort}`);
-  if (key) console.log(`Access key: ${key}`);
+  if (key && !process.env.OPENASC_PHONE_KEY) console.log(`Access key: ${key}`);
   if (!demo) console.log(`Box: ${bridge.config.box.host || '(set --box HOST)'}:${bridge.config.box.port}`);
   let stopping = false;
   const stop = () => {

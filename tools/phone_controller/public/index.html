@@ -33,14 +33,13 @@
           <div class="native-summary"><span id="frequency-value">Frequency —</span><span id="segment-value">Segment —</span></div>
         </section>
         <section class="power-card" aria-labelledby="power-title">
-          <div class="section-title"><h2 id="power-title">Power meter</h2><span id="power-badge" class="tag">No sample</span></div>
-          <div class="power-top"><div><p class="eyebrow">FORWARD · SAMPLED PEAK</p><p class="power-number"><strong id="power-peak">—</strong><span>W</span></p></div><div class="power-current"><span>Current</span><strong id="power-current">— W</strong></div></div>
-          <div id="forward-bar" class="power-bar" role="meter" aria-label="Average forward power" aria-valuemin="0" aria-valuemax="2000" aria-valuetext="No fresh sample"></div>
+          <h2 id="power-title">Power meter</h2>
+          <div class="power-top"><div><p class="eyebrow">FORWARD · SAMPLED PEAK</p><p class="power-number"><strong id="power-peak"></strong><span>W</span></p></div><div class="power-current"><span>Current</span><strong id="power-current"></strong></div></div>
+          <div id="forward-bar" class="power-bar" role="meter" aria-label="Average forward power" aria-valuemin="0" aria-valuemax="2000" aria-valuetext="Unavailable"></div>
           <div class="power-scale"><span>0</span><span id="forward-scale-mid">1,000</span><span id="forward-scale">2,000 W</span></div>
-          <div class="power-secondary"><div><span>Reflected</span><strong id="power-reflected">— W</strong></div><div><span>SWR</span><strong id="power-swr">— : 1</strong></div></div>
-          <div id="reflected-bar" class="power-bar small" role="meter" aria-label="Reflected power" aria-valuemin="0" aria-valuemax="200" aria-valuetext="No fresh sample"></div>
+          <div class="power-secondary"><div><span>Reflected</span><strong id="power-reflected"></strong></div><div><span>SWR</span><strong id="power-swr"></strong></div></div>
+          <div id="reflected-bar" class="power-bar small" role="meter" aria-label="Reflected power" aria-valuemin="0" aria-valuemax="200" aria-valuetext="Unavailable"></div>
           <div class="power-scale"><span>0</span><span id="reflected-scale">200 W</span></div>
-          <p id="power-status" class="hint">Set the analyzer URL in your station profile.</p>
           <details class="power-details"><summary>Meter details</summary><p id="power-source" class="hint"></p><p id="power-settings" class="hint"></p><p class="hint">The number holds the peak of received samples; the forward bar shows the sample average.</p></details>
         </section>
         <section class="control-section" aria-labelledby="tx-title">
@@ -79,8 +78,13 @@
         <section class="settings-extra help-card" data-settings-page="amplifier" hidden><h2 id="amp-status">Amplifier —</h2><p id="amp-detail" class="hint"></p><div class="amp-buttons"><button data-action="button" data-name="ampPower" data-control type="button">Power on / off</button><button data-action="button" data-name="ampStandby" data-control type="button">Operate / standby</button><button data-action="button" data-name="ampReset" data-control type="button">Reset</button></div></section>
         <section class="settings-extra help-card" data-settings-page="network" hidden><h2>Box network</h2><dl id="network-details"></dl></section>
         <section class="settings-extra help-card" data-settings-page="information" hidden><h2>Box information</h2><p id="firmware-info"></p><ul id="box-errors"></ul><button data-action="setting" data-item="22" data-expected="0" data-value="0" data-control type="button">Clear latched errors</button></section>
+        <section class="help-card" data-settings-page="information" hidden>
+          <h2>Box restart</h2>
+          <p>Reboot the selected openASC box and reload its last saved settings.</p>
+          <button id="reboot-box" class="reboot-button full-width" type="button" data-control disabled>Reboot box…</button>
+        </section>
         <button id="settings-reload" class="text-button" type="button">Reload settings · discard edits</button>
-        <details class="keypad-details"><summary>Programmable keypad</summary><p class="hint">These keys use the assignments stored in your box.</p><div id="keypad" class="keypad-grid"></div></details>
+        <details class="keypad-details"><summary>External keypad</summary><p class="hint">Tap a key to run its assigned function on the box.</p><div id="keypad" class="keypad-grid"></div></details>
       </section>
 
       <section id="panel-connection" class="tab-panel" aria-labelledby="tab-connection" hidden>
@@ -108,6 +112,15 @@
     <p class="hint centered">Release to stop. A hold ends after 15 seconds.</p>
   </template>
   <div id="toast" class="toast" role="status" hidden></div>
+  <dialog id="reboot-dialog" aria-labelledby="reboot-title" aria-describedby="reboot-target reboot-effect">
+    <h2 id="reboot-title">Reboot this box?</h2>
+    <p id="reboot-target"></p>
+    <p id="reboot-effect">The box will disconnect all controllers and reload its last saved settings. Unsaved changes will be lost. Reconnect after it restarts.</p>
+    <div class="reboot-actions">
+      <button id="reboot-cancel" type="button" autofocus>Cancel</button>
+      <button id="reboot-confirm" class="reboot-button" type="button">Reboot box</button>
+    </div>
+  </dialog>
   <dialog id="login-dialog" aria-labelledby="login-title"><form id="login-form"><img src="/icon.svg" width="48" height="48" alt=""><h2 id="login-title">Connect your phone</h2><p>Enter the access key shown on the computer running the openASC bridge.</p><label for="access-key">Access key</label><input id="access-key" type="password" autocomplete="current-password" spellcheck="false" required><p id="login-error" class="error-text" role="alert"></p><button class="primary full-width" type="submit">Unlock controller</button></form></dialog>
 </body>
 </html>

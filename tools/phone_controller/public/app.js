@@ -10,9 +10,11 @@ let state = null, available = false, lastPoll = 0, pending = false, hold = null;
 let layoutSignature = '', rxSignature = '', controlsSignature = '';
 let pollTimer = null, toastTimer = null, pollRunning = false;
 const directionCards = new Map();
-let profileSignature = '', powerAccepted = 0;
+let profileSignature = '';
 let settingsPage = 'radio', settingsRunning = false, settingsContext = '', submenuSignature = '';
 const settingRows = new Map(), settingDrafts = new Map();
+const rebootDialog = $('#reboot-dialog');
+let rebootTarget = null;
 
 function saveKey(value) {
   key = value;
@@ -40,7 +42,6 @@ function accept(next) {
   // An older poll must not roll the screen back after a newer command reply.
   if (state && next.serverTime < state.serverTime) return;
   if (state && (next.context !== state.context || next.session !== state.session)) stopHold();
-  powerAccepted = Date.now();
   state = next; available = true; lastPoll = Date.now(); render();
 }
 function ready() { return Boolean(available && state?.fresh && state.statusAge + Date.now() - lastPoll < 3000); }
@@ -61,14 +62,13 @@ async function poll() {
     $('#connection-notice').hidden = false;
   } finally { pollRunning = false; }
 }
-async function send(action, extra = {}, {quiet = false, urgent = false} = {}) {
+async function send(action, extra = {}, {urgent = false} = {}) {
   if (pending && !urgent) return false;
   if (!urgent) pending = true;
   updateEnabled();
   try {
     accept(await request('/api/command', {action, session: state?.session, context: state?.context, ...extra}));
-    if (!quiet) notify(['setting', 'sub'].includes(action) ? (state.demo ? 'Demo setting applied.' : 'Setting confirmed by the box.') :
-      state.demo ? 'Demo command sent.' : 'Command sent. Check the box’s reported state.');
+    if (action === 'setting' || action === 'sub') notify(state.demo ? 'Demo setting applied.' : 'Setting confirmed by the box.');
     return true;
   } catch (error) {
     notify(error.name === 'AbortError' ? 'Bridge did not respond. Check the connection.' : error.message, true);
@@ -154,7 +154,7 @@ function render() {
   renderDirection(); renderSettings(); renderPower();
   updateEnabled();
 }
-const watts = value => value === null || value === undefined ? '—' : Math.round(value).toLocaleString('en-US');
+const watts = (value, unit = '') => value == null ? '' : Math.round(value).toLocaleString('en-US') + unit;
 function renderBar(id, value, peak, scale, fresh) {
   const bar = $(id), count = bar.children.length;
   const filled = fresh ? Math.min(count, Math.ceil(value / scale * count)) : 0;
@@ -165,25 +165,25 @@ function renderBar(id, value, peak, scale, fresh) {
   }
   bar.setAttribute('aria-valuemax', String(scale));
   if (fresh) bar.setAttribute('aria-valuenow', String(Math.min(scale, value))); else bar.removeAttribute('aria-valuenow');
-  bar.setAttribute('aria-valuetext', fresh ? `${watts(value)} watts` : 'No fresh sample');
+  bar.setAttribute('aria-valuetext', fresh ? watts(value, ' watts') : 'Unavailable');
 }
 function renderPower() {
   const p = state?.power;
-  const age = p?.age === null || p?.age === undefined ? Infinity : p.age + Math.max(0, Date.now() - powerAccepted);
-  const fresh = ready() && p?.fresh && age < 2000;
-  const peak = fresh && Date.now() - powerAccepted < p.peakRemaining ? p.peak : p?.forward;
+  const elapsed = Math.max(0, Date.now() - lastPoll);
+  const age = p?.age == null ? Infinity : p.age + elapsed;
+  const connected = ready();
+  const fresh = connected && p?.fresh && age < 2000;
+  const display = fresh ? p : connected && age < 5000 ? p?.idle : null;
+  const peak = fresh && elapsed < p.peakRemaining ? p.peak : display?.forward;
   const scale = p?.scale || 2000, reverseScale = Math.max(1, Math.floor(scale / 10));
-  $('.power-card').classList.toggle('stale', !fresh);
-  $('#power-peak').textContent = watts(fresh ? peak : null);
-  $('#power-current').textContent = `${watts(fresh ? p.forward : null)} W`;
-  $('#power-reflected').textContent = `${watts(fresh ? p.reflected : null)} W`;
-  $('#power-swr').textContent = fresh && p.swr !== null ? `${p.swr.toFixed(2)} : 1` : '— : 1';
-  $('#power-badge').textContent = fresh ? state.demo ? 'Demo' : 'Live' : 'No sample';
-  $('#power-status').textContent = !available ? 'Bridge connection unavailable' : fresh ? `${state.demo ? 'Simulated' : state.bands[state.band]} · Pickup ${p.pickup} · ${Math.floor(age)} ms ago` : p?.status || 'Power meter not configured';
+  $('#power-peak').textContent = watts(peak);
+  $('#power-current').textContent = watts(display?.forward, ' W');
+  $('#power-reflected').textContent = watts(display?.reflected, ' W');
+  $('#power-swr').textContent = fresh && p.swr != null ? `${p.swr.toFixed(2)} : 1` : '';
   $('#forward-scale-mid').textContent = watts(scale / 2);
   $('#forward-scale').textContent = `${watts(scale)} W`;
   $('#reflected-scale').textContent = `${watts(reverseScale)} W`;
-  $('#power-source').textContent = p?.source || 'Analyzer not configured for this profile.';
+  $('#power-source').textContent = p?.source ? p.source + (p.pickup ? ` · Pickup ${p.pickup}` : '') : 'Analyzer not configured for this profile.';
   $('#power-settings').textContent = `Peak hold: ${p?.holdMs ?? 500} ms · Average: ${p?.averageSamples ?? 1} samples`;
   renderBar('#forward-bar', p?.average, peak, scale, fresh);
   renderBar('#reflected-bar', p?.reflected, 0, reverseScale, fresh);
@@ -392,6 +392,9 @@ function updateEnabled() {
   $('#connect-toggle').disabled = !available || pending;
   $('#profile-select').disabled = !available || pending || Boolean(hold);
   $('#settings-reload').disabled = !ready() || pending;
+  $('#reboot-box').disabled ||= Boolean(state?.manual);
+  if (rebootDialog.open && ($('#reboot-box').disabled || rebootTarget.session !== state.session ||
+      rebootTarget.context !== state.context || rebootTarget.confirmAddress !== state.address)) rebootDialog.close();
   if (!can && hold) stopHold();
 }
 function switchTab(name) {
@@ -406,13 +409,13 @@ async function beginHold(element, direction, index) {
   const gesture = uid();
   const active = {element, gesture, index, session: state.session, context: state.context, timer: null, renewing: false};
   hold = active; element.classList.add('holding'); updateEnabled();
-  const ok = await send('hold', {gesture, index, direction}, {quiet: true, urgent: true});
+  const ok = await send('hold', {gesture, index, direction}, {urgent: true});
   if (hold !== active) return;
   if (!ok) { stopHold(); return; }
   active.timer = setInterval(async () => {
     if (active.renewing || hold !== active) return;
     active.renewing = true;
-    const renewed = await send('renew', {gesture, index}, {quiet: true, urgent: true});
+    const renewed = await send('renew', {gesture, index}, {urgent: true});
     active.renewing = false;
     if (!renewed && hold === active) stopHold();
   }, 350);
@@ -460,21 +463,46 @@ document.addEventListener('click', event => {
   }
 });
 $('#connection-button').addEventListener('click', () => switchTab('connection'));
+$('#reboot-box').addEventListener('click', () => {
+  if (!ready() || $('#reboot-box').disabled) return;
+  // Keep the original target even if a different phone changes profiles.
+  rebootTarget = {session: state.session, context: state.context, confirmAddress: state.address};
+  $('#reboot-target').textContent = `${state.name} · ${state.endpoint} · Bus address ${state.address}`;
+  rebootDialog.showModal();
+});
+$('#reboot-cancel').addEventListener('click', () => rebootDialog.close());
+$('#reboot-confirm').addEventListener('click', async () => {
+  if (!rebootDialog.open) return;
+  rebootDialog.close();
+  if (ready() && !$('#reboot-box').disabled && await send('reboot', rebootTarget)) switchTab('connection');
+});
 $('#band-select').addEventListener('change', async event => {
   const selected = Number(event.target.value);
   await send('band', {band: selected});
   event.target.value = state?.band ?? '';
 });
 $('#connect-toggle').addEventListener('click', () => {
-  stopHold(); send(state?.connected || state?.connecting ? 'disconnect' : 'connect', {}, {quiet: true});
+  stopHold(); send(state?.connected || state?.connecting ? 'disconnect' : 'connect');
 });
 $('#profile-select').addEventListener('change', async event => {
   const profileId = event.target.value; stopHold();
-  if (await send('profile', {profileId}, {quiet: true})) notify('Profile selected. Tap Connect to use this box.');
+  if (await send('profile', {profileId})) notify('Profile selected. Tap Connect to use this box.');
   event.target.value = state.profileId;
 });
-const keyLabels = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'E1', 'E2', 'E3', 'E4'];
-for (let index = 0; index < keyLabels.length; index++) $('#keypad').append(makeButton(`Key ${keyLabels[index]}`, {action: 'keypad', index}));
+// Controller keypad layout. Each key sends its firmware assignment index.
+const keypad = [
+  [17, 'E1'], [18, 'E2'], [19, 'E3'], [20, 'E4'],
+  [10, 'A'],  [11, 'B'],  [12, 'C'],  [13, 'D'],
+  [7, '7'],   [8, '8'],   [9, '9'],   [14, 'E'],
+  [4, '4'],   [5, '5'],   [6, '6'],
+  [1, '1'],   [2, '2'],   [3, '3'],   [15, 'F'],
+  [0, '0'],               [16, 'G']
+];
+for (const [index, label] of keypad) {
+  const key = makeButton(label, {action: 'keypad', index});
+  key.setAttribute('aria-label', `Key ${label}`);
+  $('#keypad').append(key);
+}
 $('#login-dialog').addEventListener('cancel', event => event.preventDefault());
 $('#login-form').addEventListener('submit', async event => {
   event.preventDefault(); saveKey($('#access-key').value.trim()); $('#login-error').textContent = '';

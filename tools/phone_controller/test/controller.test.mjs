@@ -17,6 +17,7 @@ test('wire IDs agree with the firmware headers', async () => {
     assert.equal(BUTTONS[name], macros[`EXT_CTRL_${macro}`]);
   for (let id = 1; id < BANDS.length; id++) assert.equal(id, macros[`BAND_${BANDS[id].toUpperCase()}`]);
   assert.equal(macros.EXT_CTRL_TOGGLE_TX_ANT1, 13); assert.equal(macros.EXT_CTRL_TOGGLE_RX_ANT1, 17);
+  assert.equal(CMD.REBOOT,macros.REMOTE_COMMAND_FORCE_RESET);
   for (const name of ['HELLO','READ','WRITE','REPLY','ACTION']) assert.equal(CMD[name],macros['CONTROLLER_'+name]);
   assert.equal(CMD.PANEL,macros.PANEL_STATUS); assert.equal(CMD.DETAILS,macros.CONTROLLER_STATUS);
   assert.equal(VERSION,macros.CONTROLLER_VERSION);
@@ -110,6 +111,68 @@ test('loopback native box receives session-bound actions and manual STOP on disc
   b.connect(); await waitFor(()=>b.snapshot().fresh);
   assert.notEqual(box.session,session); assert.equal(b.state.display,undefined);
   box.sockets.at(-1).destroy(); await waitFor(()=>!b.state.connected); assert.equal(b.manual,null);
+});
+
+test('the 21 keypad positions send the original box assignment indices', async t => {
+  const box=await fakeBox(), b=new Bridge({config:{box:box.address}});
+  t.after(()=>{ b.close(); box.close(); });
+  b.connect(); await waitFor(()=>b.snapshot().fresh);
+  const press=index=>b.command({action:'keypad',session:b.state.session,index},'phone-one');
+  const indices=[17,18,19,20, 10,11,12,13, 7,8,9,14, 4,5,6, 1,2,3,15, 0,16];
+  for (const index of indices) press(index);
+  assert.throws(()=>press(21),/Unsupported/);
+  const actions=()=>box.frames.filter(f=>f.command===CMD.ACTION).map(f=>f.data);
+  await waitFor(()=>actions().length===indices.length);
+  assert.deepEqual(actions(),indices.map(index=>actionPayload(box.session,17,CMD.KEYPAD,[index])));
+});
+
+test('reboot requires the confirmed live target and sends one native reset before disconnect', async t => {
+  const box=await fakeBox(), b=new Bridge({config:{box:box.address}});
+  t.after(()=>{ b.close(); box.close(); });
+  b.connect(); await waitFor(()=>b.snapshot().fresh);
+  const request={action:'reboot',session:b.state.session,context:b.context,confirmAddress:4};
+  const reboot=changes=>b.command({...request,...changes},'phone-one');
+  assert.throws(()=>reboot({confirmAddress:undefined}),/Confirm/);
+  assert.throws(()=>reboot({confirmAddress:7}),/Confirm/);
+  assert.throws(()=>reboot({context:'old'}),/selected box changed/);
+  assert.throws(()=>reboot({session:'old'}),/current box status/);
+  box.sendStatus({ptt:1}); await waitFor(()=>b.state.ptt===2);
+  assert.throws(()=>reboot(),/transmitting/);
+  box.sendStatus({busy:true}); await waitFor(()=>b.state.busy);
+  assert.throws(()=>reboot(),/shutdown/);
+  box.sendStatus(); await waitFor(()=>!b.state.busy);
+  box.holdWrites=true;
+  const edit=b.native.write(3,80,40);
+  assert.throws(()=>reboot(),/setting/);
+  b.native.cancel('Test cancelled edit');
+  await assert.rejects(edit,/cancelled/);
+  assert.equal(box.frames.some(f=>f.command===CMD.ACTION),false);
+  const closed=once(box.sockets[0],'close');
+  reboot();
+  assert.equal(b.state.connected,false);
+  assert.match(b.state.error,/Reboot requested/);
+  assert.throws(()=>reboot(),/current box status/);
+  await closed;
+  assert.deepEqual(box.frames.filter(f=>f.command===CMD.ACTION).map(f=>f.data),
+    [actionPayload(box.session,17,0xb6)]);
+  assert.equal(box.sockets.length,1);
+});
+
+test('demo reboot blocks manual rotation and stale status, then allows a manual reconnect', t => {
+  let now=10000;
+  const b=new Bridge({demo:true,now:()=>now}); t.after(()=>b.close()); b.connect();
+  const reboot={action:'reboot',session:b.state.session,context:b.context,confirmAddress:1};
+  b.command({action:'hold',session:b.state.session,index:0,direction:'cw',gesture:'held-test'},'phone-one');
+  assert.throws(()=>b.command(reboot),/manual rotation/);
+  b.command({action:'release',gesture:'held-test'},'phone-one');
+  now+=3100;
+  assert.throws(()=>b.command(reboot),/current box status/);
+  b.disconnect(); b.connect();
+  b.command({...reboot,session:b.state.session});
+  assert.equal(b.state.connected,false);
+  assert.equal(b.socket,null);
+  b.connect(); assert.equal(b.snapshot().fresh,true);
+  assert.throws(()=>b.command(reboot),/current box status/);
 });
 
 test('HTTP pairing, origin checks, bad input, static assets and live state', async t => {

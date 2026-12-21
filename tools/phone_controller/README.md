@@ -58,7 +58,7 @@ On Windows the equivalent, without requiring Node.js on PATH, is:
 1. Keep this process running on the PC or Pi.
 2. Open the printed **Phone** address on the phone, for example
    `http://192.168.1.20:8088` (the **bridge** address, not the box address).
-3. Enter the access key printed by the bridge.
+3. Enter the access key printed by the bridge or the one you set in `OPENASC_PHONE_KEY`.
 4. Open **Connect**, then tap **Connect to box**.
 
 The bridge starts disconnected and never reconnects automatically. It shares one
@@ -102,9 +102,16 @@ command fallback.
 Presets fill the heading field; **Turn** sends it. Selecting a manual band changes
 the box's band policy to Manual. TX/RX names and submenu options come from the box.
 Highlights and headings reflect box reports, never an assumed successful command.
-Native ACTION packets do not acknowledge individual control actions;
-“command sent” means it was submitted to the TCP connection. Firmware can reject
-an action because of PTT, band locks, setup or shutdown.
+Native ACTION packets do not acknowledge individual control actions. Check the
+reported state after a command. Firmware can reject an action because of PTT,
+band locks, setup or shutdown. See **Settings → Errors & information** for
+reported faults and any available band conflict or bus failure details.
+
+**Settings → Errors & information → Reboot box** asks you to confirm the station,
+endpoint and bus address. A reboot disconnects controllers and reloads the box's
+last saved settings. The bridge sends one request, then disconnects. The box
+does not acknowledge the restart. Tap **Connect → Connect to box** once it is
+back online. Demo mode only restarts the simulated box.
 
 Settings are read when a category opens and refreshed every two seconds while it is
 visible. **Apply** waits for the box's acknowledgement. Each edit carries the original
@@ -177,7 +184,9 @@ Current forward power, reflected power and SWR are shown separately. SWR is hidd
 when forward power is zero or the sensor ratio is invalid. These are sensor samples,
 not a reconstruction of RF PEP. The phone polls the bridge every 250 ms.
 
-Measurements older than two seconds clear to dashes and empty bars. Polls do not
+Unavailable readings stay blank. Idle pickups report every two seconds, so the
+meter keeps a measured zero visible for up to five seconds. Nonzero readings,
+bars and peak markers clear after two seconds without a sample. Polls do not
 refresh sample age or the box inactivity timer. Box disconnects, stale box status,
 profile/band/pickup changes, analyzer errors and capture gaps clear prior readings.
 The analyzer must be capturing **live** traffic; replay/demo analyzer captures are
@@ -255,8 +264,8 @@ replay failed actions, or provide offline controls.
 Access keys are random at every live startup unless `OPENASC_PHONE_KEY` is set to
 a private value of at least 16 characters. The key stays in the browser tab's
 session storage; **Lock this phone** clears it. A background service should use a
-persistent key stored in a restricted environment file; startup prints the key,
-so protect its logs. Demo mode is keyless unless this environment variable is set.
+persistent key stored in a restricted environment file. Only a newly generated
+key is printed at startup. Demo mode is keyless unless this environment variable is set.
 
 ## Run on a Raspberry Pi or Windows PC
 

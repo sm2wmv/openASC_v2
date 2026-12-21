@@ -189,14 +189,17 @@ export class Bridge {
     });
     socket.connect(this.config.box.port, this.config.box.host);
   }
-  disconnect(reason = '') {
+  disconnect(reason = '', closeDelay = 0) {
     this.stopManual();
     this.native?.cancel('Box disconnected; reload settings'); this.native = null;
     const socket = this.socket; this.socket = null;
     if (socket) {
-      socket.end(); // Flush STOP before closing.
-      const timer = setTimeout(() => socket.destroy(), 500); timer.unref();
-      socket.once('close', () => clearTimeout(timer));
+      // F4 drops unread data on TCP close. After a reboot request give the
+      // box time to process it, with this session already invalidated.
+      const end = closeDelay ? setTimeout(() => socket.end(), closeDelay).unref() : null;
+      if (!end) socket.end();
+      const timer = setTimeout(() => socket.destroy(), closeDelay + 500).unref();
+      socket.once('close', () => { clearTimeout(end); clearTimeout(timer); });
     }
     this.targets.clear();
     this.state = {...emptyState(), error: reason};
@@ -302,7 +305,14 @@ export class Bridge {
         bandContext: this.state.bandContext, started: this.now(), expires: this.now() + this.manualTimeout}; return;
     }
     if (this.manual) throw new ControlError('Release manual rotation before changing the station.');
-    if (action === 'tx' || action === 'rxSplit') {
+    if (action === 'reboot') {
+      if (body.context !== this.context || body.confirmAddress !== this.state.address)
+        throw new ControlError('Confirm the current box before rebooting.');
+      if (this.native?.writing) throw new ControlError('Wait for the setting to finish before rebooting.');
+      if (!this.demo) this.send(CMD.REBOOT);
+      this.disconnect(this.demo ? 'Demo box restarted. Tap Connect to box to continue.' :
+        'Reboot requested. Reconnect once the box has restarted.', 1000);
+    } else if (action === 'tx' || action === 'rxSplit') {
       if (!integer(index, 0, 3)) throw new ControlError('Invalid antenna', 400);
       if (!this.state.band || !(this.state.antennaInfo[index]?.flags & 1)) throw new ControlError('Antenna is not available on this band.');
       if (action === 'rxSplit' && !this.state.txrxAllowed) throw new ControlError('TX/RX mode is disabled in this box.');

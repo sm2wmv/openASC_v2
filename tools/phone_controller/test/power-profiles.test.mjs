@@ -44,6 +44,25 @@ test('power uses independent sampled peak and average, expires and clears across
   assert.deepEqual(PICKUP_SCALES,[150,1000,1500,2000,3000,5000,10000,15000]);
 });
 
+test('only measured idle zeros survive a missed pickup report, for at most five seconds', () => {
+  const p = new PowerReading({holdMs:10000});
+  assert.equal(p.snapshot(10000).idle,null);
+  p.sample(1000,10,125,2000,5,10000,10000);
+  p.sample(0,0,100,2000,5,10100,10100);
+  assert.equal(p.snapshot(10200).peak,1000);
+  const quiet=p.snapshot(14300);
+  assert.deepEqual(quiet.idle,{forward:0,reflected:0});
+  assert.equal(quiet.fresh,false);
+  for (const key of ['peak','forward','average','reflected','swr']) assert.equal(quiet[key],null);
+  assert.equal(p.snapshot(15100).idle,null);
+  p.sample(800,0,125,2000,5,15200,15200);
+  assert.equal(p.snapshot(17200).idle,null);
+  p.sample(0,4,0,2000,5,17300,17300);
+  assert.deepEqual(p.snapshot(19300).idle,{forward:0,reflected:null});
+  p.clear();
+  assert.equal(p.snapshot(19300).idle,null);
+});
+
 test('analyzer starts at live cursor; rejects old, wrong-source, malformed and out-of-order samples', () => {
   let now=100000; const m=new AnalyzerMeter({now:()=>now});
   m.configure('box-a:20m',config,true); m.station(station()); now+=100;

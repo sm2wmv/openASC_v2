@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Shared wire contract: uC/{controller_protocol,panel_protocol,remote_commands}.h.
 export const CMD = Object.freeze({BUTTON: 0xb1, RX_NAME: 0xb2, KEYPAD: 0xb3,
-  STATUS: 0xb4, BAND: 0xb5, CONNECTED: 0xb9, HEADING: 0xba, STOP: 0xbb,
+  STATUS: 0xb4, BAND: 0xb5, REBOOT: 0xb6, CONNECTED: 0xb9, HEADING: 0xba, STOP: 0xbb,
   CW: 0xbc, CCW: 0xbd, ARRAY: 0xbe, PEERS: 0xbf, MODE: 0xc0,
   PANEL: 0xc2, HELLO: 0xd0, DETAILS: 0xd1, READ: 0xd2, REPLY: 0xd3, WRITE: 0xd4, ACTION: 0xd5});
 export const VERSION = 1;

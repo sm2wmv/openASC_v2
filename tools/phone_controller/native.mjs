@@ -32,8 +32,9 @@ export class NativeClient {
       else a.options.forEach((name, option) => { if (name === null) this.read(ITEM.SUB_NAME, index, option); });
     });
   }
+  get writing() { return this.pending?.write || this.queue.some(r => r.write); }
   write(item, expected, value, index = 0) {
-    if (this.pending?.write || this.queue.some(r => r.write)) throw new ControlError('Another setting is being applied. Try again shortly.');
+    if (this.writing) throw new ControlError('Another setting is being applied. Try again shortly.');
     if (this.queue.length >= 64) throw new ControlError('Box request queue is full. Try again shortly.', 429);
     return new Promise((resolve, reject) => {
       const r = {item, index, option: 0, expected, value, write: true, resolve, reject, queuedAt: this.now()};
@@ -103,7 +104,7 @@ export class NativeClient {
   tick() {
     const now = this.now(), s = this.state;
     if (!freshState(s, now)) {
-      if (this.pending?.write || this.queue.some(r => r.write)) this.cancel('Box status expired; reload settings');
+      if (this.writing) this.cancel('Box status expired; reload settings');
       return;
     }
     this.queue = this.queue.filter(r => {
