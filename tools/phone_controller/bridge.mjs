@@ -6,18 +6,26 @@ import {NativeClient, ControlError, SETTING_LIMITS, SETTING_PAGES} from './nativ
 import {AnalyzerMeter, meterConfig} from './powermeter.mjs';
 export {ControlError} from './native.mjs';
 const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+// Front panels normally send a full band list at least every 1.5 seconds.
+const PEER_TIMEOUT = 6000;
 export const DEMO_CONFIG = {name: 'Demo station', antennas: ['Main Yagi', 'Dipole', 'Vertical', 'Spare'],
+  boxNames: {7: 'B1', 8: 'B2', 9: 'C', 10: 'D'},
   powerMeter: {pickup: 5, scale: 2000, holdMs: 500, averageSamples: 4},
   rotators: [{index: 0, label: 'Main Yagi', type: 'rotator'},
     {index: 2, label: '4-square', type: 'array', directions: ['NE', 'SE', 'SW', 'NW']}]};
 
 export function validateConfig(input = {}) {
-  const c = {name: 'openASC', box: {host: '', port: 64336},
+  const c = {name: 'openASC', box: {host: '', port: 64336}, boxNames: {},
     antennas: ['Antenna 1', 'Antenna 2', 'Antenna 3', 'Antenna 4'], rotators: [], bands: {}, ...input};
   c.box = {host: '', port: 64336, ...input.box};
   c.powerMeter = meterConfig(input.powerMeter);
   if (typeof c.name !== 'string' || c.name.length > 60 || typeof c.box.host !== 'string' ||
       c.box.host.length > 253 || !integer(c.box.port, 1, 65535)) throw new Error('Invalid station name or box address/port');
+  if (!c.boxNames || typeof c.boxNames !== 'object' || Array.isArray(c.boxNames) ||
+      Object.entries(c.boxNames).some(([address, name]) =>
+        !integer(Number(address), 1, 254) || String(Number(address)) !== address ||
+        typeof name !== 'string' || !name.trim() || name.length > 24))
+    throw new Error('boxNames must map bus addresses 1–254 to names of 1–24 characters');
   const validateLayout = layout => {
     if (layout.powerMeter !== undefined) layout.powerMeter = meterConfig(layout.powerMeter, true);
     if (layout.antennas !== undefined && (!Array.isArray(layout.antennas) || layout.antennas.length !== 4 ||
@@ -46,12 +54,14 @@ export function validateConfig(input = {}) {
 export function stationProfiles(input, demo = false) {
   const entries = input.profiles === undefined ? [{...input, id: 'default'}] : input.profiles;
   if (!Array.isArray(entries) || !entries.length || entries.length > 32) throw new Error('Provide 1–32 box profiles');
+  const defaults = demo ? {...DEMO_CONFIG} : {};
+  if (input.boxNames !== undefined) defaults.boxNames = input.boxNames;
   const ids = new Set();
   const profiles = entries.map(entry => {
     if (!entry || typeof entry.id !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(entry.id) || ids.has(entry.id))
       throw new Error('Each profile needs a unique id (letters, numbers, dash or underscore)');
     ids.add(entry.id);
-    return {id: entry.id, config: validateConfig(demo ? {...DEMO_CONFIG, ...entry} : entry)};
+    return {id: entry.id, config: validateConfig({...defaults, ...entry})};
   });
   const selected = input.defaultProfile ?? profiles[0].id;
   if (!ids.has(selected)) throw new Error('defaultProfile does not match a profile id');
@@ -88,6 +98,7 @@ export class Bridge {
   fresh() { return freshState(this.state, this.now(), this.staleAfter); }
   expireStatus() {
     this.stopManual(); this.native?.cancel('Box status expired; reload settings');
+    this.state.peers = []; this.state.peersAt = null;
     this.state.session = randomUUID(); this.state.settings = {}; this.settingsReadAt.clear(); this.wasFresh = false;
   }
   syncMeter() {
@@ -111,16 +122,22 @@ export class Bridge {
   snapshot() {
     this.syncMeter();
     const now = this.now(), layout = this.layout();
-    const {wireSession, ...publicState} = this.state;
+    const {wireSession, peers, peersAt, ...publicState} = this.state;
+    const fresh = this.fresh(), names = this.config.boxNames;
+    const peersFresh = fresh && peersAt !== null && now >= peersAt && now - peersAt < PEER_TIMEOUT;
     return {...publicState, serverTime: now, demo: this.demo, name: this.config.name,
-      nativeStatus: !this.state.connected ? '' : this.fresh() ? this.state.busy ? 'Box setup / shutdown in progress' : '' :
+      boxName: fresh ? names[this.state.address] || '' : '',
+      peers: peersFresh ? peers.filter(p => p.address !== this.state.address)
+        .sort((a, b) => a.address - b.address)
+        .map(p => ({...p, name: names[p.address] || `Box ${p.address}`})) : [],
+      nativeStatus: !this.state.connected ? '' : fresh ? this.state.busy ? 'Box setup / shutdown in progress' : '' :
         this.state.bandContext !== null ? 'Waiting for current box state' :
         now - this.state.connectedAt >= 3000 ? 'Update front-panel firmware to 2.2.0-dev or newer for native control.' : 'Waiting for native box status…',
       context: this.context, profileId: this.profileId,
       profiles: this.profiles.map(p => ({id: p.id, name: p.config.name, endpoint: this.demo ? 'Simulated box' : `${p.config.box.host}:${p.config.box.port}`})),
       power: this.meter.snapshot(),
       endpoint: this.demo ? 'Simulated box' : `${this.config.box.host}:${this.config.box.port}`,
-      fresh: this.fresh(),
+      fresh,
       statusAge: this.state.statusAt ? Math.max(0, now - this.state.statusAt) : null,
       antennas: layout.antennas, controls: layout.rotators, bands: BANDS,
       manual: this.manual ? {index: this.manual.index, direction: this.manual.direction} : null,
@@ -139,6 +156,7 @@ export class Bridge {
       Object.assign(this.state, {connecting: false, connected: true, band: 5, mode: 1, bandContext: 1, detailsContext: 1,
         panelAt: this.now(), detailsAt: this.now(), connectedAt: this.now(), pickup: this.config.powerMeter.pickup === 'box' ? 5 : this.config.powerMeter.pickup,
         address: 1, segment: 1, frequency: 14200000, selectedAntennas: 1, rxEnabled: true, txrxAllowed: true,
+        peersAt: this.now(), peers: [{address: 7, band: 2}, {address: 8, band: 7}, {address: 9, band: 3}, {address: 10, band: 0}],
         ptt: 0, leds: 2 | (1 << 13), rx: 1, statusAt: this.now(),
         information: {firmware: '2.2.0-dev (demo)', radioModel: 6, catEnabled: true, preampAvailable: true,
           ampEnabled: true, ampFunctions: 11, ampPresets: 6}, amp: {flags: 1, state: 0, band: 5, segment: 0, antennas: 1, known: true},
@@ -349,7 +367,7 @@ export class Bridge {
       this.native?.tick();
       this.syncMeter(); void this.meter.poll(); return;
     }
-    this.state.statusAt = this.state.panelAt = this.state.detailsAt = now;
+    this.state.statusAt = this.state.panelAt = this.state.detailsAt = this.state.peersAt = now;
     for (const [index, r] of Object.entries(this.state.rotators)) {
       const target = this.targets.get(Number(index));
       if (this.manual?.index === Number(index)) {

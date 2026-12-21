@@ -54,6 +54,67 @@ test('malformed framing is bounded and status payloads are validated', () => {
   assert.equal(applyFrame(s,{command:CMD.RX_NAME,data:Buffer.from([12,65])}),false);
 });
 
+test('other box bands use bus addresses, replace old slots and expire independently of panel status', async t => {
+  let now = 10000;
+  const box = await fakeBox();
+  const b = new Bridge({config: {box: box.address, boxNames: {7:'B1', 8:'B2', 9:'C', 10:'D'}}, now: () => now});
+  t.after(() => { b.close(); box.close(); });
+  b.connect();
+  await waitFor(() => b.snapshot().fresh);
+  const bands = () => b.snapshot().peers.map(p => [p.name, BANDS[p.band]]);
+  assert.deepEqual(bands(), []);
+  // The fake panel has address 4. Firmware lists the local box as well.
+  box.sockets[0].write(reply(CMD.PEERS, [4,10,7,9,8,12, 5,0,10,3,11,1, 0,0,0,5,0,0, 0,0,0,130,0,0]));
+  await waitFor(() => bands().length === 5);
+  assert.deepEqual(bands(), [['B1','60m'],['B2','6m'],['C','40m'],['D','None'],['Box 12','160m']]);
+  assert.deepEqual(b.snapshot().peers[2], {address:9, name:'C', band:3, antennas:5, rx:2, transmitting:true});
+  box.sockets[0].write(reply(CMD.PEERS, [9,0,255,7,9,4, 5,1,3,99,3,5]));
+  await waitFor(() => bands().length === 1);
+  assert.deepEqual(bands(), [['C','20m']]);
+  assert.equal(b.snapshot().peers[0].transmitting, false);
+  for (let i = 0; i < 3; i++) {
+    now += 2000;
+    box.sendStatus();
+    await waitFor(() => b.state.statusAt === now);
+    assert.equal(bands().length, i === 2 ? 0 : 1); // Heartbeats cannot renew the band list.
+  }
+  box.sockets[0].write(reply(CMD.PEERS, [4,8,0,0,0,0, 5,2,0,0,0,0]));
+  await waitFor(() => bands().length === 1);
+  b.tick();
+  now += 3000;
+  b.tick();
+  assert.deepEqual(bands(), []);
+  box.sendStatus();
+  await waitFor(() => b.snapshot().fresh);
+  assert.deepEqual(bands(), []); // Waiting for a new report after panel status expired.
+  assert.equal(box.sockets.length, 1);
+  assert.equal(box.frames.some(f => f.command === CMD.ACTION), false);
+});
+
+test('box names follow the selected profile and the connected box is omitted from the other bands', t => {
+  for (const boxNames of [null, [], {'0':'B1'}, {'255':'C'}, {'8.5':'D'}, {'7':'  '}, {'9':4}, {'10':'x'.repeat(25)}])
+    assert.throws(() => validateConfig({boxNames}), /boxNames/);
+  const b = new Bridge({demo:true, config:{boxNames:{1:'Run', 7:'B1'},
+    profiles:[{id:'one'}, {id:'two', boxNames:{1:'Multiplier', 7:'Tower'}}]}});
+  t.after(() => b.close());
+  b.connect();
+  assert.equal(b.snapshot().boxName, 'Run');
+  assert.equal(b.snapshot().peers[0].name, 'B1');
+  b.selectProfile('two');
+  assert.deepEqual(b.snapshot().peers, []);
+  assert.equal(b.snapshot().boxName, '');
+  b.connect();
+  assert.equal(b.snapshot().boxName, 'Multiplier');
+  assert.equal(b.snapshot().peers[0].name, 'Tower');
+  const report = data => applyFrame(b.state, {command:CMD.PEERS, data:Buffer.from(data)});
+  assert.equal(report([7,1,0,0,0,0, 3,5,0,0,0,0]), true);
+  assert.deepEqual(b.snapshot().peers.map(p => p.address), [7]);
+  assert.equal(report([7,1,0]), false);
+  assert.equal(b.snapshot().peers[0].band, 3);
+  assert.equal(report(Array(24).fill(0)), true);
+  assert.deepEqual(b.snapshot().peers, []);
+});
+
 test('invalid layouts cannot expose an array as a rotator', () => {
   assert.throws(() => validateConfig({rotators:[{index:4,type:'rotator',label:'X'}]}));
   assert.throws(() => validateConfig({rotators:[{index:0,type:'array',label:'X',directions:[]}]}));

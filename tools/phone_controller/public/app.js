@@ -10,7 +10,7 @@ let state = null, available = false, lastPoll = 0, pending = false, hold = null;
 let layoutSignature = '', rxSignature = '', controlsSignature = '';
 let pollTimer = null, toastTimer = null, pollRunning = false;
 const directionCards = new Map();
-let profileSignature = '';
+let profileSignature = '', peerSignature = '';
 let settingsPage = 'radio', settingsRunning = false, settingsContext = '', submenuSignature = '';
 const settingRows = new Map(), settingDrafts = new Map();
 const rebootDialog = $('#reboot-dialog');
@@ -84,7 +84,7 @@ function pressed(element, value) { element.setAttribute('aria-pressed', String(B
 function render() {
   const s = state, fresh = ready();
   $('#demo-banner').hidden = !s.demo;
-  $('#station-name').textContent = s.name;
+  $('#station-name').textContent = s.boxName && s.boxName !== s.name ? `${s.boxName} · ${s.name}` : s.name;
   $('#connection-station').textContent = s.name;
   $('#box-address').textContent = s.endpoint;
   const profileSig = JSON.stringify(s.profiles);
@@ -115,6 +115,7 @@ function render() {
   $('#band-hint').textContent = !fresh ? 'Connect to see the box’s current band.' : s.mode === 1 ? 'Following the box’s automatic band selection.' : 'Manual band selection. Tap Auto to follow the box.';
   $('#frequency-value').textContent = fresh && s.frequency ? (s.frequency / 1000000).toFixed(5) + ' MHz' : 'Frequency —';
   $('#segment-value').textContent = fresh && s.band ? 'Segment ' + s.segment : 'Segment —';
+  renderPeerBands();
   const signature = JSON.stringify(s.antennas);
   if (signature !== layoutSignature) {
     layoutSignature = signature; $('#tx-antennas').replaceChildren(); $('#split-antennas').replaceChildren();
@@ -153,6 +154,22 @@ function render() {
   $('#direction-controls').hidden = s.controls.length === 0;
   renderDirection(); renderSettings(); renderPower();
   updateEnabled();
+}
+function renderPeerBands() {
+  const peers = state.peers.filter(p => p.name && p.address !== state.address);
+  const signature = JSON.stringify(peers.map(p => [p.address, p.name, p.band]));
+  if (signature === peerSignature) return;
+  peerSignature = signature;
+  const list = $('#peer-bands dl');
+  list.replaceChildren();
+  for (const peer of peers) {
+    const item = document.createElement('div'), label = document.createElement('dt'), band = document.createElement('dd');
+    label.textContent = peer.name;
+    label.title = `Bus address ${peer.address}`;
+    band.textContent = state.bands[peer.band];
+    if (!peer.band) band.className = 'no-band';
+    item.append(label, band); list.append(item);
+  }
 }
 const watts = (value, unit = '') => value == null ? '' : Math.round(value).toLocaleString('en-US') + unit;
 function renderBar(id, value, peak, scale, fresh) {
@@ -372,6 +389,7 @@ setInterval(refreshSettings, 2000);
 
 function updateEnabled() {
   const can = ready() && !state?.busy && state?.ptt !== 2;
+  $('#peer-bands').hidden = !ready() || !$('#peer-bands dl').childElementCount;
   $$('[data-control]').forEach(element => { element.disabled = !can || pending || Boolean(hold); });
   if (hold) hold.element.disabled = false;
   $('#txrx-button').disabled ||= !state?.txrxAllowed;

@@ -61,7 +61,7 @@ export function emptyState() {
     band: 0, mode: 0, ptt: null, pttFlags: 0, busy: false, leds: 0, rx: 0,
     selectedAntennas: 0, rxEnabled: false, split: false, txrxAllowed: false,
     address: 0, segment: 0, pickup: 0, frequency: 0, errorBits: 0,
-    amp: {}, subPositions: [0, 0, 0, 0], rxNames: {}, rotators: {}, peers: [],
+    amp: {}, subPositions: [0, 0, 0, 0], rxNames: {}, rotators: {}, peers: [], peersAt: null,
     antennaInfo: [null, null, null, null], settings: {}, information: null, network: null};
 }
 export function freshState(state, now = Date.now(), limit = 3000) {
@@ -101,10 +101,17 @@ export function applyFrame(state, {command, data}, now = Date.now()) {
     state.rxNames[data[0] + 1] = textValue(data.subarray(1));
   } else if (command === CMD.PEERS) {
     if (data.length !== 12 && data.length !== 24) return false;
-    state.peers = Array.from({length: 6}, (_, i) => ({address: data[i], band: data[i + 6],
-      antennas: data.length === 24 ? data[i + 12] : 0,
-      rx: data.length === 24 ? data[i + 18] & 127 : 0,
-      transmitting: data.length === 24 ? Boolean(data[i + 18] & 128) : false})).filter(p => p.address);
+    // Each BF report replaces the entire list, including any vacated slots.
+    const peers = [];
+    for (let i = 0; i < 6; i++) {
+      const address = data[i], band = data[i + 6];
+      if (!address || address === 255 || band >= BANDS.length || peers.some(p => p.address === address)) continue;
+      peers.push({address, band, antennas: data.length === 24 ? data[i + 12] : 0,
+        rx: data.length === 24 ? data[i + 18] & 127 : 0,
+        transmitting: data.length === 24 && Boolean(data[i + 18] & 128)});
+    }
+    state.peers = peers;
+    state.peersAt = now;
   } else return false; // Legacy status, headings and display never authorize native control.
   return true;
 }

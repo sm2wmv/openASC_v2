@@ -88,7 +88,7 @@ command fallback.
 
 ## Controls
 
-- **Station:** four TX combinations, 160/80/60/40/30/20/17/15/12/10/6 m,
+- **Station:** four TX combinations, 160/80/60/40/30/20/17/15/12/10/6 m, other boxes' bands,
   Auto, up to 12 receive antennas, RX enable, separate TX/RX combinations, and a
   power meter with forward power, reflected power and SWR, CAT frequency and segment.
 - **Direction:** all available antennas in order on one page, with absolute heading, N/E/S/W target presets, held CW/CCW,
@@ -121,6 +121,26 @@ Band/connection changes discard drafts. Array/stack selections use the same
 acknowledged, conditional write. The bridge sends one read/write at a time,
 prioritizes edits, retries reads only, and never retries an unconfirmed write.
 A missing acknowledgement requires a fresh read before another attempt.
+
+## Other boxes
+
+The **Station** page shows the bands of other openASC boxes below the frequency
+and segment. The connected box supplies the full list over its existing connection.
+Viewing the list opens no other box connections and sends no extra bus commands.
+
+To label the boxes, add a `boxNames` map to your station JSON. Use decimal WMV
+bus addresses (1–254) and names of up to 24 characters.
+
+```json
+"boxNames": {"7": "B1", "8": "B2", "9": "C", "10": "D"}
+```
+
+The top-level map applies to all profiles. A profile can replace it with its own
+map for a different bus. The connected box's name appears above **Station control**.
+Other boxes are listed in address order, with **Box 12** as an example of a
+default name. **None** means the box reported no selected band. When a box drops
+out of the report, its entry disappears. The row hides when the connection goes
+stale or no band list has arrived for six seconds.
 
 ## Box profiles
 

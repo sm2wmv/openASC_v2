@@ -1,6 +1,7 @@
 {
   "name": "My station",
   "box": {"host": "openasc.local", "port": 64336},
+  "boxNames": {"7": "B1", "8": "B2", "9": "C", "10": "D"},
   "powerMeter": {"url": "", "pickup": "box", "scale": 0, "holdMs": 500, "averageSamples": 4},
   "bands": {}
 }
