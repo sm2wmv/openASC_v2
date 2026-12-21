@@ -128,6 +128,10 @@ The **Station** page shows the bands of other openASC boxes below the frequency
 and segment. The connected box supplies the full list over its existing connection.
 Viewing the list opens no other box connections and sends no extra bus commands.
 
+A red band with a **TX** label means that box reported transmit PTT. The display
+follows the box's periodic status reports, so brief transmissions between reports
+may be missed. Older band lists without PTT information show no TX label.
+
 To label the boxes, add a `boxNames` map to your station JSON. Use decimal WMV
 bus addresses (1–254) and names of up to 24 characters.
 

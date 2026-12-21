@@ -1,10 +1,19 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #peer-bands { margin-top: 15px; padding-top: 13px; border-top: 1px solid var(--line); }
-#peer-bands dl { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 9px 18px; margin: 0; }
+#peer-bands dl { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 9px 12px; margin: 0; }
 #peer-bands dl > div { align-items: baseline; gap: 7px; padding: 0; border: 0; font-size: .95rem; min-width: 0; }
 #peer-bands dt { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
-#peer-bands dd { max-width: none; white-space: nowrap; color: var(--accent); font-weight: 650; font-variant-numeric: tabular-nums; }
+#peer-bands dd { display: flex; align-items: center; gap: 3px; max-width: none; white-space: nowrap; color: var(--accent); font-weight: 650; font-variant-numeric: tabular-nums; }
 #peer-bands .no-band { color: var(--muted); font-weight: 400; }
+/* Reserve space so a TX change never moves the controls below the band list. */
+#peer-bands abbr { width: 2em; text-align: center; font-size: .65rem; font-weight: 750; line-height: 1.5; text-decoration: none; border-radius: 4px; }
+#peer-bands .transmitting { color: var(--danger); }
+#peer-bands .transmitting abbr { color: #381014; background: var(--danger); }
+@media (max-width: 360px) {
+  #peer-bands dl { column-gap: 6px; }
+  #peer-bands dl > div { gap: 4px; font-size: .875rem; }
+  #peer-bands abbr { width: 1.85em; font-size: .625rem; }
+}
 #station-name { overflow-wrap: anywhere; }
 .reboot-button{color:var(--danger);border-color:#a44c51}.help-card .reboot-button{margin-top:16px}.reboot-actions{display:flex;flex-wrap:wrap;gap:12px}.reboot-actions button{flex:1 0 auto}#reboot-confirm{background:#482a2e}#reboot-title{margin-top:0}#reboot-target{color:var(--text);overflow-wrap:anywhere}
 .direction-card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:18px}.direction-card h2{overflow-wrap:anywhere}.direction-card .tag{flex-shrink:0}.direction-card .section-title{align-items:flex-start}.direction-card .compass{max-width:260px}.direction-choices button{overflow-wrap:anywhere}.direction-card .compass-reading span{white-space:normal}@media(max-width:360px){.direction-card{padding:16px}.direction-card .heading-form>div{grid-template-columns:1fr 85px}}

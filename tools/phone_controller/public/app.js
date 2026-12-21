@@ -157,7 +157,7 @@ function render() {
 }
 function renderPeerBands() {
   const peers = state.peers.filter(p => p.name && p.address !== state.address);
-  const signature = JSON.stringify(peers.map(p => [p.address, p.name, p.band]));
+  const signature = JSON.stringify(peers.map(p => [p.address, p.name, p.band, p.transmitting]));
   if (signature === peerSignature) return;
   peerSignature = signature;
   const list = $('#peer-bands dl');
@@ -167,7 +167,13 @@ function renderPeerBands() {
     label.textContent = peer.name;
     label.title = `Bus address ${peer.address}`;
     band.textContent = state.bands[peer.band];
-    if (!peer.band) band.className = 'no-band';
+    const tx = document.createElement('abbr');
+    if (peer.transmitting) {
+      band.className = 'transmitting';
+      tx.title = 'Transmitting';
+      tx.textContent = 'TX';
+    } else if (!peer.band) band.className = 'no-band';
+    band.append(tx);
     item.append(label, band); list.append(item);
   }
 }

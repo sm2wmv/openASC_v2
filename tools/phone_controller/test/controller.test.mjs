@@ -91,6 +91,26 @@ test('other box bands use bus addresses, replace old slots and expire independen
   assert.equal(box.frames.some(f => f.command === CMD.ACTION), false);
 });
 
+test('other boxes can enter and leave TX independently without changing bands', t => {
+  const b = new Bridge({demo:true});
+  t.after(() => b.close());
+  b.connect();
+  const report = (...flags) => {
+    const data = Buffer.from([1,8,9,10,0,0, 5,2,3,7,0,0, ...(flags.length ? [0,0,0,0,0,0, ...flags] : [])]);
+    assert(applyFrame(b.state, {command:CMD.PEERS, data}));
+    return b.snapshot().peers.filter(p => p.transmitting).map(p => p.name);
+  };
+  // The high bit of each RX antenna byte is the corresponding box's PTT.
+  assert.deepEqual(report(128,1,2,3,0,0), []);
+  assert.deepEqual(report(0,1,130,3,0,0), ['C']);
+  assert.deepEqual(report(0,129,130,3,0,0), ['B2','C']);
+  assert.deepEqual(report(0,129,2,3,0,0), ['B2']);
+  assert.deepEqual(report(0,1,2,3,0,0), []);
+  assert.deepEqual(b.snapshot().peers.map(p => [p.band, p.rx]), [[2,1],[3,2],[7,3]]);
+  assert.deepEqual(report(0,1,2,131,0,0), ['D']);
+  assert.deepEqual(report(), []); // An older band-only report must clear the marker.
+});
+
 test('box names follow the selected profile and the connected box is omitted from the other bands', t => {
   for (const boxNames of [null, [], {'0':'B1'}, {'255':'C'}, {'8.5':'D'}, {'7':'  '}, {'9':4}, {'10':'x'.repeat(25)}])
     assert.throws(() => validateConfig({boxNames}), /boxNames/);
