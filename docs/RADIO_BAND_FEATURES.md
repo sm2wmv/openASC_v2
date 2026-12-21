@@ -103,13 +103,18 @@ use the existing relay-delta/ACK/settling path and never tune the radio. TX bloc
 the action. In Auto mode, live CAT segment selection takes precedence; a BCD box
 without fresh CAT data permits these manual steps. Pressing a numbered
 **Select segment 1–5** key on the keypad or AUX overrides CAT for that band.
-The segment stays under manual control until the box leaves the band. CAT
-frequency reporting and automatic band selection continue during the override.
+The front panel marks the selected segment with an asterisk, for example
+`S2* TX: 21.040.30`. A radio dropout releases the outputs. The same band
+recovers its manual segment when it returns. Choosing a different band or
+explicitly selecting **None** clears the override. CAT frequency reporting
+and automatic band selection continue during the override.
 
 A checked **AMP TUNE** flag also recalls that segment's amplifier preset after
 an explicit manual selection, including without CAT. Switching to Operate
 recalls the manually selected segment during an override. In automatic segment
-control, a recall waits for fresh CAT matching both the band and segment. See
+control, a recall waits for fresh CAT matching both the band and segment.
+A new checked segment can redirect the amplifier while it reports TUNING.
+The latest selection must be confirmed before PTT is released. See
 [CONFIGURATOR.md](CONFIGURATOR.md#amp-tune-per-band-segment) for the guards and
 settings format. The Controller shows `S2 - 7.085.00` before its antenna names.
 
@@ -125,8 +130,9 @@ Choose BCD for band decoding and independently enable CAT with the appropriate
 radio model/source. BCD remains authoritative for the selected band. In Auto,
 fresh CAT frequency can select a segment only if it maps to that BCD band.
 
-On band entry, start at segment 1 unless matching fresh CAT data is already
-available. On CAT loss or disagreement, retain the last segment and BCD band.
+On automatic band entry, start at segment 1 unless matching fresh CAT data
+is already available or a manual override is being restored. On CAT loss
+or disagreement, retain the last segment and BCD band.
 A fresh BCD None indication still deselects the band. CAT silence cannot turn
 a valid BCD band into None, including while Controller band control is Manual.
 Motherboard BCD polls continue during preamp/power transactions. Read-only CAT

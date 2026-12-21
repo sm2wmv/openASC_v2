@@ -301,9 +301,12 @@ band or segment selection replaces any unsent request.
 The worker waits for PTT and held sequencer inputs to release, relay routes to
 settle, and the bus to become idle. It coalesces changes while waiting and sends
 one existing `BUS_CMD_AMPLIFIER_TUNE` command, with the selected TX combination.
-It inhibits PTT while waiting for matching ready feedback. Status heartbeats
-never retrigger tuning. The separate **Antenna presets** option keeps its previous
-behavior; simultaneous antenna and segment changes can use one recall.
+While the amp reports TUNING, a new checked segment from CAT or a key can
+redirect the tune. Pressing the same numbered key requests a retry. The box
+sends the latest pending selection once the path is clear. Repeated TUNING
+reports alone never request a tune. PTT stays inhibited until READY confirms
+the latest band, segment and TX combination when reported. Simultaneous
+antenna and segment changes can use one recall.
 
 In LOCAL, a FinnPA may ignore a bus tune command. If CAT returns to the
 checked segment already selected on the amp, READY feedback for that band and
@@ -317,9 +320,14 @@ buttons to override CAT for the current band. Pressing a numbered key selects
 the relay segment even with live CAT. If **AMP TUNE** is checked, the box
 requests that amplifier preset. Press the same key again to retry. The selection
 also applies when switching from Standby to Operate. CAT frequency reporting and
-automatic band changes continue. Leaving the band clears the override, including
-when the box goes to Band None. The next band follows CAT normally. Existing
-**Amp tune** assignments still address the amplifier only.
+automatic band changes continue. If radio band data drops out, the box releases
+the outputs and remembers the selection for that band. Selecting a different
+band or explicitly choosing **None** clears the override. Existing **Amp tune**
+assignments still address the amplifier only.
+
+The front panel marks a manual segment with an asterisk. In the amplifier
+segment status field, `S3* Amp S2` means the operator selected S3 and the
+amplifier still reports S2. The Controller's Auto label refers to band control.
 
 The amplifier's configured segment count must include every checked active
 segment. Installed amplifier firmware has nine band slots, so automatic preset

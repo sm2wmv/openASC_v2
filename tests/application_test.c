@@ -1,6 +1,9 @@
 unsigned char band_ctrl_segment_count(void) { return 2; }
-unsigned char band_ctrl_segment_tune_enabled(void) { return 0; }
-unsigned char band_ctrl_segment_overridden(void) { return 0; }
+static unsigned char segment_tune_enabled;
+unsigned char band_ctrl_segment_tune_enabled(void) { return segment_tune_enabled; }
+static unsigned char segment_override;
+unsigned char band_ctrl_segment_overridden(void) { return segment_override; }
+void band_ctrl_clear_segment_override(void) { segment_override=0; }
 unsigned int radio_get_cat_frequency(void) { return 0; }
 unsigned char radio_freq_to_band(unsigned int f) { (void)f; return 0; }
 unsigned char band_ctrl_frequency_segment(unsigned char b,unsigned int f) { (void)b; (void)f; return 0; }
@@ -73,16 +76,30 @@ void led_set_tx_ant(unsigned char index,enum enum_led_state state)
 unsigned char sub_menu_get_combination_count(unsigned char index) { (void)index; return 0; }
 unsigned char antenna_ctrl_get_rx_antenna_count(void) { return 0; }
 void eeprom_save_runtime_settings(struct_runtime_settings *data) { saved_runtime=*data; }
-void display_handler_set_status_field_text_P(unsigned char length,const char *text) { (void)length;(void)text; }
-void display_handler_set_status_field_text(unsigned char length,char *text) { (void)length;(void)text; }
+static char status_text[25];
+void display_handler_set_status_field_text_P(unsigned char length,const char *text)
+{
+    assert(length<sizeof status_text);
+    memcpy(status_text,text,length); status_text[length]=0;
+}
+void display_handler_set_status_field_text(unsigned char length,char *text)
+{ display_handler_set_status_field_text_P(length,text); }
 unsigned char antenna_ctrl_get_antenna_to_rotate(void) { return 255; }
 char *antenna_ctrl_get_antenna_text(unsigned char index) { (void)index; return ""; }
 uint8_t bus_allowed_to_send(void) { return bus_ready; }
 uint8_t bus_tx_idle(void) { return 1; }
 uint8_t bus_tx_available(void) { return 0; }
 void main_update_mainbox_list(unsigned char address) { (void)address; }
+static unsigned tune_commands;
 bus_result bus_add_tx_message(uint8_t f,uint8_t t,uint8_t flags,uint8_t c,uint8_t n,const uint8_t *d)
-{ (void)f;(void)t;(void)flags;(void)c;(void)n;(void)d; return WMV_OK; }
+{
+    if(c==BUS_CMD_AMPLIFIER_TUNE) {
+        assert(f==1 && t==8 && flags==WMV_ACK_REQUEST && n==4);
+        assert(d[1]==BAND_20M && d[2]==1 && d[3]==1);
+        ++tune_commands;
+    }
+    return WMV_OK;
+}
 void band_ctrl_change_band(unsigned char band) { assert(band<=BAND_MAX); ++band_changes; status.selected_band=band; }
 void eeprom_read_table(void) {}
 void radio_interface_load_eeprom(void) {}
@@ -166,8 +183,11 @@ int main(void)
     runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
     assert(main_set_new_band(0) && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
     radio_interface=RADIO_INTERFACE_BCD; runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
+    segment_override=1;
     assert(main_release_band() && runtime_settings.band_change_mode==BAND_CHANGE_MODE_MANUAL);
+    assert(segment_override);
     assert(main_set_new_band(0) && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO); /* Already None also restores the default. */
+    assert(!segment_override);
     assert(main_flags&(1u<<FLAG_POLL_RADIO));
     radio_interface=RADIO_INTERFACE_MANUAL; runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
     ptt_outputs=4; assert(!main_set_new_band(0) && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
@@ -232,6 +252,27 @@ int main(void)
     now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
     message.data[4]=1; event_bus_parse_message(message); check(INHIBIT_NOT_OK_TO_SEND);
     message.data[4]=2; event_bus_parse_message(message); check(INHIBIT_OK_TO_SEND);
+    /* A real status frame reporting TUNING accepts a new target, but only
+     * READY for the replacement may release the transmit inhibit. */
+    bus_ready=segment_tune_enabled=segment_override=1;
+    settings->amp_band_seg_count=3; status.current_band_portion=2;
+    settings->status_field_index=STATUS_FIELD_AMP_STATUS;
+    message.data[2]=AMP_OP_STATUS_TUNING; event_bus_parse_message(message);
+    assert(!strcmp(status_text,"S2* Amp: Tuning"));
+    amplifier_presets_segment_selected(); amplifier_presets_poll();
+    assert(tune_commands==1); check(INHIBIT_NOT_OK_TO_SEND);
+    settings->status_field_index=STATUS_FIELD_AMP_BAND_SEGMENT_STATUS;
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+    message.data[2]=AMP_OP_STATUS_READY; event_bus_parse_message(message);
+    assert(!strcmp(status_text,"S2* Amp S3")); check(INHIBIT_NOT_OK_TO_SEND);
+    message.data[2]=AMP_OP_STATUS_TUNING; message.data[4]=1;
+    event_bus_parse_message(message); amplifier_presets_poll();
+    assert(tune_commands==1); check(INHIBIT_NOT_OK_TO_SEND);
+    message.data[2]=AMP_OP_STATUS_READY; event_bus_parse_message(message);
+    assert(!strcmp(status_text,"S2* Amp S2")); check(INHIBIT_OK_TO_SEND);
+    bus_ready=segment_tune_enabled=segment_override=0;
+    main_update_status_field(); assert(!strcmp(status_text,"S2"));
+    settings->status_field_index=STATUS_FIELD_NONE; status.current_band_portion=1;
     /* With old five-byte amplifier status, opt-in recall must inhibit from
      * the instant of a selection change, before the foreground sends it. */
     status.amp_antenna_known=0;

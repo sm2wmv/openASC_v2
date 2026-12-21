@@ -116,7 +116,10 @@ static void check_band_conflict(void) {
 
 static unsigned char change_band(unsigned char band,unsigned char restore_mode) {
   if (band > BAND_MAX || computer_interface_is_active() || radio_get_ptt_status() || (status.function_status & (1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return 0;
-  if(!band && restore_mode) main_set_band_change_mode(main_get_default_band_change_mode());
+  if(!band && restore_mode) {
+    band_ctrl_clear_segment_override();
+    main_set_band_change_mode(main_get_default_band_change_mode());
+  }
   status.new_band = band;
   /* Selecting the active band only cancels a preview. Reloading it would
    * discard antenna/editor choices and reset the high/low portion. */
@@ -378,7 +381,10 @@ void main_update_status_field(void ) {
       display_handler_set_status_field_text_P(10,PSTR("Amp: ERROR"));
     }
     else if (status.amp_op_status == AMP_OP_STATUS_TUNING) {
-      display_handler_set_status_field_text_P(11,PSTR("Amp: Tuning"));      
+      if(band_ctrl_segment_overridden()) {
+        snprintf_P(frequency,sizeof frequency,PSTR("S%u* Amp: Tuning"),(unsigned)status.current_band_portion);
+        display_handler_set_status_field_text(strlen(frequency),frequency);
+      } else display_handler_set_status_field_text_P(11,PSTR("Amp: Tuning"));
     }
     else if (status.amp_op_status == AMP_OP_STATUS_OFF) {
       display_handler_set_status_field_text_P(8,PSTR("Amp: Off"));      
@@ -396,9 +402,11 @@ void main_update_status_field(void ) {
 
   if (main_get_status_field_index() == STATUS_FIELD_AMP_BAND_SEGMENT_STATUS) {
     char temp[25];
-    if(status.amp_band && status.amp_band<=BAND_LEGACY_COUNT && status.amp_segment<6)
-      snprintf_P(temp,sizeof temp,PSTR("S%u"),(unsigned)status.amp_segment+1u);
-    else strcpy_P(temp,PSTR("S-"));
+    char reported=status.amp_band && status.amp_band<=BAND_LEGACY_COUNT && status.amp_segment<6 ?
+        '1'+status.amp_segment : '-';
+    if(band_ctrl_segment_overridden())
+      snprintf_P(temp,sizeof temp,PSTR("S%u* Amp S%c"),(unsigned)status.current_band_portion,reported);
+    else snprintf_P(temp,sizeof temp,PSTR("S%c"),reported);
 
     display_handler_set_status_field_text(strlen(temp),temp);
   }

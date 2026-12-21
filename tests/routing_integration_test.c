@@ -46,7 +46,10 @@ enum enum_inhibit_state main_get_inhibit_state(void) { return runtime_settings.i
 unsigned char main_band_change_ok(unsigned char band) { return band<=BAND_MAX && (!band || !band_rejected); }
 static unsigned char change_band(unsigned char band,unsigned char restore_mode) {
     if(band>BAND_MAX || transmitting || setup || (status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) return 0;
-    if(!band && restore_mode) main_set_band_change_mode(main_get_default_band_change_mode());
+    if(!band && restore_mode) {
+      band_ctrl_clear_segment_override();
+      main_set_band_change_mode(main_get_default_band_change_mode());
+    }
     status.new_band=band;
     if(band==status.selected_band) return 1;
     status.current_band_portion=BAND_LOW;
@@ -600,9 +603,16 @@ int main(void)
     cat_frequency=50310; band_ctrl_select_segment(1,1); band_ctrl_sync_radio(); drain();
     assert(status.current_band_portion==1 && band_ctrl_segment_overridden());
     assert(runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO && radio_get_cat_frequency()==50310);
-    runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
+    main_set_band_change_mode(BAND_CHANGE_MODE_MANUAL);
     band_ctrl_select_segment(1,1); drain(); assert(status.current_band_portion==1);
-    runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO; cat_frequency=0;
+    radio_band=0; radio_offline=1; band_ctrl_sync_radio(); drain();
+    assert(!status.selected_band && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
+    radio_band=BAND_6M; radio_offline=0; band_ctrl_sync_radio(); drain();
+    assert(status.current_band_portion==1 && band_ctrl_segment_overridden());
+    /* Explicit None cancels the override. CAT is on S4. */
+    assert(main_set_new_band(BAND_UNDEFINED)); drain(); band_ctrl_sync_radio(); drain();
+    assert(status.current_band_portion==4 && !band_ctrl_segment_overridden());
+    band_ctrl_select_segment(1,1); drain(); cat_frequency=0;
     radio_band=0; band_ctrl_sync_radio(); drain(); assert(!status.selected_band && !power_band && !band_ctrl_segment_overridden());
     now=UINT32_MAX-50u; antenna_ctrl_set_direction(278,0);
     assert(antenna_ctrl_get_direction_age(0)==0);
@@ -670,6 +680,27 @@ int main(void)
     assert(status.current_band_portion==3 && runtime_settings.band_change_mode==BAND_CHANGE_MODE_AUTO);
     radio_interface=RADIO_INTERFACE_CAT_POLL; radio_portion=2; band_ctrl_sync_radio();
     assert(status.current_band_portion==3 && band_ctrl_segment_overridden());
+    /* Temporary radio band loss releases all routes, then restores the
+     * keyed segment before any CAT-selected preset can be queued. */
+    radio_band=BAND_UNDEFINED; band_ctrl_sync_radio(); drain(); main_update_critical_list(); amplifier_presets_poll();
+    assert(!status.selected_band && !status.selected_ant && !band_ctrl_segment_overridden());
+    assert(!output_route_uses(ROUTE_BAND,5) && !output_route_uses(ROUTE_BAND,0));
+    radio_band=BAND_15M; cat_frequency=21200; band_ctrl_sync_radio(); drain(); main_update_critical_list();
+    assert(status.current_band_portion==3 && band_ctrl_segment_overridden());
+    n=sent_count; amplifier_presets_poll();
+    assert(sent_count==n+1 && sent[n].cmd==BUS_CMD_AMPLIFIER_TUNE && sent[n].data[2]==2);
+
+    /* A fresh TUNING report can be redirected with one key press, even if
+     * CAT keeps reporting S2. A late S3 READY cannot confirm the new S1. */
+    status.amp_op_status=AMP_OP_STATUS_TUNING; status.amp_segment=2;
+    amplifier_presets_status_received(); band_ctrl_select_segment(1,1);
+    band_ctrl_sync_radio(); amplifier_presets_poll();
+    assert(sent_count==n+2 && sent[n+1].cmd==BUS_CMD_AMPLIFIER_TUNE && sent[n+1].data[2]==0);
+    now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL; status.amp_op_status=AMP_OP_STATUS_READY;
+    amplifier_presets_status_received(); assert(amplifier_presets_inhibited());
+    status.amp_segment=0; amplifier_presets_status_received(); assert(!amplifier_presets_inhibited());
+    band_ctrl_sync_radio(); amplifier_presets_poll();
+    assert(sent_count==n+2 && status.current_band_portion==1 && band_ctrl_segment_overridden());
     radio_band=BAND_20M; band_ctrl_sync_radio(); drain(); main_update_critical_list(); amplifier_presets_poll();
     assert(status.selected_band==BAND_20M && !band_ctrl_segment_overridden());
     radio_band=BAND_15M; cat_frequency=21200; band_ctrl_sync_radio(); drain(); main_update_critical_list(); n=sent_count; amplifier_presets_poll();

@@ -256,21 +256,34 @@ static void override_recall_test(void)
     status.current_band_portion=cat_segment=1; cat_frequency=21040;
     status.selected_ant=status.amp_antenna_comb=3; status.amp_antenna_known=1;
     status.amp_segment=0; status.amp_flags=3; status.amp_op_status=AMP_OP_STATUS_READY;
-    idle=1; amplifier_presets_reset();
+    idle=fresh_amp_report=1; amplifier_presets_reset();
     status.current_band_portion=cat_segment=2; cat_frequency=21200;
     amplifier_presets_poll(); assert(sent==++before && payload[2]==1);
 
-    /* Press S3 while the unanswered automatic S2 is still in transport.
-     * The single press must survive the wait and retain all dispatch guards. */
+    /* Press S3 before the automatic S2 has left the bus. A TUNING report
+     * permits dispatch as soon as the path is clear, before the next heartbeat. */
     segment_override=1; status.current_band_portion=3;
-    amplifier_presets_segment_selected(); now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+    status.amp_op_status=AMP_OP_STATUS_TUNING; status.amp_segment=1;
+    amplifier_presets_segment_selected(); now+=100;
     amplifier_presets_poll(); assert(sent==before && amplifier_presets_inhibited());
-    idle=1; status.amp_op_status=AMP_OP_STATUS_TUNING;
+    idle=1; fresh_amp_report=0;
     amplifier_presets_poll(); assert(sent==before);
-    status.amp_op_status=AMP_OP_STATUS_READY; held=1;
-    amplifier_presets_poll(); assert(sent==before);
-    held=0; queue_ok=0; amplifier_presets_poll(); assert(sent==before && amplifier_presets_inhibited());
+    fresh_amp_report=1; held=1; amplifier_presets_poll(); assert(sent==before);
+    held=0; transmitting=1; amplifier_presets_poll(); assert(sent==before);
+    transmitting=0; routes=1; amplifier_presets_poll(); assert(sent==before);
+    routes=0; status.curr_critical_cmd_state=1; amplifier_presets_poll(); assert(sent==before);
+    status.curr_critical_cmd_state=0; queue_ok=0;
+    amplifier_presets_poll(); assert(sent==before && amplifier_presets_inhibited());
     queue_ok=1; amplifier_presets_poll(); assert(sent==++before && payload[2]==2);
+    idle=1; now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL-1;
+    status.amp_segment=2; complete(3); assert(amplifier_presets_inhibited());
+    ++now; status.amp_segment=1; complete(3); assert(amplifier_presets_inhibited());
+    status.amp_op_status=AMP_OP_STATUS_TUNING; status.amp_segment=2;
+    amplifier_presets_status_received(); amplifier_presets_poll();
+    assert(sent==before && amplifier_presets_inhibited());
+    /* A deliberate retry of S3 also goes through while TUNING. */
+    amplifier_presets_segment_selected(); amplifier_presets_poll();
+    assert(sent==++before && payload[2]==2);
     segment_complete();
 
     /* A repeat arriving before feedback still asks for one new S3 recall. */
@@ -285,6 +298,58 @@ static void override_recall_test(void)
     assert(amplifier_presets_inhibited());
     amplifier_presets_poll(); assert(sent==++before && payload[2]==2);
     segment_complete(); segment_override=0;
+}
+static void tuning_redirect_test(void)
+{
+    unsigned before=sent;
+    flags=0; settings.amp_band_seg_count=3; segment_enabled=1;
+    status.selected_band=status.amp_band=BAND_15M;
+    status.current_band_portion=cat_segment=1; cat_frequency=21040;
+    status.selected_ant=status.amp_antenna_comb=3; status.amp_antenna_known=1;
+    status.amp_segment=0; status.amp_flags=3; status.amp_op_status=AMP_OP_STATUS_TUNING;
+    idle=fresh_amp_report=1; amplifier_presets_reset();
+    /* Already TUNING with no box recall outstanding. */
+    status.current_band_portion=cat_segment=2; cat_frequency=21200;
+    amplifier_presets_poll(); assert(sent==++before && payload[2]==1);
+    status.amp_segment=1; idle=1;
+    status.current_band_portion=cat_segment=3; cat_frequency=21350;
+    amplifier_presets_poll(); assert(sent==++before && payload[2]==2);
+    idle=1; status.amp_segment=2;
+    for(unsigned i=0;i<5;++i) {
+        now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+        amplifier_presets_status_received(); amplifier_presets_poll();
+        assert(sent==before && amplifier_presets_inhibited());
+    }
+    /* A boundary excursion while blocked must not restart the same tune. */
+    routes=1; status.current_band_portion=cat_segment=1; cat_frequency=21040;
+    amplifier_presets_poll(); assert(sent==before);
+    routes=0; status.current_band_portion=cat_segment=3; cat_frequency=21350;
+    amplifier_presets_poll(); assert(sent==before);
+    complete(3); assert(!amplifier_presets_inhibited() && sent==before);
+
+    /* An amplifier-only command leaves the box in CAT control. */
+    amplifier_presets_manual_recall(0);
+    status.amp_op_status=AMP_OP_STATUS_TUNING; status.amp_segment=0;
+    status.current_band_portion=cat_segment=2; cat_frequency=21200;
+    amplifier_presets_poll(); assert(sent==++before && payload[2]==1);
+    segment_complete();
+
+    /* The latest key wins over queued CAT and manual choices. */
+    status.amp_op_status=AMP_OP_STATUS_TUNING; idle=0;
+    status.current_band_portion=cat_segment=1; cat_frequency=21040;
+    amplifier_presets_poll();
+    segment_override=1; status.current_band_portion=3;
+    amplifier_presets_segment_selected(); amplifier_presets_poll();
+    status.current_band_portion=2; amplifier_presets_segment_selected(); amplifier_presets_poll();
+    assert(sent==before && amplifier_presets_inhibited());
+    idle=1; status.amp_op_status=AMP_OP_STATUS_ERROR;
+    amplifier_presets_poll(); assert(sent==before && amplifier_presets_inhibited());
+    status.amp_op_status=AMP_OP_STATUS_TUNING;
+    amplifier_presets_poll(); assert(sent==++before && payload[2]==1);
+    status.amp_segment=2; now+=BUS_DEVICE_STATUS_MESSAGE_INTERVAL; complete(3);
+    assert(amplifier_presets_inhibited() && sent==before);
+    status.amp_segment=1; complete(3); assert(!amplifier_presets_inhibited());
+    segment_override=0;
 }
 static void legacy_startup_test(void)
 {
@@ -366,6 +431,7 @@ int main(void)
     local_segment_test();
     band_entry_tests();
     override_recall_test();
+    tuning_redirect_test();
     legacy_startup_test();
     puts("Amplifier presets: opt-in policy, old commands/status, TX gating, coalescing, off/RX/submenu exclusions passed"); return 0;
 }

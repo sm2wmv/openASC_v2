@@ -126,9 +126,24 @@ void amplifier_presets_status_received(void)
     waiting=WAIT_NONE;
     if(antenna==sent_antenna) pending=0;
 }
+static uint8_t recall_allowed(uint8_t segment)
+{
+    /* A new segment can redirect the motors. TUNING itself never queues
+     * work or acknowledges a recall. Only replace the wait after enqueue. */
+    if(status.amp_op_status==AMP_OP_STATUS_TUNING) {
+        if(!segment || !event_amplifier_status_fresh()) return 0;
+        if(segment_manual) return 1; /* A repeated key is an explicit retry. */
+        /* CAT may have crossed a boundary and come back while the bus was busy. */
+        return !waiting_for_segment() || segment!=sent_segment+1u || antenna!=sent_antenna;
+    }
+    if(status.amp_op_status==AMP_OP_STATUS_READY)
+        return !waiting || (segment && segment_manual);
+    if(waiting) return 0;
+    return (!segment && status.amp_op_status==AMP_OP_STATUS_STDBY) || legacy_startup_recall(segment);
+}
 void amplifier_presets_poll(void)
 {
-    uint8_t mask=status.selected_ant&15u,blocked,segment,manual_retry;
+    uint8_t mask=status.selected_ant&15u,blocked,segment;
     if(!main_get_amp_ctrl_enabled() || !main_get_amp_addr() || !(status.amp_flags&(1u<<AMP_STATUS_MAINS)) ||
        !status.selected_band || status.selected_band>BAND_LEGACY_COUNT ||
        computer_interface_is_active() || (status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) {
@@ -144,15 +159,9 @@ void amplifier_presets_poll(void)
         remember_segment();
         if(!segment_enabled()) segment_pending=0;
         segment=authorized_segment();
-        /* A key may arrive while the previous command is still on the bus.
-         * Keep its inhibit until feedback confirms it or the replacement queues. */
-        manual_retry=segment && segment_manual && status.amp_op_status==AMP_OP_STATUS_READY &&
-            (uint32_t)(event_queue_time()-sent_at)>=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
         if(pending && !waiting && status.amp_antenna_known && status.amp_antenna_comb==antenna && status.amp_band==band)
             pending=0;
-        if(mask && (segment || (pending && status.amp_band==band)) && (!waiting || manual_retry) &&
-           (status.amp_op_status==AMP_OP_STATUS_READY || (!segment && status.amp_op_status==AMP_OP_STATUS_STDBY) ||
-            legacy_startup_recall(segment)) &&
+        if(mask && (segment || (pending && status.amp_band==band)) && recall_allowed(segment) &&
            !radio_get_ptt_status() && !sequencer_inputs_held() && !output_routes_critical_busy() &&
            !status.curr_critical_cmd_state && bus_allowed_to_send() && bus_tx_idle()) {
             /* 99 means retain the amplifier's current segment, supported by

@@ -52,6 +52,7 @@ void band_ctrl_change_band_portion(unsigned char portion);
 void band_ctrl_step_segment(unsigned char next);
 void band_ctrl_select_segment(unsigned char portion,unsigned char override_cat);
 unsigned char band_ctrl_segment_overridden(void);
+void band_ctrl_clear_segment_override(void);
 unsigned char band_ctrl_segment_tune_enabled(void);
 void band_ctrl_change_band(unsigned char band);
 void band_ctrl_sync_radio(void);
