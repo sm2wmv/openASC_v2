@@ -98,12 +98,21 @@ static uint8_t mode_unsent;
 uint8_t bus_tx_request_unsent(uint8_t address,uint8_t sequence)
 { assert(address==8 && sequence && !(sequence&1)); return mode_unsent; }
 #endif
-uint8_t bus_tx_available(void) { return 0; }
+static uint8_t ping_slots, ping_rx;
+static unsigned ping_count;
+static bus_result ping_result=WMV_OK;
+uint8_t bus_tx_available(void) { return ping_slots; }
 void main_update_mainbox_list(unsigned char address) { (void)address; }
 static unsigned tune_commands;
 bus_result bus_add_tx_message(uint8_t f,uint8_t t,uint8_t flags,uint8_t c,uint8_t n,const uint8_t *d)
 {
-    if(c==BUS_CMD_AMPLIFIER_TUNE) {
+    if(c==BUS_CMD_PING) {
+        assert(bus_ready && ping_slots && f==1 && t==BUS_BROADCAST_ADDR && !flags && n==5);
+        assert(d[0]==DEVICE_ID_MAINBOX && d[1]==main_get_ptt_interlock_input());
+        assert(d[2]==status.selected_band && d[3]==status.selected_ant);
+        if(ping_result!=WMV_OK) return ping_result;
+        ping_rx=d[4]; ++ping_count;
+    } else if(c==BUS_CMD_AMPLIFIER_TUNE) {
         assert(f==1 && t==8 && flags==WMV_ACK_REQUEST && n==4);
         assert(d[1]==BAND_20M && d[2]==1 && d[3]==1);
         ++tune_commands;
@@ -170,6 +179,39 @@ uint8_t cat_power_inhibited(void) { return power_guard; }
 uint8_t cat_power_status(void) { return power_guard ? 3 : 0; }
 uint8_t frequency_display_text(char *p,uint8_t n,uint8_t permanent) { (void)p; (void)n; (void)permanent; return 0; }
 
+static void check_ping_timing(void)
+{
+    bus_ready=ping_slots=1;
+    status.selected_rx_antenna=12;
+    runtime.counter_ping_interval=BUS_DEVICE_STATUS_MESSAGE_INTERVAL-1;
+    application_poll_ping(); assert(!ping_count);
+    ptt_outputs=4;
+    application_poll_ping(); assert(ping_count==1 && ping_rx==(128|12) && !runtime.counter_ping_interval);
+    ptt_outputs=7; application_poll_ping();
+    ptt_outputs=5; application_poll_ping(); assert(ping_count==1);
+    ptt_outputs=0; application_poll_ping(); assert(ping_count==2 && ping_rx==12);
+
+    /* A short pulse entirely behind queued traffic must not replay later. */
+    tx_busy=1; ptt_outputs=4; application_poll_ping();
+    ptt_outputs=0; tx_busy=0; application_poll_ping(); assert(ping_count==2);
+    bus_ready=0; ptt_outputs=4; application_poll_ping();
+    bus_ready=1; ping_result=WMV_FULL; application_poll_ping(); assert(ping_count==2);
+    ping_result=WMV_OK; application_poll_ping(); assert(ping_count==3 && ping_rx==(128|12));
+
+    /* A due heartbeat carries the latest state even on a busy queue. */
+    tx_busy=1; ping_slots=0; ptt_outputs=0;
+    runtime.counter_ping_interval=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+    application_poll_ping(); assert(ping_count==3 && runtime.counter_ping_interval);
+    ping_slots=1; application_poll_ping(); assert(ping_count==4 && ping_rx==12);
+    tx_busy=0; application_poll_ping(); assert(ping_count==4 && !runtime.counter_ping_interval);
+    runtime.counter_ping_interval=BUS_DEVICE_STATUS_MESSAGE_INTERVAL;
+    application_poll_ping(); assert(ping_count==5 && ping_rx==12);
+    ptt_outputs=4; send_ping(); application_poll_ping();
+    assert(ping_count==6 && ping_rx==(128|12));
+    ptt_outputs=0; application_poll_ping(); assert(ping_count==7 && ping_rx==12);
+    status.selected_rx_antenna=bus_ready=ping_slots=0;
+}
+
 int main(void)
 {
     struct_setting *settings=main_get_settings_ptr();
@@ -186,6 +228,7 @@ int main(void)
     }
     status.selected_band=5; status.new_band=3; status.current_band_portion=BAND_HIGH;
     status.selected_ant=0x22;
+    check_ping_timing();
     main_set_new_band(5);
     assert(!band_changes && status.new_band==5 && status.current_band_portion==BAND_HIGH && status.selected_ant==0x22);
     main_set_new_band(6); assert(band_changes==1 && status.selected_band==6 && status.current_band_portion==BAND_LOW);
@@ -343,11 +386,16 @@ int main(void)
     healthy=1; check(INHIBIT_OK_TO_SEND); /* Removing power's lock never removes another guard. */
     config.ptt_input=1u<<PTT_INPUT_FOOTSWITCH; config.footswitch=(struct_ptt_sequencer){0,20,0,10,0,5,1,7};
     sequencer_load_eeprom(); assert(idle_inhibit==1);
+    bus_ready=ping_slots=1; ping_count=0;
     sequencer_footsw_pressed(); assert(ptt_outputs==7);
+    application_poll_ping(); assert(ping_count==1 && (ping_rx&128));
     settings->powermeter_ref_power_limit[4]=100; reflected=100;
     application_check_protection(); assert(error_handler_get_state(ERROR_TYPE_HIGH_REF_POWER) && ptt_outputs==7);
     now+=50; sequencer_poll(); now+=50; sequencer_poll(); assert(ptt_outputs==5);
+    application_poll_ping(); assert(ping_count==1); /* Radio release tail still active. */
     now+=100; sequencer_poll(); assert(!ptt_outputs);
+    application_poll_ping(); assert(ping_count==2 && !(ping_rx&128));
+    bus_ready=ping_slots=0;
     error_handler_clear_all(); sequencer_poll(); assert(!ptt_outputs); /* Held input stays suppressed. */
     reflected=0; sequencer_footsw_released(); sequencer_footsw_pressed(); assert(ptt_outputs==7);
     bus_ping_new_stamp(2,DEVICE_ID_MAINBOX,4,ping_data); lock_mask=1u<<4;

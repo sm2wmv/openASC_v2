@@ -145,10 +145,7 @@ static void poll_normal(void)
         amplifier_presets_poll();
         if(ethernet_is_active() && remote_control_status_changed()) remote_control_send_status();
     }
-    if((online || setup_requested()) && bus_allowed_to_send() &&
-       runtime.counter_ping_interval>=BUS_DEVICE_STATUS_MESSAGE_INTERVAL) {
-        send_ping(); runtime.counter_ping_interval=0;
-    }
+    if(online || setup_requested()) application_poll_ping();
     if(runtime.display_due) { runtime.display_due=0; display_handler_tick(); }
     if(powermeter_get_text_update_rate() && runtime.counter_powermeter_update_text>=powermeter_get_text_update_rate()) {
         runtime.counter_powermeter_update_text=0; display_handler_powermeter_text_tick();
@@ -234,9 +231,7 @@ int main(void)
                 BUS_MESSAGE message;
                 if(bus_check_rx_status(&message)) event_bus_parse_message(message);
                 bus_check_tx_status(); event_check_pings();
-                if(bus_allowed_to_send() && runtime.counter_ping_interval>=BUS_DEVICE_STATUS_MESSAGE_INTERVAL) {
-                    send_ping(); runtime.counter_ping_interval=0;
-                }
+                application_poll_ping();
 #ifdef OPENASC_GATEWAY
                 if(!gateway_locked())
 #endif

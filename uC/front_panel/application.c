@@ -446,15 +446,41 @@ unsigned int main_get_ms_counter(void) {
   return(runtime.counter_ms);
 }
 
-void send_ping(void)
+static uint8_t last_ping_tx;
+
+static uint8_t queue_ping(void)
 {
+    uint8_t tx=radio_get_ptt_status()!=0;
     uint8_t data[5]={DEVICE_ID_MAINBOX,settings.ptt_interlock_input,status.selected_band,
                      status.selected_ant,status.selected_rx_antenna};
-    if(radio_get_ptt_status()) data[4]|=128;
-    if(bus_allowed_to_send() && bus_tx_available())
-        bus_add_tx_message(bus_get_address(),BUS_BROADCAST_ADDR,0,BUS_CMD_PING,sizeof data,data);
+    if(!bus_allowed_to_send() || !bus_tx_available()) return 0;
+    if(tx) data[4]|=128;
+    if(bus_add_tx_message(bus_get_address(),BUS_BROADCAST_ADDR,0,BUS_CMD_PING,sizeof data,data)!=WMV_OK)
+        return 0;
+    last_ping_tx=tx;
+    runtime.counter_ping_interval=0;
+    return 1;
+}
+
+void send_ping(void)
+{
+    /* Explicit band/antenna changes also refresh local clients without bus sync. */
+    queue_ping();
     main_update_mainbox_list(bus_get_address());
 }
+
+void application_poll_ping(void)
+{
+    /* Compare the aggregate PTT bit after sequencing. Intermediate radio and
+     * amplifier outputs do not constitute separate TX/RX transitions. */
+    if(runtime.counter_ping_interval<BUS_DEVICE_STATUS_MESSAGE_INTERVAL) {
+        if((radio_get_ptt_status()!=0)==last_ping_tx || !bus_tx_idle()) return;
+    }
+    /* A busy bus defers an edge. Retry only the current state, and let a due
+     * heartbeat use the normal queue even if other messages are pending. */
+    if(queue_ping()) main_update_mainbox_list(bus_get_address());
+}
+
 void application_load_settings(void)
 {
     uint8_t i;

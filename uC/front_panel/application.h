@@ -3,4 +3,5 @@
 #define OPENASC_APPLICATION_H
 void application_load_settings(void);
 void application_check_protection(void);
+void application_poll_ping(void);
 #endif

@@ -238,6 +238,15 @@ mainbox PINGs retain one-based inputs 1..7 (zero means none). Mode setup therefo
 does not depend on reception of an unacknowledged PING. Local motherboard TX/RX
 combination routes are rejected because that receiver has never implemented them.
 
+The front panel reports TX in bit 7 of the RX antenna byte in its existing
+five-byte mainbox PING (`0x02`). It queues a report when the first PTT output
+activates and another when the last output releases, including any configured
+release delay. The foreground loop waits for the local transmit queue to be
+idle for these extra reports. During congestion or loss of sync it keeps checking
+the current state, so a short pulse can disappear before a report is queued.
+Each accepted PING restarts the 1.5 s heartbeat timer. A due heartbeat can use
+any free queue slot and refreshes peers after a missed broadcast.
+
 `bus_ping.c` tracks up to 25 peers at any valid address 1..254, with initialized
 status snapshots, individual timeout reports and reusable expired entries. A new
 peer cannot evict a live entry or an unreported timeout. Capacity overflow latches
