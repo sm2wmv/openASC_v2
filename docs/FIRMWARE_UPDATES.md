@@ -154,7 +154,7 @@ for the part-specific conventions. The build tools never write a device.
 5. For a pair, reconnect and repeat for the other board. If the panel has
    restarted in cold setup, return to normal operation with outputs isolated
    and re-enter live setup before scanning. After the last
-   update, reconnect and choose **Device > Exit conf mode**. Check the firmware
+   update, reconnect and choose **Device > Exit setup**. Check the firmware
    revision, saved settings, bus presence and normal operation before reconnecting
    keying. A later firmware release that changes the configuration layout may
    also require a compatible settings upload.

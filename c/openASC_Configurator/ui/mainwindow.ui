@@ -4252,7 +4252,7 @@ a function to it</string>
   </action>
   <action name="actionExitConfMode">
    <property name="text">
-    <string>Exit conf mode</string>
+    <string>Exit setup</string>
    </property>
   </action>
  </widget>

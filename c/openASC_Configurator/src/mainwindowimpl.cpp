@@ -524,7 +524,7 @@ void MainWindowImpl::actionQuitTriggered() { close(); }
 void MainWindowImpl::actionExitConfModeTriggered() {
     if(serialPort.isOpen() && !serialPort.isBusy() && !readback.isActive()) {
         serialPort.addTXMessage(CTRL_REBOOT,0,nullptr);
-        statusbar->showMessage(tr("Leaving configuration mode…"));
+        statusbar->showMessage(tr("Leaving setup…"));
     }
 }
 void MainWindowImpl::actionConnectTriggered() {
@@ -1974,7 +1974,7 @@ MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWind
         updateTransferState();
         QMessageBox::information(this,tr("Firmware verified"),
             tr("The bootloader verified the image. Wait for setup to return and reconnect. Keep outputs isolated. "
-               "Choose Device > Exit conf mode, then re-enter live setup before checking the next board."));
+               "Choose Device > Exit setup, then re-enter live setup before checking the next board."));
     });
     connect(&readback,&SettingsReadback::progress,this,[this](const QString &message) { if(transferProgress) transferProgress->setLabelText(message); });
     connect(&readback,&SettingsReadback::completed,this,[this] {

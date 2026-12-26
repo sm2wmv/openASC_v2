@@ -248,7 +248,7 @@ with motor power still disconnected.
    Keep power and USB connected through image
    verification, restart, restoration and release. Verify contact operation,
    routes and PTT independently before returning to service. Use **Device >
-   Exit conf mode** to resume normal panel operation.
+   Exit setup** to resume normal panel operation.
 
 Normal programming requires a complete response from each listed unit,
 one master and hold support throughout the station. Cached or PING-only

@@ -57,11 +57,11 @@ INI intact and reports the destination and file error.
 4. Review the GUI. File > Save writes an INI; Device > Send settings programs the
    box. Neither reading nor saving a file automatically programs it.
 5. After a successful transfer, repeat as needed, or disconnect and select another
-   box. Device > Exit conf mode sends the normal reset command and waits for ACK.
+   box. Device > Exit setup sends the normal reset command and waits for ACK.
 
 Live setup keeps PTT inhibited and rejects band/antenna/CAT control while settings
 are being changed. Bus synchronization and the usual no-band PINGs continue if
-the bus was running, including when this box is master. Exit conf mode still
+the bus was running, including when this box is master. Exit setup still
 performs a controlled restart to load the new settings; the shortcut removes
 the need to restart merely to **enter** configuration mode. A failed relay
 delivery does not time out into setup; the physical power button remains usable.
