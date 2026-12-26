@@ -28,12 +28,14 @@
 #include "a2d.h"
 #include "../../../atomic.h"
 #include "../../../wmv_bus/maintenance.h"
+#include "../../../wmv_bus/passive_hold.h"
 static volatile uint8_t motor_due;
 int main(void)
 {
     cli(); MCUSR=0; wdt_disable();
     init_ports(); a2dInit(); init_usart_computer(); controller_init();
     bus_set_address(BUS_ADDR); bus_init(); bus_set_is_master(BUS_ADDR==1,DEF_NR_DEVICES);
+    passive_hold_init(); /* Restore the controller interlock before enabling the UART ISR. */
     bus_maintenance_init(); init_timer_0(); init_timer_1(); init_timer_2(); sei();
     for(;;) {
         uint8_t step; BUS_MESSAGE message;

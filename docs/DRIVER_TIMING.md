@@ -3,7 +3,8 @@
 Updating six Driver V2 followers together took **2 minutes 2 seconds** in
 the simulation. Programming them individually took **10 minutes 52 seconds**
 in total. The group saved about 81% of the transfer time on this 25-slot
-schedule. These are software estimates. Hardware timing remains unmeasured.
+schedule. These are software estimates. The single-master bench capture
+below measures a different interval.
 
 The comparison uses the same eleven participants and a 20,266-byte Driver V2
 application built with avr-gcc 5.4.0. Times start at the first USB request
@@ -19,6 +20,15 @@ on the bench.
 | Same group with one missed fragment and one lost reply | 7.44 s | 109.11 s | 7.56 s | 124.11 s |
 
 ## Driver at address 1 on the test bus
+
+On 26 December 2026 the bench monitor observed **119.250 s** from the first
+hold request to the last release reply on a physical three-board bus.
+The USB gateway at 7 updated Driver V2 at 1, with a bare RS-232 adapter
+at 18. The monitor matched 81 of 81 page checksums and the restarted
+application CRC-32 E00060A9. It saw 3,400 valid frames, zero invalid frames
+and 176 SYNCs, all from address 1. The longest interval between SYNCs at
+the PC was 1.032 s. The capture excludes USB preflight from this measurement
+and does not test a real rotator, FinnPA, group programming or relay contacts.
 
 The 20,634-byte Driver V2 image from dc686f8 (CRC-32 E00060A9) takes 81
 pages. These 25-slot runs use one preparation tick, four polling ticks and

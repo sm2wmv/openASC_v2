@@ -64,8 +64,8 @@ def main():
         if not (directory/"inputs.json").is_file() or not (directory/"finnpa.hex").is_file():
             parser.error("Build FinnPA with tools/build.py finnpa first")
         info = json.loads((directory/"inputs.json").read_text())
-        if info["board"]!="finnpa" or "OPENASC_WMV_V2" not in info["definitions"]:
-            parser.error("Build the WMV2 FinnPA image first")
+        if info["board"]!="finnpa" or not {"OPENASC_WMV_V2","WMV_UPDATE_PROTOTYPE","OPENASC_FINNPA_HOLD"}.issubset(info["definitions"]):
+            parser.error("Build the WMV2 FinnPA image with maintenance hold first")
         peripherals.append((directory/"finnpa.hex","finnpa.hex"))
     for path in (executable, qt_bin / "Qt6Core.dll", compiler_bin / "objdump.exe",
                  args.qt_licenses / "LGPL-3.0-only.txt"):

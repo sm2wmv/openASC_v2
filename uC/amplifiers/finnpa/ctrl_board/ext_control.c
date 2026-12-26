@@ -57,6 +57,21 @@ uint8_t ext_control_get_active_band(void) { return active_band; }
 uint8_t ext_control_get_ptt_input_state(void) { return !(PING&(1u<<5)); }
 uint8_t ext_control_get_ptt_status(void) { return sequence==PRE_TX || sequence==TX; }
 uint8_t ext_control_switching_blocked(void) { return sequence!=IDLE || ext_control_get_ptt_input_state(); }
+#ifdef OPENASC_FINNPA_HOLD
+uint8_t ext_control_maintenance_idle(void)
+{
+    /* Check commanded outputs, not external contact feedback. Ignore the
+     * maintained mode and segment switches. Include raw and sampled keys
+     * so a last-moment press cannot turn into a jog after release. */
+    const uint16_t buttons=(1u<<EXT_CONTROL_DISPLAY_UP_BIT)|
+        (1u<<EXT_CONTROL_TUNE_UP_BIT)|(1u<<EXT_CONTROL_TUNE_DOWN_BIT)|
+        (1u<<EXT_CONTROL_LOAD_UP_BIT)|(1u<<EXT_CONTROL_LOAD_DOWN_BIT)|
+        (1u<<EXT_CONTROL_SAVE_BIT)|(1u<<EXT_CONTROL_RECALL_BIT);
+    return !mains && !hv && !ext_control_switching_blocked() &&
+        !(PORTJ&((1u<<0)|(1u<<3)|(1u<<5)|(1u<<6))) && !(PORTE&(1u<<6)) &&
+        !((sample_inputs()|inputs|previous_sample)&buttons);
+}
+#endif
 uint8_t ext_control_set_mains_on(void)
 {
     if(ext_control_switching_blocked()) return 0;

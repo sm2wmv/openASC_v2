@@ -126,6 +126,11 @@ if __name__ == "__main__":
     run_suite(args.compiler, "finnpa-bus", finnpa+["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus.c",
               "uC/wmv_bus/bus_ping.c", "uC/wmv_bus/discovery.c", "tests/finnpa_bus_test.c"],
               [*mock, "-DDEVICE_TYPE_AMP_CTRL_BOARD2", "-DOPENASC_WMV_V2"])
+    finnpa_flags = [*mock, *update_flags, "-DDEVICE_TYPE_AMP_CTRL_BOARD2", "-DOPENASC_FINNPA_HOLD",
+                    "-DE2END=4095", "-DBUS_RX_QUEUE_SIZE=8", "-DBUS_TX_QUEUE_SIZE=12"]
+    run_suite(args.compiler, "finnpa-maintenance", [*passive, *finnpa, "tests/finnpa_maintenance_test.c"], finnpa_flags)
+    run_suite(args.compiler, "finnpa-gateway", [*passive, *finnpa, "uC/front_panel/gateway.c",
+              "tests/wmv_update/passive_gateway_test.c"], finnpa_flags)
     run_suite(args.compiler, "amplifier-presets", ["uC/front_panel/amplifier_presets.c", "tests/amplifier_presets_test.c"], mock)
     run_suite(args.compiler, "avr-finnpa-adapter", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_usart.c", "tests/avr_adapter_test.c"], [*mock, "-DDEVICE_TYPE_AMP_CTRL_BOARD2"])
 

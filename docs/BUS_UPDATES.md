@@ -1,7 +1,8 @@
 # Updating drivers, General I/O, rotators and power meters from the Configurator
 
-This is a software-tested **bench build**. No controller, radio, amplifier,
-rotator or relay bank was connected during development. Qualify it with
+This is a **bench build**. The [Driver V2 master test](DRIVER_TIMING.md)
+covered a single driver, a box and a bare adapter. FinnPA, powered
+equipment and group transfers still need bench testing. Qualify it with
 dummy loads and isolated outputs before station use. Keep independent RF
 and movement inhibits in place. The maintenance protocol assumes a trusted,
 isolated bus. CRCs protect against errors and do not authenticate a sender.
@@ -84,8 +85,8 @@ The standard SJ2W rotator and all three RS-232 adapters use a 7.3728 MHz
 ATmega128. Both General I/O rotators, the SK3W PA and Driver V2 use a
 14.7456 MHz ATmega128. The pickups use a 14.7456 MHz ATmega32. Confirm
 the MCU, crystal, board wiring and calibration before ISP installation.
-The optional FinnPA firmware remains ISP-only and cannot confirm the
-station hold. A connected FinnPA blocks bus programming.
+The [FinnPA controller](#finnpa-at-address-13) stays connected during
+other boards' updates. Its own firmware uses ISP.
 
 Both the loader and application add 10 to the DIP value on SJ2W rotators
 and RS-232 adapters, 16 on V1 pickups and zero on the other bus targets.
@@ -109,7 +110,7 @@ Never clear a record to bypass a hold.
 | Hardware | Reserved bytes | Size |
 | --- | --- | --- |
 | Driver V2 including relay snapshot | `0x0F60–0x0FFF` | 160 bytes |
-| Panel, General I/O, standard SJ2W and RS-232 including bench | `0x0FF0–0x0FFF` | 16 bytes |
+| Panel, General I/O, standard SJ2W, RS-232 including bench, FinnPA | `0x0FF0–0x0FFF` | 16 bytes |
 | V1 and V2 pickups | `0x03F0–0x03FF` | 16 bytes |
 
 Check [boot section sizes and locks](GENERAL_IO_BOOTLOADER.md#installation-constraints)
@@ -148,6 +149,31 @@ If interrupted, keep the same panel as a follower. **Do not start a
 second SYNC master.** Driver 1 can supply SYNC from the loader without
 answering a normal scan. Keep it powered and include address 1 in both
 original lists during [recovery](#holds-restart-and-interruption).
+
+## FinnPA at address 13
+
+1. Back up the ATmega2560 flash, EEPROM, fuses and lock bits. On first
+   installation confirm the last 16 EEPROM bytes are erased (FF). Preserve
+   the preset data. Use ISP with `Firmware/ISP-only/finnpa.hex` and the
+   existing application-reset configuration. The HEX contains only flash.
+   An ISP chip erase may erase EEPROM. Verify or restore it before first boot.
+2. Isolate RF and keying. Shut the amplifier down normally and let cooldown
+   finish. Leave the low-voltage controller powered and on the WMV2 bus.
+   Standby still has mains on. Release both PTT inputs and the local keys,
+   stop the motors and wait for any preset write to finish.
+3. Use **Device > Scan bus**. Check **FinnPA** at **13** shows **Hold only**.
+   Include 13 in the station list and select only the boards being updated.
+   The prior dc686f8 Configurator may show **Check loader** for a ready
+   participant. **No hold** blocks programming. Check the controls, firmware
+   and reserved EEPROM and rescan.
+4. Keep FinnPA connected and off through verification, restart and release.
+   An interrupted hold survives a controller reset. Recover it from the
+   same gateway. Release leaves mains and HV off. Verify the amplifier
+   controls and presets with RF isolated before returning to service.
+
+FinnPA checks its own commands and output latches. It cannot measure
+external HV, verify contact position or confirm physical cooldown.
+The firmware never switches off a running amplifier to start maintenance.
 
 ## Power meter pickups
 

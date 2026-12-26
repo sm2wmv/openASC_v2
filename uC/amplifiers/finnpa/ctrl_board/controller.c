@@ -8,6 +8,9 @@
 #include "motor_control.h"
 #include "presets.h"
 #include "../../../wmv_bus/bus_ping.h"
+#ifdef OPENASC_FINNPA_HOLD
+#include "../../../wmv_bus/passive_hold.h"
+#endif
 main_struct_status main_status;
 static uint16_t now,mains_elapsed,operate_elapsed,inputs_elapsed,status_elapsed,relay_started;
 static uint8_t tuning,tuned,tune_error,ptt_accepted,previous_ptt,report_to;
@@ -70,6 +73,18 @@ static void stop_motors(void)
 static void fail_tune(void)
 { stop_motors(); tune_error=1; tuned=0; update_status(); changed(); }
 #ifdef WMV_UPDATE_PROTOTYPE
+#ifdef OPENASC_FINNPA_HOLD
+uint8_t finnpa_maintenance_idle(void)
+{
+    /* An update must never cut power to an operating or cooling amplifier.
+     * Do not block normal operation until the operator has turned it off. */
+    return !(main_status.amp_flags&((1u<<AMP_STATUS_MAINS)|(1u<<AMP_STATUS_OPR_STBY))) &&
+           main_status.amp_op_status==AMP_OP_STATUS_OFF && ext_control_maintenance_idle() &&
+           !ptt_accepted && !remote_desired && remote_state==REMOTE_IDLE &&
+           !tuning && motor_control_result(0)!=MOTOR_MOVING &&
+           motor_control_result(1)!=MOTOR_MOVING && !presets_busy();
+}
+#endif
 void finnpa_hold_begin(void)
 {
     if(held) return;
@@ -80,9 +95,13 @@ void finnpa_hold_begin(void)
 }
 uint8_t finnpa_hold_ready(void)
 {
+#ifdef OPENASC_FINNPA_HOLD
+    return held && finnpa_maintenance_idle();
+#else
     return held && !ext_control_get_ptt_input_state() && !ext_control_switching_blocked() &&
            remote_state==REMOTE_IDLE && !tuning && motor_control_result(0)!=MOTOR_MOVING &&
            motor_control_result(1)!=MOTOR_MOVING;
+#endif
 }
 uint8_t finnpa_hold_end(void)
 {
@@ -231,6 +250,13 @@ static bus_result send_status(uint8_t destination,uint8_t toggle_sequence)
 void bus_parse_message(const BUS_MESSAGE *m)
 {
     if(!m || !m->from_addr) return;
+#ifdef OPENASC_FINNPA_HOLD
+    /* Process maintenance traffic even while ordinary commands are muted. */
+    if(!m->to_addr && m->cmd!=BUS_CMD_PING) {
+        passive_hold_receive(m);
+        return;
+    }
+#endif
     if(m->cmd==BUS_CMD_PING) {
         if(m->length) bus_ping_new_stamp(m->from_addr,m->data[0],m->length-1u,(uint8_t *)m->data+1);
         return;

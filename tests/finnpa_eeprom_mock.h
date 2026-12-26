@@ -7,6 +7,9 @@
 #include <avr/eeprom.h>
 static uint8_t ee_bytes[4096],ee_busy;
 static unsigned ee_writes,ee_waits,ee_cut;
+#ifdef OPENASC_FINNPA_HOLD
+static uint8_t ee_drop_write;
+#endif
 static jmp_buf ee_power_cut;
 uint8_t eeprom_is_ready(void) { return !ee_busy; }
 uint8_t eeprom_read_byte(const uint8_t *address)
@@ -24,6 +27,9 @@ void eeprom_read_block(void *destination,const void *address,size_t count)
 void eeprom_write_byte(uint8_t *address,uint8_t value)
 {
     uintptr_t offset=(uintptr_t)address; assert(offset<sizeof ee_bytes);
+#ifdef OPENASC_FINNPA_HOLD
+    if(ee_drop_write) return;
+#endif
     if(ee_busy) ++ee_waits;
     ee_bytes[offset]=value; ee_busy=1; ++ee_writes;
     if(ee_cut && ee_writes==ee_cut) longjmp(ee_power_cut,1);

@@ -109,9 +109,10 @@ def build(board, compiler, calibration=None, calibration_log=False, updates=Fals
                        "ROTATOR="+board[len("rotator_rs232_"):].upper()]
     elif board == "finnpa":
         mcu = "atmega2560"
-        sources = ["amplifiers/finnpa/ctrl_board/"+name for name in "main controller presets init usart motor_control a2d ext_control".split()] + BUS_SOURCES
+        sources = ["amplifiers/finnpa/ctrl_board/"+name for name in "main controller presets init usart motor_control a2d ext_control".split()] + BUS_SOURCES + ["wmv_bus/passive_hold"]
         includes = [ROOT/"uC/amplifiers/finnpa/ctrl_board", ROOT/"uC"]
         definitions = "DEVICE_TYPE_AMP_CTRL_BOARD2 CLOCK_FREQ_HIGH BUS_BASE_ADDR=0 BUS_RX_QUEUE_SIZE=8 BUS_TX_QUEUE_SIZE=12".split()
+        definitions += ["WMV_UPDATE_PROTOTYPE", "OPENASC_FINNPA_HOLD"]
     elif board == "general_io_sk3w":
         mcu = "atmega128"
         sources = ["general_io/sk3w_power_amp_ctrl/"+name for name in "main controller pa bus_handler bsp config".split()]

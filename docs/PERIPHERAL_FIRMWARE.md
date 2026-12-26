@@ -208,12 +208,19 @@ See [unused-file audit](UNUSED_UC_FILES.md) for the 28 obsolete files subsequent
 removed with approval. The three wiring headers, QPN, generated models and FinnPA
 were retained unchanged during that cleanup.
 
-## FinnPA controller (2026-12-17)
+## FinnPA controller
 
 `python tools/build.py finnpa` and the controller makefile both select WMV2
 and bus discovery. FinnPA is programmed by ISP. It supports six bands, three
 segments and 16 antenna combinations. Automatic recall, band relays, mains
 and HV changes require PTT idle, including the relay release tail.
+
+For [station maintenance](BUS_UPDATES.md#finnpa-at-address-13), keep the
+controller powered and the amplifier off. The controller at fixed address
+13 can join single and group updates, including Driver V2 at 1. Local
+tuning and PTT remain inhibited until the matching release or cancellation.
+An invalid receipt inhibits controls and prevents new updates. Keep RF
+isolated and investigate the stored state before attempting recovery.
 
 **Manual tuning is supported during TX.** Once a recall completes, moving
 either capacitor within its travel limits keeps READY. Stop the motors and
@@ -247,6 +254,7 @@ Recall takes priority when both buttons are pressed together.
 | Recovery slot number and independent CRC16 | 78 | 4 |
 | Expanded TUNE then LOAD tables | 82 | 1152 |
 | Preset-save recovery journal | 1234 | 9 |
+| Maintenance receipt | 4080 | 16 |
 
 An unmarked expanded table is preserved if any slot has both TUNE and LOAD
 words programmed, excluding an empty 0/0 pair. Otherwise, if the original

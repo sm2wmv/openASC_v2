@@ -21,6 +21,11 @@ are included automatically in the station hold. Verify the list before
 starting. See [the bench procedure](BUS_UPDATES.md) for the coordinated WMV2
 migration, image selection and recovery steps.
 
+**FinnPA** at address 13 shows **Hold only** when ready. Keep the controller
+powered and leave its row unselected. Shut down the amplifier mains, let
+cooldown finish and release PTT and the buttons. **No hold** blocks the
+transfer. Older FinnPA firmware requires a [one-time ISP update](BUS_UPDATES.md#finnpa-at-address-13).
+
 The desktop editor uses a dark theme and opens at 860 pixels wide. Numeric inputs fit their maximum value,
 units and special values; dropdowns fit their choices. Extra window space stays
 outside the inputs. All tabs use layouts and fit without page scrollbars; RX

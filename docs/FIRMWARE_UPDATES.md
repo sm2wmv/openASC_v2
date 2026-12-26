@@ -80,7 +80,8 @@ identified MCU. AVR fuse and lock bit zero means programmed.
 * Check M103C on ATmega128 and the software watchdog configuration below.
   After backing up EEPROM, ensure the reserved maintenance storage is erased
   for a new installation, including migration from passive hold firmware.
-  Reserve the last 16 internal EEPROM bytes on rotators and pickups.
+  Reserve the last 16 internal EEPROM bytes on rotators, pickups and
+  [FinnPA](BUS_UPDATES.md#finnpa-at-address-13).
   See [bus installation](BUS_UPDATES.md#before-first-isp-installation) for panel,
   Driver V2 and General I/O reservations. Do not clear an active maintenance
   record to bypass a hold.

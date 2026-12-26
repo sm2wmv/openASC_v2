@@ -34,7 +34,7 @@ are software tests. Each board needs hardware qualification.
 | AlfaSpid, Prosistel and Green Heron, `0x15`–`0x17` | Bus unit | Motor isolation confirmation, STOP and fresh serial feedback |
 | V1 pickups, `0x20`–`0x21` | Bus unit | Calibration-specific loader and application |
 | V2 pickups, `0x22`–`0x29` | Bus unit | Calibration-specific loader and application |
-| FinnPA | ISP only | Cannot confirm the station hold and blocks bus programming |
+| FinnPA | ISP only | Hold participant at 13 with amplifier mains off and controller powered |
 | Bare RS-232 bench fixture and passive pickup builds | ISP only | Can join a hold without being targets |
 
 Driver V2 at address 1 is the only supported master target. Its application
@@ -233,9 +233,16 @@ safety releases, session-matched transfer and controlled recovery messages.
 Do not grant an exception for arbitrary relay commands during restore.
 
 Direct rotators cancel pending movement, stop through the QPN state machine
-and wait for the brake delay and idle state. The original host model
-requires explicit idle feedback for serial rotators and simulates a
-FinnPA hold. The live gateway still blocks FinnPA.
+and wait for the brake delay and idle state.
+
+[FinnPA](BUS_UPDATES.md#finnpa-at-address-13) reports family 10, profile
+zero and no loader. The controller checks its idle state at discovery and
+again before admitting a hold. When ready it supports single, group and
+extended holds. The receipt binds the gateway, target, session and group
+selection. During the hold the controller consumes button edges, keeps
+reporting OFF, blocks tuning and keying and never restores amplifier power.
+The gateway requires FinnPA's hold, restore and release replies even though
+it is never a programming target. Existing revision 1 operation is unchanged.
 
 For the [live RS-232 applications](../uC/rotator_rs232/main.c), disconnect
 motor power and keep the controllers powered for feedback. The adapter

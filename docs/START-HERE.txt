@@ -83,7 +83,7 @@ Start with erased (FF) maintenance storage on first installation. Preserve
 everything else. These are byte addresses in the MCU's internal EEPROM.
 
   Driver V2                                0x0F60-0x0FFF    160 bytes
-  Panel, rotators and General I/O          0x0FF0-0x0FFF     16 bytes
+  Panel, rotators, General I/O and FinnPA  0x0FF0-0x0FFF     16 bytes
   ATmega32 pickups                         0x03F0-0x03FF     16 bytes
 
 Finish or recover any prior session BEFORE changing builds, fuses, DIP
@@ -176,7 +176,20 @@ Use the new gateway and Configurator together. Update participants to the
 current applications before using groups of new profiles or targeting V1
 above 25. Check each single update first. All targets of a group must
 accept one identical file. The old bench-only adapter has no B3 loader.
-FinnPA is ISP-only and cannot take part in the maintenance hold.
+
+FINNPA     Hold participant at fixed address 13
+
+Install Firmware/ISP-only/finnpa.hex on the ATmega2560 once by ISP.
+Keep application reset. Back up flash, EEPROM, fuses and lock bits.
+Confirm the reserved 16 bytes above are FF on first installation.
+An ISP erase may remove presets. Verify or restore the saved EEPROM
+before the first start. Keep the low-voltage controller powered on WMV2.
+
+Isolate RF and keying. Switch amplifier mains OFF and finish cooldown.
+Standby still has mains on. Release PTT and all local buttons. Wait for
+motors and EEPROM writes to finish. Scan for 13 / FinnPA / Hold only.
+Keep 13 in the station list. Select only the other boards for programming.
+After release, the amplifier stays off. See Docs/BUS_UPDATES.md.
 
 Isolate motor power independently on ALL rotators and keep RF and PTT
 disabled throughout. For a production RS-232 adapter leave the matching

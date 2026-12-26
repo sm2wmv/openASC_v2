@@ -17,6 +17,9 @@
 #include <QVBoxLayout>
 #include <algorithm>
 
+bool BusUnit::isFinnPA() const {
+    return wmv_compat_index(family,profile)==WMV_FINNPA;
+}
 QString BusUnit::name() const {
     if(profile==FW_FRONT) return QObject::tr("Control box");
     const auto model=BusUpdate::boardName(profile);
@@ -31,7 +34,7 @@ QString BusUnit::name() const {
     case 7: return QObject::tr("General I/O");
     case 8: return QObject::tr("General I/O support");
     case 9: return QObject::tr("Station controller");
-    case 10: return QObject::tr("Amplifier controller");
+    case 10: return isFinnPA() ? QObject::tr("FinnPA") : QObject::tr("Amplifier controller");
     default: return QObject::tr("Unknown unit (%1)").arg(family);
     }
 }
@@ -79,6 +82,10 @@ QString BusInventory::blocker() const {
             return QObject::tr("Check the address and slot settings for unit %1.").arg(it.key());
         if(!(flags&UNIT_INFO) || !(flags&UNIT_FRESH))
             return QObject::tr("Unit %1 did not confirm its identity. Check the unit and rescan.").arg(it.key());
+        if(!(flags&UNIT_HOLD) && it->isFinnPA())
+            return QObject::tr("FinnPA %1 cannot confirm a hold. Switch amplifier mains off, keep the controller powered, "
+                               "release PTT and all buttons, then rescan. Older firmware needs an ISP update. "
+                               "If this persists, check the reserved EEPROM.").arg(it.key());
         if(!(flags&UNIT_HOLD))
             return QObject::tr("Unit %1 cannot confirm a station hold. Bus programming is disabled.").arg(it.key());
         if(flags&UNIT_MASTER) masters++;
@@ -348,6 +355,7 @@ void BusScanDialog::showInventory(const BusInventory &inventory) {
         const bool available=it->selectable(it.key());
         const auto update=(f&UNIT_CONFLICT) ? tr("Conflict") : !(f&UNIT_FRESH) ? tr("Cached only") :
             !(f&UNIT_INFO) ? tr("PING only") : !(f&UNIT_HOLD) ? tr("No hold") :
+            it->isFinnPA() ? tr("Hold only") :
             it->profile==FW_FRONT ? tr("USB only") : available ? tr("Bus update") :
             (f&UNIT_MASTER) && !(it->profile==FW_DRIVER_V2 && it.key()==1) ? tr("Master only") : tr("Check loader");
         const QStringList values{QString::number(it.key()),it->name(),role,crc,update};
@@ -402,7 +410,12 @@ void BusScanDialog::selectionChanged() {
     if(!blocked.isEmpty()) { status->setText(blocked); return; }
     if(!common && !selected.isEmpty()) {
         for(quint8 id:selected) {
-            if(!resultSet.units.value(id).selectable(id)) {
+            const auto unit=resultSet.units.value(id);
+            if(unit.isFinnPA()) {
+                status->setText(tr("FinnPA %1 participates in the hold. Leave it unselected. Its own firmware requires ISP.").arg(id));
+                return;
+            }
+            if(!unit.selectable(id)) {
                 status->setText(tr("Address %1 cannot be programmed over the bus. Select only units marked “Bus update”.").arg(id));
                 return;
             }
@@ -461,7 +474,8 @@ BusConfirmation::BusConfirmation(const BusScanDialog &scan,const QString &filena
     auto *group=label({});
     group->setObjectName("holdRequirements");
     form->addRow(group);
-    form->addRow(label(tr("Isolate RF and release all PTT inputs. Stop motion and power down the amplifiers. "
+    form->addRow(label(tr("Isolate RF and release all PTT inputs and buttons. Stop motion and switch amplifier mains off. "
+                          "Keep the controllers powered. "
                           "Controls will be held across the station. A failed transfer can leave the station inhibited until recovery.")));
     // Every peer enters the hold, even when updating a different board.
     // A recovering gateway may have no inventory of the original peers.

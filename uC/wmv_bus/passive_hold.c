@@ -11,7 +11,13 @@
 #include "update_frames.h"
 #include "../atomic.h"
 
-#if !defined(DEVICE_TYPE_POWERMETER_PICKUP) && !defined(DEVICE_TYPE_POWERMETER_PICKUP_V2) && !defined(OPENASC_RS232_BENCH)
+#ifdef OPENASC_FINNPA_HOLD
+#include "../amplifiers/finnpa/ctrl_board/main.h"
+#include "../amplifiers/finnpa/ctrl_board/presets.h"
+#if E2END != 4095 || PRESET_JOURNAL_ADDRESS+9u > E2END-15u
+#error "Check FinnPA EEPROM allocation before enabling maintenance"
+#endif
+#elif !defined(DEVICE_TYPE_POWERMETER_PICKUP) && !defined(DEVICE_TYPE_POWERMETER_PICKUP_V2) && !defined(OPENASC_RS232_BENCH)
 #error "Passive maintenance cannot be used with actuators"
 #endif
 
@@ -25,7 +31,11 @@ static uint32_t group;
 
 uint8_t passive_hold_available(void)
 {
+#ifdef OPENASC_FINNPA_HOLD
+    return stage!=FAULT && finnpa_maintenance_idle();
+#else
     return stage!=FAULT;
+#endif
 }
 
 uint8_t passive_hold_active(void)
@@ -36,23 +46,35 @@ uint8_t passive_hold_active(void)
 static uint8_t save_stage(uint8_t next)
 {
     eeprom_update_byte(RECORD,next);
-    stage=eeprom_read_byte(RECORD)==next ? next : FAULT;
-    return stage==next;
+    if(eeprom_read_byte(RECORD)!=next) { stage=FAULT; return 0; }
+    stage=next;
+    return 1;
 }
 
 static uint8_t begin(void)
 {
     uint8_t ok;
+#ifdef OPENASC_FINNPA_HOLD
+    finnpa_hold_begin();
+#endif
     OPENASC_ATOMIC { ok=wmv_hold_begin(&bus_instance,scope); }
     if(!ok) stage=FAULT;
     return ok;
 }
 
-void passive_hold_init(void)
+static void load_receipt(void)
 {
     uint8_t r[16];
     eeprom_read_block(r,RECORD,sizeof r);
     stage=r[0];
+#ifdef OPENASC_FINNPA_HOLD
+    /* A damaged stage byte must not present an active receipt as blank. */
+    if(stage==EMPTY) {
+        uint8_t i;
+        for(i=1;i<sizeof r;i++) if(r[i]!=EMPTY) { stage=FAULT; break; }
+        return;
+    }
+#endif
     if(stage==EMPTY) return;
     if((!passive_hold_active() && stage!=RELEASED) || fw_get(r+12)!=fw_crc(r+1,11)) {
         stage=FAULT;
@@ -67,13 +89,26 @@ void passive_hold_init(void)
     if(passive_hold_active()) begin();
 }
 
+void passive_hold_init(void)
+{
+    load_receipt();
+#ifdef OPENASC_FINNPA_HOLD
+    if(stage==FAULT) finnpa_hold_begin();
+#endif
+}
+
 static uint8_t persist(void)
 {
     uint8_t r[16]={EMPTY,0,0,0}, i;
     r[1]=bus_get_address(); r[2]=scope.gateway; r[3]=scope.target;
     fw_put(r+4,scope.session); fw_put(r+8,group);
     fw_put(r+12,fw_crc(r+1,11));
+#ifdef OPENASC_FINNPA_HOLD
+    /* An interrupted receipt write must inhibit the amplifier on reboot. */
+    if(!save_stage(FAULT)) return 0;
+#else
     if(!save_stage(EMPTY)) return 0;
+#endif
     for(i=1;i<sizeof r;i++) {
         eeprom_update_byte(RECORD+i,r[i]);
         if(eeprom_read_byte(RECORD+i)!=r[i]) { stage=FAULT; return 0; }
@@ -123,17 +158,37 @@ void passive_hold_receive(const wmv_message *m)
             return;
         }
         if(m->cmd!=WMV_HOLD_ALL) return;
+#ifdef OPENASC_FINNPA_HOLD
+        /* Preflight is not a reservation. Recheck before muting the controls. */
+        if(!finnpa_maintenance_idle()) return;
+#endif
         scope=id; group=selection;
         if(!begin() || !persist()) return;
     }
     if(!wmv_same_update(scope,id) || !bus_tx_idle()) return;
+#ifdef OPENASC_FINNPA_HOLD
+    if(!finnpa_hold_ready()) return;
+#endif
     if(m->cmd==WMV_HOLD_ALL && group==selection) report(id,WMV_HELD);
     else if(m->cmd==WMV_RESTORE) {
         /* There are no outputs to replay. */
-        if(stage==REPLAYED || save_stage(REPLAYED)) report(id,WMV_REPLAYED);
+        if(stage!=REPLAYED && !save_stage(REPLAYED)) return;
+#ifdef OPENASC_FINNPA_HOLD
+        if(!finnpa_hold_ready()) return;
+#endif
+        report(id,WMV_REPLAYED);
     } else if((m->cmd==WMV_RELEASE_ALL && stage==REPLAYED) ||
               (m->cmd==WMV_CANCEL_HOLD && stage==HELD)) {
         OPENASC_ATOMIC { done=wmv_hold_end(&bus_instance,id); }
-        if(done && save_stage(RELEASED)) report(id,WMV_RELEASED);
+        if(!done) return;
+#ifdef OPENASC_FINNPA_HOLD
+        /* Commit RELEASED only after transport and controller both agree.
+         * Only foreground can drive outputs. On a failed check or write,
+         * re-arm both interlocks and purge new commands before returning. */
+        if(!finnpa_hold_end() || !save_stage(RELEASED)) { begin(); return; }
+#else
+        if(!save_stage(RELEASED)) return;
+#endif
+        report(id,WMV_RELEASED);
     }
 }

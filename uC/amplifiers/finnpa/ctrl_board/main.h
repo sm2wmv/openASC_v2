@@ -26,6 +26,9 @@ typedef struct {
 } main_struct_status;
 extern main_struct_status main_status;
 void controller_init(void);
+#ifdef OPENASC_FINNPA_HOLD
+uint8_t finnpa_maintenance_idle(void);
+#endif
 #ifdef WMV_UPDATE_PROTOTYPE
 void finnpa_hold_begin(void);
 uint8_t finnpa_hold_ready(void);

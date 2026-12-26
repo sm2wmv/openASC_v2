@@ -263,6 +263,51 @@ private slots:
         table->selectRow(0);
         QVERIFY(!choose->isEnabled()); // Two masters cannot pass preflight.
     }
+    void finnpaHoldParticipant() {
+        CommClass port;
+        BusScanDialog scan(port);
+        auto *table=scan.findChild<QTableWidget *>("busUnits");
+        auto *choose=scan.findChild<QPushButton *>("chooseBusFirmware");
+        auto *status=scan.findChild<QLabel *>("scanStatus");
+        constexpr quint8 peer=UNIT_FRESH|UNIT_INFO|UNIT_HOLD;
+        constexpr quint8 driver=peer|UNIT_LOADER|UNIT_IMAGE;
+        BusInventory s;
+        s.local=7; s.limit=25; s.total=5;
+        s.units[1]={2,FW_DRIVER_V2,driver|UNIT_MASTER};
+        s.units[2]={3,FW_DRIVER_V2,driver};
+        s.units[7]={1,FW_FRONT,peer|UNIT_LOCAL};
+        s.units[13]={10,0,peer};
+        s.units[18]={4,0,peer}; // Passive bench adapter retains its own label.
+        scan.showInventory(s);
+        QCOMPARE(table->item(3,1)->text(),"FinnPA");
+        QCOMPARE(table->item(3,4)->text(),"Hold only");
+        QCOMPARE(table->item(4,4)->text(),"Check loader");
+        QVERIFY(!s.units[13].selectable(13));
+        table->selectRow(3);
+        QVERIFY(!choose->isEnabled() && status->text().contains("ISP"));
+        table->clearSelection();
+        const auto image=sample(FW_DRIVER_V2,{},true,FW_DRIVER_V2,270,"OASCM1");
+        for(int row:{0,1}) {
+            table->selectionModel()->select(table->model()->index(row,0),QItemSelectionModel::Select|QItemSelectionModel::Rows);
+            QVERIFY(choose->isEnabled());
+            BusConfirmation confirm(scan,"driver.ascfw",image);
+            QCOMPARE(confirm.targets,QByteArray::fromHex(row ? "0102" : "01"));
+            QCOMPARE(confirm.roster,BusUpdate::addresses("1,2,7,13,18"));
+            QVERIFY(confirm.findChild<QCheckBox *>("stationConfirmed")->isEnabled());
+        }
+        table->selectionModel()->select(table->model()->index(3,0),QItemSelectionModel::Select|QItemSelectionModel::Rows);
+        QVERIFY(!choose->isEnabled());
+        for(auto flag:{UNIT_HOLD,UNIT_FRESH,UNIT_INFO,UNIT_CONFLICT}) {
+            s.units[13].flags=peer^flag;
+            scan.showInventory(s);
+            table->selectRow(0);
+            QVERIFY(!choose->isEnabled());
+            QCOMPARE(table->item(3,4)->text(),flag==UNIT_HOLD ? "No hold" : flag==UNIT_FRESH ?
+                     "Cached only" : flag==UNIT_INFO ? "PING only" : "Conflict");
+            if(flag==UNIT_HOLD)
+                QVERIFY(status->text().contains("FinnPA 13") && status->text().contains("PTT") && status->text().contains("ISP"));
+        }
+    }
     void driverMasterTransfers() {
         const auto image=sample(FW_DRIVER_V2,{},true,FW_DRIVER_V2,270,"OASCM1");
         const auto roster=BusUpdate::addresses("1,2,4,15");

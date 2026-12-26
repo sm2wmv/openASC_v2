@@ -33,6 +33,9 @@ void ext_control_ptt_service(uint8_t requested,uint16_t now);
 uint8_t ext_control_get_ptt_input_state(void);
 uint8_t ext_control_get_ptt_status(void);
 uint8_t ext_control_switching_blocked(void);
+#ifdef OPENASC_FINNPA_HOLD
+uint8_t ext_control_maintenance_idle(void);
+#endif
 void ext_control_out_of_bounds_active(void);
 void ext_control_out_of_bounds_deactive(void);
 #endif

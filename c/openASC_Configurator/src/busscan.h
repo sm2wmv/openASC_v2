@@ -14,6 +14,7 @@ struct BusUnit {
     quint32 crc=0;
     quint8 revision=0;
     QString name() const;
+    bool isFinnPA() const;
     bool selectable(quint8 address) const;
 };
 
