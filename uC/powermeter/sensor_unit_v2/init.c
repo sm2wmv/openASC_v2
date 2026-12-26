@@ -18,13 +18,11 @@ void init_timer_0(void) {
 	OCR0   = OCR0_1MS;                     /* match in aprox 1 ms,  */
 }
 
-/*void init_timer_1(void) {
-	TCCR1B |= (1<<ICNC1) | (0<<CS12)| (0<<CS11)| (1<<CS10); //start with prescaller 8, rising edge ICP1
-	TIFR |= (1<<ICF1);
-	TCNT1 = 0;
-	TIMSK |= (1<<TICIE1);//|(1<<TOIE1);
-	TCCR1A = 0;
-}*/
+/* Free running conversion timestamps. No interrupts or output pins. */
+void init_timer_1(void) {
+    TCCR1A=0;
+    TCCR1B=(1<<CS11)|(1<<CS10); /* CPU / 64 */
+}
 
 /*!Initializes timer 2, used for the communication bus and the interrupt is caught in bus.c
  */

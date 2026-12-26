@@ -71,7 +71,7 @@ BUS_TX_QUEUE_SIZE = 10
 WMV_BUS_SRC = ../../wmv_bus/maintenance.c ../../wmv_bus/protocol.c ../../wmv_bus/bus.c ../../wmv_bus/bus_usart.c ../../wmv_bus/bus_ping.c ../../queue.c
 
 # List C source files here. (C dependencies are automatically generated.)
-SRC = $(TARGET).c a2d.c input.c init.c $(WMV_BUS_SRC) ../../delay.c
+SRC = $(TARGET).c a2d.c input.c init.c sampling.c ../power_filter.c $(WMV_BUS_SRC) ../../delay.c
 
 # List Assembler source files here.
 # Make them always end in a capital .S.  Files ending in a lowercase .s

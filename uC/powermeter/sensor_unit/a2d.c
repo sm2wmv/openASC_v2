@@ -1,116 +1,80 @@
-/*! \file a2d.c \brief Analog-to-Digital converter function library. */
-//*****************************************************************************
-//
-// File Name	: 'a2d.c'
-// Title		: Analog-to-digital converter functions
-// Author		: Pascal Stang - Copyright (C) 2002
-// Created		: 2002-04-08
-// Revised		: 2002-09-30
-// Version		: 1.1
-// Target MCU	: Atmel AVR series
-// Editor Tabs	: 4
-//
-// This code is distributed under the GNU Public License
-//		which can be found at http://www.gnu.org/licenses/gpl.txt
-//
-//*****************************************************************************
-
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2009 Mikael Larsmark, SM2WMV */
 #include <avr/io.h>
 #include <avr/interrupt.h>
-#include <avr/interrupt.h>
-
-#include "../../global.h"
+#include "../../atomic.h"
 #include "a2d.h"
 
-// global variables
+/* Internal 2.56 V reference, right justified. At 14.7456 MHz, /128 gives
+ * 115.2 kHz on the ADC. Single shots let us select the next input before
+ * each conversion without the free-running multiplexer pipeline. */
+#define ADC_REF_BITS ((1u<<REFS1)|(1u<<REFS0))
+#define ADC_CONTROL ((1u<<ADEN)|(1u<<ADIE)|(1u<<ADPS2)|(1u<<ADPS1)|(1u<<ADPS0))
+enum { WARMUP, IDLE, FWD_FIRST, REF_MIDDLE, FWD_LAST, COMPLETE };
+static volatile uint8_t phase;
+static volatile AdcTriplet samples;
 
-//! Software flag used to indicate when
-/// the a2d conversion is complete.
-volatile unsigned char a2dCompleteFlag;
-
-// functions
-
-// initialize a2d converter
-void a2dInit(void)
+/* Called with interrupts disabled. ICR1 and TCNT1 share a high-byte
+ * latch, so frequency capture must not interrupt a timestamp read. */
+static inline void convert(uint8_t channel, uint8_t index)
 {
-	sbi(ADCSR, ADEN);				// enable ADC (turn on ADC power)
-	cbi(ADCSR, ADFR);				// default to single sample convert mode
-	a2dSetPrescaler(ADC_PRESCALE);	// set default prescaler
-	a2dSetReference(ADC_REFERENCE);	// set default reference
-	cbi(ADMUX, ADLAR);				// set to right-adjusted result
-
-	sbi(ADCSR, ADIE);				// enable ADC interrupts
-
-	a2dCompleteFlag = FALSE;		// clear conversion complete flag
-	sei();							// turn on interrupts (if not already on)
+    ADMUX=ADC_REF_BITS|channel;
+    samples.tick[index]=TCNT1;
+    ADCSRA=ADC_CONTROL|(1u<<ADSC);
 }
 
-// turn off a2d converter
-void a2dOff(void)
+void a2d_init(void)
 {
-	cbi(ADCSR, ADIE);				// disable ADC interrupts
-	cbi(ADCSR, ADEN);				// disable ADC (turn off ADC power)
+    OPENASC_ATOMIC {
+        ADCSRA=0;
+        ADMUX=ADC_REF_BITS;
+        phase=WARMUP;
+        /* Discard the longer first conversion after enabling the ADC. */
+        ADCSRA=ADC_CONTROL|(1u<<ADIF)|(1u<<ADSC);
+    }
 }
 
-// configure A2D converter clock division (prescaling)
-void a2dSetPrescaler(unsigned char prescale)
+uint8_t a2d_start(void)
 {
-	outb(ADCSR, ((inb(ADCSR) & ~ADC_PRESCALE_MASK) | prescale));
+    if(phase!=IDLE) return 0;
+    OPENASC_ATOMIC {
+        phase=FWD_FIRST;
+        convert(0,0);
+    }
+    return 1;
 }
 
-// configure A2D converter voltage reference
-void a2dSetReference(unsigned char ref)
+ISR(ADC_vect)
 {
-	outb(ADMUX, ((inb(ADMUX) & ~ADC_REFERENCE_MASK) | (ref<<6)));
+    uint16_t value=ADC; /* AVR reads ADCL before ADCH. */
+    switch(phase) {
+    case WARMUP:
+        phase=IDLE;
+        break;
+    case FWD_FIRST:
+        samples.code[0]=value;
+        phase=REF_MIDDLE;
+        convert(1,1);
+        break;
+    case REF_MIDDLE:
+        samples.code[1]=value;
+        phase=FWD_LAST;
+        convert(0,2);
+        break;
+    case FWD_LAST:
+        samples.code[2]=value;
+        phase=COMPLETE;
+        break;
+    default:
+        break;
+    }
 }
 
-// sets the a2d input channel
-void a2dSetChannel(unsigned char ch)
+uint8_t a2d_take(AdcTriplet *out)
 {
-	outb(ADMUX, (inb(ADMUX) & ~ADC_MUX_MASK) | (ch & ADC_MUX_MASK));	// set channel
+    /* The interrupt stops launching conversions at COMPLETE. */
+    if(phase!=COMPLETE) return 0;
+    *out=samples;
+    phase=IDLE;
+    return 1;
 }
-
-// start a conversion on the current a2d input channel
-void a2dStartConvert(void)
-{
-	sbi(ADCSR, ADIF);	// clear hardware "conversion complete" flag 
-	sbi(ADCSR, ADSC);	// start conversion
-}
-
-// return TRUE if conversion is complete
-u08 a2dIsComplete(void)
-{
-	return bit_is_set(ADCSR, ADSC);
-}
-
-// Perform a 10-bit conversion
-// starts conversion, waits until conversion is done, and returns result
-unsigned short a2dConvert10bit(unsigned char ch)
-{
-	a2dCompleteFlag = FALSE;				// clear conversion complete flag
-	outb(ADMUX, (inb(ADMUX) & ~ADC_MUX_MASK) | (ch & ADC_MUX_MASK));	// set channel
-	sbi(ADCSR, ADIF);						// clear hardware "conversion complete" flag 
-	sbi(ADCSR, ADSC);						// start conversion
-	//while(!a2dCompleteFlag);				// wait until conversion complete
-	//while( bit_is_clear(ADCSR, ADIF) );		// wait until conversion complete
-	while( bit_is_set(ADCSR, ADSC) );		// wait until conversion complete
-
-	// CAUTION: MUST READ ADCL BEFORE ADCH!!!
-	return (inb(ADCL) | (inb(ADCH)<<8));	// read ADC (full 10 bits);
-}
-
-// Perform a 8-bit conversion.
-// starts conversion, waits until conversion is done, and returns result
-unsigned char a2dConvert8bit(unsigned char ch)
-{
-	// do 10-bit conversion and return highest 8 bits
-	return a2dConvert10bit(ch)>>2;			// return ADC MSB byte
-}
-
-//! Interrupt handler for ADC complete interrupt.
-SIGNAL(SIG_ADC)
-{
-	// set the a2d conversion flag to indicate "complete"
-	a2dCompleteFlag = TRUE;
-}
-

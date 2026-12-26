@@ -48,7 +48,13 @@ void i2c_init(void)
     PORTD |= (1u << 0) | (1u << 1);
 #endif
     TWSR = 0;
+#if defined(DEVICE_TYPE_POWERMETER_PICKUP_V2)
+    /* Local ADS1115 only. Round the divider up to stay within Fast-mode
+     * (TWBR=11 and SCL=388 kHz at 14.7456 MHz, prescaler 1). */
+    TWBR = (F_CPU + 799999UL) / 800000UL - 8u;
+#else
     TWBR = (F_CPU / 100000UL - 16u) / 2u;
+#endif
     TWCR = (1u << TWEN);
 }
 void twi_retry_delay(void) { _delay_us(200); }

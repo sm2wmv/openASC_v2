@@ -122,7 +122,8 @@ def build(board, compiler, calibration=None, calibration_log=False, updates=Fals
     elif board in SENSOR_CALIBRATIONS:
         mcu = "atmega32"
         calibration = calibration or "PICKUP_UNIT_ID_2"  # Legacy V1 build without --calibration
-        sources = ["powermeter/"+board+"/"+name for name in "main init a2d input".split()]
+        sources = ["powermeter/"+board+"/"+name for name in "main init a2d input sampling".split()]
+        sources += ["powermeter/power_filter"]
         if board == "sensor_unit_v2": sources += ["powermeter/sensor_unit_v2/ads1115", "front_panel/twi_master"]
         sources += ["delay"] + BUS_SOURCES
         if not meter:

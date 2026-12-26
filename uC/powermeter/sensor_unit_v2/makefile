@@ -83,7 +83,7 @@ GLOBAL_SRC = delay.c twi_master.c
 #BOARD_SRC =
 
 # Local sources
-LOCAL_SRC = $(TARGET).c init.c a2d.c input.c ads1115.c
+LOCAL_SRC = $(TARGET).c init.c a2d.c input.c ads1115.c sampling.c ../power_filter.c
 
 # List C source files here. (C dependencies are automatically generated.)
 SRC = $(LOCAL_SRC) $(BOARD_SRC) $(GLOBAL_SRC) $(WMV_BUS_SRC)

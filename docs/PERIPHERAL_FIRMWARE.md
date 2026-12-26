@@ -65,21 +65,98 @@ and [Prosistel protocol description](https://www.iz3mez.it/software/Prosistel/US
 ownership intact. Startup samples the TX input state, and timer fixes above prevent
 the idle shutdown from turning off an amplifier during TX.
 
-**Power-meter pickups:** no division by a zero capture period, unsigned wrap from
-invalid readings, or uninitialized startup power. Reflected power comes from the
-same sample as the forward peak. The original ten-sample sensor peak window is
-retained, with one entry per 40 ms measurement (about 400 ms); this is separate from
-the front-panel display hold settings. Changing calibration band clears old samples.
-Telemetry remains 200 ms during power and two seconds when idle, with immediate
-wakeup and retry when the bus queue is full.
+**Power-meter pickups**
 
-Sensor v2 starts each ADS1115 channel conversion, waits without blocking the main
-loop, and verifies completion/channel before using it. Failed reads suppress stale
-telemetry and retry on the next sample. The existing ADC scaling and fitted
-calibration coefficients are deliberately preserved. The
-[ADS1115 data sheet](https://www.ti.com/lit/ds/symlink/ads1115.pdf) describes the
-conversion-ready bit and channel selection; changing the legacy voltage scale
-would require recalibrating the actual pickup.
+Both pickups schedule the existing seven-byte WMV status payload every 100 ms
+while active. Timer 0 runs at 960 Hz, so 96 ticks give ten reports per second.
+A WMV2 report is 17 bytes on the wire. At 57,600 baud, 8N1, ten reports take
+about 29.5 ms of wire time per second per active pickup, excluding slot waits.
+The idle interval remains 2,000 ticks (about 2.08 seconds) and calibration builds
+keep their slower reporting rate. The sensor wakes on RF and retries a busy
+queue without sending a burst to catch up.
+
+Both versions send the average of the latest four paired readings. The front
+panel controls the bar averaging, peak marker and text hold. The sensor's former
+400 ms power hold is gone. Short peaks between reports can still be missed.
+
+For each REF sample, the firmware interpolates between the two adjacent FWD
+readings at the REF acquisition time. It first converts the ADC readings to
+linear watts using the board's original voltage scale and calibration. A band
+change or invalid measurement clears the filter.
+
+* **V1** uses the [ATmega32 ADC](https://www.microchip.com/content/dam/mchp/documents/OTH/ProductDocuments/DataSheets/ATmega32A-DataSheet-Complete-DS40002072A.pdf#page=204)
+  with the internal 2.56 V reference and a 115.2 kHz ADC clock. The interrupt
+  collects ADC0, ADC1 and ADC0 back-to-back. The first conversion after ADC
+  startup is discarded. Each triplet is timestamped using Timer 1. Four triplets
+  span about 25 ms. Both the whole tick and the fraction of a tick vary to
+  reduce repeated sampling at the same point on a periodic waveform.
+  Frequency capture collects four edges for three period measurements, then
+  masks its interrupt until rearmed. The timer continues to run throughout.
+* **V2** alternates FWD and REF using single conversions at the 860 SPS setting
+  on the [ADS1115](https://www.ti.com/lit/ds/symlink/ads1115.pdf). The firmware
+  checks the ready bit and channel. Only the pickup's local I2C bus runs at
+  388 kHz (TWBR 11 at 14.7456 MHz). Reading status and data and starting the
+  next conversion take about 0.33 ms on the wire. The programmed waits range
+  from 1.35 to 2.50 ms. A four-pair block spans about 14-22 ms plus processing
+  time. Each set of three successive blocks includes short, medium and long
+  waits. A short step halfway through each block further reduces the chance
+  of repeatedly sampling FWD in a trough and REF at a peak. A converter error
+  or excessive gap triggers a retry after about 40 ms.
+
+Both boards use the same VSWR filter, separate from the live power values.
+
+1. At key-down, start a fresh block at the first FWD reading at or above 10 W.
+   A pair qualifies if both FWD readings are at least 10 W and differ by no
+   more than 25% of the smaller reading.
+2. Take the median of three qualifying REF/FWD ratios. If all four pairs
+   qualify, keep the larger of the two overlapping medians. When modulation
+   leaves fewer than three qualifying pairs, use the ratio of the two power
+   sums over the same block.
+3. V1 starts with the lower of two block estimates. V2 waits until three
+   blocks are available before reporting, including after a band change or
+   a drop below the measurement floor. Both then use a rolling median of three.
+   If a block differs from that estimate by more than 5% in power ratio,
+   limit it to the strongest REF divided by the strongest FWD in the same
+   interval. This check can only reduce an estimate.
+4. Keep the highest confirmed VSWR until a packet is queued while RF remains
+   present. A block averaging below 10 W clears the history and reports zero
+   VSWR. FWD and REF always follow the most recent block, so their ratio can
+   differ from the VSWR in that packet.
+
+Adjust the measurement floor and allowed FWD variation at compile time with
+`VSWR_MIN_FORWARD_W` and `VSWR_MAX_CHANGE_PERCENT` in
+`uC/powermeter/power_filter.h`.
+
+The channels still sample at different times. Rapid modulation can skew VSWR
+and brief faults can be missed. Before relying on the trip, compare the pickup
+with a reference meter at low power above the measurement floor, using a dummy
+load and a known mismatch. Check keying, steady carrier and SSB. On v2, verify
+that the installed pull-ups and wiring allow reliable 388 kHz transfers.
+Keep independent protection in place.
+
+The standard host tests simulate v1 ADC and capture interrupts, and exercise
+both pickup versions with changing power, queue delays and conversion errors.
+After `python tools/test.py`, the executable `build/tests/sensor-v2-acquisition`
+has three longer simulations, each using seven different transfer delays.
+
+* `--stress` sweeps 1-1000 Hz sinusoidal power variation at 95% depth on
+  1.5:1 and 3:1 loads. It reports the range of peak VSWR values times 100.
+* `--phases` repeats the sweep at four starting phases for one second each.
+  Each case checks whether any report reaches the 2.5:1 test reference.
+  The station's configured trip level is independent of this test.
+* `--keying` counts 3:1 faults reported for 40 and 60 ms carriers from idle,
+  including reports queued in the 250 timer periods after key-up. Bursts
+  shorter than the confirmation window can end before a report is queued.
+
+With `PICKUP_UNIT_ID_2` the four-phase test peaked at 1.93:1 on the 1.5:1
+load. Peaks for the 3:1 load ranged from 2.76:1 to 8.74:1. Rapid modulation
+can still exaggerate a mismatch. The keying test reported 700 of 700 bursts
+at 60 ms and 577 of 700 at 40 ms. At 40 ms that ranged from 100 of 100 at
+nominal timing to 37 of 100 with 0.52 ms extra delay per conversion. A report
+can arrive after the carrier ends. These results apply to the simulated
+waveforms only. The model samples instantaneous power at conversion start
+and omits the detector and ADC bandwidth, electrical effects and actual WMV
+bus delays.
 
 Calibration diagnostics use framed WMV ASCII messages instead of raw text on the
 bus UART. Diagnostic/console output can be dropped when queues fill; it never

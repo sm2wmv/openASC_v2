@@ -99,37 +99,14 @@
 	#define PICKUP_REF_SCALE_FACTOR	1.14
 #endif
 
-//! Struct which contains information of the pickup type
-typedef struct {
-	unsigned char pickup_type; 
-	//! The value which the read RMS voltage should be multiplied with
-	double fwd_scale_value[6]; //All HF bands
-	double fwd_scale_constant[6];
-	double ref_scale_value[6]; //All HF bands
-	double ref_scale_constant[6];	
-} struct_coupler_settings;
+#include "../power_filter.h"
+#define METER_MV_PER_COUNT 2.5
 
-typedef struct {
-	//! Current A/D value for the forward power
-	unsigned int curr_fwd_ad_value;
-	//! Current A/D value for the ref power
-	unsigned int curr_ref_ad_value;
-	//! Current forward power (in Watts)
-	double curr_fwd_power;
-	//! Current reflected power (in Watts)
-	double curr_ref_power;
-	//! Current VSWR
-	double curr_vswr;
-	//! Current band
-	unsigned char curr_band;
-	//! Current freq
-	unsigned int curr_freq;
-} struct_status;
-
-extern struct_coupler_settings current_coupler;
-extern struct_status status;
-
-double input_calculate_vswr(void);
-void input_calculate_power(void);
+void input_reset(void);
+#include "a2d.h"
+InputResult input_triplet(const AdcTriplet *samples);
+#ifdef CAL_MODE
+void input_log_diagnostics(void);
+#endif
 
 #endif

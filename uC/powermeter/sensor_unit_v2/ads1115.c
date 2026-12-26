@@ -9,14 +9,15 @@ uint8_t ads1115_start(uint8_t channel)
     bytes[1]|=channel<<4;
     return twi_transfer(ADS1115_ADDR,0,0,bytes,3,0,0)==TWI_OK;
 }
-uint8_t ads1115_read(uint8_t channel,uint16_t *value)
+AdsResult ads1115_read(uint8_t channel,uint16_t *value)
 {
     uint8_t reg=1, bytes[2];
-    if(channel>1 || !value) return 0;
+    if(channel>1 || !value) return ADS1115_ERROR;
     if(twi_transfer(ADS1115_ADDR,&reg,1,0,0,bytes,2)!=TWI_OK ||
-       !(bytes[0]&0x80) || (bytes[0]&0x70)!=(0x40|(channel<<4))) return 0;
+       (bytes[0]&0x7f)!=(0x43|(channel<<4)) || bytes[1]!=0xe3) return ADS1115_ERROR;
+    if(!(bytes[0]&0x80)) return ADS1115_BUSY;
     reg=0;
-    if(twi_transfer(ADS1115_ADDR,&reg,1,0,0,bytes,2)!=TWI_OK) return 0;
+    if(twi_transfer(ADS1115_ADDR,&reg,1,0,0,bytes,2)!=TWI_OK) return ADS1115_ERROR;
     *value=bytes[0]&0x80 ? 0 : ((uint16_t)bytes[0]<<8)|bytes[1];
-    return 1;
+    return ADS1115_READY;
 }

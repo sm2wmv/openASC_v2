@@ -99,8 +99,8 @@ static void check_traffic(uint8_t held)
 #else
     MeterTelemetry t={2000,0,0,1};
     meter_telemetry_sample(&t,50);
-    meter_telemetry_send(&t,1,50,1,1.3);
-    if(held) assert(!bus_instance.tx_count && t.transmit_ms==2000);
+    assert(meter_telemetry_send(&t,1,50,1,1.3)==!held);
+    if(held) assert(!bus_instance.tx_count && t.transmit_ticks==2000 && t.valid);
     else take(BUS_CMD_POWERMETER_STATUS);
 #endif
 }

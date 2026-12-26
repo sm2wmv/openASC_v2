@@ -16,95 +16,56 @@
 //
 //    You should have received a copy of the GNU General Public License
 //    along with this program.  If not, see <http://www.gnu.org/licenses/>.
-#include <stdio.h>
-#include <avr/io.h>
-#include <stdlib.h>
-#include <math.h>
 
 #include "input.h"
-#include "../calibration_log.h"
-#include "../measurement.h"
-#include <string.h>
-struct_coupler_settings current_coupler;
-struct_status status;
-static uint8_t sample_band=255;
+#include "ads1115.h"
+#include "../calibration.h"
 
-#define FWD_PWR_ARRAY_SIZE	10
-#define REF_PWR_ARRAY_SIZE	10
+static struct {
+    uint8_t phase, band;
+    uint16_t fwd_tick, ref_tick;
+    double fwd, ref;
+} pair;
 
-double fwd_pwr_array[FWD_PWR_ARRAY_SIZE];
-unsigned char fwd_pwr_array_pos = 0;
-
-double ref_pwr_array[REF_PWR_ARRAY_SIZE];
-unsigned char ref_pwr_array_pos = 0;
-
-double input_calculate_vswr(void) {
-    return meter_vswr(status.curr_fwd_power,status.curr_ref_power);
+void input_reset(void)
+{
+    pair.phase=0;
+    pair.band=status.curr_band;
+    power_filter_reset();
 }
 
-void input_calculate_power(void) {
-	double fwd_volt;
-	double ref_volt;
-	double fwd_dbm_val;
-	double ref_dbm_val;
-
-	unsigned char fwd_pwr_large_val_index=0;
-	double fwd_pwr_large_val=0;
-    if(status.curr_band>=6 || !(current_coupler.fwd_scale_value[status.curr_band]>0) ||
-       !(current_coupler.ref_scale_value[status.curr_band]>0)) {
-        status.curr_fwd_power=status.curr_ref_power=0; return;
+InputResult input_sample(uint8_t channel, uint16_t code, uint16_t started)
+{
+    uint8_t band=status.curr_band;
+    double watts;
+    InputResult result=INPUT_MORE;
+    if(pair.band!=band) input_reset();
+    if(!meter_calibration_valid(band) ||
+       channel!=(pair.phase==1 ? ADS1115_REF : ADS1115_FWD)) {
+        input_reset(); return INPUT_INVALID;
     }
-    if(sample_band!=status.curr_band) {
-        memset(fwd_pwr_array,0,sizeof fwd_pwr_array);
-        memset(ref_pwr_array,0,sizeof ref_pwr_array);
-        fwd_pwr_array_pos=ref_pwr_array_pos=0; sample_band=status.curr_band;
+    watts=meter_watts(channel==ADS1115_FWD,code);
+    if(channel==ADS1115_REF) {
+        status.curr_ref_ad_value=code;
+        pair.ref=watts;
+        pair.ref_tick=started;
+        pair.phase=2;
+    } else {
+        status.curr_fwd_ad_value=code;
+        if(pair.phase==2) {
+            /* Modulo subtraction also works across the timer wrap. */
+            uint16_t offset=pair.ref_tick-pair.fwd_tick;
+            uint16_t span=started-pair.fwd_tick;
+            if(!offset || offset>=span) { input_reset(); return INPUT_INVALID; }
+            result=power_filter_pair(pair.fwd,pair.ref,watts,(double)offset/span);
+        }
+        pair.fwd=watts;
+        pair.fwd_tick=started;
+        pair.phase=1;
     }
-
-	//TODO: Try to optimize the calculations a bit
-	fwd_volt = ((4.096f/65.536)*status.curr_fwd_ad_value);
-	ref_volt = ((4.096f/65.536)*status.curr_ref_ad_value);
-	
-	fwd_dbm_val = (fwd_volt-PICKUP_FWD_0DBM_CONST_VOLTAGE)/current_coupler.fwd_scale_value[status.curr_band] - current_coupler.fwd_scale_constant[status.curr_band];
-	ref_dbm_val = (ref_volt-PICKUP_REF_0DBM_CONST_VOLTAGE)/current_coupler.ref_scale_value[status.curr_band] - current_coupler.ref_scale_constant[status.curr_band];
-	
-	if (fwd_pwr_array_pos >= FWD_PWR_ARRAY_SIZE)
-		fwd_pwr_array_pos = 0;
-
-	if (ref_pwr_array_pos >= REF_PWR_ARRAY_SIZE)
-		ref_pwr_array_pos = 0;
-
-	
-	fwd_pwr_array[fwd_pwr_array_pos++] = pow(10,fwd_dbm_val/10)/1000;
-	ref_pwr_array[ref_pwr_array_pos++] = pow(10,ref_dbm_val/10)/1000;
-	
-	for (unsigned char i=0;i<FWD_PWR_ARRAY_SIZE;i++)
-		if (fwd_pwr_array[i] > fwd_pwr_large_val) {
-			fwd_pwr_large_val_index = i;
-			fwd_pwr_large_val = fwd_pwr_array[i];
-		}
-
-
-	status.curr_fwd_power = fwd_pwr_array[fwd_pwr_large_val_index]*PICKUP_FWD_SCALE_FACTOR;
-	status.curr_ref_power = ref_pwr_array[fwd_pwr_large_val_index]*PICKUP_REF_SCALE_FACTOR;
-	
-	#ifdef CAL_MODE
-		input_calculate_vswr();
-	
-		printf("FWD VOLT: %.1fmV\n",fwd_volt);
-		printf("REF VOLT: %.1fmV\n",ref_volt);
-		
-		printf("\n\n");
-		printf("FWD dBm: %.2fdBm\n",fwd_dbm_val);
-		printf("REF dBm: %.2fdBm\n",ref_dbm_val);
-		
-		printf("FWD dBm(2): %.2fdBm\n",fwd_dbm_val-50);
-		printf("REF dBm(2): %.2fdBm\n",ref_dbm_val-50);		
-	
-		
-		printf("FREQ: %ukHz\n",status.curr_freq);
-		printf("BAND: %i\n",status.curr_band);
-		printf("FWD PWR: %.1f\n",status.curr_fwd_power);
-		printf("REF PWR: %.1f\n",status.curr_ref_power);
-		printf("VSWR: %.2f\n",status.curr_vswr);
-	#endif
+    return result;
 }
+
+#ifdef CAL_MODE
+void input_log_diagnostics(void) { input_log(); }
+#endif

@@ -30,27 +30,9 @@
 //#define PICKUP_UNIT_ID_SK3W_15M
 //#define PICKUP_UNIT_ID_SK3W_10M
 
-#ifndef CAL_MODE
-	//! The transmit interval of the power in ms, used when the meter is considered as active */
-	#define POWER_TRANSMIT_INTERVAL1 200
-	//! The transmit interval of the power in ms, used when the meter is considered as not active */
-	#define POWER_TRANSMIT_INTERVAL2 2000
-
-	//! The interval which the units polls the power */
-	#define POWER_POLL_INTERVAL	40
-#endif
-
 #ifdef CAL_MODE
-	//! The transmit interval of the power in ms, used when the meter is considered as active */
-	#define POWER_TRANSMIT_INTERVAL1 1000
-	//! The transmit interval of the power in ms, used when the meter is considered as not active */
-	#define POWER_TRANSMIT_INTERVAL2 2000
-
-	//! The interval which the units polls the power */
-	#define POWER_POLL_INTERVAL 500
-#endif	
-
-#define POWER_LAST_CHANGE_TIME 1000
+#define POWER_DIAGNOSTIC_INTERVAL 500
+#endif
 
 /*! 150w   pickup configuration */
 #define PICKUP_TYPE_150W        0
@@ -68,9 +50,6 @@
 #define PICKUP_TYPE_10000W      6
 /*! 15000w pickup configuration */
 #define PICKUP_TYPE_15000W      7
-
-//! Under this value is considered to be no transmission occuring (in watts)
-#define NO_FWD_PWR_LIMIT	10
 
 //! Defines for the control lines of the counter, PORTB
 #define GAL	4

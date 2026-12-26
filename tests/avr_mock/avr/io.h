@@ -5,6 +5,11 @@
 #define _BV(bit) (1u << (bit))
 #endif
 extern uint8_t EECR;
+extern uint8_t ADMUX, ADCSRA, TCNT0;
+extern uint16_t TCNT1, ADC, ICR1;
+extern uint8_t TIMSK;
+enum { ICF1=5, TICIE1=5 };
+enum { REFS1=7, REFS0=6, ADEN=7, ADSC=6, ADIF=4, ADIE=3, ADPS2=2, ADPS1=1, ADPS0=0 };
 enum { EERIE=3 };
 extern uint8_t UCSR2A, UCSR2B, UCSR2C, UDR2, UBRR2H, UBRR2L, TCNT2, TIFR2;
 extern uint8_t UCSR0A, UCSR0B, UCSR0C, UDR0, UBRR0H, UBRR0L;

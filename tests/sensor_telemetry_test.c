@@ -22,18 +22,28 @@ int main(void)
     unsigned i;
     meter_telemetry_tick(&s,2000); send(&s); assert(!sent); /* No fabricated startup reading. */
     meter_telemetry_sample(&s,0); send(&s); assert(sent==1 && s.sleeping);
+    meter_telemetry_sample(&s,0);
     meter_telemetry_tick(&s,1999); send(&s); assert(sent==1);
     meter_telemetry_tick(&s,1); send(&s); assert(sent==2);
     meter_telemetry_sample(&s,1500); send(&s); assert(sent==3 && !s.sleeping);
-    assert(received[1]==5 && received[2]==220 && received[3]==0 && received[4]==15 && received[6]==122);
+    assert(received[1]==5 && received[2]==220 && received[3]==0 && received[4]==15 && received[5]==0 && received[6]==122);
+    /* 960 timer events = one second. Send exactly every 96 ticks. */
+    for(i=1;i<=960;++i) {
+        meter_telemetry_tick(&s,1);
+        if(i%24==0) meter_telemetry_sample(&s,1500);
+        send(&s); assert(sent==3+i/96);
+    }
+    meter_telemetry_tick(&s,96); send(&s); assert(sent==13); /* No stale repeat. */
+    meter_telemetry_sample(&s,1500);
+    ready=0; send(&s); assert(sent==13);
+    capacity=0; ready=1; meter_telemetry_tick(&s,215); send(&s); assert(sent==13);
+    capacity=1; result=WMV_FULL; send(&s); assert(sent==13 && s.transmit_ticks==311);
+    result=WMV_OK; send(&s); assert(sent==14 && !s.transmit_ticks);
+    meter_telemetry_sample(&s,0);
     for(i=0;i<1000;++i) send(&s);
-    assert(sent==3);
-    meter_telemetry_tick(&s,200); ready=0; send(&s); assert(sent==3);
-    ready=1; capacity=0; send(&s); assert(sent==3);
-    capacity=1; result=WMV_FULL; send(&s); assert(sent==3 && s.transmit_ms==200);
-    result=WMV_OK; send(&s); assert(sent==4 && s.transmit_ms==0);
-    meter_telemetry_tick(&s,800); assert(s.sleeping); send(&s); assert(sent==4);
-    meter_telemetry_tick(&s,1200); send(&s); assert(sent==5);
+    assert(sent==14);
+    meter_telemetry_tick(&s,785); assert(s.sleeping); send(&s); assert(sent==14);
+    meter_telemetry_tick(&s,1215); send(&s); assert(sent==15);
     puts("Power telemetry: active/idle rate, immediate wakeup, bounded traffic and queue retry passed");
     return 0;
 }

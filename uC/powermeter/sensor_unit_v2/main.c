@@ -11,7 +11,7 @@
 #include "input.h"
 #include "../../delay.h"
 #include "../../front_panel/twi_master.h"
-#include "ads1115.h"
+#include "sampling.h"
 
 /* Include the bus headers */
 #include "../../wmv_bus/bus.h"
@@ -22,11 +22,8 @@
 #include "../../wmv_bus/maintenance.h"
 #include "../../wmv_bus/passive_hold.h"
 #include "../../atomic.h"
-#include "../telemetry.h"
-static MeterTelemetry telemetry;
-static uint16_t sample_ms;
-static uint16_t phase_ms;
-static uint8_t sample_phase;
+#include "../measurement.h"
+uint16_t sensor_ticks(void) { return TCNT1; }
 static uint16_t counter_poll_freq;
 static volatile uint8_t update_freq;
 static void bus_parse_message(const BUS_MESSAGE *message) {
@@ -153,13 +150,11 @@ int main(void) {
     bus_maintenance_init(); init_timer_2(); init_timer_0();
     status.curr_band=3;
     current_coupler.pickup_type=read_ext_configuration(); init_calib_values();
-    i2c_init();
+    i2c_init(); init_timer_1();
     sei();
     for(;;) {
         uint16_t elapsed=bus_maintenance_poll(DEVICE_ID_POWERMETER_PICKUP);
         if(bus_check_rx_status(&message)) bus_parse_message(&message);
-        sample_ms=meter_elapsed(sample_ms,elapsed);
-        meter_telemetry_tick(&telemetry,elapsed);
         uint8_t ready=0;
         uint32_t frequency=0;
         OPENASC_ATOMIC {
@@ -172,27 +167,7 @@ int main(void) {
             double khz=(double)frequency*0.000960131f; /* Existing gate calibration. */
             status.curr_freq=meter_value(khz); status.curr_band=get_band(status.curr_freq);
         }
-        phase_ms=meter_elapsed(phase_ms,elapsed);
-        if(!sample_phase && sample_ms>=POWER_POLL_INTERVAL) {
-            sample_ms=0; phase_ms=0;
-            if(ads1115_start(1)) sample_phase=1;
-            else telemetry.valid=0;
-        } else if(sample_phase && phase_ms>=3) {
-            uint16_t value;
-            uint8_t phase=sample_phase;
-            sample_phase=0;
-            if(!ads1115_read(phase==1 ? 1 : 0,&value)) telemetry.valid=0;
-            else if(phase==1) {
-                status.curr_fwd_ad_value=value;
-                if(ads1115_start(0)) { sample_phase=2; phase_ms=0; }
-                else telemetry.valid=0;
-            } else {
-                status.curr_ref_ad_value=value;
-                input_calculate_power(); status.curr_vswr=input_calculate_vswr();
-                meter_telemetry_sample(&telemetry,status.curr_fwd_power);
-            }
-        }
-        meter_telemetry_send(&telemetry,current_coupler.pickup_type,status.curr_fwd_power,status.curr_ref_power,status.curr_vswr);
+        sensor_poll(elapsed);
     }
 }
 ISR(TIMER0_COMP_vect) {

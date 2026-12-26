@@ -158,8 +158,16 @@ if __name__ == "__main__":
                 "-include", str(ROOT/"tests/qpn_host.h")]
     run_suite(args.compiler, "pa-controller", pa_sources, pa_flags)
     run_suite(args.compiler, "pa-hold", pa_sources, [*pa_flags, "-DWMV_UPDATE_PROTOTYPE"])
-    run_suite(args.compiler, "sensor-math", ["uC/powermeter/sensor_unit/input.c", "tests/sensor_math_test.c"], mock)
-    run_suite(args.compiler, "sensor-v2-math", ["uC/powermeter/sensor_unit_v2/input.c", "tests/sensor_math_test.c"], [*mock, "-DSENSOR_V2", "-DPICKUP_UNIT_ID_2"])
+    power_filter = "uC/powermeter/power_filter.c"
+    v1_input = [power_filter, "uC/powermeter/sensor_unit/input.c"]
+    run_suite(args.compiler, "sensor-math", [*v1_input, "tests/sensor_math_test.c"], mock)
+    run_suite(args.compiler, "sensor-v1-acquisition", [*v1_input, "uC/powermeter/sensor_unit/sampling.c",
+              "uC/powermeter/sensor_unit/a2d.c", "tests/sensor_v1_sampling_test.c"], mock)
+    v2_input = [power_filter, "uC/powermeter/sensor_unit_v2/input.c"]
+    v2_flags = [*mock, "-DDEVICE_TYPE_POWERMETER_PICKUP_V2", "-DPICKUP_UNIT_ID_2"]
+    run_suite(args.compiler, "sensor-v2-math", [*v2_input, "tests/sensor_v2_test.c"], v2_flags)
+    run_suite(args.compiler, "sensor-v2-acquisition", [*v2_input, "uC/powermeter/sensor_unit_v2/sampling.c",
+              "uC/powermeter/sensor_unit_v2/ads1115.c", "tests/sensor_v2_sampling_test.c"], v2_flags)
     run_suite(args.compiler, "sensor-adc", ["uC/powermeter/sensor_unit_v2/ads1115.c", "tests/ads1115_test.c"])
     run_suite(args.compiler, "peripheral-eeprom", ["uC/misc/eeprom.c", "tests/peripheral_eeprom_test.c"], [*mock, "-I", str(ROOT/"tests/eeprom_mock")])
     run_suite(args.compiler, "ethernet-service", ["uC/front_panel/ethernet.c", "uC/front_panel/net_engine.c", "uC/front_panel/remote_stream.c", "tests/ethernet_service_test.c"], mock)

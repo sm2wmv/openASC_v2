@@ -16,95 +16,38 @@
 //
 //    You should have received a copy of the GNU General Public License
 //    along with this program.  If not, see <http://www.gnu.org/licenses/>.
-#include <stdio.h>
-#include <avr/io.h>
-#include <stdlib.h>
-#include <math.h>
-
 #include "input.h"
-#include "../calibration_log.h"
-#include "../measurement.h"
-#include <string.h>
-struct_coupler_settings current_coupler;
-struct_status status;
-static uint8_t sample_band=255;
+#include "../../global.h"
+#include "../calibration.h"
 
-#define FWD_PWR_ARRAY_SIZE	10
-#define REF_PWR_ARRAY_SIZE	10
-
-double fwd_pwr_array[FWD_PWR_ARRAY_SIZE];
-unsigned char fwd_pwr_array_pos = 0;
-
-double ref_pwr_array[REF_PWR_ARRAY_SIZE];
-unsigned char ref_pwr_array_pos = 0;
-
-double input_calculate_vswr(void) {
-    return meter_vswr(status.curr_fwd_power,status.curr_ref_power);
+static uint8_t sample_band;
+void input_reset(void)
+{
+    sample_band=status.curr_band;
+    power_filter_reset();
 }
 
-void input_calculate_power(void) {
-	double fwd_volt;
-	double ref_volt;
-	double fwd_dbm_val;
-	double ref_dbm_val;
-
-	unsigned char fwd_pwr_large_val_index=0;
-	double fwd_pwr_large_val=0;
-    if(status.curr_band>=6 || !(current_coupler.fwd_scale_value[status.curr_band]>0) ||
-       !(current_coupler.ref_scale_value[status.curr_band]>0)) {
-        status.curr_fwd_power=status.curr_ref_power=0; return;
+InputResult input_triplet(const AdcTriplet *samples)
+{
+    uint16_t left=samples->tick[1]-samples->tick[0];
+    uint16_t right=samples->tick[2]-samples->tick[1];
+    if(sample_band!=status.curr_band) input_reset();
+    /* A conversion takes 13 ADC clocks. Reject missing or very late
+     * neighbors, including bad timestamps across a timer wrap. */
+    if(!meter_calibration_valid(status.curr_band) ||
+       left<13u*128u || right<13u*128u || left>F_CPU/2000UL || right>F_CPU/2000UL ||
+       samples->code[0]>1023 || samples->code[1]>1023 || samples->code[2]>1023) {
+        input_reset();
+        return INPUT_INVALID;
     }
-    if(sample_band!=status.curr_band) {
-        memset(fwd_pwr_array,0,sizeof fwd_pwr_array);
-        memset(ref_pwr_array,0,sizeof ref_pwr_array);
-        fwd_pwr_array_pos=ref_pwr_array_pos=0; sample_band=status.curr_band;
-    }
-
-	//TODO: Try to optimize the calculations a bit
-	fwd_volt = ((2.56f/1.024)*status.curr_fwd_ad_value);
-	ref_volt = ((2.56f/1.024)*status.curr_ref_ad_value);
-	
-	fwd_dbm_val = (fwd_volt-PICKUP_FWD_0DBM_CONST_VOLTAGE)/current_coupler.fwd_scale_value[status.curr_band] - current_coupler.fwd_scale_constant[status.curr_band];
-	ref_dbm_val = (ref_volt-PICKUP_REF_0DBM_CONST_VOLTAGE)/current_coupler.ref_scale_value[status.curr_band] - current_coupler.ref_scale_constant[status.curr_band];
-	
-	if (fwd_pwr_array_pos >= FWD_PWR_ARRAY_SIZE)
-		fwd_pwr_array_pos = 0;
-
-	if (ref_pwr_array_pos >= REF_PWR_ARRAY_SIZE)
-		ref_pwr_array_pos = 0;
-
-	
-	fwd_pwr_array[fwd_pwr_array_pos++] = pow(10,fwd_dbm_val/10)/1000;
-	ref_pwr_array[ref_pwr_array_pos++] = pow(10,ref_dbm_val/10)/1000;
-	
-	for (unsigned char i=0;i<FWD_PWR_ARRAY_SIZE;i++)
-		if (fwd_pwr_array[i] > fwd_pwr_large_val) {
-			fwd_pwr_large_val_index = i;
-			fwd_pwr_large_val = fwd_pwr_array[i];
-		}
-
-
-	status.curr_fwd_power = fwd_pwr_array[fwd_pwr_large_val_index]*PICKUP_FWD_SCALE_FACTOR;
-	status.curr_ref_power = ref_pwr_array[fwd_pwr_large_val_index]*PICKUP_REF_SCALE_FACTOR;
-	
-	#ifdef CAL_MODE
-		input_calculate_vswr();
-	
-		printf("FWD VOLT: %.1fmV\n",fwd_volt);
-		printf("REF VOLT: %.1fmV\n",ref_volt);
-		
-		printf("\n\n");
-		printf("FWD dBm: %.1fdBm\n",fwd_dbm_val);
-		printf("REF dBm: %.1fdBm\n",ref_dbm_val);
-		
-		printf("FWD dBm(2): %.1fdBm\n",fwd_dbm_val-50);
-		printf("REF dBm(2): %.1fdBm\n",ref_dbm_val-50);		
-	
-		
-		printf("FREQ: %ukHz\n",status.curr_freq);
-		printf("BAND: %i\n",status.curr_band);
-		printf("FWD PWR: %.1f\n",status.curr_fwd_power);
-		printf("REF PWR: %.1f\n",status.curr_ref_power);
-		printf("VSWR: %.2f\n",status.curr_vswr);
-	#endif
+    status.curr_fwd_ad_value=samples->code[2];
+    status.curr_ref_ad_value=samples->code[1];
+    double before=meter_watts(1,samples->code[0]);
+    double reflected=meter_watts(0,samples->code[1]);
+    double after=samples->code[2]==samples->code[0] ? before : meter_watts(1,samples->code[2]);
+    return power_filter_pair(before,reflected,after,(double)left/(left+right));
 }
+
+#ifdef CAL_MODE
+void input_log_diagnostics(void) { input_log(); }
+#endif
