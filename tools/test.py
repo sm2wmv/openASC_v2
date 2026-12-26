@@ -207,7 +207,7 @@ if __name__ == "__main__":
     run_suite(args.compiler, "leds", ["uC/front_panel/led_control.c", "tests/led_test.c"], mock)
     run_suite(args.compiler, "inputs", ["uC/front_panel/input_actions.c", "uC/front_panel/rotary_encoder.c", "tests/input_actions_test.c"], mock)
     run_suite(args.compiler, "station-status", ["uC/front_panel/station_status.c", "uC/wmv_bus/bus_ping.c", "tests/station_status_test.c"], mock)
-    run_suite(args.compiler, "runtime", ["uC/front_panel/runtime.c", "uC/event_queue.c", "tests/runtime_test.c"], mock)
+    run_suite(args.compiler, "runtime", ["uC/front_panel/runtime.c", "uC/event_queue.c", "tests/runtime_test.c"], [*mock, "-DEVENT_LIST_SIZE=0"])
     gateway_flags = [*mock, "-DOPENASC_UPDATES", "-DOPENASC_GATEWAY", "-DOPENASC_WMV_V2", "-DWMV_UPDATE_PROTOTYPE"]
     run_suite(args.compiler, "shutdown", ["uC/front_panel/shutdown.c", "uC/front_panel/ptt_engine.c", "tests/shutdown_test.c"], gateway_flags)
     for mode in ["timeout", "setup", "restart", "restart-setup", "restart-failure", "live-setup", "live-setup-failure", "preamp-restore", "preamp-timeout"]:

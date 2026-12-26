@@ -222,28 +222,10 @@ static uint8_t settings(uint8_t n,const uint8_t *d)
     default: return 0;
     }
 }
-uint8_t configuration_apply(uint8_t command,uint8_t length,const uint8_t *data)
+/* Keep record assembly buffers off the stack while the EEPROM table is
+ * being compared and written a page at a time. */
+static __attribute__((noinline)) uint8_t apply_record(uint8_t command,uint8_t length,const uint8_t *data)
 {
-    if(command==0x11 && length==3 && data && data[0]==7) {
-        if(rotator_repeats && data[1]==rotator_repeat_band && data[2]==rotator_repeat_address) {
-            --rotator_repeats; return 1;
-        }
-        rotator_repeats=0; return 0;
-    }
-    rotator_repeats=0;
-    if(command==0x12) {
-        const uint16_t all_bands=((uint16_t)1u<<BAND_MAX)-1u;
-        if(!data || !length || data[0]<CONFIG_SEGMENT_TUNE_VERSION || data[0]>CONFIG_READ_VERSION) return 0;
-        if(length==2 && data[1]==1) {
-            if(upload_version!=data[0] || saved_bands!=all_bands || saved_antennas!=all_bands ||
-               saved_globals!=15 || !eeprom_is_healthy()) return 0;
-            /* A reset during an incomplete upload must return to setup. */
-            eeprom_write_startup_byte(0x06); upload_version=0; return 1;
-        }
-        if(length!=1) return 0;
-        configuration_reset(); eeprom_write_startup_byte(0);
-        eeprom_create_table(); eeprom_read_table(); upload_version=eeprom_is_healthy() ? data[0] : 0; return upload_version!=0;
-    }
     if(!length || !data) return 0;
     switch(command) {
     case 0x11: return antenna(length,data);
@@ -290,4 +272,35 @@ uint8_t configuration_apply(uint8_t command,uint8_t length,const uint8_t *data)
     }
     default: return 0;
     }
+}
+
+uint8_t configuration_apply(uint8_t command,uint8_t length,const uint8_t *data)
+{
+    if(command==0x11 && length==3 && data && data[0]==7) {
+        if(rotator_repeats && data[1]==rotator_repeat_band && data[2]==rotator_repeat_address) {
+            --rotator_repeats; return 1;
+        }
+        rotator_repeats=0; return 0;
+    }
+    rotator_repeats=0;
+    if(command==0x12) {
+        const uint16_t all_bands=((uint16_t)1u<<BAND_MAX)-1u;
+        if(!data || !length || data[0]<CONFIG_SEGMENT_TUNE_VERSION || data[0]>CONFIG_READ_VERSION) return 0;
+        if(length==2 && data[1]==1) {
+            if(upload_version!=data[0] || saved_bands!=all_bands || saved_antennas!=all_bands ||
+               saved_globals!=15 || !eeprom_is_healthy()) return 0;
+            /* A reset during an incomplete upload must return to setup. */
+            eeprom_write_startup_byte(0x06); upload_version=0; return 1;
+        }
+        if(length!=1) return 0;
+        configuration_reset(); eeprom_write_startup_byte(0);
+        eeprom_create_table();
+        /* Reading a table resets the fault flag. Do not mask a failed write
+         * just because an older table at the same address still reads back. */
+        if(!eeprom_is_healthy()) return 0;
+        eeprom_read_table();
+        if(!eeprom_is_healthy()) return 0;
+        upload_version=data[0]; return 1;
+    }
+    return apply_record(command,length,data);
 }

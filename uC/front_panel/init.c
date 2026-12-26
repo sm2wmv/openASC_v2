@@ -27,12 +27,14 @@
 #include "board.h"
 #include "../millisecond_clock.h"
 
+#ifdef DEBUG_COMPUTER_USART_ENABLED
 static int debug_putchar(char byte,FILE *stream)
 {
     (void)stream;
     return usart1_write((const uint8_t*)&byte,1) ? 0 : _FDEV_ERR;
 }
 static FILE debug_output=FDEV_SETUP_STREAM(debug_putchar,0,_FDEV_SETUP_WRITE);
+#endif
 
 //! Used for timer compare to match 1 ms
 #define OCR0_1MS MILLISECOND_CLOCK_INITIAL_COMPARE
@@ -40,7 +42,9 @@ static FILE debug_output=FDEV_SETUP_STREAM(debug_putchar,0,_FDEV_SETUP_WRITE);
 /*! Init the UART for the computer communication */
 void init_usart_computer(void) {
 	usart1_init(7,1);
+#ifdef DEBUG_COMPUTER_USART_ENABLED
 	stdout=&debug_output;
+#endif
 }
 
 /*!Initializes the USART for the internal communication */

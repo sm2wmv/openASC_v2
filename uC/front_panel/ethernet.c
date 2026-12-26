@@ -98,16 +98,11 @@ static void send_initial_state(uint8_t socket)
         *step=0;
     }
 }
-void ethernet_process(void)
+/* Keep the outgoing state buffers off the stack while net_poll dispatches
+ * received commands. Menu changes can reach an EEPROM write in that callback. */
+static __attribute__((noinline)) void service_sockets(uint8_t events, uint32_t now)
 {
-    uint32_t now=event_queue_time();
-    uint8_t events,detected,socket;
-    if(!initialized || now==last_poll) return;
-    last_poll=now;
-    detected=network.detected;
-    /* One socket per millisecond, sharing the same capped SPI work budget. */
-    events=net_poll(&network,now);
-    if(!detected && network.detected) display_handler_repaint();
+    uint8_t socket;
     for(socket=0;socket<NET_SOCKET_COUNT;++socket,events>>=2) {
         if(events&NET_EVENT_CONNECTED) { startup_step[socket]=1; last_status[socket]=now; }
         if(events&NET_EVENT_DISCONNECTED) {
@@ -126,6 +121,18 @@ void ethernet_process(void)
         }
     }
     controller_remote_service();
+}
+void ethernet_process(void)
+{
+    uint32_t now=event_queue_time();
+    uint8_t events,detected;
+    if(!initialized || now==last_poll) return;
+    last_poll=now;
+    detected=network.detected;
+    /* One socket per millisecond, sharing the same capped SPI work budget. */
+    events=net_poll(&network,now);
+    if(!detected && network.detected) display_handler_repaint();
+    service_sockets(events,now);
 }
 unsigned char ethernet_socket_is_active(unsigned char socket)
 { return initialized && socket<NET_SOCKET_COUNT && network.sockets[socket].connected; }

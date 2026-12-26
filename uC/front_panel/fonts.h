@@ -80,7 +80,7 @@ struct FONT_DEF
 };
 
 /* font definition tables for the fonts */
-extern const struct FONT_DEF fonts[FONT_COUNT];
+extern const struct FONT_DEF fonts[FONT_COUNT] PROGMEM;
 
 /* glyph bitmap and width tables for the fonts */ 
 #ifdef EN_FIVE_DOT

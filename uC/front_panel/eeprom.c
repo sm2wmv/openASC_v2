@@ -4,11 +4,13 @@
 #include <string.h>
 #include <stddef.h>
 #include <avr/eeprom.h>
+#include <avr/pgmspace.h>
 #include "eeprom.h"
 #include "eeprom_m24.h"
 #include "../config_readback.h"
-static struct_eeprom_table eeprom_table;
-static unsigned char storage_fault;
+/* Until a table has been verified or created, initialize runtime settings
+ * on creation and keep all normal accesses blocked. */
+static unsigned char storage_fault=1;
 static unsigned char cached_lock_band;
 static uint16_t cached_lock_conf;
 #include "eeprom_layout.h"
@@ -205,77 +207,104 @@ void eeprom_save_meter_settings(unsigned char text,unsigned char marker,unsigned
     config_meter_encode(data,text,marker,samples);
     write_record(METER_SETTINGS_ADDRESS,data,sizeof data);
 }
+/* Layout 6 has fixed addresses. Keep its exact on-chip representation in
+ * flash and validate it one 64-byte M24 page at a time. Never use a pointer
+ * supplied by EEPROM for a read or a write. Slot indices here are zero-based. */
+#define ANTENNA_ADDRESS(i) (EEPROM_ANTENNA_BASE+512u*(i))
+#define BAND_ADDRESS(i) (EEPROM_BAND_BASE+128u*(i))
+#define SUBMENU_ADDRESS(i,a) (EEPROM_SUBMENU_BASE+1024u*(i)+256u*(a))
+#if BAND_MAX != 11
+#error Update the layout-6 EEPROM table for this band count
+#endif
+#define SLOTS(addr) {addr(0),addr(1),addr(2),addr(3),addr(4),addr(5),addr(6),addr(7),addr(8),addr(9),addr(10)}
+#define SUB1(i) SUBMENU_ADDRESS(i,0)
+#define SUB2(i) SUBMENU_ADDRESS(i,1)
+#define SUB3(i) SUBMENU_ADDRESS(i,2)
+#define SUB4(i) SUBMENU_ADDRESS(i,3)
+static const struct_eeprom_table table PROGMEM = {
+    .struct_size=sizeof(struct_eeprom_table),
+    .antenna=SLOTS(ANTENNA_ADDRESS), .band=SLOTS(BAND_ADDRESS),
+    .rx_antennas=EEPROM_RX_BASE, .settings=EEPROM_SETTINGS_BASE,
+    .radio_settings=EEPROM_RADIO_BASE, .struct_ptt=EEPROM_PTT_BASE,
+    .antenna1_sub_menu=SLOTS(SUB1), .antenna2_sub_menu=SLOTS(SUB2),
+    .antenna3_sub_menu=SLOTS(SUB3), .antenna4_sub_menu=SLOTS(SUB4),
+    .runtime_settings=EEPROM_RUNTIME_BASE
+};
+#undef SUB4
+#undef SUB3
+#undef SUB2
+#undef SUB1
+#undef SLOTS
+
 static unsigned int submenu_address(unsigned char band, unsigned char antenna)
 {
     if (!valid_band(band) || antenna >= 4) return 0;
-    switch (antenna) {
-    case 0: return eeprom_table.antenna1_sub_menu[band-1];
-    case 1: return eeprom_table.antenna2_sub_menu[band-1];
-    case 2: return eeprom_table.antenna3_sub_menu[band-1];
-    default: return eeprom_table.antenna4_sub_menu[band-1];
-    }
+    return SUBMENU_ADDRESS(band-1u,antenna);
+}
+
+#define TABLE_CHUNK_SIZE 64u
+static unsigned int table_chunk_size(unsigned int offset)
+{
+    unsigned int n=sizeof table-offset;
+    return n<TABLE_CHUNK_SIZE ? n : TABLE_CHUNK_SIZE;
 }
 void eeprom_read_table(void)
 {
-    unsigned char i;
+    unsigned int offset;
     cached_lock_band=0;
-    storage_fault = 0;
-    read_record(0, &eeprom_table, sizeof eeprom_table);
-    if (eeprom_table.struct_size != sizeof eeprom_table) storage_fault = 1;
-    /* Only the current layout is accepted; old layouts require configuration. A damaged pointer
-     * must not redirect a valid configuration write into another record. The
-     * unused RX submenu pointers had no defined legacy values; ignore them. */
-    for (i=0; i<BAND_MAX; ++i) {
-        if (eeprom_table.antenna[i] != EEPROM_ANTENNA_BASE+512u*i ||
-            eeprom_table.band[i] != EEPROM_BAND_BASE+128u*i ||
-            eeprom_table.antenna1_sub_menu[i] != EEPROM_SUBMENU_BASE+1024u*i ||
-            eeprom_table.antenna2_sub_menu[i] != (EEPROM_SUBMENU_BASE+256u)+1024u*i ||
-            eeprom_table.antenna3_sub_menu[i] != (EEPROM_SUBMENU_BASE+512u)+1024u*i ||
-            eeprom_table.antenna4_sub_menu[i] != (EEPROM_SUBMENU_BASE+768u)+1024u*i) storage_fault=1;
+    storage_fault=0;
+    for(offset=0;offset<sizeof table;offset+=TABLE_CHUNK_SIZE) {
+        const unsigned char *expected=(const unsigned char *)&table+offset;
+        unsigned char page[TABLE_CHUNK_SIZE];
+        unsigned int i,n=table_chunk_size(offset);
+        read_record(offset,page,n);
+        if(storage_fault) return;
+        /* The unused RX submenu pointers have no defined legacy values. */
+        for(i=0;i<n;++i) {
+            unsigned int pos=offset+i;
+            if(pos>=offsetof(struct_eeprom_table,rx_antenna_sub_menu) &&
+               pos<offsetof(struct_eeprom_table,runtime_settings)) continue;
+            if(page[i]!=pgm_read_byte(expected+i)) { storage_fault=1; return; }
+        }
     }
-    if (eeprom_table.rx_antennas != EEPROM_RX_BASE || eeprom_table.radio_settings != EEPROM_RADIO_BASE ||
-        eeprom_table.struct_ptt != EEPROM_PTT_BASE || eeprom_table.settings != EEPROM_SETTINGS_BASE ||
-        eeprom_table.runtime_settings != EEPROM_RUNTIME_BASE) storage_fault=1;
 }
 void eeprom_create_table(void)
 {
-    unsigned char i,reset_runtime=storage_fault || eeprom_table.struct_size!=sizeof eeprom_table;
-    cached_lock_band=0;
-    storage_fault=0; /* Explicit setup/recovery command permits rebuilding the table. */
-    memset(&eeprom_table, 0, sizeof eeprom_table);
-    eeprom_table.struct_size = sizeof eeprom_table;
-    for (i = 0; i < BAND_MAX; ++i) {
-        eeprom_table.antenna[i] = EEPROM_ANTENNA_BASE + 512u * i;
-        eeprom_table.band[i] = EEPROM_BAND_BASE + 128u * i;
-        eeprom_table.antenna1_sub_menu[i] = EEPROM_SUBMENU_BASE + 1024u * i;
-        eeprom_table.antenna2_sub_menu[i] = (EEPROM_SUBMENU_BASE+256u) + 1024u * i;
-        eeprom_table.antenna3_sub_menu[i] = (EEPROM_SUBMENU_BASE+512u) + 1024u * i;
-        eeprom_table.antenna4_sub_menu[i] = (EEPROM_SUBMENU_BASE+768u) + 1024u * i;
-    }
-    eeprom_table.rx_antennas = EEPROM_RX_BASE;
-    eeprom_table.radio_settings = EEPROM_RADIO_BASE;
-    eeprom_table.struct_ptt = EEPROM_PTT_BASE;
-    eeprom_table.settings = EEPROM_SETTINGS_BASE;
-    eeprom_table.runtime_settings = EEPROM_RUNTIME_BASE;
-    write_record(0, &eeprom_table, sizeof eeprom_table);
-    eeprom_save_segment_tune(0); /* Every configuration starts with tuning off. */
-    if(reset_runtime) {
+    unsigned char reset_runtime=storage_fault;
+    unsigned int offset;
+    /* Reuse the page buffer for defaults so no second record is stacked on
+     * top of this one during an EEPROM update. */
+    union {
+        unsigned char page[TABLE_CHUNK_SIZE];
         struct_runtime_settings initial;
-        memset(&initial,0,sizeof initial); initial.lcd_backlight_value=20;
-        initial.radio_ptt_output=initial.amplifier_ptt_output=1;
-        eeprom_save_runtime_settings(&initial);
+    } scratch;
+    cached_lock_band=0;
+    storage_fault=0;
+    for(offset=0;offset<sizeof table;offset+=TABLE_CHUNK_SIZE) {
+        unsigned int n=table_chunk_size(offset);
+        memcpy_P(scratch.page,(const unsigned char *)&table+offset,n);
+        write_record(offset,scratch.page,n);
+        if(storage_fault) return;
+    }
+    config_segment_tune_encode(scratch.page,0); /* Every upload starts with tuning off. */
+    write_record(SEGMENT_TUNE_ADDRESS,scratch.page,CONFIG_SEGMENT_TUNE_RECORD_SIZE);
+    if(reset_runtime && !storage_fault) {
+        memset(&scratch.initial,0,sizeof scratch.initial);
+        scratch.initial.lcd_backlight_value=20;
+        scratch.initial.radio_ptt_output=scratch.initial.amplifier_ptt_output=1;
+        eeprom_save_runtime_settings(&scratch.initial);
     }
 }
 void eeprom_get_antenna_data(struct_antenna *data, unsigned char band)
 {
     if (!valid_band(band)) { memset(data, 0, sizeof *data); return; }
-    read_record(eeprom_table.antenna[band-1], data, sizeof *data);
+    read_record(ANTENNA_ADDRESS(band-1), data, sizeof *data);
 }
 void eeprom_get_band_data(unsigned char band, struct_band *data)
 {
     if(!data) { storage_fault=1; return; }
     if (!valid_band(band)) { memset(data, 0, sizeof *data); return; }
-    read_record(eeprom_table.band[band-1], data, sizeof *data);
+    read_record(BAND_ADDRESS(band-1), data, sizeof *data);
     /* A v6-11 record occupies the same slot. Never use the unwritten tail as
      * a relay route, even if a damaged old count happens to select S6. */
     if(data->struct_size==CONFIG_FIVE_SEGMENT_BAND_SIZE && data->segment_count<=5) {
@@ -292,29 +321,29 @@ unsigned int eeprom_get_band_lock_conf(unsigned char band)
     if(cached_lock_band!=band) {
         /* Band permission checks need only this field. Peer occupancy is still
          * checked on every request; only immutable configuration is cached. */
-        read_record(eeprom_table.band[band-1]+offsetof(struct_band,band_lock_conf),
+        read_record(BAND_ADDRESS(band-1)+offsetof(struct_band,band_lock_conf),
                     &cached_lock_conf,sizeof cached_lock_conf);
         cached_lock_band=storage_fault ? 0 : band;
     }
     return storage_fault ? 0 : cached_lock_conf;
 }
 void eeprom_save_ant_structure(unsigned char band, struct_antenna *data)
-{ if (valid_band(band)) write_record(eeprom_table.antenna[band-1], data, sizeof *data); }
+{ if (valid_band(band)) write_record(ANTENNA_ADDRESS(band-1), data, sizeof *data); }
 void eeprom_save_band_data(unsigned char band, struct_band *data)
 {
     if(!valid_band(band)) return;
     if(cached_lock_band==band) cached_lock_band=0;
-    write_record(eeprom_table.band[band-1],data,sizeof *data);
+    write_record(BAND_ADDRESS(band-1),data,sizeof *data);
 }
 
-#define RECORD_ACCESS(getter, setter, type, field) \
-    void getter(type *data) { read_record(eeprom_table.field, data, sizeof *data); } \
-    void setter(type *data) { write_record(eeprom_table.field, data, sizeof *data); }
-RECORD_ACCESS(eeprom_get_rx_antenna_data, eeprom_save_rx_ant_structure, struct_rx_antennas, rx_antennas)
-RECORD_ACCESS(eeprom_get_settings_structure, eeprom_save_settings_structure, struct_setting, settings)
-RECORD_ACCESS(eeprom_get_radio_settings_structure, eeprom_save_radio_settings_structure, struct_radio_settings, radio_settings)
-RECORD_ACCESS(eeprom_get_ptt_data, eeprom_save_ptt_data, struct_ptt, struct_ptt)
-RECORD_ACCESS(eeprom_get_runtime_settings, eeprom_save_runtime_settings, struct_runtime_settings, runtime_settings)
+#define RECORD_ACCESS(getter, setter, type, address) \
+    void getter(type *data) { read_record(address, data, sizeof *data); } \
+    void setter(type *data) { write_record(address, data, sizeof *data); }
+RECORD_ACCESS(eeprom_get_rx_antenna_data, eeprom_save_rx_ant_structure, struct_rx_antennas, EEPROM_RX_BASE)
+RECORD_ACCESS(eeprom_get_settings_structure, eeprom_save_settings_structure, struct_setting, EEPROM_SETTINGS_BASE)
+RECORD_ACCESS(eeprom_get_radio_settings_structure, eeprom_save_radio_settings_structure, struct_radio_settings, EEPROM_RADIO_BASE)
+RECORD_ACCESS(eeprom_get_ptt_data, eeprom_save_ptt_data, struct_ptt, EEPROM_PTT_BASE)
+RECORD_ACCESS(eeprom_get_runtime_settings, eeprom_save_runtime_settings, struct_runtime_settings, EEPROM_RUNTIME_BASE)
 
 #define SUBMENU_ACCESS(kind, type) \
     void eeprom_get_ant_sub_menu_##kind##_structure(unsigned char band, unsigned char antenna, type *data) { \
@@ -467,21 +496,21 @@ unsigned char eeprom_read_config_chunk(unsigned char kind,unsigned char index,
         if(storage_fault) return 0;
         memcpy(data,record+offset,count); return 1;
     }
-    case CONFIG_RECORD_SETTINGS: address=eeprom_table.settings; break;
-    case CONFIG_RECORD_RX: address=eeprom_table.rx_antennas; break;
-    case CONFIG_RECORD_RADIO: address=eeprom_table.radio_settings; break;
-    case CONFIG_RECORD_PTT: address=eeprom_table.struct_ptt; break;
+    case CONFIG_RECORD_SETTINGS: address=EEPROM_SETTINGS_BASE; break;
+    case CONFIG_RECORD_RX: address=EEPROM_RX_BASE; break;
+    case CONFIG_RECORD_RADIO: address=EEPROM_RADIO_BASE; break;
+    case CONFIG_RECORD_PTT: address=EEPROM_PTT_BASE; break;
     case CONFIG_RECORD_ANTENNA:
         if(index>=BAND_MAX) return 0;
-        address=eeprom_table.antenna[index]; break;
+        address=ANTENNA_ADDRESS(index); break;
     case CONFIG_RECORD_BAND:
         if(index>=BAND_MAX) return 0;
-        address=eeprom_table.band[index]; break;
+        address=BAND_ADDRESS(index); break;
     case CONFIG_RECORD_ARRAY: case CONFIG_RECORD_STACK:
         if(index>=4*BAND_MAX) return 0;
         /* Inactive submenu slots contain unspecified old bytes. Never export
          * one as if it were a valid active record of the requested type. */
-        read_record(eeprom_table.antenna[index/4]+2u+index%4,&type,1);
+        read_record(ANTENNA_ADDRESS(index/4)+2u+index%4,&type,1);
         if(storage_fault || type!=(kind==CONFIG_RECORD_ARRAY ? 1 : 2)) return 0;
         address=submenu_address(index/4+1u,index%4); break;
     default: return 0;

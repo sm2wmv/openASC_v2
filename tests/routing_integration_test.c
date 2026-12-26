@@ -143,6 +143,43 @@ static void drain(void)
     assert(n<200);
 }
 static void clear(void) { uint8_t i; for(i=0;i<ROUTE_COUNT;++i) output_route_clear(i); drain(); sent_count=0; }
+static void full_route_storage(void)
+{
+    uint8_t group;
+    const uint8_t band[]={1,255,0,2,255,82,3,255,83,4,255,84,5,255,254};
+    clear();
+    /* Fill every slot, including both neighbors of the band group. */
+    for(group=0;group<ROUTE_COUNT;++group) {
+        uint8_t route[]={1,2,255,10+group,3,255,100+group,4,255,220+group};
+        if(group==ROUTE_BAND) assert(output_route_set(group,band,sizeof band));
+        else assert(output_route_set(group,route,sizeof route));
+    }
+    drain();
+    /* Oversize inputs must be rejected before the packed length can wrap. */
+    assert(!output_route_set(ROUTE_BAND,(uint8_t[]){1,2,3,4,5,6,7,8,9,10,11,12,13,14,255,254},16));
+    assert(!output_route_set(ROUTE_SUBMENU4,(uint8_t[]){1,2,3,4,5,6,7,8,9,255,254},11));
+    assert(output_routes_critical_busy());
+    for(group=0;group<ROUTE_COUNT;++group) output_route_clear(group);
+    sent_count=0; bus_space=0;
+    output_routes_poll();
+    assert(!sent_count && output_routes_critical_busy());
+    /* Desired routes are empty. All applied addresses must remain intact
+     * until their individual release commands can actually be queued. */
+    for(group=0;group<ROUTE_COUNT;++group) {
+        if(group==ROUTE_BAND) {
+            unsigned i;
+            for(i=2;i<sizeof band;i+=3) assert(output_route_uses(group,band[i]));
+        } else {
+            assert(output_route_uses(group,10+group) && output_route_uses(group,100+group));
+            assert(output_route_uses(group,220+group) && !output_route_uses(group,254));
+        }
+    }
+    bus_space=1; drain();
+    /* Nine ordinary groups with three addresses each, five band destinations and
+     * six additional mode-off commands for TX and RX combinations. */
+    assert(sent_count==9*3+5+6);
+    clear();
+}
 static void remote_command(uint8_t command,uint8_t value)
 {
     remote_stream stream={0};
@@ -291,6 +328,7 @@ int main(void)
     clear();
     assert(!output_route_set(ROUTE_TX_COMB,(uint8_t[]){1,255,0},3)); /* Unsupported local TX/RX must inhibit. */
     assert(output_routes_busy()); output_route_clear(ROUTE_TX_COMB); drain();
+    full_route_storage();
     /* Copy tests exercise the production setters that formerly copied &pointer. */
     memset(&fixture_ant,0,sizeof fixture_ant); fixture_ant.antenna_comb_allowed=0xffff;
     for(i=0;i<4;++i) { fixture_ant.antenna_flag[i]=(1u<<ANTENNA_EXIST_FLAG); fixture_ant.antenna_output_length[i]=3;

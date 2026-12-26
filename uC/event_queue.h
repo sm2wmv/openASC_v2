@@ -5,6 +5,11 @@
 #ifndef EVENT_LIST_SIZE
 #define EVENT_LIST_SIZE 7
 #endif
+/* EVENT_LIST_SIZE=0 retains only the clock. */
+void event_queue_init(void);
+uint32_t event_queue_time(void);
+void event_queue_advance(uint32_t elapsed);
+#if EVENT_LIST_SIZE > 0
 typedef struct {
     void (*func)(void);
     uint32_t time_target;
@@ -20,7 +25,6 @@ typedef struct {
 #define SEQUENCER_EVENT_TYPE_PTT_INHIBIT_OFF 9
 #define EVENT_TYPE_CRITICAL_CMD_UPDATE 10
 #define SEQUENCER_EVENT_TYPE_PTT_CHECK 11
-void event_queue_init(void);
 int8_t event_queue_add(EVENT_MESSAGE event);
 EVENT_MESSAGE event_queue_get(void);
 uint8_t event_queue_pop_due(EVENT_MESSAGE *event);
@@ -30,7 +34,6 @@ void event_queue_dropall(void);
 unsigned char event_in_queue(void);
 int event_queue_drop_id(unsigned char id);
 unsigned char event_queue_check_id(unsigned char id);
-uint32_t event_queue_time(void);
-void event_queue_advance(uint32_t elapsed);
 uint8_t event_queue_take_overflow(void);
+#endif
 #endif

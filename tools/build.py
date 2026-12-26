@@ -71,7 +71,7 @@ def build(board, compiler, calibration=None, calibration_log=False, updates=Fals
         mcu = "atmega2560"
         sources = ["front_panel/" + name for name in FRONT]
         sources += "front_panel/twi_master delay queue internal_comm serial_link event_queue wmv_bus/bus wmv_bus/bus_usart wmv_bus/bus_ping wmv_bus/protocol".split()
-        definitions = "DEVICE_TYPE_MAIN_FRONT_UNIT SL_PAYLOAD_MAX=15 BUS_BASE_ADDR=0 BUS_RX_QUEUE_SIZE=8 BUS_TX_QUEUE_SIZE=12 EVENT_LIST_SIZE=7 INTERNAL_COMM_TX_QUEUE_SIZE=14 INTERNAL_COMM_RX_QUEUE_SIZE=7".split()
+        definitions = "DEVICE_TYPE_MAIN_FRONT_UNIT SL_PAYLOAD_MAX=15 BUS_BASE_ADDR=0 BUS_RX_QUEUE_SIZE=8 BUS_TX_QUEUE_SIZE=12 EVENT_LIST_SIZE=0 INTERNAL_COMM_TX_QUEUE_SIZE=14 INTERNAL_COMM_RX_QUEUE_SIZE=7".split()
     elif board == "motherboard":
         mcu = "atmega128"
         sources = "motherboard/main motherboard/init motherboard/usart motherboard/controller motherboard/keyboard motherboard/ps2_decoder internal_comm comm_interface serial_link".split()

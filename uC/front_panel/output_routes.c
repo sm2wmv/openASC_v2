@@ -12,11 +12,18 @@
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_commands.h"
 enum { IDLE, CLEAR, MODE_OFF, ACTIVATE, MODE_MAP, MODE_ON };
-typedef struct { uint8_t length, count, position, phase; } route_state;
+/* Foreground only. Validate the full byte length before storing it. The
+ * cursor never exceeds that length, including after the last address. */
+typedef struct { uint8_t length:4, position:4, count:4, phase:4; } route_state;
+enum { ROUTE_BYTES=ANTENNA_OUTPUT_COMB_SIZE, BAND_EXTRA=BAND_OUTPUT_STR_SIZE-ROUTE_BYTES,
+       DESTINATIONS_PER_ROUTE=ROUTE_BYTES/3 };
+typedef char route_state_fits[sizeof(route_state)==2 && ROUTE_BYTES<=15 &&
+    BAND_OUTPUT_STR_SIZE==15 && MODE_ON<=15 ? 1 : -1];
 static route_state states[ROUTE_COUNT];
-/* All routes have 10 bytes except the 15-byte band route. A destination needs
- * at least three bytes in the legacy format, so 32 tracked addresses suffice. */
-static uint8_t desired[ROUTE_COUNT*10+5], destinations[ROUTE_COUNT*3+2];
+/* Each ordinary destination needs at least one output, 0xff and a full
+ * address byte. Only band_applied tracks destinations for ROUTE_BAND. */
+static uint8_t desired[ROUTE_COUNT*ROUTE_BYTES+BAND_EXTRA];
+static uint8_t destinations[(ROUTE_COUNT-1)*DESTINATIONS_PER_ROUTE];
 /* A 15-byte band route holds at most 13 outputs. Track queued band outputs so
  * segment changes can retain their intersection, including during retargeting. */
 typedef struct { uint8_t output,address; } band_output;
@@ -54,8 +61,12 @@ static const uint8_t commands[ROUTE_COUNT][2] PROGMEM={
     {0x16,0x22},{0x12,0x32},{0x14,0x33},{0x1a,0x24},{0x1e,0x1d},{0x18,0x23},
     {0x26,0x28},{0x29,0x2b},{0x2c,0x2e},{0x2f,0x31}
 };
-static uint8_t *route_bytes(uint8_t group) { return desired+10u*group+(group>ROUTE_BAND ? 5u : 0u); }
-static uint8_t *addresses(uint8_t group) { return destinations+3u*group+(group>ROUTE_BAND ? 2u : 0u); }
+static uint8_t *route_bytes(uint8_t group) { return desired+ROUTE_BYTES*group+(group>ROUTE_BAND ? BAND_EXTRA : 0u); }
+static uint8_t *addresses(uint8_t group)
+{
+    if(group>ROUTE_BAND) --group;
+    return destinations+DESTINATIONS_PER_ROUTE*group;
+}
 static uint8_t route_contains(uint8_t group,uint8_t address)
 {
     uint8_t pos, *r=route_bytes(group);
@@ -77,7 +88,7 @@ uint8_t output_route_set(uint8_t group,const uint8_t *route,uint8_t length)
 #endif
     if(group>=ROUTE_COUNT || (radio_get_ptt_status() && !rx_only(group))) return 0;
     s=states+group; target=route_bytes(group);
-    valid=route_valid(route,length,group==ROUTE_BAND ? 15 : 10);
+    valid=route_valid(route,length,group==ROUTE_BAND ? BAND_OUTPUT_STR_SIZE : ROUTE_BYTES);
     if(valid && combo(group) && length) {
         uint8_t i,input=main_get_ptt_interlock_input();
         if(!input || input>7) valid=0;
@@ -256,7 +267,7 @@ static void recovery_poll(void)
 static uint8_t activate_route(uint8_t group)
 {
     route_state *s=states+group;
-    uint8_t *r=route_bytes(group), *list=addresses(group), end, address, i;
+    uint8_t *r=route_bytes(group), end, address, i;
     if(s->phase==IDLE) return 0;
     if(group==ROUTE_BAND) {
         if(band_delta(0)) return 1;
@@ -276,6 +287,7 @@ static uint8_t activate_route(uint8_t group)
     for(end=s->position;r[end]!=255;++end) {} /* Entire route already validated. */
     address=r[end+1u];
     if(send(address,pgm_read_byte(&commands[group][0]),end-s->position,r+s->position)) {
+        uint8_t *list=addresses(group);
         for(i=0;i<s->count && list[i]!=address;++i) {}
         if(i==s->count) list[s->count++]=address;
         s->position=end+2u;

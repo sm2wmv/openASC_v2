@@ -74,7 +74,6 @@ void ethernet_send_data(unsigned char s,unsigned char c,unsigned char n,unsigned
 void powermeter_update_values(unsigned int f,unsigned int r,unsigned int v,unsigned char type) { (void)f;(void)type; reflected=r; vswr=v; }
 unsigned char internal_comm_add_tx_message(unsigned char c,unsigned char n,char *d) { (void)c;(void)n;(void)d; return 1; }
 unsigned char ih_poll_ext_devices(void) { return 255; }
-int8_t event_queue_add(EVENT_MESSAGE event) { (void)event; return 1; }
 unsigned int eeprom_get_band_lock_conf(unsigned char band) { assert(band>=1 && band<=BAND_MAX); return lock_mask; }
 void shutdown_request(void) {}
 void led_set_tx_ant(unsigned char index,enum enum_led_state state)

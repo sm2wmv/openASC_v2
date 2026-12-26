@@ -76,8 +76,6 @@
 #define FLAG_POLL_BUTTONS					0
 //!EXT DEVICES flag is set when a poll for external devices should occur
 #define FLAG_POLL_EXT_DEVICES 		1
-//!Run the event first in the event queue
-#define FLAG_RUN_EVENT_QUEUE			2
 //!FLAG to indicate that the display should be updated
 #define FLAG_UPDATE_DISPLAY				3
 //! Poll the pulse sensor
@@ -393,7 +391,6 @@ void main_update_mainbox_list(unsigned char from_addr);
 
 void main_save_settings(void);
 
-void event_add_message(void (*func)(void), unsigned int offset, unsigned char id);
 unsigned char ext_key_get_assignment(unsigned char index);
 void ext_key_set_assignment(unsigned char index, unsigned char func);
 		

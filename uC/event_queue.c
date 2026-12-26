@@ -2,13 +2,29 @@
 #include "event_queue.h"
 #include "atomic.h"
 #include <string.h>
+static uint32_t now;
+#if EVENT_LIST_SIZE > 0
 static EVENT_MESSAGE events[EVENT_LIST_SIZE];
 static uint8_t count, overflow;
-static uint32_t now;
+#endif
 void event_queue_init(void)
 {
-    OPENASC_ATOMIC { memset(events,0,sizeof events); count=overflow=0; now=0; }
+    OPENASC_ATOMIC {
+        now=0;
+#if EVENT_LIST_SIZE > 0
+        memset(events,0,sizeof events);
+        count=overflow=0;
+#endif
+    }
 }
+uint32_t event_queue_time(void)
+{
+    uint32_t result;
+    OPENASC_ATOMIC { result=now; }
+    return result;
+}
+void event_queue_advance(uint32_t elapsed) { OPENASC_ATOMIC { now+=elapsed; } }
+#if EVENT_LIST_SIZE > 0
 int8_t event_queue_add(EVENT_MESSAGE event)
 {
     int8_t result = -1;
@@ -68,16 +84,10 @@ unsigned char event_queue_check_id(unsigned char id)
     OPENASC_ATOMIC { for (i=0;i<count;++i) if (events[i].id==id) { found=1; break; } }
     return found;
 }
-uint32_t event_queue_time(void)
-{
-    uint32_t result;
-    OPENASC_ATOMIC { result=now; }
-    return result;
-}
-void event_queue_advance(uint32_t elapsed) { OPENASC_ATOMIC { now+=elapsed; } }
 uint8_t event_queue_take_overflow(void)
 {
     uint8_t result;
     OPENASC_ATOMIC { result=overflow; overflow=0; }
     return result;
 }
+#endif

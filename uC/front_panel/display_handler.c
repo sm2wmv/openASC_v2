@@ -77,6 +77,16 @@ void display_handler_text_center_adjust(unsigned char y, char *text, unsigned ch
     glcd_text((128u - width) / 2u, y, font, text, length);
 }
 
+/* Copy one fixed label at a time for the RAM-based alignment and text APIs. */
+static void centered_P(uint8_t y, PGM_P label, uint8_t font)
+{
+    char text[12];
+    size_t length = strlen_P(label);
+    if (length >= sizeof text) return;
+    memcpy_P(text, label, length + 1);
+    display_handler_text_center_adjust(y, text, length, font);
+}
+
 void display_handler_set_backlight(unsigned char value)
 {
     if (value > 100) value = 100;
@@ -130,7 +140,7 @@ static void meter_number(uint8_t index,uint16_t value)
     else text[0]=0;
     width=glcd_text_width(text,font,strlen(text));
     clear_width=width>meter_width[index] ? width : meter_width[index];
-    glcd_clear_area(clear_width<x ? x-clear_width : 0,x,y,y+fonts[font].glyph_height);
+    glcd_clear_area(clear_width<x ? x-clear_width : 0,x,y,y+pgm_read_byte(&fonts[font].glyph_height));
     display_handler_text_right_adjust(x,y,text,strlen(text),font);
     meter_width[index]=width;
 }
@@ -140,11 +150,15 @@ void display_handler_show_powermeter_text(unsigned int fwd, unsigned int ref, un
 }
 void display_handler_show_powermeter(void)
 {
+    char label[4];
     glcd_rectangle(0, 0, 28, 128);
     glcd_rectangle(0, 32, 28, 128);
-    glcd_text(3, 3, FONT_NINE_DOT, "FWD:", 4);
-    glcd_text(3, 34, FONT_NINE_DOT, "REF:", 4);
-    display_handler_text_right_adjust(125, 34, "VSWR", 4, FONT_NINE_DOT);
+    memcpy_P(label, PSTR("FWD:"), sizeof label);
+    glcd_text(3, 3, FONT_NINE_DOT, label, sizeof label);
+    memcpy_P(label, PSTR("REF:"), sizeof label);
+    glcd_text(3, 34, FONT_NINE_DOT, label, sizeof label);
+    memcpy_P(label, PSTR("VSWR"), sizeof label);
+    display_handler_text_right_adjust(125, 34, label, sizeof label, FONT_NINE_DOT);
     meter_drawn.fwd=powermeter_get_text_power(0); meter_drawn.ref=powermeter_get_text_power(1); meter_drawn.vswr=powermeter_get_vswr();
     meter_drawn.fwd_bar=powermeter_get_bar_percent(0);
     meter_drawn.ref_bar=powermeter_get_bar_percent(1);
@@ -178,17 +192,18 @@ static void update_meter(void)
 
 void display_handler_setup_view(void)
 {
-    display_handler_text_center_adjust(10, "Setup", 5, FONT_FIFTEEN_DOT);
+    centered_P(10, PSTR("Setup"), FONT_FIFTEEN_DOT);
     if(setup_requested()) {
         if(sequencer_inputs_held() || radio_get_ptt_status())
-            display_handler_text_center_adjust(30, "Release PTT", 11, FONT_FIFTEEN_DOT);
-        else display_handler_text_center_adjust(30, "Preparing", 9, FONT_FIFTEEN_DOT);
-    } else display_handler_text_center_adjust(30, "in progress", 11, FONT_FIFTEEN_DOT);
+            centered_P(30, PSTR("Release PTT"), FONT_FIFTEEN_DOT);
+        else centered_P(30, PSTR("Preparing"), FONT_FIFTEEN_DOT);
+    } else centered_P(30, PSTR("in progress"), FONT_FIFTEEN_DOT);
 }
 void display_handler_shutdown_view(void)
 {
-    display_handler_text_center_adjust(10, restart_requested() ? "Restart" : "Shutdown", restart_requested() ? 7 : 8, FONT_FIFTEEN_DOT);
-    display_handler_text_center_adjust(30, restart_requested() && sequencer_inputs_held() ? "Release PTT" : "in progress", 11, FONT_FIFTEEN_DOT);
+    uint8_t restart = restart_requested();
+    centered_P(10, restart ? PSTR("Restart") : PSTR("Shutdown"), FONT_FIFTEEN_DOT);
+    centered_P(30, restart && sequencer_inputs_held() ? PSTR("Release PTT") : PSTR("in progress"), FONT_FIFTEEN_DOT);
 }
 
 static unsigned char antenna_label(unsigned char index, char *text)
@@ -223,7 +238,7 @@ void display_handler_show_rx_ant(unsigned char index)
     unsigned char n;
     if (!antenna_ctrl_rx_exists(index)) return;
     n = bounded_length(antenna_ctrl_get_rx_antenna_name(index - 1), RX_ANTENNA_NAME_LENGTH);
-    memcpy(text, "RX: ", 4);
+    memcpy_P(text, PSTR("RX: "), 4);
     memcpy(text + 4, antenna_ctrl_get_rx_antenna_name(index - 1), n);
     text[n + 4] = 0;
     glcd_text(0, 58, FONT_SIX_DOT, text, n + 4);
@@ -249,7 +264,7 @@ void display_handler_rotator_directions(unsigned char band)
         } else if (sub_menu_get_type(i) == SUBMENU_VERT_ARRAY) {
             char *name = (char *)sub_menu_get_text(i, sub_menu_get_current_pos(i));
             unsigned char n = bounded_length(name, SUB_MENU_ARRAY_NAME_SIZE);
-            memcpy(text, "Dir ", 4); memcpy(text + 4, name, n); text[n + 4] = 0;
+            memcpy_P(text, PSTR("Dir "), 4); memcpy(text + 4, name, n); text[n + 4] = 0;
             display_handler_text_right_adjust(128, i * 14u + 1u, text, n + 4, FONT_SEVEN_DOT);
         }
     }
@@ -279,10 +294,10 @@ void display_handler_show_sub_menu(unsigned char index, unsigned char type)
     text = antenna_ctrl_get_antenna_text(index);
     display_handler_text_center_adjust(3, text, bounded_length(text, ANTENNA_TEXT_SIZE), FONT_NINE_DOT);
     if (type == SUBMENU_VERT_ARRAY) {
-        display_handler_text_center_adjust(19, "Direction", 9, FONT_NINE_DOT);
+        centered_P(19, PSTR("Direction"), FONT_NINE_DOT);
         limit = SUB_MENU_ARRAY_NAME_SIZE;
     } else {
-        display_handler_text_center_adjust(19, "combination", 11, FONT_NINE_DOT);
+        centered_P(19, PSTR("combination"), FONT_NINE_DOT);
         limit = SUB_MENU_STACK_NAME_SIZE;
     }
     text = (char *)sub_menu_get_text(index, sub_menu_get_current_pos(index));
@@ -293,7 +308,7 @@ void display_handler_show_sub_menu(unsigned char index, unsigned char type)
 void display_handler_show_set_heading(unsigned int heading)
 {
     char text[8];
-    display_handler_text_center_adjust(0, "Heading", 7, FONT_FIFTEEN_DOT);
+    centered_P(0, PSTR("Heading"), FONT_FIFTEEN_DOT);
     snprintf_P(text, sizeof(text), PSTR("%u"), heading);
     display_handler_text_center_adjust(20, text, strlen(text), FONT_MT1);
 }

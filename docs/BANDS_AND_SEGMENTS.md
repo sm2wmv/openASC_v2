@@ -129,18 +129,32 @@ frequency envelopes still use 44 bytes.
 ## ATmega2560 front-panel RAM
 
 These figures apply to the WMV2 USB-update build with the gateway enabled.
-The baseline is `e0969a6`. The S6 image has update CRC-32 `238C1AD7`.
+The five-segment baseline is `e0969a6`. The initial S6 image at `4b64eaa`
+has update CRC-32 `238C1AD7`. The S6 image with A and B has CRC-32 `A88B667F`.
 
-| SRAM in bytes | Five segments | Six segments |
-| --- | ---: | ---: |
-| Static allocation | 7,413 | 7,433 |
-| USB loader handoff | 16 | 16 |
-| Stack space out of 8,192 | 763 | 743 |
-| Estimated deepest foreground path | 387 | 364 |
-| Largest single interrupt, including callees | 92 | 92 |
-| Estimated peak including interrupt | 479 | 456 |
-| Estimated remaining margin | 284 | 287 |
-| Margin with 600 bytes budgeted for stack | 163 | 143 |
+| SRAM in bytes | Five segments | Initial S6 | S6 with A and B |
+| --- | ---: | ---: | ---: |
+| Static allocation | 7,413 | 7,433 | 7,012 |
+| USB loader handoff | 16 | 16 | 16 |
+| Stack space out of 8,192 | 763 | 743 | 1,164 |
+| Estimated deepest foreground path | 387 | 364 | 322 |
+| Largest single interrupt, including callees | 92 | 92 | 92 |
+| Estimated peak including interrupt | 479 | 456 | 414 |
+| Estimated remaining margin | 284 | 287 | 750 |
+| Margin with 600 bytes budgeted for stack | 163 | 143 | 564 |
+
+A frees 233 bytes of static RAM by putting the LCD labels and five font
+descriptors in flash, keeping the panel millisecond clock without its unused
+scheduled event queue, and building the debug stream only when enabled.
+Servicing Ethernet sockets separately from the receive callback also reduces
+the estimated peak stack use by 42 bytes. Both clients remain available.
+
+B frees a further 188 bytes of static RAM. The panel checks the 164-byte
+EEPROM address directory against flash in three reads of 64, 64 and 36 bytes.
+It computes fixed offsets for record access. All EEPROM slots stay in place.
+A failed setup write stops the upload even if the previous directory still
+reads back correctly. Compact relay state retains all destination addresses
+and uses the existing band output tracker. UART buffers are unchanged.
 
 For this estimate, compile with AVR GCC 5.4.0, the update build's `-Os`
 flags and `-fstack-usage`. Check the application ELF with `avr-size -A`,
@@ -156,11 +170,13 @@ The busiest interrupt path considered is WMV receive through
 `wmv_rx_byte` and `prune_messages`. The estimates account for tail jumps
 and for arguments held on the stack only during particular calls. Summing
 full frames even across tail jumps and transient arguments gives about
-564 and 539 bytes, respectively, including one interrupt. Allowing 600
+564 bytes for five segments, 539 for the first S6 build and 497 with A and B,
+including one interrupt. Allowing 600
 bytes is an engineering reserve for these builds. A hardware stack
 watermark under load would be needed to measure the actual peak.
 
-The startup scan now reuses the idle current-band buffer. Its own frame
+The initial S6 build reuses the idle current-band buffer for the
+startup scan. The scan frame
 falls from 113 bytes to 6. Reusing the status text buffer saves 25 bytes
 on the display path. In-place radio settings edits save 23 bytes on the
 deep EEPROM path. These savings occur on different paths.
@@ -174,4 +190,7 @@ are replayed through the firmware command handler for counts 1–6 and local INI
 examples. Existing driver code and bus receiver tests verify retained common
 outputs during release/add handoffs. Qt tests cover GUI/INI/readback, unsupported
 firmware rejection before writes, Controller commands/status and unchanged map
-dimensions. Physical hardware qualification is still pending.
+dimensions. For A and B, 339 simulated LCD frames matched the initial S6
+build byte for byte. Tests cover table corruption, failed reads and writes,
+and all ten output routes at capacity. Physical hardware qualification is
+still pending.

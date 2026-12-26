@@ -205,7 +205,6 @@ int main(void)
     display_handler_repaint(); display_handler_tick();
     init_timer_0(); wdt_enable(WDTO_8S); sei();
     for(;;) {
-        EVENT_MESSAGE event;
         wdt_reset(); front_runtime_poll();
         /* PTT releases must remain observable during startup and restart. */
         if(main_flags&(1u<<FLAG_POLL_EXT_DEVICES)) { main_flags&=~(1u<<FLAG_POLL_EXT_DEVICES); event_poll_ext_device(); }
@@ -242,12 +241,5 @@ int main(void)
             }
             display_handler_tick();
         } else poll_normal();
-        if(event_queue_take_overflow()) error_handler_set(ERROR_TYPE_EVENT_QUEUE_FULL,1,0);
-        if(event_queue_pop_due(&event)) {
-#ifdef OPENASC_GATEWAY
-            if(gateway_locked()) continue;
-#endif
-            event.func();
-        }
     }
 }

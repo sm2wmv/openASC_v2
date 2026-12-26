@@ -26,7 +26,7 @@
 /* definition tables for fonts as follows:                         */
 /* all fonts include 96 glyphs from 0x20 to 0x7F that are in ASCII order */
 
-const struct FONT_DEF fonts[FONT_COUNT] = {
+const struct FONT_DEF fonts[FONT_COUNT] PROGMEM = {
 #ifdef EN_FIVE_DOT
                    {1,  7, (const prog_char *)five_dot_glyph_table, 0, (const prog_char *)five_dot_width_table,' ','~','.'},
 #endif

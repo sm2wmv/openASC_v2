@@ -86,26 +86,30 @@ static void dot(int x, int y)
         glcd_set_dot((uint8_t)x, (uint8_t)y, GLCD_MODE_SET);
 }
 
-static uint8_t glyph_index(uint8_t font, uint8_t ch)
+/* Fetch the descriptor once per string. Its pointers still refer to the
+ * glyph and width tables in flash. */
+static uint8_t glyph_index(const struct FONT_DEF *font, uint8_t ch)
 {
-    if (ch < fonts[font].glyph_beg || ch > fonts[font].glyph_end) ch = fonts[font].glyph_def;
-    return (uint8_t)(ch - fonts[font].glyph_beg);
+    if (ch < font->glyph_beg || ch > font->glyph_end) ch = font->glyph_def;
+    return (uint8_t)(ch - font->glyph_beg);
 }
 
-static uint8_t glyph_width(uint8_t font, uint8_t index)
+static uint8_t glyph_width(const struct FONT_DEF *font, uint8_t index)
 {
-    uint8_t w = fonts[font].fixed_width;
-    if (!w) w = pgm_read_byte(fonts[font].width_table + index);
-    if (w > fonts[font].store_width * 8u) w = fonts[font].store_width * 8u;
+    uint8_t w = font->fixed_width;
+    if (!w) w = pgm_read_byte(font->width_table + index);
+    if (w > font->store_width * 8u) w = font->store_width * 8u;
     return w;
 }
 
 unsigned char glcd_text_width(const char *text, uint8_t font, uint8_t length)
 {
     unsigned width = 0, i;
+    struct FONT_DEF descriptor;
     if (!text || font >= FONT_COUNT) return 0;
+    memcpy_P(&descriptor, &fonts[font], sizeof descriptor);
     for (i = 0; i < length && text[i]; ++i) {
-        width += glyph_width(font, glyph_index(font, (uint8_t)text[i]));
+        width += glyph_width(&descriptor, glyph_index(&descriptor, (uint8_t)text[i]));
         if (width >= 128) return 128;
     }
     return (uint8_t)width;
@@ -129,13 +133,15 @@ void glcd_glyph(uint8_t left, uint8_t top, uint8_t width, uint8_t height,
 void glcd_text(uint8_t left, uint8_t top, uint8_t font, char *text, uint8_t length)
 {
     unsigned x = left, i;
+    struct FONT_DEF descriptor;
     if (!text || font >= FONT_COUNT || top >= 64) return;
+    memcpy_P(&descriptor, &fonts[font], sizeof descriptor);
     for (i = 0; i < length && text[i] && x < 128; ++i) {
-        uint8_t index = glyph_index(font, (uint8_t)text[i]);
-        uint8_t width = glyph_width(font, index);
-        const prog_char *glyph = fonts[font].glyph_table +
-            (unsigned)index * fonts[font].store_width * fonts[font].glyph_height;
-        glcd_glyph((uint8_t)x, top, width, fonts[font].glyph_height, glyph, fonts[font].store_width);
+        uint8_t index = glyph_index(&descriptor, (uint8_t)text[i]);
+        uint8_t width = glyph_width(&descriptor, index);
+        const prog_char *glyph = descriptor.glyph_table +
+            (unsigned)index * descriptor.store_width * descriptor.glyph_height;
+        glcd_glyph((uint8_t)x, top, width, descriptor.glyph_height, glyph, descriptor.store_width);
         x += width;
     }
 }

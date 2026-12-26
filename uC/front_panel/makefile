@@ -63,7 +63,8 @@ TARGET = main
 DEVICE_TYPE = DEVICE_TYPE_MAIN_FRONT_UNIT
 BASE_ADDRESS = 0
 
-EVENT_LIST_SIZE = 7
+# The panel uses the millisecond clock without scheduled callbacks.
+EVENT_LIST_SIZE = 0
 
 INTERNAL_COMM_TX_QUEUE_SIZE = 14
 INTERNAL_COMM_RX_QUEUE_SIZE = 7

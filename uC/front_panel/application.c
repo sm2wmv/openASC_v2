@@ -148,11 +148,6 @@ void main_report_band_conflict(unsigned char band) {
   check_band_conflict();
 }
 
-void event_add_message(void (*func)(void), unsigned int offset, unsigned char id) {
-    EVENT_MESSAGE event = {func, event_queue_time() + offset, id};
-    event_queue_add(event);
-}
-
 unsigned char main_get_powermeter_address(unsigned char band) {
 	return band < BAND_MAX ? settings.powermeter_address[band] : 0;
 }

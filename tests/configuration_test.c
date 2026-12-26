@@ -20,6 +20,7 @@ static struct {
     union { struct_sub_menu_array a; struct_sub_menu_stack s; } sub[4];
 } live;
 static unsigned saves, healthy=1, routes, creates;
+static uint8_t fail_create,fail_read;
 static uint8_t startup_byte;
 void eeprom_write_startup_byte(unsigned char value) { startup_byte=value; }
 static struct_antenna saved_ant;
@@ -58,8 +59,8 @@ SAVE_FN(eeprom_save_settings_structure,struct_setting)
 SAVE_FN(eeprom_save_radio_settings_structure,struct_radio_settings)
 SAVE_FN(eeprom_save_ptt_data,struct_ptt)
 unsigned char eeprom_is_healthy(void) { return (unsigned char)healthy; }
-void eeprom_create_table(void) { ++creates; }
-void eeprom_read_table(void) { ++creates; }
+void eeprom_create_table(void) { ++creates; healthy=!fail_create; }
+void eeprom_read_table(void) { ++creates; healthy=!fail_read; }
 static void reject(uint8_t command,uint8_t length,const uint8_t *p)
 {
     unsigned char before[sizeof live]; unsigned previous=saves;
@@ -249,6 +250,16 @@ int main(int argc,char **argv)
     ACCEPT(0x15,10,BAND_6M-1,25,0,150,0x27,0x10);
     assert(live.settings.powermeter_address[BAND_6M-1]==25 && live.settings.powermeter_ref_power_limit[BAND_6M-1]==10000);
     reject(0x12,2,(uint8_t[]){CONFIG_READ_VERSION,1}); assert(!startup_byte); /* One saved band is not a complete upload. */
+    /* An old table can be readable after a failed create. The failed
+     * upload must stop before a read resets the fault or marks it ready. */
+    fail_create=1; startup_byte=6;
+    reject(0x12,1,(uint8_t[]){CONFIG_READ_VERSION});
+    assert(!healthy && !startup_byte && creates==7);
+    fail_create=0; fail_read=1;
+    reject(0x12,1,(uint8_t[]){CONFIG_READ_VERSION});
+    assert(!healthy && !startup_byte && creates==9);
+    fail_read=0; ACCEPT(0x12,CONFIG_READ_VERSION);
+    assert(creates==11 && !startup_byte);
     puts("Configuration: legacy write fixtures, bounded fields, invalid writes unchanged, EEPROM failure, submenu union and route validation passed");
     ACCEPT(0x14,4,3,1); assert(rx_preamp==3 && cat_usb==1);
     reject(0x14,2,(uint8_t[]){4,3});

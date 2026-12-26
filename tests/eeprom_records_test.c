@@ -7,22 +7,67 @@
 #include <string.h>
 #include <stddef.h>
 static unsigned char memory[65536], unavailable, startup;
-static unsigned reads,writes,last_read_start,last_read_length;
+static unsigned reads,writes,last_read_start,last_read_length,fail_read,fail_write;
 uint8_t eeprom_read_byte(const uint8_t *address) { assert((uintptr_t)address==1); return startup; }
 void eeprom_update_byte(uint8_t *address,uint8_t value) { assert((uintptr_t)address==1); startup=value; }
 unsigned char eeprom_m24_read_block(unsigned int start,unsigned int length,unsigned char *data)
 {
     ++reads; assert((uint32_t)start+length<=sizeof memory);
     last_read_start=start; last_read_length=length;
-    if(unavailable) return 1;
+    if(unavailable || reads==fail_read) return 1;
     memcpy(data,memory+start,length); return 0;
 }
 unsigned char eeprom_m24_update_block(unsigned int start,unsigned int length,const unsigned char *data)
 {
     ++writes; assert((uint32_t)start+length<=sizeof memory);
-    if(unavailable) return 1;
+    if(unavailable || writes==fail_write) return 1;
     memcpy(memory+start,data,length); return 0;
 }
+static void check_table_io(void)
+{
+    struct_eeprom_table expected={0};
+    struct_runtime_settings runtime={0};
+    unsigned int i,before,pages=(sizeof expected+63u)/64u;
+    /* Independent fixture for the existing layout. */
+    expected.struct_size=sizeof expected;
+    for(i=0;i<BAND_MAX;++i) {
+        expected.antenna[i]=256u+512u*i;
+        expected.band[i]=6656u+128u*i;
+        expected.antenna1_sub_menu[i]=8448u+1024u*i;
+        expected.antenna2_sub_menu[i]=8704u+1024u*i;
+        expected.antenna3_sub_menu[i]=8960u+1024u*i;
+        expected.antenna4_sub_menu[i]=9216u+1024u*i;
+    }
+    expected.rx_antennas=5888; expected.settings=8064; expected.radio_settings=6400;
+    expected.struct_ptt=6528; expected.runtime_settings=8320;
+    memset(memory,0xff,sizeof expected+1);
+    memset(memory+EEPROM_RUNTIME_BASE,0xff,sizeof runtime);
+    eeprom_create_table();
+    assert(eeprom_is_healthy() && writes==pages+2 && !memcmp(memory,&expected,sizeof expected));
+    assert(memory[sizeof expected]==0xff);
+    eeprom_get_runtime_settings(&runtime);
+    assert(runtime.lcd_backlight_value==20 && runtime.radio_ptt_output==1 && runtime.amplifier_ptt_output==1);
+    runtime.lcd_backlight_value=65; eeprom_save_runtime_settings(&runtime);
+    before=reads; eeprom_read_table();
+    assert(eeprom_is_healthy() && reads==before+pages);
+    before=writes; eeprom_create_table();
+    assert(eeprom_is_healthy() && writes==before+pages+1);
+    assert(!memcmp(memory+EEPROM_RUNTIME_BASE,&runtime,sizeof runtime));
+
+    /* Stop at the first page failure and keep settings writes blocked. */
+    for(i=1;i<=pages;++i) {
+        fail_read=reads+i; before=writes;
+        eeprom_read_table(); assert(!eeprom_is_healthy() && reads==fail_read);
+        eeprom_save_runtime_settings(&runtime); assert(writes==before);
+        fail_read=0; eeprom_read_table(); assert(eeprom_is_healthy());
+        fail_write=writes+i; eeprom_create_table();
+        assert(!eeprom_is_healthy() && writes==fail_write);
+        eeprom_save_runtime_settings(&runtime); assert(writes==fail_write);
+        assert(!memcmp(memory+EEPROM_RUNTIME_BASE,&runtime,sizeof runtime));
+        fail_write=0; eeprom_read_table(); assert(eeprom_is_healthy());
+    }
+}
+
 int main(void)
 {
     struct_eeprom_table table,broken;
@@ -30,7 +75,7 @@ int main(void)
     unsigned i,j,before;
     memset(&runtime,0,sizeof runtime); runtime.lcd_backlight_value=65;
     memset(&empty,0,sizeof empty);
-    eeprom_create_table(); eeprom_read_table(); assert(eeprom_is_healthy());
+    check_table_io();
     memcpy(&table,memory,sizeof table);
     {
         struct_band band={0};
@@ -262,21 +307,24 @@ int main(void)
         before=reads; assert(!eeprom_get_band_lock_conf(3) && reads==before);
         unavailable=0; eeprom_read_table(); assert(eeprom_is_healthy());
     }
-    for(i=0;i<BAND_MAX;++i) for(j=0;j<6;++j) {
-        unsigned int *fields[6];
-        broken=table;
-        fields[0]=broken.antenna; fields[1]=broken.band;
-        fields[2]=broken.antenna1_sub_menu; fields[3]=broken.antenna2_sub_menu;
-        fields[4]=broken.antenna3_sub_menu; fields[5]=broken.antenna4_sub_menu;
-        fields[j][i]=0;
-        memcpy(memory,&broken,sizeof broken); eeprom_read_table(); assert(!eeprom_is_healthy());
-        before=writes; eeprom_save_runtime_settings(&runtime); assert(writes==before);
+    /* Validate every byte, except the reserved RX submenu slots which may
+     * contain arbitrary data from older installations. Never repair on read. */
+    for(i=0;i<sizeof table;++i) {
+        unsigned unused=i>=offsetof(struct_eeprom_table,rx_antenna_sub_menu) &&
+                        i<offsetof(struct_eeprom_table,runtime_settings);
+        before=writes; memory[i]^=0xff; eeprom_read_table();
+        assert(eeprom_is_healthy()==unused && writes==before);
+        memory[i]^=0xff;
+        if(unused) continue;
+        eeprom_save_runtime_settings(&runtime); assert(writes==before);
         before=reads; eeprom_get_runtime_settings(&runtime);
         assert(reads==before && !memcmp(&runtime,&empty,sizeof runtime));
     }
     broken=table; broken.settings=table.runtime_settings;
     memcpy(memory,&broken,sizeof broken); eeprom_read_table(); assert(!eeprom_is_healthy());
     eeprom_create_table(); eeprom_read_table(); assert(eeprom_is_healthy());
+    eeprom_get_runtime_settings(&runtime);
+    assert(runtime.lcd_backlight_value==20 && runtime.radio_ptt_output==1 && runtime.amplifier_ptt_output==1);
     {
         unsigned char data[32],copy[32];
         unsigned kind,index,offset,size,address;
