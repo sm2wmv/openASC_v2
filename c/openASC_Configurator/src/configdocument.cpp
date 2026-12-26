@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "configdocument.h"
 #include "generic.h"
-#include "../../../uC/config_readback.h"
+#include "../../../uC/ext_events.h"
 #include "../../../uC/front_panel/radio_interface.h"
 #include <QRegularExpression>
 #include <QHostAddress>
@@ -13,10 +13,22 @@ ConfigDocument::ConfigDocument() {
     sequencerComputer.setName("SequencerComputer");
     sequencerRadioSense.setName("SequencerRadioSense");
 }
+quint8 ConfigDocument::requiredLayout() const {
+    // Preserve disabled rows, too. A user can reduce the active count and
+    // later re-enable S6 without losing its limits, routing or tune flag.
+    const int sixth=config_segment_slots(CONFIG_FOLLOWER_VERSION);
+    for(const auto &band:bandData)
+        if(band.getSegmentCount()>sixth || band.getSegmentLow(sixth) || band.getSegmentHigh(sixth) ||
+           !band.getSegmentOutputs(sixth).isEmpty() || band.getSegmentAmpTune(sixth))
+            return CONFIG_SIX_SEGMENT_VERSION;
+    if(extInput.hasButtonAction(EXT_CTRL_SELECT_SEGMENT_6)) return CONFIG_SIX_SEGMENT_VERSION;
+    return settingsClass.getAllowBandFollowers() ? CONFIG_FOLLOWER_VERSION : CONFIG_SEGMENT_TUNE_VERSION;
+}
 void ConfigDocument::save(QSettings &s) {
-    s.setValue("Format/Version",3);
+    const auto layout=requiredLayout();
+    s.setValue("Format/Version",layout>=CONFIG_SIX_SEGMENT_VERSION ? 4 : 3);
     s.setValue("Configurator/SerialPort",preferredPort);
-    for(auto &band:bandData) band.writeSettings(s);
+    for(auto &band:bandData) band.writeSettings(s,config_segment_slots(layout));
     rxAntennas.writeSettings(s); sequencerFootswitch.writeSettings(s);
     sequencerComputer.writeSettings(s); sequencerRadioSense.writeSettings(s);
     radioInterface.writeSettings(s); extInput.writeSettings(s);
@@ -24,7 +36,7 @@ void ConfigDocument::save(QSettings &s) {
     s.setValue("Settings/InhibitActiveHigh",inhibitActiveHigh);
 }
 bool ConfigDocument::load(QSettings &s,QString &error) {
-    if(s.status()!=QSettings::NoError || s.value("Format/Version",0).toInt()>3) {
+    if(s.status()!=QSettings::NoError || s.value("Format/Version",0).toInt()>4) {
         error="Unreadable or unsupported configuration file."; return false;
     }
     if(!s.contains("Settings/networkAddress")) { error="This is not an openASC Configurator settings file."; return false; }
@@ -115,7 +127,7 @@ bool ConfigDocument::validate(QString &error) {
     for(auto &b:bandData) {
         const auto label=b.getBandName()+": ";
         if(b.getDefaultAntenna()!=255 && (b.getDefaultAntenna()<0 || b.getDefaultAntenna()>3)) return fail(label+"invalid default antenna.");
-        if(b.getSegmentCount()<1 || b.getSegmentCount()>BAND_SEGMENT_MAX) return fail(label+"select 1–5 frequency segments.");
+        if(b.getSegmentCount()<1 || b.getSegmentCount()>BAND_SEGMENT_MAX) return fail(label+QString("select 1–%1 frequency segments.").arg(BAND_SEGMENT_MAX));
         if(b.getBandLockConf()<0 || b.getBandLockConf()>((1<<BAND_MAX)-1)) return fail(label+"invalid band lock mask.");
         for(int i=0;i<BAND_SEGMENT_MAX;++i) {
             if(settingsClass.getAmpControlEnabled() && i<b.getSegmentCount() && b.getSegmentAmpTune(i)) {
@@ -185,7 +197,7 @@ void ConfigDocument::send(CommClass &port) {
     // command's payload, so a versioned create alone is not a safe probe.
     port.addTXMessage(CONFIG_READ_INFO,0,nullptr);
     const bool followers=settingsClass.getAllowBandFollowers();
-    const unsigned char layout=followers ? CONFIG_READ_VERSION : CONFIG_SEGMENT_TUNE_VERSION;
+    const unsigned char layout=requiredLayout();
     port.addTXMessage(CTRL_CREATE_EEPROM_TABLE,1,&layout);
     // Send extensions before station records, so older firmware can reject
     // an unsupported option without a partly updated station configuration.
@@ -220,7 +232,7 @@ void ConfigDocument::send(CommClass &port) {
         static_cast<unsigned char>(settingsClass.getPowerMeterMarkerHold()/CONFIG_METER_HOLD_STEP_MS),
         static_cast<unsigned char>(settingsClass.getPowerMeterBarSamples())};
     port.addTXMessage(CTRL_SET_DEVICE_SETTINGS,sizeof meter,meter);
-    for(auto &band:bandData) band.sendSettings(port);
+    for(auto &band:bandData) band.sendSettings(port,config_segment_slots(layout));
     rxAntennas.sendSettings(port); extInput.sendSettings(port);
     settingsClass.sendSettings(port); radioInterface.sendSettings(port);
     sequencerFootswitch.inhibitActiveHigh=inhibitActiveHigh;
@@ -237,9 +249,9 @@ int byte(const QByteArray &b,int i) { return quint8(b.at(i)); }
 int word(const QByteArray &b,int i) { return byte(b,i)|(byte(b,i+1)<<8); }
 QString ip(const QByteArray &b,int i) { return QString("%1.%2.%3.%4").arg(byte(b,i)).arg(byte(b,i+1)).arg(byte(b,i+2)).arg(byte(b,i+3)); }
 }
-bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,QString &error) {
+bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,QString &error,int version) {
     ConfigDocument d;
-    const int version=records.value(CONFIG_RECORD_SETTINGS<<8).size()==120 ? 5 : CONFIG_READ_VERSION;
+    const int segmentSlots=config_segment_slots(version);
     const int bands=version<6 ? BAND_LEGACY_COUNT : BAND_MAX, shift=5*(bands-BAND_LEGACY_COUNT);
     bool valid=true;
     auto record=[&](int kind,int index=0) {
@@ -260,9 +272,11 @@ bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,
     if(records.contains(CONFIG_RECORD_SEGMENT_TUNE<<8)) {
         const auto tune=record(CONFIG_RECORD_SEGMENT_TUNE);
         if(!config_segment_tune_valid(reinterpret_cast<const uint8_t*>(tune.constData()))) valid=false;
-        for(int band=0;band<BAND_MAX;++band)
-            for(int segment=0;segment<BAND_SEGMENT_MAX;++segment)
+        for(int band=0;band<BAND_MAX;++band) {
+            if(byte(tune,3+band)>>segmentSlots) valid=false;
+            for(int segment=0;segment<segmentSlots;++segment)
                 d.bandData[band].setSegmentAmpTune(segment,byte(tune,3+band)&(1u<<segment));
+        }
     }
     if(records.contains(CONFIG_RECORD_TXRX_POLICY<<8)) {
         const auto policy=record(CONFIG_RECORD_TXRX_POLICY);
@@ -354,7 +368,8 @@ bool ConfigDocument::decode(const ConfigRecords &records,ConfigDocument &result,
         b.setBandOutputStrHigh(route(band,12,byte(band,10),15)); b.setBandOutputStrLow(route(band,27,byte(band,11),15)); b.setBandLockConf(word(band,42));
         } else {
             b.setBandLockConf(word(band,2)); b.setSegmentCount(byte(band,4));
-            for(int j=0;j<BAND_SEGMENT_MAX;++j) {
+            if(b.getSegmentCount()>segmentSlots) valid=false;
+            for(int j=0;j<segmentSlots;++j) {
                 const int offset=5+20*j;
                 b.setSegmentLow(j,word(band,offset)); b.setSegmentHigh(j,word(band,offset+2));
                 b.setSegmentOutputs(j,route(band,offset+5,byte(band,offset+4),15));

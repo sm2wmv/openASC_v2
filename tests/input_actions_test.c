@@ -172,7 +172,7 @@ int main(void)
     transmitting=1; event_process_task(EXT_CTRL_AMPLIFIER_TOGGLE_STANDBY);
     assert(mode_requests==1); transmitting=0;
     runtime_settings.band_change_mode=BAND_CHANGE_MODE_MANUAL;
-    for(active_segments=1;active_segments<=5;++active_segments) {
+    for(active_segments=1;active_segments<=6;++active_segments) {
         status.current_band_portion=1; last_segment=0;
         for(i=1;i<=active_segments;++i) {
             event_process_task(EXT_CTRL_SEL_BAND_PORTION);
@@ -181,7 +181,7 @@ int main(void)
         transmitting=1; event_process_task(EXT_CTRL_SEL_BAND_PORTION);
         assert(last_segment==1 && status.current_band_portion==1); transmitting=0;
     }
-    active_segments=5;
+    active_segments=6;
     for(i=1;i<=active_segments;++i) {
         event_process_task(EXT_CTRL_SELECT_SEGMENT_1+i-1u);
         assert(last_segment==i && override_requested);

@@ -82,7 +82,7 @@ void MainWindowImpl::listExtButtonFunctionsLoad() {
         listExtButtonFunctions << "Rotate button" << "Sub button" << "Menu button"
             << "Knob clockwise" << "Knob counterclockwise" << "Knob press"
             << "Previous band segment" << "Next band segment";
-        listExtButtonFunctions << "Select segment 1" << "Select segment 2" << "Select segment 3" << "Select segment 4" << "Select segment 5";
+        for(int i=1;i<=BAND_SEGMENT_MAX;++i) listExtButtonFunctions << tr("Select segment %1").arg(i);
 
 		comboBoxExtKeypadFunc->addItems(listExtButtonFunctions);
 		comboBoxButtonAUX1->addItems(listExtButtonFunctions);
@@ -308,6 +308,7 @@ void MainWindowImpl::setupSegmentEditor() {
     for(auto *combo:{comboBoxBand,comboBoxPowerMeterBand}) {
         combo->insertItem(BAND_LEGACY_COUNT,"60m"); combo->insertItem(BAND_LEGACY_COUNT+1,"6m");
     }
+    spinBoxSegmentCount->setMaximum(BAND_SEGMENT_MAX);
     tableBandSegments->setRowCount(BAND_SEGMENT_MAX); tableBandSegments->setColumnCount(4);
     tableBandSegments->setHorizontalHeaderLabels({tr("From kHz"),tr("To kHz"),tr("Outputs (e.g. 2,3,4@5)"),tr("AMP TUNE")});
     tableBandSegments->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);

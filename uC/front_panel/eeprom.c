@@ -72,23 +72,30 @@ unsigned char eeprom_get_band_power(unsigned char band)
     if(!valid_band(band)) return 0;
     radio_features_record(data); return data[5+band];
 }
+/* Reuse the read buffer on menu edits. The encoder can keep the per-band
+ * watts in place while updating the header and checksum. */
+static void store_radio_features(unsigned char *data,unsigned char enabled,unsigned char frequency_seconds,
+                                 unsigned char segment_seconds,const unsigned char *watts)
+{
+    config_radio_features_encode(data,enabled,frequency_seconds,segment_seconds,watts);
+    if(config_radio_features_valid(data)) write_record(RADIO_FEATURES_ADDRESS,data,CONFIG_RADIO_FEATURES_RECORD_SIZE);
+}
 void eeprom_save_radio_features(unsigned char enabled,unsigned char frequency_seconds,unsigned char segment_seconds,const unsigned char *watts)
 {
     unsigned char data[CONFIG_RADIO_FEATURES_RECORD_SIZE];
-    config_radio_features_encode(data,enabled,frequency_seconds,segment_seconds,watts);
-    if(config_radio_features_valid(data)) write_record(RADIO_FEATURES_ADDRESS,data,sizeof data);
+    store_radio_features(data,enabled,frequency_seconds,segment_seconds,watts);
 }
 void eeprom_set_radio_power_enabled(unsigned char enabled)
 {
     unsigned char data[CONFIG_RADIO_FEATURES_RECORD_SIZE];
-    radio_features_record(data); eeprom_save_radio_features(!!enabled,data[4],data[5],data+6);
+    radio_features_record(data); store_radio_features(data,!!enabled,data[4],data[5],data+6);
 }
 void eeprom_set_band_power(unsigned char band,unsigned char watts)
 {
     unsigned char data[CONFIG_RADIO_FEATURES_RECORD_SIZE];
     if(!valid_band(band) || watts>CONFIG_RADIO_POWER_MAX) return;
     radio_features_record(data); data[5+band]=watts;
-    eeprom_save_radio_features(data[3],data[4],data[5],data+6);
+    store_radio_features(data,data[3],data[4],data[5],data+6);
 }
 static void cat_options_record(unsigned char *data)
 {
@@ -266,8 +273,18 @@ void eeprom_get_antenna_data(struct_antenna *data, unsigned char band)
 }
 void eeprom_get_band_data(unsigned char band, struct_band *data)
 {
+    if(!data) { storage_fault=1; return; }
     if (!valid_band(band)) { memset(data, 0, sizeof *data); return; }
     read_record(eeprom_table.band[band-1], data, sizeof *data);
+    /* A v6-11 record occupies the same slot. Never use the unwritten tail as
+     * a relay route, even if a damaged old count happens to select S6. */
+    if(data->struct_size==CONFIG_FIVE_SEGMENT_BAND_SIZE && data->segment_count<=5) {
+        memset(&data->segments[5],0,sizeof data->segments[5]);
+        data->struct_size=sizeof *data;
+    } else if(data->struct_size!=sizeof *data || data->segment_count>BAND_SEGMENT_MAX) {
+        memset(data,0,sizeof *data);
+        storage_fault=1;
+    }
 }
 unsigned int eeprom_get_band_lock_conf(unsigned char band)
 {
@@ -328,7 +345,9 @@ typedef char layout_fits[EEPROM_SUBMENU_BASE+1024u*BAND_MAX==EEPROM_LAYOUT_END &
 typedef char table_fits[sizeof(struct_eeprom_table)<=EEPROM_ANTENNA_BASE ? 1 : -1];
 typedef char readback_ptt_size[sizeof(struct_ptt)==27 ? 1 : -1];
 typedef char readback_antenna_size[sizeof(struct_antenna)==258 ? 1 : -1];
-typedef char readback_band_size[sizeof(struct_band)==105 ? 1 : -1];
+typedef char readback_band_size[sizeof(struct_band)==CONFIG_BAND_RECORD_SIZE &&
+    offsetof(struct_band,segments[5])==CONFIG_FIVE_SEGMENT_BAND_SIZE &&
+    sizeof(struct_band)<=128u && EEPROM_BAND_BASE+128u*BAND_MAX<=EEPROM_SETTINGS_BASE ? 1 : -1];
 typedef char readback_array_size[sizeof(struct_sub_menu_array)==123 ? 1 : -1];
 typedef char readback_stack_size[sizeof(struct_sub_menu_stack)==129 ? 1 : -1];
 /* Version 6 exports packed AVR records. Fail the build if a field
@@ -468,6 +487,15 @@ unsigned char eeprom_read_config_chunk(unsigned char kind,unsigned char index,
     default: return 0;
     }
     read_record(address,header,2);
+    if(kind==CONFIG_RECORD_BAND && header[0]==CONFIG_FIVE_SEGMENT_BAND_SIZE && !header[1]) {
+        /* Synthesize the v12 form in the caller's chunk buffer, leaving the
+         * old EEPROM record untouched. */
+        read_record(address+offset,data,count);
+        if(storage_fault || (offset<=4 && offset+count>4 && data[4-offset]>5)) return 0;
+        if(!offset) data[0]=CONFIG_BAND_RECORD_SIZE;
+        while(count && offset+count>CONFIG_FIVE_SEGMENT_BAND_SIZE) data[--count]=0;
+        return 1;
+    }
     if(storage_fault || ((unsigned int)header[0]|((unsigned int)header[1]<<8))!=size) return 0;
     read_record(address+offset,data,count);
     return !storage_fault;

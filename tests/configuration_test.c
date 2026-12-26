@@ -202,7 +202,23 @@ int main(int argc,char **argv)
     assert(live.ptt.ptt_input==73 && live.ptt.footswitch.antennas_post_delay==7 && live.ptt.computer.active==3);
     for(n=0;n<50;++n) { d[0]=2; reject(0x15,n,d); }
     healthy=0; assert(!configuration_apply(0x15,1,(uint8_t[]){7})); healthy=1;
-    assert(configuration_apply(0x12,1,(uint8_t[]){CONFIG_READ_VERSION}) && creates==2);
+    /* A five-slot upload must not accidentally enable S6, even if the
+     * connected front panel supports it. Both older layouts still work. */
+    for(i=CONFIG_SEGMENT_TUNE_VERSION;i<=CONFIG_FOLLOWER_VERSION;++i) {
+        ACCEPT(0x12,(uint8_t)i);
+        ACCEPT(0x16,8,0,5,0,1);
+        reject(0x16,5,(uint8_t[]){8,0,6,0,1});
+        reject(0x16,8,(uint8_t[]){9,0,5,0,0,0,0,0});
+        memset(d,0,sizeof d); d[0]=6; d[1]=31;
+        accept(0x14,d,1+BAND_MAX);
+        d[1]=32; reject(0x14,1+BAND_MAX,d);
+        assert(segment_tune_masks[0]==31);
+    }
+    assert(configuration_apply(0x12,1,(uint8_t[]){CONFIG_READ_VERSION}) && creates==6);
+    d[1]=32; d[BAND_MAX]=63; accept(0x14,d,1+BAND_MAX);
+    assert(segment_tune_masks[0]==32 && segment_tune_masks[BAND_MAX-1]==63);
+    d[1]=64; reject(0x14,1+BAND_MAX,d);
+    assert(segment_tune_masks[0]==32);
     assert(!configuration_apply(0x12,1,d) && !configuration_apply(0x11,1,0));
     assert(route_decode((uint8_t[]){1,12,255,0,3,255,25},7,10,route,&routes) && routes==2);
     assert(!route_decode((uint8_t[]){1,12,255,0,3,255},6,10,route,&routes) && routes==2);
@@ -220,7 +236,16 @@ int main(int argc,char **argv)
     assert(live.band.segment_count==5 && live.band.segments[4].high==50500);
     reject(0x16,2,(uint8_t[]){7,BAND_60M-1});
     ACCEPT(0x16,7,BAND_6M-1);
-    reject(0x16,5,(uint8_t[]){8,0,6,0,1});
+    ACCEPT(0x16,8,0,6,0,1);
+    for(i=0;i<5;++i) ACCEPT(0x16,9,0,(uint8_t)i,6,(uint8_t)i,6,(uint8_t)(i+1),0);
+    reject(0x16,2,(uint8_t[]){7,0}); /* S6 has not been supplied. */
+    reject(0x16,8,(uint8_t[]){9,0,5,0,0,0,0,0});
+    reject(0x16,8,(uint8_t[]){9,0,6,6,6,6,7,0});
+    ACCEPT(0x16,9,0,5,6,5,6,6,3,7,255,1);
+    assert(live.band.segment_count==6 && live.band.segments[5].low==0x605 &&
+           live.band.segments[5].length==3 && live.band.segments[5].outputs[0]==7);
+    ACCEPT(0x16,7,0);
+    reject(0x16,5,(uint8_t[]){8,0,7,0,1});
     ACCEPT(0x15,10,BAND_6M-1,25,0,150,0x27,0x10);
     assert(live.settings.powermeter_address[BAND_6M-1]==25 && live.settings.powermeter_ref_power_limit[BAND_6M-1]==10000);
     reject(0x12,2,(uint8_t[]){CONFIG_READ_VERSION,1}); assert(!startup_byte); /* One saved band is not a complete upload. */

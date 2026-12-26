@@ -347,15 +347,16 @@ enum enum_inhibit_state main_get_inhibit_state(void) {
 }
 
 void main_update_status_field(void ) {
-  char frequency[25];
+  /* Only one status message is formatted at a time. Share its stack buffer. */
+  char text[25];
   if(cat_power_inhibited()) {
     if(cat_power_status()==CAT_POWER_FAILED) display_handler_set_status_field_text_P(23,PSTR("CAT power: not verified"));
     else display_handler_set_status_field_text_P(20,PSTR("CAT power: verifying"));
     return;
   }
   if(!(main_get_status_field_index()==STATUS_FIELD_AMP_STATUS && status.amp_op_status==AMP_OP_STATUS_ERROR) &&
-     frequency_display_text(frequency,sizeof frequency,main_get_status_field_index()==STATUS_FIELD_FREQUENCY)) {
-    display_handler_set_status_field_text(strlen(frequency),frequency); return;
+     frequency_display_text(text,sizeof text,main_get_status_field_index()==STATUS_FIELD_FREQUENCY)) {
+    display_handler_set_status_field_text(strlen(text),text); return;
   }
   if(main_get_status_field_index()==STATUS_FIELD_NONE) display_handler_set_status_field_text(0,"");
   if (main_get_status_field_index() == STATUS_FIELD_AMP_ON_OFF_STATUS) {
@@ -384,8 +385,8 @@ void main_update_status_field(void ) {
     }
     else if (status.amp_op_status == AMP_OP_STATUS_TUNING) {
       if(band_ctrl_segment_overridden()) {
-        snprintf_P(frequency,sizeof frequency,PSTR("S%u* Amp: Tuning"),(unsigned)status.current_band_portion);
-        display_handler_set_status_field_text(strlen(frequency),frequency);
+        snprintf_P(text,sizeof text,PSTR("S%u* Amp: Tuning"),(unsigned)status.current_band_portion);
+        display_handler_set_status_field_text(strlen(text),text);
       } else display_handler_set_status_field_text_P(11,PSTR("Amp: Tuning"));
     }
     else if (status.amp_op_status == AMP_OP_STATUS_OFF) {
@@ -403,14 +404,13 @@ void main_update_status_field(void ) {
   }
 
   if (main_get_status_field_index() == STATUS_FIELD_AMP_BAND_SEGMENT_STATUS) {
-    char temp[25];
     char reported=status.amp_band && status.amp_band<=BAND_LEGACY_COUNT && status.amp_segment<6 ?
         '1'+status.amp_segment : '-';
     if(band_ctrl_segment_overridden())
-      snprintf_P(temp,sizeof temp,PSTR("S%u* Amp S%c"),(unsigned)status.current_band_portion,reported);
-    else snprintf_P(temp,sizeof temp,PSTR("S%c"),reported);
+      snprintf_P(text,sizeof text,PSTR("S%u* Amp S%c"),(unsigned)status.current_band_portion,reported);
+    else snprintf_P(text,sizeof text,PSTR("S%c"),reported);
 
-    display_handler_set_status_field_text(strlen(temp),temp);
+    display_handler_set_status_field_text(strlen(text),text);
   }
   
   if (main_get_status_field_index() == STATUS_FIELD_SHOW_RADIO_PTT_ON_OFF_STATUS) {
@@ -429,13 +429,10 @@ void main_update_status_field(void ) {
   
   if (main_get_status_field_index() == STATUS_FIELD_SHOW_ROTATOR_FOCUS) {
     char index = antenna_ctrl_get_antenna_to_rotate();
-    char temp[ANTENNA_TEXT_SIZE+9];
-    
-        
     if ((unsigned char)index < 4) {
-      snprintf_P(temp,sizeof temp,PSTR("Rotate: %.*s"),ANTENNA_TEXT_SIZE,antenna_ctrl_get_antenna_text(index));
+      snprintf_P(text,sizeof text,PSTR("Rotate: %.*s"),ANTENNA_TEXT_SIZE,antenna_ctrl_get_antenna_text(index));
 
-      display_handler_set_status_field_text(strlen(temp),temp);
+      display_handler_set_status_field_text(strlen(text),text);
     }
     else
       display_handler_set_status_field_text_P(12,PSTR("Rotate: None"));

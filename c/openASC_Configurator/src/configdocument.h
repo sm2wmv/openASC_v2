@@ -7,6 +7,7 @@
 #include "external_input.h"
 #include "settings.h"
 #include "rotatorclass.h"
+#include "../../../uC/config_readback.h"
 #include <QMap>
 
 using ConfigRecords=QMap<int,QByteArray>;
@@ -26,5 +27,7 @@ public:
     void save(QSettings &settings);
     bool validate(QString &error);
     void send(CommClass &port);
-    static bool decode(const ConfigRecords &records,ConfigDocument &result,QString &error);
+    static bool decode(const ConfigRecords &records,ConfigDocument &result,QString &error,int version=CONFIG_READ_VERSION);
+private:
+    quint8 requiredLayout() const;
 };

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #ifndef OPENASC_EEPROM_LAYOUT_H
 #define OPENASC_EEPROM_LAYOUT_H
-/* Layout 6: 11 bands, up to 5 segments each. Requires explicit configuration.
+/* Layout 6: 11 bands, up to 6 segments each. Requires explicit configuration.
  * Slots leave room for every AVR record and keep writes within the 32 KiB chip. */
 #define EEPROM_ANTENNA_BASE 256u
 #define EEPROM_RX_BASE 5888u

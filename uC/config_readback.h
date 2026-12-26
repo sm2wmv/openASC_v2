@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Setup readback v11. This is separate from the unchanged WMV bus protocol.
+ * Setup readback v12. This is separate from the unchanged WMV bus protocol.
  * Record bytes use the versioned AVR EEPROM layout (packed, LE 16-bit words).
  * Changes to this layout require a new version, not reinterpretation of v1.
  */
@@ -9,8 +9,12 @@
 #include "band_plan.h"
 #define CONFIG_READ_INFO 0x20
 #define CONFIG_READ_RECORD 0x21
-#define CONFIG_READ_VERSION 11
+#define CONFIG_READ_VERSION 12
+#define CONFIG_SIX_SEGMENT_VERSION 12
+#define CONFIG_FOLLOWER_VERSION 11
 #define CONFIG_SEGMENT_TUNE_VERSION 10
+#define CONFIG_FIVE_SEGMENT_BAND_SIZE 105u
+#define CONFIG_BAND_RECORD_SIZE 125u
 #define CONFIG_SEGMENT_TUNE_RECORD_SIZE (5u+BAND_MAX)
 #define CONFIG_RADIO_FEATURES_RECORD_SIZE (8u+BAND_MAX)
 #define CONFIG_RADIO_POWER_MAX 200u
@@ -50,11 +54,15 @@ enum {
  * v9 adds SK3W buttons in bit 1 of the version-2 TX/RX policy record.
  * v10 adds five optional amplifier-tune flags per band in an extension record.
  * v11 adds a box-wide same-band follower option in bit 2 of policy record v3.
+ * v12 appends a sixth 20-byte segment to each band and uses bit 5 of each
+ * AMP TUNE mask. EEPROM addresses and setup frame sizes are unchanged.
  * Read request: kind, index,
  * offset BE16, count. Reply echoes the request, followed by bytes and CRC.
  * CRC-16/CCITT-FALSE covers all reply payload bytes except the CRC itself.
  * Global record index=0, band index=0..bands-1, submenu index=band*4+antenna.
  */
+static inline uint8_t config_segment_slots(uint8_t version)
+{ return version<6 ? 2 : version<CONFIG_SIX_SEGMENT_VERSION ? 5 : BAND_SEGMENT_MAX; }
 static inline uint16_t config_read_size_version(uint8_t kind,uint8_t version)
 {
     switch(kind) {
@@ -63,7 +71,8 @@ static inline uint16_t config_read_size_version(uint8_t kind,uint8_t version)
     case CONFIG_RECORD_RADIO: return 11;
     case CONFIG_RECORD_PTT: return 27;
     case CONFIG_RECORD_ANTENNA: return 258;
-    case CONFIG_RECORD_BAND: return version<6 ? 44 : 105;
+    case CONFIG_RECORD_BAND: return version<6 ? 44 : version<CONFIG_SIX_SEGMENT_VERSION ?
+        CONFIG_FIVE_SEGMENT_BAND_SIZE : CONFIG_BAND_RECORD_SIZE;
     case CONFIG_RECORD_ARRAY: return 123;
     case CONFIG_RECORD_STACK: return 129;
     case CONFIG_RECORD_METER: return CONFIG_METER_RECORD_SIZE;
@@ -88,7 +97,7 @@ static inline uint16_t config_read_crc(const uint8_t *data,uint8_t count)
     }
     return crc;
 }
-/* LE size, version, one five-bit segment mask per band, BE CRC. Default off. */
+/* LE size, version, one segment mask byte per band, BE CRC. Default off. */
 static inline void config_segment_tune_encode(uint8_t *data,const uint8_t *masks)
 {
     uint8_t i; uint16_t crc;
@@ -103,7 +112,7 @@ static inline uint8_t config_segment_tune_valid(const uint8_t *data)
     if(data[0]!=CONFIG_SEGMENT_TUNE_RECORD_SIZE || data[1] || data[2]!=1 ||
        config_read_crc(data,CONFIG_SEGMENT_TUNE_RECORD_SIZE-2)!=
        (((uint16_t)data[CONFIG_SEGMENT_TUNE_RECORD_SIZE-2]<<8)|data[CONFIG_SEGMENT_TUNE_RECORD_SIZE-1])) return 0;
-    for(i=0;i<BAND_MAX;++i) if(data[3+i]>31) return 0;
+    for(i=0;i<BAND_MAX;++i) if(data[3+i]>>BAND_SEGMENT_MAX) return 0;
     return 1;
 }
 /* Separate extension stored after the settings record.

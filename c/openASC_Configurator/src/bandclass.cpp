@@ -234,11 +234,11 @@ QString BandClass::getSubMenuStackCombinationOutputStr(int ant_index, int index)
 	return(subMenuStack[ant_index].combinationOutputStr[index]);
 }
 
-void BandClass::writeSettings(QSettings& settings) {
+void BandClass::writeSettings(QSettings& settings,int segmentSlots) {
 	settings.beginGroup(bandName);
         settings.setValue("SegmentCount",segmentCount);
-        settings.beginWriteArray("Segments",BAND_SEGMENT_MAX);
-        for(int i=0;i<BAND_SEGMENT_MAX;++i) {
+        settings.beginWriteArray("Segments",segmentSlots);
+        for(int i=0;i<segmentSlots;++i) {
             settings.setArrayIndex(i); settings.setValue("LowKHz",segmentLow[i]);
             settings.setValue("HighKHz",segmentHigh[i]); settings.setValue("Outputs",segmentOutputs[i]);
             settings.setValue("AmpTune",segmentAmpTune[i]);
@@ -524,7 +524,7 @@ void BandClass::loadSettings(QSettings& settings) {
 	settings.endGroup();
 }
 
-void BandClass::sendSettings(CommClass& serialPort) {
+void BandClass::sendSettings(CommClass& serialPort,int segmentSlots) {
 	unsigned char tx_buff[35];
 	
 	for (int i=0;i<4;i++) {
@@ -694,7 +694,7 @@ void BandClass::sendSettings(CommClass& serialPort) {
     tx_buff[0]=8; tx_buff[1]=bandIndex; tx_buff[2]=segmentCount;
     tx_buff[3]=bandLockConf>>8; tx_buff[4]=bandLockConf&255;
     serialPort.addTXMessage(CTRL_SET_BAND_DATA,5,tx_buff);
-    for(int i=0;i<BAND_SEGMENT_MAX;++i) {
+    for(int i=0;i<segmentSlots;++i) {
         const QByteArray outputs=strConvertToOutputStr(segmentOutputs[i]);
         tx_buff[0]=9; tx_buff[1]=bandIndex; tx_buff[2]=i;
         tx_buff[3]=segmentLow[i]>>8; tx_buff[4]=segmentLow[i]&255;

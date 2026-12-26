@@ -170,4 +170,5 @@
 #define EXT_CTRL_SELECT_SEGMENT_3      70
 #define EXT_CTRL_SELECT_SEGMENT_4      71
 #define EXT_CTRL_SELECT_SEGMENT_5      72
+#define EXT_CTRL_SELECT_SEGMENT_6      73
 #endif

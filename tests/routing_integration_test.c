@@ -529,32 +529,43 @@ int main(void)
     assert(!rotator_stops_pending() && sent_count==n+2 && sent[n+1].to_addr==8 && sent[n+1].data[0]==2);
     assert(sent[n+1].cmd==BUS_CMD_ROTATOR_STOP && !antenna_ctrl_rotate(0,700));
     assert(!antenna_ctrl_rotate(255,500));
-    /* All five frequency segments, exact boundaries, gaps and malformed counts.
+    /* All six frequency segments, exact boundaries, gaps and malformed counts.
      * The same route engine is used for CAT and manual segment selections. */
     clear(); memset(&fixture_ant,0,sizeof fixture_ant); memset(&fixture_band,0,sizeof fixture_band);
-    fixture_ant.default_antenna=255; fixture_band.segment_count=5;
-    for(i=0;i<5;++i) {
+    fixture_ant.default_antenna=255; fixture_band.segment_count=6;
+    for(i=0;i<6;++i) {
         struct_band_segment *s=fixture_band.segments+i;
         s->low=50000+100*i; s->high=50100+100*i; s->length=5;
         memcpy(s->outputs,(uint8_t[]){2,3,(uint8_t)(4+i),255,5},5);
     }
+    status.selected_band=BAND_UNDEFINED;
+    band_ctrl_load_band_limits();
+    assert(!band_ctrl_segment_count() && !band_ctrl_get_lock_conf());
+    for(i=0;i<BAND_MAX;++i) assert(band_limits[i].low==50000 && band_limits[i].high==50600);
     runtime_settings.band_change_mode=BAND_CHANGE_MODE_AUTO;
     radio_interface=RADIO_INTERFACE_CAT_POLL; radio_band=BAND_6M; radio_portion=3;
     band_ctrl_change_band(BAND_6M); drain();
     assert(status.selected_band==BAND_6M && status.current_band_portion==3);
     assert(sent_count==1 && sent[0].cmd==0x18 && sent[0].data[2]==6); /* No temporary segment 1. */
-    for(i=0;i<5;++i) {
+    for(i=0;i<6;++i) {
         assert(band_ctrl_frequency_segment(BAND_6M,50000+100*i)==i+1);
         assert(band_ctrl_frequency_segment(BAND_6M,50099+100*i)==i+1);
     }
-    assert(band_ctrl_frequency_segment(BAND_6M,50500)==5);
-    assert(!band_ctrl_frequency_segment(BAND_6M,49999) && !band_ctrl_frequency_segment(BAND_6M,50501));
+    assert(band_ctrl_frequency_segment(BAND_6M,50600)==6);
+    assert(!band_ctrl_frequency_segment(BAND_6M,49999) && !band_ctrl_frequency_segment(BAND_6M,50601));
     transmitting=1; radio_portion=4; n=sent_count; band_ctrl_sync_radio();
     assert(status.current_band_portion==3 && sent_count==n);
     transmitting=0; band_ctrl_sync_radio(); drain();
     assert(status.current_band_portion==4 && sent_count==n+2);
     assert(sent[n].cmd==0x17 && sent[n].length==1 && sent[n].data[0]==6);
     assert(sent[n+1].cmd==0x18 && sent[n+1].length==1 && sent[n+1].data[0]==7);
+    radio_portion=6; n=sent_count; band_ctrl_sync_radio(); drain();
+    assert(status.current_band_portion==6 && sent_count==n+2 && sent[n+1].data[0]==9);
+    band_ctrl_select_segment(5,1); drain(); band_ctrl_select_segment(6,1); drain();
+    radio_portion=2; band_ctrl_sync_radio(); drain();
+    assert(status.current_band_portion==6 && band_ctrl_segment_overridden());
+    band_ctrl_select_segment(7,1); assert(status.current_band_portion==6);
+    band_ctrl_clear_segment_override();
     band_ctrl_get_band_ptr()->segments[1].low=50120;
     assert(!band_ctrl_frequency_segment(BAND_6M,50110));
     fixture_band.segment_count=1; fixture_band.segments[0].low=5300; fixture_band.segments[0].high=5500;

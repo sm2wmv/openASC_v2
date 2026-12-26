@@ -86,13 +86,13 @@ the **Antenna presets** setting below. The old generic `Amp tune` assignment
 keeps its stored numeric value and is labelled unused. While the amplifier
 reports mains OFF, the box sends only its power-on action.
 
-Readback supports versions 1–10. Layout 6 adds 60 m, 6 m, one to five segments
-per band, and the 60 m RX band route. In **TX Antennas**, select the band and set
-**Segments in use** to 1–5. Frequency limits and relay outputs share one table;
-inactive rows retain their values. See [Bands and segments](BANDS_AND_SEGMENTS.md).
+Readback supports versions 1–12. In **TX Antennas** select the band and set
+**Segments in use** to 1–6. Inactive rows retain their values.
+See [Bands and segments](BANDS_AND_SEGMENTS.md) for examples and memory use.
 
-Sending settings requires front-panel firmware with **readback version 10**
-and the per-segment AMP TUNE record. The Configurator verifies the format before writing.
+Uploads need version 10 or later, version 11 for band followers and version
+12 for S6, including a retained sixth row or a **Select segment 6** action.
+The Configurator checks the panel before writing. Back up your INI first.
 A full configuration upload is required when upgrading from a pre-layout-6
 release. Existing layout-6 settings remain valid; the CAT options default
 to disabled preamp control and the radio connector. Automatic power and temporary
@@ -129,8 +129,8 @@ transport uses asynchronous Qt notifications, with no added delay between ACK an
 the next command. It retains stop-and-wait ordering for old firmware compatibility.
 
 The earlier nine-band example uploads generated 314–361 commands. Layout 6
-adds records for two bands and sends all five segment slots, including inactive
-ones, so their settings survive box readback. Most commands assemble values in
+adds records for two bands. Uploads send five slots per band, or six for
+S6 configurations, so inactive rows survive box readback. Most commands assemble values in
 RAM; explicit saves write each record. Hundreds of serial round trips, USB adapter
 latency and EEPROM writes can therefore contribute to transfer time.
 
@@ -363,7 +363,7 @@ at least one status interval after the first match with the bus idle. When
 the amplifier reports a combination, it must match the requested preset.
 An explicit keypad recall still waits for the requested preset.
 
-Assign **Select segment 1** through **Select segment 5** to the keypad or AUX
+Assign **Select segment 1** through **Select segment 6** to the keypad or AUX
 buttons to override CAT for the current band. Pressing a numbered key selects
 the relay segment even with live CAT. If **AMP TUNE** is checked, the box
 requests that amplifier preset. Press the same key again to retry. The selection
@@ -384,7 +384,8 @@ only on bands and segments supported by the installed amplifier.
 
 INI values are `Segments/<row>/AmpTune` inside each band group. Missing values
 default off. The new record occupies EEPROM **8248–8263**: LE16 size=16,
-version=1, eleven five-bit band masks, then CRC16 BE. Existing layout-6 records
+version=1, eleven mask bytes, then CRC16 BE. Versions 10–11 use bits 0–4.
+Version 12 also uses bit 5 for S6. Existing layout-6 records
 stay at their old addresses. Recognizable damaged records fault storage; absent
 records default off. Setup command `0x14` accepts `[0x06, mask1, …, mask11]`.
 Readback v10 adds record kind 15. Use the updated Configurator to upload this
@@ -394,14 +395,14 @@ Local mode has been removed from the Configurator and physical Ethernet menu.
 Old INI/EEPROM values are ignored; the reserved EEPROM bytes remain in place.
 Neither native Controller port streams the LCD.
 
-## Readback protocol, versions 1–10
+## Readback protocol, versions 1–12
 
 This is the dedicated serial setup protocol, **not WMV bus traffic**. Framing is
 unchanged: `FE FE command length8 payload FD`. Binary payloads may contain FE/FD.
 
 | Command | Request payload | Successful reply payload |
 | --- | --- | --- |
-| `0x20` READ_INFO | Empty | Version=10, chunk=32, bands=11, RX=12, TX=4, record kinds=15; fifteen big-endian 16-bit sizes; CRC16. Versions 1/2/3/4 have eight/nine/ten/eleven kinds; versions 5/6 have twelve, version 7 has thirteen, versions 8/9 have fourteen. |
+| `0x20` READ_INFO | Empty | Version=12, chunk=32, bands=11, RX=12, TX=4, record kinds=15; fifteen big-endian 16-bit sizes; CRC16. Versions 1/2/3/4 have eight/nine/ten/eleven kinds; versions 5/6 have twelve, version 7 has thirteen, versions 8/9 have fourteen. |
 | `0x21` READ_RECORD | Kind8, index8, offset16 big-endian, count8 | Echo of five request bytes, requested record bytes, CRC16 |
 
 Both replies use the request command. Errors use the existing `0xFB` NACK. CRC is
@@ -416,13 +417,13 @@ byte first. The largest reply payload is 39 bytes and its frame is 44 bytes.
 | 3 | Radio interface | 11 | 0 |
 | 4 | PTT sequencers | 27 | 0 |
 | 5 | Band antennas | 258 | Band 0–10 |
-| 6 | Band limits/routes/locks | 105 (legacy 44) | Band 0–10 |
+| 6 | Band limits/routes/locks | 125 (v6–11 use 105, v1–5 use 44) | Band 0–10 |
 | 7 | Vertical array submenu | 123 | Band * 4 + antenna, 0–43 |
 | 8 | Stack submenu | 129 | Band * 4 + antenna, 0–43 |
 | 9 | Meter display settings (readback version 2) | 8 | 0 |
 | 10 | Radio TX polling policy (readback version 3) | 6 | 0 |
 | 11 | Per-band meter scales (readback version 4) | 27 (legacy 23) | 0 |
-| 12 | TX/RX enable policy (version 5), plus SK3W buttons (version 9) | 6 | 0 |
+| 12 | TX/RX enable policy (version 5), plus SK3W buttons (version 9) and band followers (version 11) | 6 | 0 |
 | 13 | CAT connection and MAIN preamp options (readback version 7) | 6 | 0 |
 | 14 | Radio power and status durations (readback version 8) | 19 | 0 |
 | 15 | Per-band AMP TUNE segment masks (readback version 10) | 16 | 0 |
@@ -430,7 +431,8 @@ byte first. The largest reply payload is 39 bytes and its frame is 44 bytes.
 Versions 1–5 have nine bands and submenu indexes 0–35. READ_INFO reports
 capabilities even with an invalid EEPROM layout; actual record reads still fail
 on invalid storage. The record bytes use the versioned packed AVR layout: little-endian 16-bit words.
-Each starts with its stored 16-bit structure size. Firmware assertions check
+Each starts with its reported 16-bit structure size. A v12 panel expands a
+105-byte band record in the reply and clears the unused sixth row. Firmware assertions check
 sizes and field offsets under the actual AVR ABI. An ABI change requires a new
 readback version; the desktop rejects unknown versions/layouts. Requests must
 stay inside a record and use 1–32 bytes. Inactive/wrong-type submenu slots and

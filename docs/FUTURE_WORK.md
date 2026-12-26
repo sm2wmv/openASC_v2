@@ -59,8 +59,8 @@ with independent CAT segments/preamp/power. See
 Its matching 2.1.3 test package is based on the preserved 2.1.2 package.
 Additional power-control radio profiles remain future work.
 
-The `codex/bands-segments` branch implements 60 m, 6 m and a per-band count of
-1–5 segments. See [BANDS_AND_SEGMENTS.md](BANDS_AND_SEGMENTS.md) for EEPROM
+The integration branch supports 60 m, 6 m and a per-band count of
+1–6 segments. See [BANDS_AND_SEGMENTS.md](BANDS_AND_SEGMENTS.md) for EEPROM
 layout 6, mixed-firmware behavior and validation. Frequency-slot expansion beyond
 this remains future work; continue to cache only the active records in RAM.
 

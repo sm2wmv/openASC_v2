@@ -20,6 +20,9 @@ void configuration_reset(void) {
     saved_bands=saved_antennas=saved_globals=upload_version=0;
 }
 static uint16_t word(const uint8_t *data) { return ((uint16_t)data[0]<<8)|data[1]; }
+/* Unversioned diagnostic commands retain the previous five-slot limit. */
+static uint8_t upload_segment_slots(void)
+{ return config_segment_slots(upload_version ? upload_version : CONFIG_SEGMENT_TUNE_VERSION); }
 static uint8_t variable(uint8_t n,const uint8_t *d,uint8_t prefix,uint8_t maximum)
 { return n>=prefix && d[prefix-1]<=maximum && n==prefix+d[prefix-1]; }
 static void text_field(void *target,uint8_t capacity,const uint8_t *data,uint8_t length)
@@ -140,12 +143,12 @@ static uint8_t band(uint8_t n,const uint8_t *d)
         if(n!=4) return 0;
         b->band_lock_conf=word(d+2); return 1;
     case 8: /* Begin a new band; zero inactive slots, no EEPROM write yet. */
-        if(n!=5 || !d[2] || d[2]>BAND_SEGMENT_MAX || (word(d+3)>>BAND_MAX)) return 0;
+        if(n!=5 || !d[2] || d[2]>upload_segment_slots() || (word(d+3)>>BAND_MAX)) return 0;
         memset(b,0,sizeof *b); b->segment_count=d[2]; b->band_lock_conf=word(d+3);
         band_assembly=d[1]+1u; segment_mask=0; return 1;
     case 9: {
         struct_band_segment *segment;
-        if(!variable(n,d,8,BAND_OUTPUT_STR_SIZE) || band_assembly!=d[1]+1u || d[2]>=BAND_SEGMENT_MAX ||
+        if(!variable(n,d,8,BAND_OUTPUT_STR_SIZE) || band_assembly!=d[1]+1u || d[2]>=upload_segment_slots() ||
            (d[2]<b->segment_count && (!word(d+3) || word(d+3)>word(d+5))) ||
            !route_valid(d+8,d[7],BAND_OUTPUT_STR_SIZE)) return 0;
         segment=b->segments+d[2]; segment->low=word(d+3); segment->high=word(d+5);
@@ -230,7 +233,7 @@ uint8_t configuration_apply(uint8_t command,uint8_t length,const uint8_t *data)
     rotator_repeats=0;
     if(command==0x12) {
         const uint16_t all_bands=((uint16_t)1u<<BAND_MAX)-1u;
-        if(!data || !length || (data[0]!=CONFIG_READ_VERSION && data[0]!=CONFIG_SEGMENT_TUNE_VERSION)) return 0;
+        if(!data || !length || data[0]<CONFIG_SEGMENT_TUNE_VERSION || data[0]>CONFIG_READ_VERSION) return 0;
         if(length==2 && data[1]==1) {
             if(upload_version!=data[0] || saved_bands!=all_bands || saved_antennas!=all_bands ||
                saved_globals!=15 || !eeprom_is_healthy()) return 0;
@@ -250,9 +253,9 @@ uint8_t configuration_apply(uint8_t command,uint8_t length,const uint8_t *data)
     case 0x14: {
         struct_radio_settings *r=radio_settings_get_ptr();
         if(data[0]==6) {
-            uint8_t i;
+            uint8_t i,allowed=(1u<<upload_segment_slots())-1u;
             if(length!=1+BAND_MAX) return 0;
-            for(i=0;i<BAND_MAX;++i) if(data[1+i]>31) return 0;
+            for(i=0;i<BAND_MAX;++i) if(data[1+i]>allowed) return 0;
             eeprom_save_segment_tune(data+1); return eeprom_is_healthy();
         }
         if(data[0]==5) {

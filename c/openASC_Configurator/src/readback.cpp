@@ -58,7 +58,7 @@ void SettingsReadback::receive(quint8 command,const QByteArray &payload) {
 void SettingsReadback::nextChunk() {
     if(pending.isEmpty()) {
         QString error;
-        if(!ConfigDocument::decode(records,result,error)) { port.abort(error); return; }
+        if(!ConfigDocument::decode(records,result,error,version)) { port.abort(error); return; }
         active=false; records.clear(); emit completed(); return;
     }
     const int key=pending.first(), offset=partial.size(), count=qMin(CONFIG_READ_CHUNK,int(config_read_size_version(key>>8,version))-offset);

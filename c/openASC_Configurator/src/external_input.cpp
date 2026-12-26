@@ -80,6 +80,11 @@ int ExternalInputClass::getButtonFunction() {
 	return(buttonFunction[currSelectedButtonIndex]);
 }
 
+bool ExternalInputClass::hasButtonAction(int action) const {
+    for(int button:buttonFunction) if(button==action) return true;
+    return buttonAUX1Func==action || buttonAUX2Func==action;
+}
+
 void ExternalInputClass::setAUXFunc(unsigned char index, unsigned char funcIndex) {
 	if (index == 1)
 		buttonAUX1Func = funcIndex;

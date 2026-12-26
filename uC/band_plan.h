@@ -16,7 +16,7 @@
 #define BAND_6M 11
 #define BAND_MAX BAND_6M
 #define BAND_LEGACY_COUNT 9
-#define BAND_SEGMENT_MAX 5
+#define BAND_SEGMENT_MAX 6
 /* RX band slots preserve indices: 160, 80, 40, 30, then 60 m. */
 #define RX_BAND_COUNT 5
 #endif

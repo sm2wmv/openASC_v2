@@ -59,7 +59,7 @@ void event_process_task(unsigned char task)
 {
     if((computer_interface_is_active() || (status.function_status&(1u<<FUNC_STATUS_SHUTDOWN_IN_PROGRESS))) && task!=EXT_CTRL_ROTATE_STOP) return;
     clear_screensaver_timer();
-    if(task>=EXT_CTRL_SELECT_SEGMENT_1 && task<=EXT_CTRL_SELECT_SEGMENT_5) {
+    if(task>=EXT_CTRL_SELECT_SEGMENT_1 && task<=EXT_CTRL_SELECT_SEGMENT_6) {
         band_ctrl_select_segment(task-EXT_CTRL_SELECT_SEGMENT_1+1u,1); return;
     }
     if(task>=EXT_CTRL_SEL_RX_ANT1 && task<=EXT_CTRL_SEL_RX_ANT12) { event_set_rx_antenna(task); return; }

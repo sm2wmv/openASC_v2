@@ -71,6 +71,7 @@ int main(void)
     assert(!memcmp(output+4,VERSION,strlen(VERSION))); out_count=0;
     frame(CONFIG_READ_INFO,0); computer_interface_parse_data();
     assert(output[2]==CONFIG_READ_INFO && output[3]==8+2*CONFIG_RECORD_COUNT && output[4]==CONFIG_READ_VERSION && output[5]==32);
+    assert(output[20]==0 && output[21]==125); /* Packed v12 band record, six segments. */
     assert(output[9]==CONFIG_RECORD_COUNT && output[26]==0 && output[27]==8 && output[28]==0 && output[29]==6);
     assert(output[30]==0 && output[31]==CONFIG_METER_SCALE_RECORD_SIZE);
     assert(output[32]==0 && output[33]==6);

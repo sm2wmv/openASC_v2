@@ -198,10 +198,13 @@ void CommClass::receive() {
                 valid=config_read_crc(reinterpret_cast<const uint8_t*>(payload.constData()),payload.size()-2)==
                     ((quint8(payload[payload.size()-2])<<8)|quint8(payload.back()));
                 for(int i=1;i<=CONFIG_RECORD_COUNT;++i)
-                    valid=valid && ((quint8(payload[4+2*i])<<8)|quint8(payload[5+2*i]))==config_read_size(i);
+                    valid=valid && ((quint8(payload[4+2*i])<<8)|quint8(payload[5+2*i]))==config_read_size_version(i,quint8(payload[0]));
             }
             if(!valid) {
-                if(required==CONFIG_READ_VERSION && !payload.isEmpty() && quint8(payload[0])==CONFIG_SEGMENT_TUNE_VERSION) {
+                if(required==CONFIG_SIX_SEGMENT_VERSION && !payload.isEmpty() && quint8(payload[0])<required) {
+                    fail(tr("This configuration uses S6 settings or a Select segment 6 button. Update the front-panel firmware to support six segments. No settings have been written.")); return;
+                }
+                if(required==CONFIG_FOLLOWER_VERSION && !payload.isEmpty() && quint8(payload[0])==CONFIG_SEGMENT_TUNE_VERSION) {
                     fail(tr("This firmware does not support allowing other boxes to join its band. Update this box or clear the checkbox. No settings have been written.")); return;
                 }
                 fail(tr("The box did not confirm the required settings format (including SK3W buttons and segment AMP TUNE). Update its firmware to a version with this settings format and reconnect. No settings have been written.")); return;

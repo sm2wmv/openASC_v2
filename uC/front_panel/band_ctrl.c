@@ -139,20 +139,21 @@ void band_ctrl_change_band(unsigned char band)
 }
 void band_ctrl_load_band_limits(void)
 {
-    struct_band temp;
-    uint8_t i;
+    uint8_t i,j;
+    /* Startup only. Reuse the idle band buffer to keep a full record off the stack. */
+    if(status.selected_band) return;
     for(i=0;i<BAND_MAX;++i) {
-        eeprom_get_band_data(i+1u,&temp);
-        uint8_t j;
+        eeprom_get_band_data(i+1u,&current_band);
         band_limits[i].low=band_limits[i].high=0;
-        if(!temp.segment_count || temp.segment_count>BAND_SEGMENT_MAX) continue;
-        for(j=0;j<temp.segment_count;++j) {
-            const struct_band_segment *seg=temp.segments+j;
+        if(!current_band.segment_count || current_band.segment_count>BAND_SEGMENT_MAX) continue;
+        for(j=0;j<current_band.segment_count;++j) {
+            const struct_band_segment *seg=current_band.segments+j;
             if(!seg->low || seg->low>seg->high) { band_limits[i].low=band_limits[i].high=0; break; }
             if(!band_limits[i].low || seg->low<band_limits[i].low) band_limits[i].low=seg->low;
             if(seg->high>band_limits[i].high) band_limits[i].high=seg->high;
         }
     }
+    memset(&current_band,0,sizeof current_band);
 }
 void band_ctrl_reset_radio_tracking(void)
 {

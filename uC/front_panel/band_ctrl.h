@@ -44,6 +44,7 @@ unsigned char band_ctrl_frequency_segment(unsigned char band,unsigned int freque
 unsigned int band_ctrl_low_limit(unsigned char band);
 unsigned int band_ctrl_high_limit(unsigned char band);
 unsigned char band_ctrl_check_address_in_use(unsigned char address);
+/* Startup only, before a band is selected. Reuses the current band buffer. */
 void band_ctrl_load_band_limits(void);
 void band_ctrl_load_band(unsigned char band);
 void band_ctrl_deactivate_all(void);

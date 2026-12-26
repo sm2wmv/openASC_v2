@@ -17,6 +17,7 @@ class ExternalInputClass {
 		
 		void setButtonFunction(int funcIndex);
 		int getButtonFunction();
+        bool hasButtonAction(int action) const;
 
 		void setAUXFunc(unsigned char index, unsigned char funcIndex);
 		int getAUXFunc(unsigned char index);

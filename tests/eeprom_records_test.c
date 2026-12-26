@@ -33,12 +33,57 @@ int main(void)
     eeprom_create_table(); eeprom_read_table(); assert(eeprom_is_healthy());
     memcpy(&table,memory,sizeof table);
     {
+        struct_band band={0};
+        struct_band_segment blank={0};
+        unsigned char part[CONFIG_READ_CHUNK],*slot=memory+table.band[BAND_MAX-1];
+        unsigned offset;
+        assert(config_read_size_version(CONFIG_RECORD_BAND,5)==44);
+        for(i=6;i<=11;++i) assert(config_read_size_version(CONFIG_RECORD_BAND,i)==105);
+        assert(config_read_size(CONFIG_RECORD_BAND)==125);
+        /* Retain every byte of the old payload in readback, including the
+         * last S5 output. Unused slot bytes may contain a previous setup. */
+        band.struct_size=105; band.segment_count=5; band.band_lock_conf=0x155;
+        band.segments[4].low=50000; band.segments[4].high=50500;
+        memset(slot,0xff,128); memcpy(slot,&band,105); slot[104]=17;
+        before=writes;
+        eeprom_get_band_data(BAND_MAX,&band);
+        assert(eeprom_is_healthy() && band.struct_size==sizeof band && band.segment_count==5);
+        assert(band.band_lock_conf==0x155 && band.segments[4].high==50500);
+        assert(!memcmp(&band.segments[5],&blank,sizeof blank));
+        for(offset=0;offset<125;++offset) {
+            unsigned n=125-offset>sizeof part ? sizeof part : 125-offset;
+            assert(eeprom_read_config_chunk(CONFIG_RECORD_BAND,BAND_MAX-1,offset,n,part));
+            for(i=0;i<n;++i) {
+                unsigned pos=offset+i;
+                assert(part[i]==(!pos ? 125 : pos<105 ? slot[pos] : 0));
+            }
+        }
+        assert(writes==before && slot[0]==105 && slot[105]==255);
+        slot[4]=6;
+        assert(!eeprom_read_config_chunk(CONFIG_RECORD_BAND,BAND_MAX-1,4,1,part));
+        eeprom_get_band_data(BAND_MAX,&band);
+        assert(!eeprom_is_healthy() && !band.segment_count);
+        eeprom_read_table(); assert(eeprom_is_healthy());
+        /* The host ABI may pad before segments. Runtime round-trip here,
+         * packed AVR readback for all records is checked separately below. */
+        band.struct_size=sizeof band; band.segment_count=6;
+        band.segments[5].low=50500; band.segments[5].high=50600;
+        band.segments[5].length=15; band.segments[5].outputs[14]=25;
+        slot[128]=0xaa;
+        eeprom_save_band_data(BAND_MAX,&band);
+        memset(&band,0,sizeof band); eeprom_get_band_data(BAND_MAX,&band);
+        assert(eeprom_is_healthy() && band.segment_count==6 && band.segments[5].low==50500);
+        assert(band.segments[5].length==15 && band.segments[5].outputs[14]==25 && slot[128]==0xaa);
+    }
+    {
         unsigned char masks[BAND_MAX],record[CONFIG_SEGMENT_TUNE_RECORD_SIZE];
-        for(i=0;i<BAND_MAX;++i) masks[i]=i%2 ? 31 : 5;
+        for(i=0;i<BAND_MAX;++i) masks[i]=i%2 ? 63 : 32;
         assert(!eeprom_get_segment_tune(1)); eeprom_save_segment_tune(masks);
         for(i=1;i<=BAND_MAX;++i) assert(eeprom_get_segment_tune(i)==masks[i-1]);
         assert(eeprom_read_config_chunk(CONFIG_RECORD_SEGMENT_TUNE,0,0,sizeof record,record));
         assert(config_segment_tune_valid(record) && !memcmp(record+3,masks,BAND_MAX));
+        masks[0]=64; config_segment_tune_encode(record,masks);
+        assert(!config_segment_tune_valid(record));
         memory[SEGMENT_TUNE_ADDRESS+3]^=1; assert(!eeprom_get_segment_tune(1) && !eeprom_is_healthy());
         eeprom_create_table(); eeprom_read_table(); assert(eeprom_is_healthy() && !eeprom_get_segment_tune(1));
         memset(memory+SEGMENT_TUNE_ADDRESS,255,sizeof record);

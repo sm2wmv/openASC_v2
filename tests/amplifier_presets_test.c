@@ -150,6 +150,13 @@ static void segment_tests(void)
     status.selected_band=BAND_6M; amplifier_presets_poll(); amplifier_presets_segment_selected(); amplifier_presets_poll(); assert(sent==before);
     status.selected_band=BAND_20M; settings.amp_band_seg_count=2;
     amplifier_presets_poll(); amplifier_presets_segment_selected(); amplifier_presets_poll(); assert(sent==before);
+    /* S6 may route relays on a station with a three-preset amplifier. */
+    settings.amp_band_seg_count=3; status.current_band_portion=cat_segment=6;
+    amplifier_presets_poll(); amplifier_presets_segment_selected(); amplifier_presets_poll();
+    assert(sent==before && !amplifier_presets_inhibited());
+    settings.amp_band_seg_count=6;
+    amplifier_presets_segment_selected(); amplifier_presets_poll();
+    assert(sent==++before && payload[2]==5 && payload[3]==1); segment_complete();
     settings.amp_band_seg_count=5;
     /* Combine an antenna preset and segment request into one command. */
     flags=1u<<AMP_ANTENNA_PRESETS_ENABLED; amplifier_presets_reset();

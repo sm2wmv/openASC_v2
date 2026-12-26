@@ -102,7 +102,7 @@ Assign **Previous band segment** and **Next band segment** to AUX buttons under
 use the existing relay-delta/ACK/settling path and never tune the radio. TX blocks
 the action. In Auto mode, live CAT segment selection takes precedence; a BCD box
 without fresh CAT data permits these manual steps. Pressing a numbered
-**Select segment 1–5** key on the keypad or AUX overrides CAT for that band.
+**Select segment 1–6** key on the keypad or AUX overrides CAT for that band.
 The front panel marks the selected segment with an asterisk, for example
 `S2* TX: 21.040.30`. A radio dropout releases the outputs. The same band
 recovers its manual segment when it returns. Choosing a different band or

@@ -90,9 +90,9 @@ class BandClass
         int getBandLockConf();
         void setBandLockConf(int conf);
 
-		void writeSettings ( QSettings& settings );
+        void writeSettings(QSettings& settings,int segmentSlots);
 		void loadSettings ( QSettings& settings );
-		void sendSettings(CommClass& serialPort);
+        void sendSettings(CommClass& serialPort,int segmentSlots);
 		
 		void setDefaultAntenna(int index);
 		int getDefaultAntenna();

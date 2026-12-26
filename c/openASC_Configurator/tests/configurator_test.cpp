@@ -12,6 +12,7 @@
 #include "generic.h"
 #include "appearance.h"
 #include "../../../uC/config_readback.h"
+#include "../../../uC/ext_events.h"
 #include "../../../uC/front_panel/radio_interface.h"
 #include <cstring>
 #include <QScopeGuard>
@@ -96,7 +97,7 @@ static ConfigRecords fixture(int version=CONFIG_READ_VERSION) {
         meterScales.resize(CONFIG_METER_SCALE_RECORD_SIZE); putWord(meterScales,0,CONFIG_METER_SCALE_RECORD_SIZE);
         putWord(meterScales,21,3000); putWord(meterScales,23,10000); meterScales=withCrc(meterScales.left(25));
         for(int i=0;i<BAND_MAX;++i) {
-            QByteArray record(105,0); putWord(record,0,105); putWord(record,2,1<<i); record[4]=i<9 ? 2 : 1;
+            QByteArray record(version>=12 ? 125 : 105,0); putWord(record,0,record.size()); putWord(record,2,1<<i); record[4]=i<9 ? 2 : 1;
             if(i<9) {
                 const auto old=records[(CONFIG_RECORD_BAND<<8)|i];
                 record.replace(5,4,old.mid(2,4)); record.replace(25,4,old.mid(6,4));
@@ -236,7 +237,7 @@ private slots:
             auto records=box.records; records[CONFIG_RECORD_SEGMENT_TUNE<<8][i]^=1;
             QVERIFY(!ConfigDocument::decode(records,loaded,error));
         }
-        QVERIFY(ConfigDocument::decode(fixture(9),loaded,error));
+        QVERIFY(ConfigDocument::decode(fixture(9),loaded,error,9));
         for(int i=0;i<5;i++) QVERIFY(!loaded.bandData[4].getSegmentAmpTune(i));
         ini.setValue("20m/Segments/1/AmpTune","invalid"); QVERIFY(!loaded.load(ini,error));
     }
@@ -368,7 +369,7 @@ private slots:
         QVERIFY(read.start()); QTRY_COMPARE_WITH_TIMEOUT(complete.count(),1,10000);
         window.applyDocument(read.document()); QVERIFY(window.checkBoxSK3WButtons->isChecked());
         QVERIFY(window.checkBoxTXRXEnabled->isChecked());
-        ConfigDocument old; QVERIFY(ConfigDocument::decode(fixture(8),old,error)); QVERIFY(!old.settingsClass.getSK3WButtons());
+        ConfigDocument old; QVERIFY(ConfigDocument::decode(fixture(8),old,error,8)); QVERIFY(!old.settingsClass.getSK3WButtons());
         window.tabWidgetSettings->setCurrentWidget(window.tabTXAntennas); window.show(); QCoreApplication::processEvents();
         QVERIFY(window.checkBoxSK3WButtons->isVisible());
         QVERIFY(window.checkBoxSK3WButtons->width()>=window.checkBoxSK3WButtons->sizeHint().width());
@@ -384,7 +385,7 @@ private slots:
         QVERIFY(run.settingsClass.getAllowBandFollowers());
         auto enabled=messages(run);
         exportFrames("allow-band-followers",enabled);
-        QCOMPARE(enabled[1],frame(CTRL_CREATE_EEPROM_TABLE,QByteArray(1,CONFIG_READ_VERSION)));
+        QCOMPARE(enabled[1],frame(CTRL_CREATE_EEPROM_TABLE,QByteArray(1,CONFIG_FOLLOWER_VERSION)));
         QCOMPARE(enabled[2],frame(CTRL_SET_DEVICE_SETTINGS,QByteArray::fromHex("09010001")));
         QTemporaryDir tmp; QSettings ini(tmp.filePath("run.ini"),QSettings::IniFormat);
         run.save(ini); ConfigDocument loaded; QString error;
@@ -405,15 +406,88 @@ private slots:
         config_button_policy_encode(reinterpret_cast<uint8_t*>(policy.data()),1,0,1);
         QVERIFY2(ConfigDocument::decode(records,loaded,error),qPrintable(error));
         run.applyDocument(loaded); QVERIFY(run.checkBoxAllowBandFollowers->isChecked());
-        QVERIFY(ConfigDocument::decode(fixture(10),loaded,error)); QVERIFY(!loaded.settingsClass.getAllowBandFollowers());
+        QVERIFY(ConfigDocument::decode(fixture(10),loaded,error,10)); QVERIFY(!loaded.settingsClass.getAllowBandFollowers());
     }
-    void fiveSegmentsAnd60mRX() {
+    void sixSegmentCompatibility() {
+        QTemporaryDir directory; QSettings ini(directory.filePath("segments.ini"),QSettings::IniFormat);
+        ConfigDocument document,loaded; QString error;
+        auto &band=document.bandData[BAND_20M-1];
+        band.setSegmentCount(5); band.setDefaultBandLimits();
+        document.extInput.setAUXFunc(1,EXT_CTRL_TUNE_AMPLIFIER_SEGMENT_6); // Existing, separate action.
+        document.save(ini);
+        QCOMPARE(ini.value("Format/Version").toInt(),3);
+        QCOMPARE(ini.value("20M/Segments/size").toInt(),5);
+        QVERIFY2(loaded.load(ini,error),qPrintable(error));
+        for(int version:{10,11}) {
+            loaded.settingsClass.setAllowBandFollowers(version==11);
+            FakeBox old; old.version=version; CommClass port(&old);
+            const auto sent=messages(loaded);
+            QCOMPARE(sent[1],frame(CTRL_CREATE_EEPROM_TABLE,QByteArray(1,char(version))));
+            int rows=0;
+            for(const auto &packet:sent) if(quint8(packet[2])==CTRL_SET_BAND_DATA && packet[4]==9) {
+                QVERIFY(quint8(packet[6])<5); ++rows;
+            }
+            QCOMPARE(rows,5*BAND_MAX);
+            loaded.send(port); QTRY_COMPARE_WITH_TIMEOUT(old.writes.size(),sent.size(),10000);
+        }
+        // Any sixth-row data (even disabled), keypad or AUX binding needs v12.
+        for(int option=0;option<6;++option) {
+            ConfigDocument d;
+            auto &b=d.bandData[BAND_20M-1];
+            if(option==0) b.setSegmentOutputs(5,"12@0");
+            if(option==1) b.setSegmentAmpTune(5,true);
+            if(option==2) b.setSegmentHigh(5,14350);
+            if(option==3) d.extInput.setButtonFunction(EXT_CTRL_SELECT_SEGMENT_6);
+            if(option==4) d.extInput.setAUXFunc(1,EXT_CTRL_SELECT_SEGMENT_6);
+            if(option==5) d.extInput.setAUXFunc(2,EXT_CTRL_SELECT_SEGMENT_6);
+            d.save(ini); QCOMPARE(ini.value("Format/Version").toInt(),4);
+            QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),messages(d));
+            FakeBox old; old.version=option%2 ? 10 : 11; CommClass port(&old);
+            QSignalSpy failure(&port,&CommClass::failed);
+            loaded.send(port); QTRY_COMPARE(failure.count(),1);
+            QCOMPARE(old.writes,QList<QByteArray>{frame(CONFIG_READ_INFO,{})});
+            QVERIFY(port.errorString().contains("S6"));
+        }
+        MainWindowImpl window; window.applyDocument(document);
+        window.comboBoxBand->setCurrentIndex(BAND_20M-1);
+        window.spinBoxSegmentCount->setValue(6); window.pushButtonDefaultBandLimits->click();
+        window.findChild<QCheckBox*>("segment6AmpTune")->setChecked(true);
+        for(auto *choice:{window.comboBoxButtonAUX1,window.comboBoxButtonAUX2,window.comboBoxExtKeypadFunc}) {
+            QCOMPARE(choice->itemText(73),QString("Select segment 6"));
+            choice->setCurrentIndex(73);
+        }
+        window.save(ini); QVERIFY2(loaded.load(ini,error),qPrintable(error));
+        QCOMPARE(loaded.extInput.getButtonFunction(),73); QCOMPARE(loaded.extInput.getAUXFunc(2),73);
+        loaded.settingsClass.setAmpControlEnabled(true); loaded.settingsClass.setAmpBandSegmentCount(5);
+        QVERIFY(!loaded.validate(error)); QVERIFY(error.contains("S6 AMP TUNE"));
+        loaded.settingsClass.setAmpBandSegmentCount(6); QVERIFY2(loaded.validate(error),qPrintable(error));
+        const auto sent=messages(loaded);
+        QCOMPARE(sent[1],frame(CTRL_CREATE_EEPROM_TABLE,QByteArray(1,12)));
+        auto payload=QByteArray(1,char(CTRL_SET_SEGMENT_TUNE))+QByteArray(BAND_MAX,0); payload[BAND_20M]=32;
+        QVERIFY(sent.contains(frame(CTRL_SET_RADIO_SETTINGS,payload)));
+        exportFrames("segment-six-tune",sent);
+        FakeBox current; CommClass port(&current); loaded.send(port);
+        QTRY_COMPARE_WITH_TIMEOUT(current.writes.size(),sent.size(),10000);
+        uint8_t masks[BAND_MAX]={}; masks[BAND_20M-1]=32;
+        for(int version:{11,12}) {
+            auto records=fixture(version);
+            config_segment_tune_encode(reinterpret_cast<uint8_t*>(records[CONFIG_RECORD_SEGMENT_TUNE<<8].data()),masks);
+            QCOMPARE(ConfigDocument::decode(records,loaded,error,version),version==12);
+            if(version==12) QVERIFY(loaded.bandData[BAND_20M-1].getSegmentAmpTune(5));
+        }
+        auto invalid=fixture(11); invalid[CONFIG_RECORD_BAND<<8][4]=6;
+        QVERIFY(!ConfigDocument::decode(invalid,loaded,error,11));
+        ini.setValue("20M/SegmentCount",7); QVERIFY(loaded.load(ini,error)); // Editable but cannot be sent.
+        QVERIFY(!loaded.validate(error)); QVERIFY(messages(loaded).isEmpty());
+        ini.setValue("20M/Segments/size",7); QVERIFY(!loaded.load(ini,error));
+    }
+    void sixSegmentsAnd60mRX() {
         FakeBox box;
         auto &band=box.records[(CONFIG_RECORD_BAND<<8)|(BAND_6M-1)];
-        band[4]=5;
-        for(int i=0;i<5;++i) {
+        band[4]=6;
+        for(int i=0;i<6;++i) {
             const int pos=5+20*i;
-            putWord(band,pos,50000+800*i); putWord(band,pos+2,50800+800*i);
+            putWord(band,pos,50000+4000*i/6); putWord(band,pos+2,50000+4000*(i+1)/6);
             band[pos+4]=5; band.replace(pos+5,5,QByteArray::fromHex("020304ff05")); band[pos+7]=char(4+i);
         }
         auto &rx=box.records[CONFIG_RECORD_RX<<8]; rx[306]=4; rx.replace(347,4,QByteArray::fromHex("0203ff05"));
@@ -425,13 +499,13 @@ private slots:
         QVERIFY(window.tabTXAntennas->isAncestorOf(window.tableBandSegments));
         QCOMPARE(window.comboBoxBand->count(),BAND_MAX);
         QCOMPARE(window.comboBoxBand->currentText(),QString("6m"));
-        QCOMPARE(window.spinBoxSegmentCount->value(),5);
+        QCOMPARE(window.spinBoxSegmentCount->value(),6);
         QCOMPARE(window.lineEditRXAntennaOutputStr60M->text(),QString("2,3@5"));
         QCOMPARE(window.settingsClass.getPowerMeterFullScale(BAND_6M-1),10000u);
-        for(int count=1;count<=5;++count) {
+        for(int count=1;count<=6;++count) {
             window.spinBoxSegmentCount->setValue(count);
             QCOMPARE(window.bandData[BAND_6M-1].getSegmentCount(),count);
-            for(int i=0;i<5;++i) {
+            for(int i=0;i<6;++i) {
                 QCOMPARE(window.tableBandSegments->cellWidget(i,0)->isEnabled(),i<count);
                 QCOMPARE(window.tableBandSegments->cellWidget(i,2)->isEnabled(),i<count);
                 QCOMPARE(window.bandData[BAND_6M-1].getSegmentOutputs(i),QString("2,3,%1@5").arg(4+i));
@@ -439,23 +513,24 @@ private slots:
             QString error; QVERIFY2(window.validate(error),qPrintable(error));
             exportFrames(QString("segments-%1").arg(count),messages(window));
         }
-        window.findChild<QLineEdit*>("segment5Outputs")->setText("2,3,9@5");
+        window.findChild<QLineEdit*>("segment6Outputs")->setText("2,3,10@5");
         window.comboBoxBand->setCurrentIndex(BAND_60M-1);
         QCOMPARE(window.spinBoxSegmentCount->value(),1); // Counts are per band.
         window.lineEditRXAntennaOutputStr60M->setText("4@5");
         window.comboBoxBand->setCurrentIndex(BAND_6M-1);
-        QCOMPARE(window.findChild<QLineEdit*>("segment5Outputs")->text(),QString("2,3,9@5"));
+        QCOMPARE(window.findChild<QLineEdit*>("segment6Outputs")->text(),QString("2,3,10@5"));
         QTemporaryDir directory; QSettings ini(directory.filePath("segments.ini"),QSettings::IniFormat); QString error;
         window.spinBoxSegmentCount->setValue(1); window.save(ini); ConfigDocument loaded;
         QVERIFY2(loaded.load(ini,error),qPrintable(error)); QCOMPARE(messages(loaded),messages(window));
-        QCOMPARE(loaded.bandData[BAND_6M-1].getSegmentOutputs(4),QString("2,3,9@5"));
+        QCOMPARE(loaded.bandData[BAND_6M-1].getSegmentOutputs(5),QString("2,3,10@5"));
+        QCOMPARE(loaded.bandData[BAND_6M-1].getSegmentHigh(5),54000);
         QCOMPARE(loaded.rxAntennas.getBandOutputString(4),QString("4@5"));
-        window.spinBoxSegmentCount->setValue(5); window.show(); QCoreApplication::processEvents();
+        window.spinBoxSegmentCount->setValue(6); window.show(); QCoreApplication::processEvents();
         const auto preview=window.grab();
-        QVERIFY(window.tableBandSegments->cellWidget(4,2)->isVisible());
-        QVERIFY(window.tableBandSegments->cellWidget(4,2)->geometry().bottom()<window.tableBandSegments->viewport()->height());
+        QVERIFY(window.tableBandSegments->cellWidget(5,2)->isVisible());
+        QVERIFY(window.tableBandSegments->cellWidget(5,2)->geometry().bottom()<window.tableBandSegments->viewport()->height());
         QDir().mkpath(QCoreApplication::applicationDirPath()+"/screenshots");
-        QVERIFY(preview.save(QCoreApplication::applicationDirPath()+"/screenshots/five-segments.png"));
+        QVERIFY(preview.save(QCoreApplication::applicationDirPath()+"/screenshots/six-segments.png"));
         window.tabWidgetSettings->setCurrentWidget(window.tabRXAntennas);
         QVERIFY(window.grab().save(QCoreApplication::applicationDirPath()+"/screenshots/rx-60m.png"));
         // All older readback layouts and original firmware with no readback must

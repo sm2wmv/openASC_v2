@@ -1,13 +1,13 @@
 # 60 m, 6 m and configurable band segments
 
-This work is on `codex/bands-segments`. The pre-change checkpoint is
-`codex/checkpoint-before-band-segments` at `a8b8fc8`. No release package is made
-for this branch yet. Amplifier-control and FinnPA are unchanged.
+The integration front panel and Windows Configurator support up to six
+segments per band. Only these two components need updating for S6.
+The motherboard, WMV bus protocol, bootloader and FinnPA are unchanged.
 
 ## Configuring segments
 
-In **TX Antennas**, select the band and set **Segments in use** to **1–5**.
-Each active row has **From kHz**, **To kHz** and **Outputs** together. Reducing
+In **TX Antennas**, select the band and set **Segments in use** to **1–6**.
+Each row has **From kHz**, **To kHz**, **Outputs** and **AMP TUNE**. Reducing
 the count disables the unused rows but retains their values in the GUI, INI
 and box readback. The count is independent for every band. **Default limits**
 divides that band's default range evenly across the selected number of rows;
@@ -20,6 +20,11 @@ takes over. Gaps select no segment and inhibit PTT; overlapping legacy ranges
 keep the earlier row's priority. In CAT Auto mode the initial band selection
 uses the frequency's actual segment, without briefly applying segment 1.
 Manual/BCD segment selection cycles through only the enabled rows.
+Assign **Select segment 6** to an external keypad or AUX button to override
+CAT until a band change or explicit **None**. The box displays `S6*`.
+This action uses ID 73. The separate **Amp tune to segment 6** action
+still addresses the amplifier only. Leave AMP TUNE off for S4–S6 with a
+three-preset FinnPA. The box can still select those relay routes.
 
 Example: segment 1 `7000–7100`, outputs `2,3,4@5`; segment 2 `7100–7300`,
 outputs `2,3,5@5`. At 7100 kHz, outputs 2 and 3 on board 5 remain active.
@@ -74,18 +79,21 @@ option is off. Enabling it requires layout 11 and is checked before any write.
   the [Yaesu FTX-1 manual](https://www.yaesu.com/Files/4CB893D7-1018-01AF-FA97E9E9AD48B50C/FTX-1_OM_ENG_EH084M201_2506E-DS.pdf).
 - The unchanged amplifier firmware has nine band slots. New IDs are not sent
   in amplifier band/tune commands. Existing operate-mode band mismatch inhibits
-  remain, as do the power-off command restrictions. No automatic tune is added.
+  remain, as do the power-off command restrictions.
 
 ## Upgrade and storage
 
-Front-panel `2.1.0-dev` and `2.1.1-dev` use EEPROM/readback **layout 6**. A full
-configuration upload is required when upgrading from an earlier layout, such
-as `2.0.7`. Updating from `2.1.0-dev` to `2.1.1-dev` preserves the layout and
-needs no new configuration upload. The Configurator imports old INIs and
-readback versions 1–5, retaining their original two-segment limits and routes.
-Missing 60/6 m entries default to one segment with no outputs. INI format 2
-stores `SegmentCount` and five `Segments` entries per band. Older Configurators
-must not be used to program this firmware or edit these files.
+Back up the box configuration before upgrading. Existing five-segment
+settings in EEPROM layout 6 load without an initial rewrite. The panel
+recognizes 105-byte band records and returns an empty S6 when reading
+them back. An upgrade from a pre-layout-6 release requires a full upload.
+
+The Configurator reads setup versions 1–12. With no S6 data or assignments,
+it saves INI format 3 and sends the five-slot protocol (v10, or v11 with
+**Allow other boxes to join later**). Enabling S6, retaining data in the
+disabled sixth row or assigning **Select segment 6** requires setup v12
+and saves INI format 4. Before reverting to older firmware, restore a
+compatible configuration without S6 and keep a backup of the six-row INI.
 
 Before writing, the Configurator requests `READ_INFO` and verifies the version,
 record sizes, band count and CRC. This prevents even table writes on unsupported
@@ -93,7 +101,7 @@ firmware; the original firmware ignored extra bytes on table-create requests.
 Capabilities are available even if the EEPROM is blank or uses an older layout.
 Actual record readback still validates EEPROM pointers and data.
 
-Upload starts with `0x12 [6]` and finishes with `0x12 [6,1]`. Starting clears
+Upload starts with `0x12 [version]` and finishes with `0x12 [version,1]`. Starting clears
 the MCU's ready marker; completing requires all eleven band and antenna records
 and the RX, settings, radio and sequencer records to have been saved successfully.
 An incomplete upload remains in setup after restart. Resend the full configuration;
@@ -106,24 +114,63 @@ there is no second EEPROM bank for rolling back a partially written upload.
 | RX antennas including 60 m route | 5,888 | 512 |
 | Radio settings | 6,400 | 128 |
 | PTT sequencers | 6,528 | 128 |
-| Eleven band records, five segment slots each | 6,656 | 1,408 |
+| Eleven band records, six segment slots each | 6,656 | 1,408 |
 | Device settings and extensions | 8,064 | 256 |
 | Runtime preferences | 8,320 | 128 |
 | Forty-four submenu slots | 8,448 | 11,264 |
 | **Total allocation** | | **19,712** |
 
 This leaves **13,056 bytes** beyond the allocation on the 32,768-byte EEPROM.
-The actual records use at most **10,405 bytes**, including the table and all
-submenu slots populated with the larger stack type. Selecting fewer segments
-does not shrink these fixed EEPROM slots. Only the active band's 105-byte
-record is cached in RAM; all-band frequency envelopes use 44 bytes.
+Each packed band record grows from 105 to 125 bytes inside a 128-byte slot.
+This uses 220 additional bytes across the eleven records without moving any
+addresses. Only the active band's record is cached in RAM. The eleven
+frequency envelopes still use 44 bytes.
+
+## ATmega2560 front-panel RAM
+
+These figures apply to the WMV2 USB-update build with the gateway enabled.
+The baseline is `e0969a6`. The S6 image has update CRC-32 `238C1AD7`.
+
+| SRAM in bytes | Five segments | Six segments |
+| --- | ---: | ---: |
+| Static allocation | 7,413 | 7,433 |
+| USB loader handoff | 16 | 16 |
+| Stack space out of 8,192 | 763 | 743 |
+| Estimated deepest foreground path | 387 | 364 |
+| Largest single interrupt, including callees | 92 | 92 |
+| Estimated peak including interrupt | 479 | 456 |
+| Estimated remaining margin | 284 | 287 |
+| Margin with 600 bytes budgeted for stack | 163 | 143 |
+
+For this estimate, compile with AVR GCC 5.4.0, the update build's `-Os`
+flags and `-fstack-usage`. Check the application ELF with `avr-size -A`,
+`avr-nm -nS` and `avr-objdump -d`. The application stack starts at
+`0x21EF`. GCC includes the three-byte return address in these frame sizes.
+Count an interrupt on top of the foreground path. The linked application
+uses no heap and only enables interrupts in main. The loader runs separately.
+
+The deep path considered is an Ethernet AUX command forwarded to the menu
+that saves a CAT power setting to EEPROM. It includes both calls to
+`controller_remote_receive`, the 64-byte EEPROM comparison buffer and TWI.
+The busiest interrupt path considered is WMV receive through
+`wmv_rx_byte` and `prune_messages`. The estimates account for tail jumps
+and for arguments held on the stack only during particular calls. Summing
+full frames even across tail jumps and transient arguments gives about
+564 and 539 bytes, respectively, including one interrupt. Allowing 600
+bytes is an engineering reserve for these builds. A hardware stack
+watermark under load would be needed to measure the actual peak.
+
+The startup scan now reuses the idle current-band buffer. Its own frame
+falls from 113 bytes to 6. Reusing the status text buffer saves 25 bytes
+on the display path. In-place radio settings edits save 23 bytes on the
+deep EEPROM path. These savings occur on different paths.
 
 ## Validation
 
-Host regressions cover five-segment boundaries, one-segment bands, gaps,
+Host regressions cover six-segment boundaries, one-segment bands, gaps,
 invalid counts, CAT entry into the correct segment, TX deferral, RX 60 m routing,
 new band locks/LEDs/BCD decoding and manual cycling. Actual Configurator frames
-are replayed through the firmware command handler for counts 1–5 and local INI
+are replayed through the firmware command handler for counts 1–6 and local INI
 examples. Existing driver code and bus receiver tests verify retained common
 outputs during release/add handoffs. Qt tests cover GUI/INI/readback, unsupported
 firmware rejection before writes, Controller commands/status and unchanged map
