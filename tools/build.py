@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import shlex
 import struct
@@ -202,6 +203,10 @@ def build(board, compiler, calibration=None, calibration_log=False, updates=Fals
             run([compiler, *flags, *extra, "-MMD", "-MF", dependency, "-MT", "firmware",
                  "-c", ROOT / "uC" / (source + ".c"), "-o", obj])
             dependencies = dependency.read_text().replace("\\\n", " ").partition(":")[2]
+            if os.name == "nt":
+                # Atmel Studio emits mixed path separators in .d files.
+                # Preserve make's escapes for spaces and # in file names.
+                dependencies = re.sub(r"\\(?=[^\s#])", "/", dependencies)
             for name in shlex.split(dependencies):
                 try:
                     path = Path(name).resolve()

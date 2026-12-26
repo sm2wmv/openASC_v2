@@ -175,6 +175,10 @@ python tools/build.py updates
 python tools/build.py bus-updates
 ```
 
+For pickup bootloaders on Windows, select Atmel Studio 7's AVR GCC 5.4.0
+using `--compiler` or `AVR_CC`. WinAVR 4.3.3 can build the standalone pickup
+applications, but its pickup loader exceeded the 4 KiB boot section in testing.
+
 The first command writes the panel and motherboard files to `build/updates/`.
 The second writes a combined `<stem>-isp.hex` and an application
 `<stem>.ascfw` for each profile to `build/bus-updates/`. Install the combined
