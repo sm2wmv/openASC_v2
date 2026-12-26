@@ -16,12 +16,14 @@ std::optional<int> Power::displayedPeakWatts(qint64 now) const {
     if(valid && value==0 && now>=received && now-received<5000) return 0;
     return std::nullopt;
 }
-void Power::sample(double watts,int range,int address,qint64 stamp,qint64 now,double reverse,int vswr) {
+void Power::sample(double watts,int range,int address,qint64 stamp,qint64 now,double reverse,int vswr,int intervalPeak) {
     if(!qIsFinite(watts) || watts<0 || watts>65535 || !qIsFinite(reverse) || reverse<0 || reverse>65535 ||
-       vswr<0 || vswr>65535 || range<=0 || address<=0 || address>=255 || stamp>now || now-stamp>=2000) return;
+       intervalPeak<0 || intervalPeak>65535 || vswr<0 || vswr>65535 || range<=0 || address<=0 || address>=255 || stamp>now || now-stamp>=2000) return;
     if(source!=address || scale!=range || !fresh(now)) { clear(); source=address; scale=range; }
     if(valid && stamp<received) return;
-    if(!valid || watts>=peak || stamp>=peakUntil) { peak=watts; peakUntil=stamp+qBound(0,hold,10000); }
+    // Match the sensor's report time even when several samples arrived together.
+    const double measured=hold>0 ? qMax(watts,double(intervalPeak)) : watts;
+    if(hold<=0 || !valid || measured>=peak || stamp>=peakUntil) { peak=measured; peakUntil=stamp+qBound(0,hold,10000); }
     value=watts; received=stamp; valid=true; reflected=reverse; swr=vswr;
     history.push_back(watts); while(history.size()>size_t(qBound(1,samples,16))) history.pop_front();
     average=std::accumulate(history.begin(),history.end(),0.0)/history.size();

@@ -59,6 +59,7 @@ InputResult input_sample(uint8_t channel, uint16_t code, uint16_t started)
             if(!offset || offset>=span) { input_reset(); return INPUT_INVALID; }
             result=power_filter_pair(pair.fwd,pair.ref,watts,(double)offset/span);
         }
+        input_capture_forward(watts);
         pair.fwd=watts;
         pair.fwd_tick=started;
         pair.phase=1;

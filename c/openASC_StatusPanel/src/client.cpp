@@ -8,12 +8,12 @@ PanelClient::PanelClient(QObject *parent):QObject(parent),socket(this),analyzer(
     clock.start(); tick.setInterval(100); retry.setSingleShot(true);
     receiveContinuation.setSingleShot(true);
     connect(&receiveContinuation,&QTimer::timeout,this,&PanelClient::receive);
-    connect(&analyzer,&PowerMeter::Analyzer::sampleReceived,this,[this](int f,int r,int swr,int scale,int source,qint64 age) {
+    connect(&analyzer,&PowerMeter::Analyzer::sampleReceived,this,[this](int f,int r,int swr,int scale,int source,qint64 age,int intervalPeak) {
         if(!ready()) return;
         const auto time=now();
         // Consume every sample for averaging and peak hold. The 100 ms display
         // tick presents the result once, even if an HTTP reply contains a batch.
-        power.sample(f,scale,source,time-age,time,r,swr);
+        power.sample(f,scale,source,time-age,time,r,swr,intervalPeak);
     });
     connect(&analyzer,&PowerMeter::Analyzer::readingsCleared,this,[this] { power.clear(); emit changed(); });
     connect(&analyzer,&PowerMeter::Analyzer::statusChanged,this,[this](const QString &text) { meterStatus=text; emit changed(); });

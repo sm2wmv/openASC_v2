@@ -23,7 +23,7 @@ static struct {
 void power_filter_reset(void)
 {
     memset(&filter,0,sizeof filter);
-    status.curr_fwd_power=status.curr_ref_power=status.curr_vswr=0;
+    status.peak_fwd_power=status.curr_fwd_power=status.curr_ref_power=status.curr_vswr=0;
 }
 
 void input_reported(void)

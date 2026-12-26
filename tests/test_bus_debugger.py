@@ -247,6 +247,13 @@ class DescriptionTests(unittest.TestCase):
         power = inspect(frame(0x70, [0, 3, 232, 0, 12, 0, 125]))
         self.assertEqual(power["fields"]["Forward power (W)"], 1000)
         self.assertEqual(power["fields"]["VSWR"], 1.25)
+        self.assertNotIn("Forward peak (W)", power["fields"])
+        extended = inspect(frame2(0x70, [3, 0, 100, 0, 5, 0, 125, 5, 170]))
+        self.assertEqual(extended["fields"]["Forward power (W)"], 100)
+        self.assertEqual(extended["fields"]["Forward peak (W)"], 1450)
+        self.assertIn("1450 W peak", extended["summary"])
+        for length in (6, 8, 10):
+            self.assertTrue(inspect(frame2(0x70, [0] * length))["warnings"])
 
     def test_ptt_mapping_and_ascii_controls(self):
         mapping = inspect(frame(0x25, [3, 0]))

@@ -130,10 +130,10 @@ two seconds. This allows for a missed report and normal delivery delays.
 
 The bar has 80 segments, turning amber at 75% and red at 90%. One optional
 1–16-sample averaging stage affects only the fill. The marker and number hold
-the maximum of received forward-power samples, independently of repainting;
-hold is configurable in 100 ms steps, default 500 ms. This is labelled Peak,
-not PEP: the original sensor may already process/hold its reported values, and
-the panel cannot reconstruct RF peaks absent from the source samples.
+the highest sampled forward power from each report, with a default hold of
+500 ms adjustable in 100 ms steps. Nine-byte pickups include peaks between
+bus transmissions. Older seven-byte pickups supply live watts only. A zero
+hold follows live watts. Peaks between ADC conversions can still be missed.
 
 Box status expires after three seconds; mechanical bearings expire after five
 seconds of source age. Missing headings read Unknown, not stopped. Array

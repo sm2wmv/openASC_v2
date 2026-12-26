@@ -30,6 +30,8 @@ typedef struct {
 	unsigned int curr_ref_ad_value;
 	//! Current forward power (in Watts)
 	double curr_fwd_power;
+	//! Highest calibrated FWD conversion since the last queued report (W)
+	double peak_fwd_power;
 	//! Current reflected power (in Watts)
 	double curr_ref_power;
 	//! Current VSWR
@@ -46,6 +48,12 @@ extern struct_status status;
 typedef enum { INPUT_MORE, INPUT_RISING, INPUT_READY, INPUT_UNCONFIRMED, INPUT_INVALID } InputResult;
 void power_filter_reset(void);
 void input_reported(void);
+/* Count each physical conversion once. V2 reuses one FWD reading on
+ * both sides of successive REF samples. */
+static inline void input_capture_forward(double watts)
+{
+    if(watts>status.peak_fwd_power) status.peak_fwd_power=watts;
+}
 /* Calibrated watts in FWD/REF/FWD order and relative time of the REF reading. */
 InputResult power_filter_pair(double before, double reflected, double after, double fraction);
 #endif

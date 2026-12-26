@@ -50,15 +50,17 @@ a second serial connection.
   Band, pickup, source and connection changes clear the readings immediately.
   Hover over the meter for the source and connection details.
 
-This is the peak of received sensor samples, not a reconstruction of RF PEP.
-Sensor-side averaging or hold remains part of those samples.
+Updated pickups append the highest forward reading sampled between queued
+reports. The marker and number use that peak. With peak hold disabled, the
+number follows live watts. Original seven-byte pickups use live watts as the
+peak input. A sampled peak can miss RF peaks between ADC conversions.
 
 ## Transport and validation
 
 Controller and Status Panel share `c/common/analyzerpower`, `powermeter` and
 `powerbar`. The analyzer client uses one asynchronous request at a time, at least
 100 ms between requests, two-second timeouts and retry backoff up to ten seconds.
-It starts at the live capture cursor, filters valid seven-byte `0x70` records by
+It starts at the live capture cursor, filters valid seven- or nine-byte `0x70` records by
 pickup, and rejects malformed, old, wrong-source and out-of-order samples.
 Capture gaps, source resets and reconnects discard old peaks. HTTP or box
 heartbeats cannot renew a measurement. The Controller also clears the meter if

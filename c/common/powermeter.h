@@ -12,9 +12,9 @@ struct Power {
     qint64 received=-1,peakUntil=0;
     std::deque<double> history;
     void clear();
-    void sample(double watts,int range,int address,qint64 stamp,qint64 now,double reverse=0,int vswr=0);
+    void sample(double watts,int range,int address,qint64 stamp,qint64 now,double reverse=0,int vswr=0,int intervalPeak=0);
     bool fresh(qint64 now) const { return valid && now>=received && now-received<2000; }
-    double held(qint64 now) const { return now<peakUntil ? peak : value; }
+    double held(qint64 now) const { return hold>0 && now<peakUntil ? peak : value; }
     std::optional<int> displayedPeakWatts(qint64 now) const;
 };
 }

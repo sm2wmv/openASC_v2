@@ -84,18 +84,20 @@ void powermeter_set_active(unsigned char state)
     if(active) powermeter_reset_values(); /* A new transmission starts a new measurement. */
     display_handler_new_view_powermeter();
 }
-void powermeter_update_values(unsigned int fwd, unsigned int ref, unsigned int vswr, unsigned char type)
+void powermeter_update_report(const MeterReport *report)
 {
+    uint8_t type=report->type;
+    uint16_t fwd=report->forward, ref=report->reflected;
     uint16_t scale=configured_scale ? configured_scale :
         (type < sizeof ranges / sizeof ranges[0] ? pgm_read_word(&ranges[type]) : 0);
     uint32_t now=event_queue_time();
     if(scale!=full_scale) { memset(peaks,0,sizeof peaks); reset_average(); }
-    values.curr_fwd_pwr_value = fwd; values.curr_ref_pwr_value = ref; values.curr_vswr_value = vswr;
+    values.curr_fwd_pwr_value = fwd; values.curr_ref_pwr_value = ref; values.curr_vswr_value = report->vswr;
     full_scale=scale;
     average_sample(fwd,ref);
-    /* Capture every received sample, including peaks between LCD updates. */
-    capture(&peaks[0],fwd,text_hold,now); capture(&peaks[1],ref,text_hold,now);
-    capture(&peaks[2],fwd,marker_hold,now); capture(&peaks[3],ref,marker_hold,now);
+    /* The interval peak feeds only the forward text and marker. */
+    capture(&peaks[0],report->peak,text_hold,now); capture(&peaks[1],ref,text_hold,now);
+    capture(&peaks[2],report->peak,marker_hold,now); capture(&peaks[3],ref,marker_hold,now);
 }
 unsigned int powermeter_get_text_power(unsigned char reflected)
 { return held(reflected ? 1 : 0,text_hold); }

@@ -71,7 +71,8 @@ void led_set_rotation_active(enum enum_led_state state) { (void)state; }
 unsigned char ethernet_is_active(void) { return 0; }
 void remote_control_forward_terminal(unsigned char a,unsigned char n,unsigned char *d) { (void)a;(void)n;(void)d; }
 void ethernet_send_data(unsigned char s,unsigned char c,unsigned char n,unsigned char *d) { (void)s;(void)c;(void)n;(void)d; }
-void powermeter_update_values(unsigned int f,unsigned int r,unsigned int v,unsigned char type) { (void)f;(void)type; reflected=r; vswr=v; }
+static unsigned meter_peak;
+void powermeter_update_report(const MeterReport *r) { reflected=r->reflected; vswr=r->vswr; meter_peak=r->peak; }
 unsigned char internal_comm_add_tx_message(unsigned char c,unsigned char n,char *d) { (void)c;(void)n;(void)d; return 1; }
 unsigned char ih_poll_ext_devices(void) { return 255; }
 unsigned int eeprom_get_band_lock_conf(unsigned char band) { assert(band>=1 && band<=BAND_MAX); return lock_mask; }
@@ -389,7 +390,23 @@ int main(void)
     bus_ready=ping_slots=1; ping_count=0;
     sequencer_footsw_pressed(); assert(ptt_outputs==7);
     application_poll_ping(); assert(ping_count==1 && (ping_rx&128));
-    settings->powermeter_ref_power_limit[4]=100; reflected=100;
+    settings->powermeter_ref_power_limit[4]=100;
+    {
+        BUS_MESSAGE reading={0};
+        unsigned char previous=runtime_settings.powermeter_address;
+        runtime_settings.powermeter_address=12;
+        reading.cmd=BUS_CMD_POWERMETER_STATUS; reading.from_addr=12;
+        reading.data[2]=100; reading.data[4]=8; reading.data[6]=125;
+        reading.data[7]=5; reading.data[8]=170;
+        reading.length=7; event_bus_parse_message(reading); assert(meter_peak==100);
+        reading.length=9; event_bus_parse_message(reading);
+        assert(meter_peak==1450 && reflected==8 && vswr==125);
+        application_check_protection(); assert(!error_handler_get_state(ERROR_TYPE_HIGH_REF_POWER));
+        reading.data[4]=100; reading.length=8; event_bus_parse_message(reading);
+        assert(reflected==8); /* Incomplete peak word. */
+        reading.length=9; event_bus_parse_message(reading);
+        runtime_settings.powermeter_address=previous;
+    }
     application_check_protection(); assert(error_handler_get_state(ERROR_TYPE_HIGH_REF_POWER) && ptt_outputs==7);
     now+=50; sequencer_poll(); now+=50; sequencer_poll(); assert(ptt_outputs==5);
     application_poll_ping(); assert(ping_count==1); /* Radio release tail still active. */

@@ -15,7 +15,7 @@ uint8_t TIMSK, TIFR;
 void TIMER1_CAPT_vect(void);
 void ADC_vect(void);
 static unsigned now, sent, last_send, scans, peak, envelope, lag;
-static uint8_t band=3, blocked, failed, payload[7];
+static uint8_t band=3, blocked, failed, payload[9];
 static double power, reflection;
 static unsigned triplets, spike;
 
@@ -38,9 +38,10 @@ uint8_t bus_get_address(void) { return 17; }
 static unsigned word(unsigned n) { return payload[n]*256u+payload[n+1]; }
 bus_result bus_add_tx_message(uint8_t from,uint8_t to,uint8_t flags,uint8_t cmd,uint8_t n,const uint8_t *bytes)
 {
-    assert(from==17 && to==BUS_BROADCAST_ADDR && !flags && cmd==BUS_CMD_POWERMETER_STATUS && n==7);
+    assert(from==17 && to==BUS_BROADCAST_ADDR && !flags && cmd==BUS_CMD_POWERMETER_STATUS && n==sizeof payload);
     if(failed) return WMV_FULL;
-    memcpy(payload,bytes,7);
+    memcpy(payload,bytes,sizeof payload);
+    assert(word(7)>=word(1));
     assert(payload[0]==3);
     last_send=now;
     ++sent;
@@ -155,15 +156,18 @@ int main(void)
     failed=1; blocked=0; run_ticks(10); assert(sent==11);
     failed=0; run_ticks(1);
     assert(sent==12 && word(1)>=97 && word(1)<=103 && word(5)>290);
+    assert(word(7)>=485 && word(7)<=515 && status.peak_fwd_power==0);
     run_ticks(95); assert(sent==12);
     run_ticks(1); assert(sent==13 && word(5)<=153);
 
+    assert(word(7)>=97 && word(7)<=103);
+
     /* A band change clears a pending report. */
-    blocked=1; reflection=0.25; run_ticks(120);
+    blocked=1; power=500; reflection=0.25; run_ticks(120);
     assert(status.curr_vswr>2.9);
-    band=4; reflection=0.04; run_ticks(10);
+    band=4; power=100; reflection=0.04; run_ticks(10);
     blocked=0; run_ticks(15); assert(sent==13);
-    run_ticks(45); assert(sent==14 && word(5)<=153);
+    run_ticks(45); assert(sent==14 && word(5)<=153 && word(7)<=103);
     /* A conversion that never completes cannot publish the old report. */
     for(unsigned i=0;i<125;i++) sensor_poll(1);
     assert(sent==14 && !status.curr_fwd_power);
@@ -175,6 +179,12 @@ int main(void)
     run_ticks(700); assert(sent==before+1 && !word(1) && !word(5));
     power=500; run_ticks(75);
     assert(sent==before+2 && word(5)>=147 && word(5)<=153);
+    /* A short crest between ordinary reports must not hold up the fill. */
+    power=100; run_ticks(96-(now-last_send)); before=sent;
+    run_ticks(15); power=500; run_ticks(11); power=100; run_ticks(70);
+    assert(sent==before+1 && word(1)>=97 && word(1)<=103 && word(7)>=485 && word(7)<=515);
+    run_ticks(96);
+    assert(sent==before+2 && word(7)>=97 && word(7)<=103);
     for(band=0;band<6;band++) {
         run_ticks(15);
         assert(status.curr_band==band);

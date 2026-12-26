@@ -75,8 +75,17 @@ class StationTests(unittest.TestCase):
         self.put(15, 0x70, [6, 3, 232, 0, 12, 0, 125])
         meter = self.snapshot()["power_meters"][0]
         self.assertEqual((meter["forward_w"], meter["reflected_w"], meter["swr"]), (1000, 12, 1.25))
-        self.put(15, 0x70, [6, 0, 0, 0, 0, 0, 0], 102)
-        self.assertIsNone(self.snapshot(103)["power_meters"][0]["swr"])
+        self.assertEqual(meter["peak_w"], 1000)
+        self.put(15, 0x70, [6, 0, 100, 0, 5, 0, 125, 5, 170], 101)
+        meter = self.snapshot(102)["power_meters"][0]
+        self.assertEqual((meter["forward_w"], meter["peak_w"], meter["reflected_w"], meter["swr"]),
+                         (100, 1450, 5, 1.25))
+        self.put(15, 0x70, [6, 0, 100, 0, 5, 0, 125, 5], 102)
+        self.assertEqual(self.snapshot(103)["power_meters"][0]["peak_w"], 1450)
+        self.put(15, 0x70, [6, 0, 0, 0, 0, 0, 0], 104)
+        meter = self.snapshot(105)["power_meters"][0]
+        self.assertIsNone(meter["swr"])
+        self.assertEqual(meter["peak_w"], 0)
 
     def test_invalid_corrupt_and_old_status_cannot_overwrite_good_data(self):
         self.put(7, 2, [1, 0, 9, 7, 0])

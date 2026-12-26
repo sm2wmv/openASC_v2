@@ -15,7 +15,7 @@ static unsigned envelope_hz, peak_vswr, extra_ticks;
 static double reflection, phase_offset;
 static uint64_t epoch;
 static unsigned channel, starts, samples, polls, sent, previous_sent, status_reads;
-static uint8_t wrong, fail, stuck, capacity=1, full, payload[7];
+static uint8_t wrong, fail, stuck, capacity=1, full, payload[9];
 uint16_t sensor_ticks(void) { return (uint16_t)ticks; }
 uint8_t twi_transfer(uint8_t address,const uint8_t *prefix,uint8_t pn,
                      const uint8_t *tx,uint8_t tn,uint8_t *rx,uint8_t rn)
@@ -56,9 +56,10 @@ uint8_t bus_tx_available(void) { return capacity; }
 uint8_t bus_get_address(void) { return 12; }
 bus_result bus_add_tx_message(uint8_t from,uint8_t to,uint8_t flags,uint8_t cmd,uint8_t n,const uint8_t *bytes)
 {
-    assert(from==12 && !to && !flags && cmd==BUS_CMD_POWERMETER_STATUS && n==7);
+    assert(from==12 && !to && !flags && cmd==BUS_CMD_POWERMETER_STATUS && n==sizeof payload);
     if(full) return WMV_FULL;
-    memcpy(payload,bytes,7);
+    memcpy(payload,bytes,sizeof payload);
+    assert(payload[7]*256u+payload[8]>=payload[1]*256u+payload[2]);
     ++sent; previous_sent=ticks/240;
     {
         unsigned vswr=payload[5]*256u+payload[6];
@@ -179,22 +180,25 @@ int main(int argc, char **argv)
     assert(samples>285 && samples<350 && status_reads>samples && polls>samples*4);
     assert(starts==samples+1); /* Ready checks never restart a busy converter. */
 
-    /* Backpressure retains a confirmed mismatch, not a held power peak. */
+    /* Queuing delays preserve the peak and VSWR while the live power changes. */
     before=sent; capacity=0; signal_watts(500,125); run_ticks(115);
     signal_watts(100,4); run_ticks(160);
     assert(sent==before && status.curr_fwd_power<101);
     full=1; capacity=1; run_ticks(20); assert(sent==before);
     full=0; run_ticks(2);
     assert(sent==before+1 && word(1)>=99 && word(1)<=100 && word(5)>=298 && word(5)<=301);
+    assert(word(7)>=498 && word(7)<=501 && status.peak_fwd_power==0);
     run_ticks(90); assert(sent==before+1);
     run_ticks(10); assert(sent==before+2 && word(5)>=149 && word(5)<=151);
+
+    assert(word(7)>=99 && word(7)<=100);
 
     /* A band change interrupts even a pending report or partial triplet. */
     before=sent; capacity=0; signal_watts(500,125); run_ticks(225);
     assert(status.curr_vswr>2.9);
     status.curr_band=4; signal_watts(100,4); capacity=1; run_ticks(8);
     assert(sent==before && status.curr_fwd_power==0);
-    run_ticks(70); assert(sent==before+1 && word(5)>=149 && word(5)<=151);
+    run_ticks(70); assert(sent==before+1 && word(5)>=149 && word(5)<=151 && word(7)<=100);
 
     /* Wrong MUX, I2C errors and no conversion-ready must not send old data. */
     before=sent; first=starts;
@@ -210,6 +214,14 @@ int main(int argc, char **argv)
     run_ticks(800); assert(sent==before+1 && !word(1) && !word(5));
     signal_watts(500,20); run_ticks(105);
     assert(sent==before+2 && word(5)>=149 && word(5)<=151);
+    /* Give the ADC a 10 ms crest inside a 100 ms reporting interval. */
+    signal_watts(100,4); before=sent;
+    for(unsigned i=0;i<100 && sent==before;i++) run_ticks(1);
+    assert(sent==before+1);
+    run_ticks(15); signal_watts(500,20); run_ticks(10); signal_watts(100,4); run_ticks(73);
+    assert(sent==before+2 && word(1)>=99 && word(1)<=100 && word(7)>=498 && word(7)<=501);
+    run_ticks(96);
+    assert(sent==before+3 && word(7)>=99 && word(7)<=100);
     sweep(0.04,250); /* 1.5:1, including the former fixed pair rate. */
     sweep(0.25,250); /* A sustained 3:1 mismatch must still be detected. */
     /* Extra I2C overhead used to make both channels sample the wrong
@@ -226,6 +238,6 @@ int main(int argc, char **argv)
         assert(sent==before+1 && word(1)>=498 && word(1)<=501);
         assert(word(5)>=298 && word(5)<=301);
     }
-    puts("Sensor v2: ADC timing, busy/retry, interleaving, 7-byte reports, queue pressure, idle and wakeup passed");
+    puts("Sensor v2: ADC timing, busy/retry, interleaving, 9-byte reports, queue pressure, idle and wakeup passed");
     return 0;
 }

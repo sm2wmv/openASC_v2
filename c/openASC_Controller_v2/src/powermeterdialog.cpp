@@ -51,9 +51,9 @@ void PowerMeterDialog::setContext(const QString &band,int address,int scale) {
     clear();
 }
 void PowerMeterDialog::setSourceStatus(const QString &text) { sourceStatus=text; timerUpdateTextUpdate(); }
-void PowerMeterDialog::sample(int forward,int reflected,int swr,int scale,int address,qint64 age) {
+void PowerMeterDialog::sample(int forward,int reflected,int swr,int scale,int address,qint64 age,int intervalPeak) {
     if(address!=pickup || !pickup || age<0 || age>=2000) return;
-    const auto now=clock.elapsed(); power.sample(forward,scale,address,now-age,now,reflected,swr);
+    const auto now=clock.elapsed(); power.sample(forward,scale,address,now-age,now,reflected,swr,intervalPeak);
 }
 void PowerMeterDialog::timerUpdateTextUpdate() {
     const auto now=clock.elapsed();

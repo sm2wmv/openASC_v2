@@ -98,8 +98,10 @@ static void check_traffic(uint8_t held)
     assert(!bus_instance.rx_count && !bus_instance.reply_count);
 #else
     MeterTelemetry t={2000,0,0,1};
-    meter_telemetry_sample(&t,50);
-    assert(meter_telemetry_send(&t,1,50,1,1.3)==!held);
+    struct_status reading={.curr_fwd_power=50,.curr_ref_power=1,.curr_vswr=1.3,.peak_fwd_power=100};
+    meter_telemetry_sample(&t,50,reading.peak_fwd_power);
+    assert(meter_telemetry_send(&t,1,&reading)==!held);
+    assert(reading.peak_fwd_power==0); /* Never replay a peak after maintenance. */
     if(held) assert(!bus_instance.tx_count && t.transmit_ticks==2000 && t.valid);
     else take(BUS_CMD_POWERMETER_STATUS);
 #endif

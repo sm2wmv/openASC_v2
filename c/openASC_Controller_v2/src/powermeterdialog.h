@@ -17,7 +17,7 @@ public:
     void clear();
     void setContext(const QString &band,int pickup,int scale=0);
     void setSourceStatus(const QString &text);
-    void sample(int forward,int reflected,int swr,int scale,int pickup,qint64 age=0);
+    void sample(int forward,int reflected,int swr,int scale,int pickup,qint64 age=0,int intervalPeak=0);
     const PowerMeter::Power &reading() const { return power; }
 public slots:
     void timerUpdateBargraphsUpdate();

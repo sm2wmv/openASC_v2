@@ -15,6 +15,7 @@
 #include "generic.h"
 #include "terminaldialog.h"
 #include "powermeterdialog.h"
+#include "../../../uC/powermeter/report.h"
 #include "../../../uC/remote_commands.h"
 #include "../../../uC/ext_events.h"
 #include "../../../uC/front_panel/led_control.h"
@@ -439,13 +440,13 @@ void MainWindowImpl::timerPollRXQueueUpdate(void) {
             const BUS_MESSAGE message = busClient->getMessageInRXQueue();
             const int band = currBand - 1;
             if (band >= 0 && band < BAND_MAX && message.cmd == BUS_CMD_POWERMETER_STATUS &&
-                message.length == 7 && message.from_addr == settingsDialog->getPowerMeterPickupAddr(band)) {
+                message.from_addr == settingsDialog->getPowerMeterPickupAddr(band)) {
+                MeterReport report;
+                if(!meter_decode_report(message.data,message.length,&report)) continue;
                 const int configuredScale = settingsDialog->getPowerMeterFullScale(band);
-                powerMeterWindow->sample(
-                    message.data[2] + (message.data[1] << 8),
-                    message.data[4] + (message.data[3] << 8),
-                    message.data[6] + (message.data[5] << 8),
-                    configuredScale ? configuredScale : PowerMeter::pickupScale(message.data[0]),message.from_addr);
+                powerMeterWindow->sample(report.forward,report.reflected,report.vswr,
+                    configuredScale ? configuredScale : PowerMeter::pickupScale(report.type),
+                    message.from_addr,0,report.peak);
             }
         }
     }

@@ -349,6 +349,11 @@ status layouts cannot replace good readings. Heartbeats do not refresh the age
 of other measurements. `ignored_telemetry` counts unsupported status payloads;
 the corresponding raw records remain available in the inspector.
 
+Power-meter records (`0x70`) accept seven or nine bytes. For nine bytes,
+the final big-endian word gives the interval peak in watts. The station API
+exposes it as `peak_w`, falling back to `forward_w` on older pickups.
+The gauge follows `forward_w`. The inspector retains the original payload.
+
 Both status endpoints include a `utilization` object: `current_percent`,
 `current_bytes_per_second`, `average_percent`, `peak_percent`,
 `session_peak_percent`, `observed_seconds`, and up to 60 `history` samples with

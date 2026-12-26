@@ -135,9 +135,10 @@ class StationState:
                 target, identity = self.errors, "%s:%s" % (source, data[0])
                 values = {"active": bool(data[1]), "code": data[2] if data[1] else None}
         elif command == 0x70:
-            if len(data) == 7:
+            if len(data) in (7, 9):
                 target = self.power_meters
                 values = {"pickup_type": data[0], "forward_w": word(1), "reflected_w": word(3),
+                          "peak_w": max(word(1), word(7)) if len(data) == 9 else word(1),
                           "swr": word(5) / 100 if word(1) and word(5) >= 100 else None}
         elif command == 0x46:
             if len(data) == 1:  # Request, not a status response.

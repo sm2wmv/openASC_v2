@@ -19,7 +19,7 @@ public:
     bool active() const { return running; }
     QString status() const { return message; }
 signals:
-    void sampleReceived(int forward,int reflected,int swr,int range,int pickup,qint64 age);
+    void sampleReceived(int forward,int reflected,int swr,int range,int pickup,qint64 age,int intervalPeak);
     void readingsCleared();
     void statusChanged(const QString &message);
 private:

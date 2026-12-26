@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "analyzerpower.h"
 #include "powermeter.h"
+#include "../../uC/powermeter/report.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QUrlQuery>
@@ -100,16 +101,23 @@ void Analyzer::recordsJson(const QJsonObject &o) {
         qint64 id=0; if(!integer(r["id"],id) || id<=previous || id>next) continue;
         previous=id;
         if(r["source"].toDouble(-1)!=source || r["command"].toDouble(-1)!=112 || r["status"].toString()!="valid" ||
-           data.size()!=7 || !r["timestamp"].isDouble()) continue;
-        bool valid=true; for(const auto &b:data) { qint64 byte=0; if(!integer(b,byte) || byte>255) valid=false; }
+           data.size()>METER_REPORT_SIZE || !r["timestamp"].isDouble()) continue;
+        uint8_t bytes[METER_REPORT_SIZE];
+        int length=0;
+        for(const auto &b:data) {
+            qint64 byte=0;
+            if(!integer(b,byte) || byte>255) break;
+            bytes[length++]=uint8_t(byte);
+        }
+        MeterReport report;
+        if(length!=data.size() || !meter_decode_report(bytes,uint8_t(length),&report)) continue;
         const double age=(serverNow-r["timestamp"].toDouble())*1000.;
-        const int range=scale ? scale : pickupScale(data[0].toInt(-1));
-        if(!valid || !std::isfinite(age) || age < -500 || age>=2000 || !range) continue;
+        const int range=scale ? scale : pickupScale(report.type);
+        if(!std::isfinite(age) || age < -500 || age>=2000 || !range) continue;
         const qint64 sampleAge=qMax<qint64>(0,qint64(age));
         if(sampled && now-sampleAge<lastSample) continue;
         lastSample=now-sampleAge; sampled=true;
-        emit sampleReceived((data[1].toInt()<<8)|data[2].toInt(),(data[3].toInt()<<8)|data[4].toInt(),
-                            (data[5].toInt()<<8)|data[6].toInt(),range,source,sampleAge);
+        emit sampleReceived(report.forward,report.reflected,report.vswr,range,source,sampleAge,report.peak);
     }
     cursor=next;
     setStatus(sampled && now-lastSample<2000 ? QString("Pickup %1 · sampled peak").arg(source) : "Waiting for fresh pickup data");

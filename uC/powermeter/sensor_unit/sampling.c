@@ -93,7 +93,7 @@ static void acquire(void)
         if(result==INPUT_INVALID) { sensor_init(); return; }
         if(result==INPUT_MORE) return;
         if(result!=INPUT_READY) { telemetry.valid=0; return; }
-        meter_telemetry_sample(&telemetry,status.curr_fwd_power);
+        meter_telemetry_sample(&telemetry,status.curr_fwd_power,status.peak_fwd_power);
 #ifdef CAL_MODE
         if(log_ticks>=POWER_DIAGNOSTIC_INTERVAL) {
             log_ticks=0;
@@ -123,7 +123,6 @@ void sensor_poll(uint16_t elapsed_ticks)
     log_ticks=meter_elapsed(log_ticks,elapsed_ticks);
 #endif
     acquire();
-    if(meter_telemetry_send(&telemetry,current_coupler.pickup_type,status.curr_fwd_power,
-                            status.curr_ref_power,status.curr_vswr))
+    if(meter_telemetry_send(&telemetry,current_coupler.pickup_type,&status))
         input_reported();
 }

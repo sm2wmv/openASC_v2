@@ -126,7 +126,8 @@ function powerCard(meter, radios) {
   const scale = meter.scale_w || 2000;
   const gauge = node('meter'); gauge.min = 0; gauge.max = scale; gauge.value = Math.min(meter.forward_w || 0, scale);
   gauge.setAttribute('aria-label', `Forward power, scale 0 to ${scale} watts`);
-  card.append(gauge, add(node('div', 'scale-labels'), node('span', '', '0 W'), node('span', '', `${number(scale)} W ${meter.scale_w ? 'scale' : 'display scale'}`)));
+  const intervalPeak = meter.peak_w == null ? '' : `Peak ${number(meter.peak_w)} W`;
+  card.append(gauge, add(node('div', 'scale-labels'), node('span', '', '0 W'), node('span', '', intervalPeak), node('span', '', `${number(scale)} W ${meter.scale_w ? 'scale' : 'display scale'}`)));
   const associated = radios.filter(r => r.power_meter === meter.key).map(r => r.name + (current(r) ? '' : ' (last band)')).join(', ');
   card.append(node('p', 'power-note', `${associated ? `Mapped to ${associated}` : 'No active radio mapping'} · ${age(meter)}${meter.forward_w === 0 ? ' · SWR unavailable without RF' : ''}`));
   return card;

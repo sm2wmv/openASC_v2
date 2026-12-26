@@ -79,9 +79,15 @@ def describe(command, data, source, *, v2=False):
         if data[1] and need(3):
             fields["Error code"] = data[2]
         summary = f"Rotator {data[0]}: error {'active' if data[1] else 'cleared'}"
-    elif command == 0x70 and need(7):
-        fields.update({"Pickup type": data[0], "Forward power (W)": word(1), "Reflected power (W)": word(3), "VSWR": word(5) / 100})
-        summary = f"{word(1)} W forward · {word(3)} W reflected · SWR {word(5) / 100:.2f}"
+    elif command == 0x70:
+        if len(data) not in (7, 9):
+            warnings.append(f"Expected 7 or 9 bytes for power status, received {len(data)}")
+        else:
+            fields.update({"Pickup type": data[0], "Forward power (W)": word(1), "Reflected power (W)": word(3), "VSWR": word(5) / 100})
+            summary = f"{word(1)} W forward · {word(3)} W reflected · SWR {word(5) / 100:.2f}"
+            if len(data) == 9:
+                fields["Forward peak (W)"] = word(7)
+                summary += f" · {word(7)} W peak"
     elif command == 0x80:
         # repr escapes control bytes in terminal output; the UI also uses textContent.
         fields["ASCII fragment"] = data.decode("ascii", errors="backslashreplace")

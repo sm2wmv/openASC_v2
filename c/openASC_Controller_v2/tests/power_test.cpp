@@ -67,6 +67,18 @@ private slots:
         p.hold=0; p.sample(1000,2000,13,2502,2502); p.sample(100,2000,13,2503,2503); QCOMPARE(p.held(2503),100.);
         p.sample(100,0,13,2504,2504); QCOMPARE(p.received,qint64(2503));
     }
+    void intervalPeak() {
+        PowerMeter::Power p; p.samples=2;
+        p.sample(100,2000,12,100,100,8,125,1450);
+        QCOMPARE(p.held(100),1450.); QCOMPARE(p.value,100.); QCOMPARE(p.average,100.);
+        QCOMPARE(p.reflected,8.); QCOMPARE(p.swr,125);
+        p.sample(300,2000,12,300,300,6,110,400);
+        QCOMPARE(p.average,200.); QCOMPARE(p.held(599),1450.); QCOMPARE(p.held(600),300.);
+        p.sample(0,2000,12,700,700,0,0,850); QCOMPARE(p.held(701),850.);
+        p.sample(50,2000,13,710,710); QCOMPARE(p.held(710),50.);
+        p.hold=0; QCOMPARE(p.held(715),50.);
+        p.sample(20,2000,13,720,720,1,125,1450); QCOMPARE(p.held(720),20.);
+    }
     void meterWindowAndFreshness() {
         PowerMeterDialog a,b; a.configure(1000,2); a.setContext("40m",12); b.setContext("80m",13);
         a.setTimers(50,50); a.startTimers(); a.show(); b.show();
@@ -108,7 +120,17 @@ private slots:
             const QUrlQuery query(url); const int after=query.queryItemValue("after").toInt();
             if(++batches==1) {
                 if(query.queryItemValue("source")!="12" || query.queryItemValue("command")!="112" || after!=40) return QJsonObject();
-                QJsonArray values{api.record(12,1000),api.record(12,100),api.record(13,2000),api.record(12,3000,api.time()-3),api.record(12,4000,api.time()+2),api.record(12,5000,-1,255)};
+                QJsonArray values{api.record(12,1000)};
+                auto extended=api.record(12,100);
+                extended["payload"]=QJsonArray{3,0,100,0,14,0,125,5,170}; values.append(extended);
+                for(const auto &tail:{QJsonArray{5},QJsonArray{5,256},QJsonArray{5,170,0}}) {
+                    auto invalid=api.record(12,6000);
+                    auto data=invalid["payload"].toArray();
+                    for(const auto &b:tail) data.append(b);
+                    invalid["payload"]=data; values.append(invalid);
+                }
+                values.append(api.record(13,2000)); values.append(api.record(12,3000,api.time()-3));
+                values.append(api.record(12,4000,api.time()+2)); values.append(api.record(12,5000,-1,255));
                 auto bad=api.record(12,6000); bad["payload"]=QJsonArray{3,0,1.5,0,0,0,100}; values.append(bad);
                 return api.batch(values);
             }
@@ -118,6 +140,7 @@ private slots:
         PowerMeter::Analyzer client; QSignalSpy samples(&client,&PowerMeter::Analyzer::sampleReceived),cleared(&client,&PowerMeter::Analyzer::readingsCleared);
         client.start(api.url(),12); QTRY_COMPARE(samples.count(),2);
         QCOMPARE(samples[0][0].toInt(),1000); QCOMPARE(samples[1][0].toInt(),100);
+        QCOMPARE(samples[0][6].toInt(),1000); QCOMPARE(samples[1][6].toInt(),1450);
         QCOMPARE(samples[0][1].toInt(),14); QCOMPARE(samples[0][2].toInt(),125); QCOMPARE(samples[0][3].toInt(),2000);
         QTest::qWait(250); QCOMPARE(samples.count(),2); // Empty HTTP heartbeats do not manufacture samples.
         api.records=[&](const QUrl &) { auto body=api.batch(); body["missed"]=1; return body; };
@@ -148,7 +171,12 @@ private slots:
     }
     void settingsAndBandChanges() {
         WorkingDirectory dir; AnalyzerServer api; QTcpServer box; QVERIFY(box.listen(QHostAddress::LocalHost));
-        api.records=[&](const QUrl &url) { const int source=QUrlQuery(url).queryItemValue("source").toInt(); return api.batch({api.record(source,source==12 ? 800 : 400)}); };
+        api.records=[&](const QUrl &url) {
+            const int source=QUrlQuery(url).queryItemValue("source").toInt();
+            auto record=api.record(source,source==12 ? 800 : 400);
+            if(source==12) record["payload"]=QJsonArray{3,3,32,0,14,0,125,5,170};
+            return api.batch({record});
+        };
         {
             QSettings s("settings.ini",QSettings::IniFormat); s.beginGroup("Settings"); s.setValue("mainWindowPosX",0);
             s.setValue("networkIPAddress","127.0.0.1"); s.setValue("networkPort",box.serverPort());
@@ -160,8 +188,12 @@ private slots:
         QTest::qWait(150); QCOMPARE(api.requests,0); // Wait for the box's actual band, not the dropdown.
         NativePeer fake(peer.data()); QVERIFY(fake.synchronize(w)); QTRY_VERIFY(w.powerMeterWindow->reading().valid);
         QCOMPARE(w.powerMeterWindow->reading().source,12); QCOMPARE(w.powerMeterWindow->reading().value,800.);
+        QCOMPARE(w.powerMeterWindow->reading().average,800.); QCOMPARE(w.powerMeterWindow->reading().peak,1450.);
+        w.powerMeterWindow->timerUpdateTextUpdate();
+        QCOMPARE(w.powerMeterWindow->findChild<QLabel*>("labelFwdValue")->text(),QString("1,450 W"));
         fake.legacy(bandStatus(2).mid(5,7)); QTRY_COMPARE(w.powerMeterWindow->reading().source,13);
         QCOMPARE(w.powerMeterWindow->reading().value,400.); QCOMPARE(w.powerMeterWindow->reading().scale,5000);
+        QCOMPARE(w.powerMeterWindow->reading().peak,400.);
         fake.legacy(bandStatus(0).mid(5,7)); QTRY_VERIFY(!w.powerMeterWindow->reading().valid);
         QTest::qWait(150); const int stopped=api.requests; QTest::qWait(250); QCOMPARE(api.requests,stopped);
         fake.legacy(bandStatus(3).mid(5,7)); QTRY_VERIFY(w.powerMeterWindow->reading().valid);
@@ -190,14 +222,15 @@ private slots:
         }
         MainWindowImpl w; w.actionConnectTriggered(); QTRY_VERIFY(box.hasPendingConnections()); QScopedPointer<QTcpSocket> boxPeer(box.nextPendingConnection());
         NativePeer fake(boxPeer.data()); QVERIFY(fake.synchronize(w)); QTRY_VERIFY(gateway.hasPendingConnections()); QScopedPointer<QTcpSocket> meterPeer(gateway.nextPendingConnection());
-        const auto packet=[](int source,int watts) {
+        const auto packet=[](int source,int watts,int peak=-1) {
             QByteArray data=QByteArray::fromHex("fefe00ff00007007030000000e007d"); data[2]=char(source); data[9]=char(watts>>8); data[10]=char(watts);
+            if(peak>=0) { data[7]=char(9); data+=char(peak>>8); data+=char(peak); }
             quint8 checksum=0; for(int i=2;i<data.size();++i) if(i!=4) checksum+=quint8(data[i]);
             data[4]=char(checksum); data+=char(0xfd); return data;
         };
-        meterPeer->write(packet(13,5000)+packet(12,1000)+packet(12,100));
+        meterPeer->write(packet(13,5000)+packet(12,1000)+packet(12,100,1450));
         QTRY_VERIFY(w.powerMeterWindow->reading().valid);
-        QCOMPARE(w.powerMeterWindow->reading().value,100.); QCOMPARE(w.powerMeterWindow->reading().average,550.); QCOMPARE(w.powerMeterWindow->reading().peak,1000.);
+        QCOMPARE(w.powerMeterWindow->reading().value,100.); QCOMPARE(w.powerMeterWindow->reading().average,550.); QCOMPARE(w.powerMeterWindow->reading().peak,1450.);
         QCOMPARE(w.powerMeterWindow->reading().reflected,14.); QCOMPARE(w.powerMeterWindow->reading().swr,125);
         QCOMPARE(w.powerMeterWindow->reading().scale,100);
         QCOMPARE(meterPeer->bytesAvailable(),qint64(0)); // Passive gateway: no bus commands.

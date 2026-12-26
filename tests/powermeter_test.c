@@ -73,6 +73,29 @@ static void bar_averages(void)
     powermeter_update_values(200,20,100,PICKUP_TYPE_1000W);
     assert(powermeter_get_bar_percent(0)==20); /* Default remains one live sample. */
 }
+static void interval_peak(void)
+{
+    uint8_t data[10]={PICKUP_TYPE_2000W,0,100,0,5,0,125,5,170,0};
+    MeterReport report;
+    assert(!meter_decode_report(data,6,&report) && !meter_decode_report(data,8,&report));
+    assert(!meter_decode_report(data,10,&report));
+    assert(meter_decode_report(data,7,&report) && report.peak==100);
+    assert(meter_decode_report(data,9,&report) && report.peak==1450);
+    now=100; powermeter_init(100,50); powermeter_set_peak_hold(5,10);
+    powermeter_set_bar_samples(2); powermeter_update_report(&report);
+    assert(powermeter_get_fwd_power()==100 && powermeter_get_bar_percent(0)==5);
+    assert(powermeter_get_text_power(0)==1450 && powermeter_get_peak_percent(0)==72);
+    assert(powermeter_get_ref_power()==5 && powermeter_get_vswr()==125);
+    now=200; powermeter_update_values(300,4,110,PICKUP_TYPE_2000W);
+    assert(powermeter_get_bar_percent(0)==10 && powermeter_get_text_power(0)==1450);
+    now=600; assert(powermeter_get_text_power(0)==300 && powermeter_get_peak_percent(0)==72);
+    now=1100; assert(powermeter_get_peak_percent(0)==15);
+    powermeter_set_peak_hold(0,0); powermeter_update_report(&report);
+    assert(powermeter_get_text_power(0)==100 && !powermeter_get_peak_percent(0));
+    data[7]=data[8]=0;
+    assert(meter_decode_report(data,9,&report) && report.peak==100);
+}
+
 static void peak_holds(void)
 {
     unsigned i;
@@ -160,6 +183,7 @@ int main(void)
     powermeter_update_values(0,0,0,255); assert(!powermeter_bar_percent(1000,0));
     powermeter_set_active(0); assert(!powermeter_is_active() && repaints==2);
     peak_holds();
+    interval_peak();
     bar_averages();
     custom_scales();
     puts("Power meter: 1–16-sample rolling averages, startup/overflow/wrap, raw peaks/protection, independent holds, expiry without new samples, zero/max hold, clock wrap, source/PTT resets and all pickup ranges passed");

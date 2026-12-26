@@ -249,7 +249,11 @@ private slots:
                 } else {
                     ++recordQueries;
                     QJsonArray records;
-                    if(!delivered && incoming->contains("source=12")) { records={sampleRecord(51,1000,12,1000.0),sampleRecord(52,100,12,1000.01)}; delivered=true; }
+                    if(!delivered && incoming->contains("source=12")) {
+                        auto report=sampleRecord(52,100,12,1000.01);
+                        report["payload"]=QJsonArray{3,0,100,0,5,0,125,5,170};
+                        records={sampleRecord(51,1000,12,1000.0),report}; delivered=true;
+                    }
                     // A late/wrong-source reading must not be assigned to the newly selected pickup.
                     const bool wrongSource=incoming->contains("source=13");
                     if(wrongSource) records={sampleRecord(53,1500,12,1000.5)};
@@ -267,7 +271,8 @@ private slots:
         QCOMPARE(subscription.left(5),QByteArray::fromHex("fefed00501")); const auto session=subscription.mid(5,4);
         const auto frame=framed(sampleState(session)); peer->write(frame.left(8)); QTest::qWait(20); QVERIFY(!c.ready());
         peer->write(frame.mid(8)); QTRY_VERIFY(c.ready());
-        QTRY_VERIFY(c.power.valid); QCOMPARE(c.power.value,100.0); QCOMPARE(c.power.average,550.0); QCOMPARE(c.power.peak,1000.0);
+        QTRY_VERIFY(c.power.valid); QCOMPARE(c.power.value,100.0); QCOMPARE(c.power.average,550.0); QCOMPARE(c.power.peak,1450.0);
+        QCOMPARE(c.power.reflected,5.0); QCOMPARE(c.power.swr,125);
         QCOMPARE(c.power.source,12); QVERIFY(recordQueries>=1); QVERIFY(lastRequest.contains("command=112"));
         c.power.received=c.now()-2100;
         peer->write(frame); QTest::qWait(150);

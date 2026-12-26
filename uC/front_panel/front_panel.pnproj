@@ -30,6 +30,7 @@
     <File path="output_routes.h" />
     <File path="pictures.h" />
     <File path="powermeter.h" />
+    <File path="../powermeter/report.h" />
     <File path="ptt_engine.h" />
     <File path="radio_interface.h" />
     <File path="remote_control.h" />

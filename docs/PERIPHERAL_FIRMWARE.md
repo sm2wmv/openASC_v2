@@ -67,17 +67,38 @@ the idle shutdown from turning off an amplifier during TX.
 
 **Power-meter pickups**
 
-Both pickups schedule the existing seven-byte WMV status payload every 100 ms
-while active. Timer 0 runs at 960 Hz, so 96 ticks give ten reports per second.
-A WMV2 report is 17 bytes on the wire. At 57,600 baud, 8N1, ten reports take
-about 29.5 ms of wire time per second per active pickup, excluding slot waits.
+Both pickups schedule a WMV `0x70` report every 100 ms while active. Timer 0
+runs at 960 Hz, so 96 ticks give ten reports per second. A WMV2 report is 19
+bytes on the wire. At 57,600 baud, 8N1, ten reports take about 33 ms of wire
+time per second per active pickup, excluding slot waits. The two extra bytes
+cost about 3.5 ms per second per active pickup and add no extra frames.
 The idle interval remains 2,000 ticks (about 2.08 seconds) and calibration builds
 keep their slower reporting rate. The sensor wakes on RF and retries a busy
 queue without sending a burst to catch up.
 
-Both versions send the average of the latest four paired readings. The front
-panel controls the bar averaging, peak marker and text hold. The sensor's former
-400 ms power hold is gone. Short peaks between reports can still be missed.
+The first seven payload bytes retain their original meaning. All two-byte
+fields are unsigned, most significant byte first.
+
+| Offset | Bytes | Measurement |
+| --- | --- | --- |
+| 0 | 1 | Pickup type |
+| 1 | 2 | Forward watts, latest four pairs |
+| 3 | 2 | Reflected watts, latest four pairs |
+| 5 | 2 | Filtered VSWR times 100 |
+| 7 | 2 | Highest sampled forward watts since the previous queued report |
+
+A peak uses individual calibrated forward readings, including those between
+bar updates. It survives a full queue and clears on successful enqueue,
+measurement reset, band change or maintenance hold. The transmitted peak is
+at least the live reading when an averaging block crosses a report boundary.
+The display controls how long to hold the marker and text. The filled bar,
+reflected power and VSWR use the original fields. Short peaks between ADC
+conversions can still be missed.
+
+Update the front panel, Controller, Status Panel and bus analyzer before
+installing new pickup firmware. These readers accept both seven and nine
+bytes, using live watts as the peak input on older pickups. Older PC software
+and the station overview can discard reports longer than seven bytes.
 
 For each REF sample, the firmware interpolates between the two adjacent FWD
 readings at the REF acquisition time. It first converts the ADC readings to

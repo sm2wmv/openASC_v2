@@ -7,6 +7,7 @@
     <File path="../power_filter.h" />
     <File path="../calibration.h" />
     <File path="../telemetry.h" />
+    <File path="../report.h" />
     <File path="ads1115.h" />
     <File path="sampling.h" />
     <File path="main.h" />

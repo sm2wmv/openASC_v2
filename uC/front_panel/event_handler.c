@@ -189,11 +189,12 @@ void event_bus_parse_message(BUS_MESSAGE message)
         }
         break;
     case BUS_CMD_POWERMETER_STATUS:
-        if (message.length<7) return;
         if (runtime_settings.powermeter_address==message.from_addr ||
             (!runtime_settings.powermeter_address && status.selected_band>=1 && status.selected_band<=BAND_MAX &&
-             main_get_powermeter_address(status.selected_band-1)==message.from_addr))
-            powermeter_update_values(word(data+1),word(data+3),word(data+5),data[0]);
+             main_get_powermeter_address(status.selected_band-1)==message.from_addr)) {
+            MeterReport report;
+            if(meter_decode_report(message.data,message.length,&report)) powermeter_update_report(&report);
+        }
         break;
     case BUS_CMD_ASCII_DATA:
         if (ethernet_is_active()) remote_control_forward_terminal(message.from_addr,message.length,message.data);

@@ -45,6 +45,7 @@ InputResult input_triplet(const AdcTriplet *samples)
     double before=meter_watts(1,samples->code[0]);
     double reflected=meter_watts(0,samples->code[1]);
     double after=samples->code[2]==samples->code[0] ? before : meter_watts(1,samples->code[2]);
+    input_capture_forward(before>after ? before : after);
     return power_filter_pair(before,reflected,after,(double)left/(left+right));
 }
 

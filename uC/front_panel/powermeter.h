@@ -22,6 +22,7 @@
 
 #ifndef _POWERMETER_H_
 #define _POWERMETER_H_
+#include "../powermeter/report.h"
 
 //! Show the peak power on the text display
 #define POWERMETER_TEXT_VIEW_PEAK	0
@@ -63,7 +64,12 @@ typedef struct {
 	unsigned int bargraph_update_rate;
 } powermeter_struct;
 
-void powermeter_update_values(unsigned int fwd_pwr, unsigned int ref_pwr, unsigned int vswr, unsigned char type);
+void powermeter_update_report(const MeterReport *report);
+static inline void powermeter_update_values(unsigned int fwd,unsigned int ref,unsigned int vswr,unsigned char type)
+{
+    const MeterReport report={type,fwd,ref,vswr,fwd};
+    powermeter_update_report(&report);
+}
 void powermeter_init(unsigned int text_update_rate, unsigned int bargraph_update_rate);
 /* Display only: zero follows the pickup range; nonzero is forward full scale in W. */
 void powermeter_set_full_scale(unsigned int watts);
