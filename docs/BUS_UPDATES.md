@@ -29,6 +29,12 @@ image. To update a control box, connect directly to that box and select its
 front panel or motherboard under **Device > Update firmware**. A scan does
 not program a remote panel.
 
+USB box updates automatically [check the other boards' compatibility](FIRMWARE_UPDATES.md#checking-the-bus).
+For Driver V2 programming, allow roughly two minutes per follower on a
+25-slot bus, plus setup and operator time. See the [timing model](DRIVER_TIMING.md)
+for assumptions. The Configurator reports elapsed transfer time after the
+restarted board verifies its image and the station confirms release.
+
 ## Which files go where
 
 The Windows kit has the Configurator and a Firmware folder. Each remotely

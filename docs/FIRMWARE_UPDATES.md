@@ -94,33 +94,70 @@ for the part-specific conventions. The build tools never write a device.
    and wait for confirmation. This uses a timed pattern on USB1 DTR (PJ4,
    X8 pin 2 to X9 pin 2). The serial adapter or remote COM driver must pass
    DTR changes. This step keeps setup bytes out of an active CAT stream.
-   If DTR is unavailable, hold **Rotate + Sub** for three seconds or hold
-   **Sub** while powering on. With CAT disabled, **Update firmware** can
-   also request setup directly. Skip setup entry if already in setup or
-   recovering an interrupted write. A saved bus maintenance hold takes
+   If DTR is unavailable, hold **Rotate + Sub** for three seconds on the
+   running box. Starting with **Sub** held skips live bus initialization.
+   Use the separate recovery procedure below for an isolated box or a
+   loader waiting for a replacement image. A saved bus maintenance hold takes
    precedence over Sub at power-up. Resume the bus update from the original
    Main box before programming either local board.
 3. Choose **Device > Update firmware > Motherboard** and select
    `motherboard.ascfw`, or **Front panel** and select `front_panel.ascfw`.
-   Confirm the board, serial port, filename, length and checksum. Use only
+   The Configurator validates the file, then automatically checks the bus
+   before contacting the loader. Review the [board list](#checking-the-bus),
+   acknowledge it and select **Continue**. Confirm the board, serial port,
+   filename, length and checksum. Use only
    trusted builds on a private connection. CRC checks detect damage but do
    not authenticate the publisher. There is no signature or downgrade check.
 4. Keep USB and power connected. The progress dialog reports entry, writing
    and flash verification. A success message means the target verified its
    application and saved the verification record. The port closes and the
    panel returns to setup. Allow time for startup before reconnecting.
-5. For a pair, reconnect and repeat step 3 for the other board. After the last
+5. For a pair, reconnect and repeat for the other board. If the panel has
+   restarted in cold setup, return to normal operation with outputs isolated
+   and re-enter live setup before scanning. After the last
    update, reconnect and choose **Device > Exit conf mode**. Check the firmware
    revision, saved settings, bus presence and normal operation before reconnecting
    keying. A later firmware release that changes the configuration layout may
    also require a compatible settings upload.
+
+## Checking the bus
+
+The check takes about four seconds. It starts no station hold and writes
+no firmware. It compares each responding unit's WMV2 compatibility revision
+with the requirement for that board type embedded in the selected file. A
+front-panel update omits the panel being replaced. A motherboard update
+also checks the local panel. Remote motherboards are on private UARTs.
+
+* **Update** rows appear first. These boards use a different bus revision.
+  The table gives their addresses, board types, installed and required
+  revisions and usual programming methods. **Update · bus blocked** means
+  the target supports a bus update but the station cannot currently perform
+  one. Resolve the issue shown below the list and rescan.
+* **Check** rows need manual verification. Older WMV2 panels can only
+  inventory image CRCs. Older devices can lack a revision, and older box
+  files can lack requirements. When possible, the Configurator compares
+  CRCs with validated companion files in the same kit. A CRC difference
+  alone cannot establish compatibility or which image is newer.
+* **Compatible** means the required bus revision matches. An unrelated
+  firmware fix can change the image CRC without changing that revision.
+
+Compare the list with the physical installation. A powered-off, silent or
+duplicate unit may be missing. Resolve incomplete scans, conflicts and
+missing addresses before station use. Cancel to program other boards first,
+or explicitly acknowledge the list to proceed with a staged upgrade while
+isolated. Only the selected local board is programmed. A rescan clears
+the acknowledgement. A failed scan or an active hold stops the normal path.
 
 ## If an update stops
 
 * A rejected file has not contacted the loader. A legacy box cannot install
   its first loader through this command. Check the ISP installation and fuses.
 * After a cable fault, cancellation or failed verification, keep power on,
-  reconnect and repeat the **entire update for the same board**. The loader
+  reconnect and repeat the **entire update for the same board**. For a
+  bootloader that cannot scan, use **Device > Update firmware > Isolated
+  box / USB recovery** and select the target. This explicitly skips the bus
+  check. Keep the box isolated until you verify station compatibility.
+  Resume any interrupted bus maintenance session first. The loader
   does not resume halfway through a file. If power was lost, restore power,
   wait for startup and use the same front-panel port. During recovery the normal
   setup screen, buttons, shutdown key and settings commands can be unavailable.

@@ -6,7 +6,9 @@ box's stored configuration into the GUI. File > Save then saves those values to
 an INI file. With the [paired bootloaders](FIRMWARE_UPDATES.md) installed,
 **Device > Update firmware** programs the front panel or motherboard over
 the same front-panel USB port. **Device > Enter setup remotely** uses USB1 DTR
-to request setup while CAT owns the serial port.
+to request setup while CAT owns the serial port. Enter live setup before
+selecting the image. The Configurator automatically [checks bus firmware](FIRMWARE_UPDATES.md#checking-the-bus)
+and shows boards needing updates or manual verification before USB programming.
 **Device > Scan bus** and **Device > Update firmware > Bus unit** start a
 read-only WMV2 scan through a running panel in live setup. Select one Driver V2
 or General I/O follower for programming. The Main box and other participants

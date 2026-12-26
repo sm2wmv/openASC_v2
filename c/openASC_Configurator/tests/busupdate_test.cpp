@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <QtTest>
 #include "busscan.h"
+#include "../../../uC/wmv_bus/compatibility.h"
+#include <QCheckBox>
+#include <QLabel>
 #include <QTableWidget>
 #include <QPushButton>
 extern "C" {
@@ -10,11 +13,17 @@ void sim_gateway(const uint8_t *,uint8_t,uint8_t *);
 int sim_verified(const uint8_t *,uint32_t);
 }
 
-static QByteArray sample(quint8 type) {
+static QByteArray sample(quint8 type,const QMap<int,quint8> &revisions={},bool includeRequirements=true) {
     QByteArray image("OASC",4);
-    image.append(char(1)).append(char(type)).append(char(FW_BUS_VERSION)).append(9,0);
+    const bool usb=type==FW_FRONT || type==FW_MOTHERBOARD;
+    image.append(char(1)).append(char(type)).append(char(usb ? 0 : FW_BUS_VERSION)).append(9,0);
     image.append(QByteArray::fromHex("0c940200"));
     for(int i=0;i<270;++i) image.append(char(i));
+    if(usb && includeRequirements) {
+        image.append(WMV_COMPAT_MARKER).append(char(WMV_COMPAT_FORMAT)).append(WMV_COMPAT_COUNT,char(1));
+        for(auto it=revisions.cbegin();it!=revisions.cend();++it)
+            image[image.size()-WMV_COMPAT_COUNT+it.key()]=char(it.value());
+    }
     auto *data=reinterpret_cast<quint8 *>(image.data());
     fw_put(data+8,image.size()-16);
     const auto body=image.left(12)+image.mid(16);
@@ -24,7 +33,7 @@ static QByteArray sample(quint8 type) {
 class Panel : public QIODevice {
     QByteArray buffer;
 public:
-    bool bad=false,held=false,premature=false;
+    bool bad=false,held=false,premature=false,olderPanel=false;
     int scanCalls=0;
     Panel() { sim_start(); open(QIODevice::ReadWrite|QIODevice::Unbuffered); }
     bool isSequential() const override { return true; }
@@ -41,7 +50,15 @@ public:
            p[3]+5!=n || p[n-1]!=0xfd) qFatal("Bad gateway request");
         quint8 out[SCAN_REPLY];
         const int length=p[2]==SCAN_COMMAND ? SCAN_REPLY : GW_REPLY;
-        if(p[2]==SCAN_COMMAND) { scanCalls++; sim_scan(p+4,p[3],out,held); }
+        if(p[2]==SCAN_COMMAND) {
+            scanCalls++;
+            if(olderPanel && p[5]==SCAN_START_CHECK) {
+                memset(out,0,sizeof out);
+                out[0]=FW_BUS_VERSION; out[1]=SCAN_INVALID;
+                out[33]=9; // Earlier panel's SYNC counter must not be read as a revision.
+                fw_put(out+35,fw_crc(out,35));
+            } else sim_scan(p+4,p[3],out,held);
+        }
         else sim_gateway(p+4,p[3],out);
         if(premature && p[2]==GW_COMMAND && p[5]==GW_OPEN) {
             // A well-formed response carrying the selected CRC still cannot
@@ -101,6 +118,160 @@ private slots:
         QTRY_COMPARE(device.scanCalls,5);
         QTRY_VERIFY(!serial.isBusy());
         QVERIFY(!choose->isEnabled() && !table->rowCount());
+    }
+    void automaticBoxCheck() {
+        for(quint8 target:{FW_FRONT,FW_MOTHERBOARD}) {
+            Panel device;
+            CommClass serial(&device);
+            BusScanDialog check(serial);
+            check.checkBoxFirmware("selected.ascfw",sample(target,{{WMV_DRIVER,2}}));
+            check.show();
+            auto *table=check.findChild<QTableWidget *>("busUnits");
+            auto *review=check.findChild<QCheckBox *>("reviewedBus");
+            auto *next=check.findChild<QPushButton *>("chooseBusFirmware");
+            QVERIFY(table && review && next && !next->isEnabled());
+            QTRY_COMPARE(table->rowCount(),target==FW_FRONT ? 2 : 3);
+            QCOMPARE(device.scanCalls,3);
+            QCOMPARE(table->item(0,0)->text(),"12");
+            QCOMPARE(table->item(0,2)->text(),"1");
+            QCOMPARE(table->item(0,3)->text(),"2");
+            QCOMPARE(table->item(0,5)->text(),"Update · bus");
+            QCOMPARE(table->item(1,5)->text(),"Compatible");
+            if(target==FW_MOTHERBOARD) QCOMPARE(table->item(1,1)->text(),"Local front panel");
+            QVERIFY(check.findChild<QLabel *>("scanSummary")->text().contains("You need to update these boards"));
+            QVERIFY(!next->isEnabled());
+            review->click();
+            QVERIFY(next->isEnabled());
+            check.scan();
+            QVERIFY(!next->isEnabled() && !review->isChecked());
+            QTRY_COMPARE(device.scanCalls,6);
+            QTRY_VERIFY(!serial.isBusy());
+            review->click();
+            next->click();
+            QCOMPARE(check.result(),int(QDialog::Accepted));
+        }
+    }
+    void olderGatewayAndFailedScans() {
+        Panel device;
+        device.olderPanel=true;
+        CommClass serial(&device);
+        QTemporaryDir kit;
+        QFile driver(kit.filePath("driver_unit_v2.ascfw"));
+        QVERIFY(driver.open(QIODevice::WriteOnly));
+        driver.write(sample(FW_DRIVER_V2));
+        driver.close();
+        BusScanDialog check(serial);
+        check.checkBoxFirmware(kit.filePath("front_panel.ascfw"),sample(FW_FRONT));
+        check.show();
+        auto *table=check.findChild<QTableWidget *>("busUnits");
+        auto *next=check.findChild<QPushButton *>("chooseBusFirmware");
+        auto *review=check.findChild<QCheckBox *>("reviewedBus");
+        QTRY_COMPARE(table->rowCount(),2);
+        QCOMPARE(device.scanCalls,4);
+        QCOMPARE(table->item(1,5)->text(),"Check · image differs");
+        QCOMPARE(table->item(0,2)->text(),"—");
+        QVERIFY(!next->isEnabled() && review->isVisible());
+        device.bad=true;
+        check.scan();
+        QTRY_COMPARE(device.scanCalls,5);
+        QTRY_VERIFY(!serial.isBusy());
+        QVERIFY(!next->isEnabled() && !review->isVisible() && !table->rowCount());
+        device.bad=device.olderPanel=false;
+        device.held=true;
+        check.scan();
+        QTRY_COMPARE(device.scanCalls,6);
+        QTRY_VERIFY(!serial.isBusy());
+        QVERIFY(!next->isEnabled() && !check.findChild<QPushButton *>("recoverUpdate")->isVisible());
+        check.reject();
+        QCOMPARE(check.result(),int(QDialog::Rejected));
+    }
+    void mixedStation() {
+        CommClass offline;
+        BusScanDialog check(offline);
+        check.checkBoxFirmware("panel.ascfw",sample(FW_FRONT));
+        auto *summary=check.findChild<QLabel *>("scanSummary");
+        auto *table=check.findChild<QTableWidget *>("busUnits");
+        BusInventory s;
+        s.local=4; s.limit=25; s.total=1;
+        const quint8 fresh=UNIT_FRESH|UNIT_INFO;
+        s.units[4]={1,FW_FRONT,fresh|UNIT_LOCAL|UNIT_MASTER,0,1};
+        check.showInventory(s);
+        QVERIFY(summary->text().contains("could not"));
+        s.units[6]={10,0,fresh,0,1}; // ISP-only FinnPA, no installed CRC.
+        s.total=2;
+        check.showInventory(s);
+        QCOMPARE(table->item(0,5)->text(),"Compatible");
+        QVERIFY(summary->text().contains("match"));
+        s.units[7]={6,0,fresh,0,2}; // Newer breaking revisions also need attention.
+        s.units[8]={4,FW_DRIVER_V2,fresh,0,1};
+        s.units[9]={2,FW_DRIVER_V2,fresh|UNIT_CONFLICT,0,1};
+        s.units[10]={2,FW_DRIVER_V2,UNIT_FRESH,0,1};
+        s.units[11]={3,FW_DRIVER_V2,0,0,1};
+        s.total=7;
+        check.showInventory(s);
+        QCOMPARE(table->item(0,5)->text(),"Update · ISP");
+        QCOMPARE(table->item(1,5)->text(),"Unknown profile");
+        QCOMPARE(table->item(2,5)->text(),"Address conflict");
+        QCOMPARE(table->item(3,5)->text(),"PING only");
+        QCOMPARE(table->item(4,5)->text(),"Cached only");
+        BusScanDialog oldFile(offline);
+        oldFile.checkBoxFirmware("old.ascfw",sample(FW_FRONT,{},false));
+        oldFile.showInventory(s);
+        QVERIFY(oldFile.findChild<QLabel *>("scanSummary")->text().contains("could not"));
+    }
+    void rotatorAndMeterUpgrade() {
+        CommClass offline;
+        BusScanDialog check(offline);
+        const auto image=sample(FW_FRONT,{{WMV_ROTATOR,2},{WMV_SJ2W_GENIO,2},{WMV_PICKUP,3}});
+        check.checkBoxFirmware("front_panel.ascfw",image);
+        constexpr quint8 fresh=UNIT_FRESH|UNIT_INFO;
+        constexpr quint8 loadable=fresh|UNIT_IMAGE|UNIT_HOLD|UNIT_LOADER;
+        BusInventory s;
+        s.local=7; s.limit=25; s.total=6;
+        s.units[7]={1,FW_FRONT,loadable|UNIT_LOCAL|UNIT_MASTER,0,1};
+        s.units[3]={3,FW_DRIVER_V2,loadable,0xaabbccdd,1};
+        s.units[5]={4,FW_GENIO_SK3W,loadable,0,1};
+        s.units[12]={4,FW_GENIO_SJ2W,loadable,0,1};
+        s.units[15]={6,0,fresh,0,1};
+        s.units[18]={4,0,fresh,0,1};
+        check.showInventory(s);
+        auto *table=check.findChild<QTableWidget *>("busUnits");
+        QCOMPARE(table->rowCount(),5);
+        QVERIFY(check.findChild<QLabel *>("scanSummary")->text().contains("12, 15, 18"));
+        QCOMPARE(table->item(0,5)->text(),"Update · bus blocked");
+        QCOMPARE(table->item(1,1)->text(),"Power meter pickup");
+        QCOMPARE(table->item(1,3)->text(),"3");
+        QCOMPARE(table->item(1,5)->text(),"Update · ISP");
+        QCOMPARE(table->item(2,1)->text(),"Rotator");
+        QCOMPARE(table->item(2,5)->text(),"Update · ISP");
+        QCOMPARE(table->item(3,0)->text(),"3");
+        QCOMPARE(table->item(3,5)->text(),"Compatible");
+        QCOMPARE(table->item(4,5)->text(),"Compatible");
+        s.units.remove(15);
+        s.units.remove(18);
+        s.total=4;
+        check.showInventory(s);
+        QCOMPARE(table->item(0,5)->text(),"Update · bus");
+    }
+    void builtBoxRequirements() {
+        const auto directory=qEnvironmentVariable("OPENASC_UPDATE_DIR");
+        if(directory.isEmpty()) QSKIP("Set OPENASC_UPDATE_DIR to check the built pair too");
+        for(const auto *file:{"front_panel.ascfw","motherboard.ascfw"}) {
+            QFile f(QDir(directory).filePath(file));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            Panel device;
+            CommClass serial(&device);
+            BusScanDialog check(serial);
+            check.checkBoxFirmware(f.fileName(),f.readAll());
+            check.show();
+            auto *table=check.findChild<QTableWidget *>("busUnits");
+            QTRY_VERIFY(table->rowCount()>=2);
+            for(int i=0;i<table->rowCount();++i) {
+                const bool driver=table->item(i,0)->text()=="12";
+                const auto expected=wmv_compat_revision(driver ? 2 : 1,driver ? FW_DRIVER_V2 : FW_FRONT);
+                QCOMPARE(table->item(i,3)->text(),QString::number(expected));
+            }
+        }
     }
     void incompleteScan() {
         BusInventory s;

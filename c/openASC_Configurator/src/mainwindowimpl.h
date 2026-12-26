@@ -69,7 +69,7 @@ private:
     QMenu *updateMenu=nullptr;
     QAction *actionEnterSetup=nullptr;
     QAction *actionScanBus=nullptr;
-    void updateFirmware(quint8 target);
+    void updateFirmware(quint8 target,bool isolated=false);
     QProgressDialog *transferProgress=nullptr;
     QElapsedTimer transferTime;
     void collectGUIValues();

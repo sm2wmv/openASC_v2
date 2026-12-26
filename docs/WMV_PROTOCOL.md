@@ -175,6 +175,37 @@ per two rounds. The update hold blocks ordinary commands during programming.
   inventory. The gateway rechecks the list and requires each participant to
   confirm HOLD before programming.
 
+### Firmware compatibility before a box update
+
+The Configurator uses START_CHECK (3) and READ_CHECK (4) on setup command
+73 hex. The panel interleaves the normal A6 queries with two A9 QUERY_VERSION
+broadcasts at 750 and 2250 ms. A9 has the same addressing, flags and nonce
+rules as A6. Only A9 elicits a 13-byte A7 payload. Byte 12 adds the unit's
+WMV compatibility revision. The original A6 reply remains 12 bytes, including
+during gateway maintenance. There is no extra traffic outside the check.
+
+In CHECK responses only, bytes 33 and 34 replace the lost-SYNC counter with
+the two corresponding revision bytes. Zero means unknown. A duplicate with
+different identity, CRC, capabilities or revision flags a conflict. An older
+panel's intact unsupported-operation reply triggers an ordinary scan without
+revision data. Malformed or stale replies cannot satisfy the check.
+
+The update build links [requirements.c](../uC/wmv_bus/requirements.c) into
+both USB applications. The image CRC covers the seven ASCII bytes `OASCWMV`,
+format byte 1 and eight one-byte requirements. The order and mapping from
+PING family and profile are defined in [compatibility.h](../uC/wmv_bus/compatibility.h).
+Each application reports the entry for its own type. Compatible builds share
+a revision. **When a change breaks interoperability, bump the affected entries
+in WMV_COMPAT_REVISIONS and rebuild the box pair and the affected applications.**
+For example, a new incompatible power report needs a bump to `WMV_PICKUP_REV`
+for both pickup generations. Standard and RS-232 rotators share `WMV_ROTATOR_REV`.
+The SJ2W and SK3W General I/O rotators have separate `WMV_SJ2W_GENIO_REV` and
+`WMV_SK3W_GENIO_REV` entries. Bump all three for a common rotator change.
+For a station-wide change, bump all affected families together. Leave values
+unchanged for compatible changes. Equality is required in both directions.
+Reserve zero for unknown and never reuse a revision for incompatible behavior.
+Change the table format before reordering or extending it.
+
 ## Recommended next steps
 
 1. Measure the slowest board next to a busy panel with a logic analyzer.

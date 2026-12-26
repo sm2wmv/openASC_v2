@@ -119,6 +119,7 @@ def build(board, compiler, calibration=None, calibration_log=False, updates=Fals
             sources.append("bootloader/general_io_app")
         else:
             definitions.append("OPENASC_UPDATES")
+            sources.append("wmv_bus/requirements")
             if board=="front_panel":
                 definitions += ["OPENASC_GATEWAY", "WMV_UPDATE_PROTOTYPE"]
                 sources += ["front_panel/gateway", "front_panel/gateway_port", "front_panel/bus_scan"]
@@ -172,7 +173,8 @@ def build(board, compiler, calibration=None, calibration_log=False, updates=Fals
             (boot_objects if in_boot else objects).append(obj)
         elf = out / (board + ".elf")
         diagnostic_libs = ["-Wl,-u,vfprintf", "-lprintf_flt"] if calibration_log else []
-        run([compiler, "-mmcu=" + mcu, *objects, *link_flags, "-Wl,--gc-sections,-Map=" + str(out / (board + ".map")), *diagnostic_libs, "-lm", "-o", elf])
+        keep = ["-Wl,-u,wmv_requirements"] if updates and not general_io else []
+        run([compiler, "-mmcu=" + mcu, *objects, *link_flags, *keep, "-Wl,--gc-sections,-Map=" + str(out / (board + ".map")), *diagnostic_libs, "-lm", "-o", elf])
         suffix = compiler.suffix
         run([compiler.with_name("avr-objcopy" + suffix), "-O", "ihex", "-R", ".eeprom", elf, elf.with_suffix(".hex")])
         print(run([compiler.with_name("avr-size" + suffix), "-C", "--mcu=" + mcu, elf]).strip())
@@ -192,6 +194,8 @@ def build(board, compiler, calibration=None, calibration_log=False, updates=Fals
             for image in (elf, loader):
                 run([objcopy, "-O", "binary", "--gap-fill=0xff", "-R", ".eeprom", image, image.with_suffix(".bin")])
             app, code = elf.with_suffix(".bin").read_bytes(), loader.with_suffix(".bin").read_bytes()
+            if not general_io and app.count(b"OASCWMV") != 1:
+                raise SystemExit(f"{board}: missing or ambiguous WMV compatibility requirements")
             entry = 2 * (int.from_bytes(app[2:4], "little") + ((app[0] & 1) << 16)) if app else 0
             if (not (4 <= entry < len(app) <= boot-256) or len(app)%2 or
                     app[:2] not in (b"\x0c\x94", b"\x0d\x94")):

@@ -645,6 +645,7 @@ void MainWindowImpl::updateBusFirmware() {
     }
     busProgress->setBoard(profile,target.value(),QFileInfo(path).fileName());
     busProgress->setProgress(GW_IDLE,0,entries.size(),0,(image.size()-FW_HEADER+255)/256);
+    transferTime.start();
     if(!busUpdate.start(image,target.value(),entries)) {
         QMessageBox::warning(this,tr("Update bus unit"),tr("Check the serial connection, target address and station list."));
         return;
@@ -653,10 +654,11 @@ void MainWindowImpl::updateBusFirmware() {
     busDialog->show();
     updateTransferState();
 }
-void MainWindowImpl::updateFirmware(quint8 target) {
+void MainWindowImpl::updateFirmware(quint8 target,bool isolated) {
     if(!serialPort.isOpen() || serialPort.isBusy() || readback.isActive() || firmware.isActive() || busUpdate.isActive()) return;
     const auto board=target==FW_FRONT ? tr("Front panel") : tr("Motherboard");
-    const auto path=QFileDialog::getOpenFileName(this,tr("Update firmware — %1").arg(board),{},
+    const auto title=isolated ? tr("USB recovery — %1") : tr("Update %1 — enter live setup before selecting the file");
+    const auto path=QFileDialog::getOpenFileName(this,title.arg(board),{},
                                                  tr("openASC firmware (*.ascfw)"));
     if(path.isEmpty()) return;
     QFile file(path);
@@ -664,12 +666,21 @@ void MainWindowImpl::updateFirmware(quint8 target) {
     const auto image=file.read(FW_FRONT_BOOT+1);
     const auto error=FirmwareUpdate::validate(image,target);
     if(!error.isEmpty()) { QMessageBox::warning(this,board,error); return; }
+    if(!serialPort.isOpen() || serialPort.isBusy()) return;
+    if(!isolated) {
+        BusScanDialog check(serialPort,this);
+        check.checkBoxFirmware(path,image);
+        if(!serialPort.isOpen() || check.exec()!=QDialog::Accepted) return;
+        if(!serialPort.isOpen() || serialPort.isBusy()) return;
+    }
     const auto checksum=fw_get(reinterpret_cast<const uint8_t *>(image.constData())+12);
-    const auto prompt=tr("Install %1 on the %2 via %3?\n\n%4 bytes   ·   CRC32 %5\n\n"
-                         "Take the station off air, isolate radio and amplifier keying and release PTT. Stop CAT software. If CAT is enabled on the box, choose Enter setup remotely first. "
+    auto prompt=tr("Install %1 on the %2 via %3?\n\n%4 bytes   ·   CRC32 %5\n\n"
+                         "Take the station off air, isolate radio and amplifier keying and release PTT. Stop CAT software. "
                          "Both boards need the one-time ISP installation. Bus service will pause. Keep power and USB connected until verification finishes.")
         .arg(QFileInfo(path).fileName(),board,selectedSerialPort(comboBoxDevicePort))
         .arg(image.size()-FW_HEADER).arg(checksum,8,16,QChar('0'));
+    if(isolated) prompt.prepend(tr("Bus compatibility has NOT been checked. Use only for an isolated box or USB bootloader recovery. "
+                                   "Keep the box disconnected from the bus until all boards are verified.\n\n"));
     if(QMessageBox::question(this,tr("Install firmware"),prompt,QMessageBox::Yes|QMessageBox::Cancel,
                              QMessageBox::Cancel)!=QMessageBox::Yes) return;
     if(!serialPort.isOpen() || serialPort.isBusy()) return;
@@ -1933,14 +1944,19 @@ MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWind
     updateMenu->addAction(tr("Motherboard…"),this,[this]{ updateFirmware(FW_MOTHERBOARD); })->setObjectName("updateMotherboard");
     updateMenu->addSeparator();
     updateMenu->addAction(tr("Bus unit…"),this,&MainWindowImpl::updateBusFirmware)->setObjectName("updateBusUnit");
+    updateMenu->addSeparator();
+    auto *recoveryMenu=updateMenu->addMenu(tr("Isolated box / USB recovery"));
+    recoveryMenu->addAction(tr("Front panel without bus check…"),this,[this]{ updateFirmware(FW_FRONT,true); });
+    recoveryMenu->addAction(tr("Motherboard without bus check…"),this,[this]{ updateFirmware(FW_MOTHERBOARD,true); });
     connect(&busUpdate,&BusUpdate::progress,this,[this](int phase,int confirmed,int count,int pages,int total) {
         if(busProgress) busProgress->setProgress(phase,confirmed,count,pages,total);
     });
     connect(&busUpdate,&BusUpdate::completed,this,[this](quint32 crc) {
         updateTransferState();
         QMessageBox::information(this,tr("Bus update complete"),
-            tr("The restarted unit confirmed the image size and CRC-32 %1. All listed units confirmed release. Check the station before transmitting.")
-                .arg(QString("%1").arg(crc,8,16,QChar('0')).toUpper()));
+            tr("Bus update completed in %1 seconds. The restarted unit confirmed the image size and CRC-32 %2. "
+               "All listed units confirmed release. Check the station before transmitting.")
+                .arg(transferTime.elapsed()/1000.0,0,'f',1).arg(QString("%1").arg(crc,8,16,QChar('0')).toUpper()));
     });
     connect(actionReadSettings,&QAction::triggered,this,&MainWindowImpl::actionReadSettingsTriggered);
     connect(actionNew_2,&QAction::triggered,this,[this] { applyDocument(ConfigDocument()); });
@@ -1995,7 +2011,8 @@ MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWind
     connect(&firmware,&FirmwareUpdate::completed,this,[this] {
         updateTransferState();
         QMessageBox::information(this,tr("Firmware verified"),
-            tr("The bootloader verified the image. Wait for setup to return, then reconnect to update the other board or choose Device > Exit conf mode."));
+            tr("The bootloader verified the image. Wait for setup to return and reconnect. Keep outputs isolated. "
+               "Choose Device > Exit conf mode, then re-enter live setup before checking the next board."));
     });
     connect(&readback,&SettingsReadback::progress,this,[this](const QString &message) { if(transferProgress) transferProgress->setLabelText(message); });
     connect(&readback,&SettingsReadback::completed,this,[this] {

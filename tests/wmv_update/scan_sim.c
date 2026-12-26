@@ -26,7 +26,9 @@ void wmv_identity(uint8_t row[SCAN_RECORD])
 bus_result bus_add_tx_message(uint8_t from,uint8_t to,uint8_t flags,uint8_t cmd,uint8_t n,const uint8_t *p)
 {
     wmv_message info={12,4,0,0,WMV_UNIT_INFO,12,{0,0,0,0,12,2,FW_DRIVER_V2,UNIT_HOLD|UNIT_LOADER|UNIT_IMAGE}};
-    if(from!=4 || to || flags || cmd!=WMV_DISCOVER || n!=4) return WMV_INVALID;
+    if(from!=4 || to || flags || (cmd!=WMV_DISCOVER && cmd!=WMV_QUERY_VERSION) || n!=4)
+        return WMV_INVALID;
+    if(cmd==WMV_QUERY_VERSION) info.data[info.length++]=1;
     memcpy(info.data,p,4);
     scan_observe(&info);
     info.from_addr=info.data[4]=6; info.data[5]=1; info.data[6]=FW_FRONT;
@@ -36,5 +38,10 @@ bus_result bus_add_tx_message(uint8_t from,uint8_t to,uint8_t flags,uint8_t cmd,
 void sim_scan(const uint8_t *p,uint8_t n,uint8_t *out,uint8_t locked)
 {
     scan_request(p,n,out,now,locked);
+    if(n==SCAN_REQUEST && p[1]==SCAN_START_CHECK && out[1]==SCAN_LISTENING) {
+        scan_poll(now+750,locked);
+        scan_poll(now+1500,locked);
+        scan_poll(now+2250,locked);
+    }
     now+=3700;
 }

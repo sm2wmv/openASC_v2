@@ -85,7 +85,7 @@ def main():
                 shutil.copy2(source,folder/name)
         shutil.copy2(ROOT/"docs/FIRMWARE_UPDATES.md",output)
         if args.bus_updates:
-            for name in ("BUS_UPDATES", "GENERAL_IO_BOOTLOADER", "WMV_FIRMWARE_UPDATES", "WMV_PROTOCOL"):
+            for name in ("BUS_UPDATES", "DRIVER_TIMING", "GENERAL_IO_BOOTLOADER", "WMV_FIRMWARE_UPDATES", "WMV_PROTOCOL"):
                 shutil.copy2(ROOT/"docs"/(name+".md"),output)
     for icon in (ROOT / "c/openASC_Configurator/bin").glob("*.ico"):
         shutil.copy2(icon, output / icon.name)
@@ -125,7 +125,8 @@ def main():
         "Earlier INIs and box readbacks can still be imported.\n\n"
         "Firmware updates require the one-time ISP installation on both boards.\n"
         "Read FIRMWARE_UPDATES.md in this package or in the repository docs before use.\n"
-        "Only use trusted .ascfw files with Device > Update firmware.\n"
+        "Enter live setup before choosing a trusted .ascfw file under Device > Update firmware.\n"
+        "Review the automatic bus compatibility check before updating either local board.\n"
         "For Bus unit updates, read BUS_UPDATES.md before installing the matching gateway kit.\n\n"
         "Put the box in configuration mode. Select its serial port and choose Device > Connect.\n"
         "Device > Read settings from box fills the GUI. Review the values, then File > Save\n"

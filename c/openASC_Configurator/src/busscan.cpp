@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "busscan.h"
+#include "firmwareupdate.h"
+#include "../../../uC/wmv_bus/compatibility.h"
+#include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
@@ -29,12 +35,9 @@ QString BusUnit::name() const {
 bool BusUnit::selectable(quint8 address) const {
     constexpr int needed=UNIT_INFO|UNIT_FRESH|UNIT_HOLD|UNIT_LOADER|UNIT_IMAGE;
     return (flags&needed)==needed && !(flags&(UNIT_LOCAL|UNIT_MASTER|UNIT_CONFLICT)) &&
-        gw_target_valid(profile,address) &&
-        ((profile==FW_DRIVER_V2 && (family==2 || family==3)) ||
-         (profile==FW_GENIO_PA && family==7) ||
-         ((profile==FW_GENIO_SJ2W || profile==FW_GENIO_SK3W) && family==4));
+        gw_target_valid(profile,address) && wmv_compat_index(family,profile)!=WMV_COMPAT_COUNT;
 }
-int BusInventory::append(const QByteArray &payload) {
+int BusInventory::append(const QByteArray &payload,bool check) {
     const auto *p=reinterpret_cast<const quint8 *>(payload.constData());
     if(payload.size()!=SCAN_REPLY || p[0]!=FW_BUS_VERSION || !nonce || fw_get(p+2)!=nonce ||
        p[8]!=units.size() || fw_get(p+35)!=fw_crc(p,35)) return SCAN_INVALID;
@@ -44,12 +47,14 @@ int BusInventory::append(const QByteArray &payload) {
        (total && (p[6]!=local || p[7]!=limit || p[9]!=total))) return SCAN_INVALID;
     local=p[6]; limit=p[7]; total=p[9]; warnings|=p[10];
     crcErrors=gw_index(p+27); uartErrors=gw_index(p+29);
-    rxFull=gw_index(p+31); syncLosses=gw_index(p+33);
+    rxFull=gw_index(p+31);
+    if(!check) syncLosses=gw_index(p+33);
     for(int i=0;i<2 && units.size()<total;i++) {
         const auto *row=p+SCAN_OFFSET+i*SCAN_RECORD;
         if(!row[0] || row[0]==255 || units.contains(row[0]) ||
            bool(row[3]&UNIT_LOCAL)!=(row[0]==local)) return SCAN_INVALID;
-        units.insert(row[0],BusUnit{row[1],row[2],row[3],fw_get(row+4)});
+        const quint8 revision=check ? p[SCAN_REVISION_OFFSET+i] : 0;
+        units.insert(row[0],BusUnit{row[1],row[2],row[3],fw_get(row+4),revision});
     }
     return SCAN_READY;
 }
@@ -89,6 +94,7 @@ BusScanDialog::BusScanDialog(CommClass &connection,QWidget *parent) : QDialog(pa
     title->setStyleSheet("font-size:21px;font-weight:600;color:#eef6ff;");
     layout->addWidget(title);
     layout->addWidget(summary=new QLabel);
+    summary->setObjectName("scanSummary");
     summary->setStyleSheet("color:#8ed4f3;");
     table=new QTableWidget(0,5);
     table->setObjectName("busUnits");
@@ -109,11 +115,14 @@ BusScanDialog::BusScanDialog(CommClass &connection,QWidget *parent) : QDialog(pa
     layout->addWidget(counters=new QLabel);
     counters->setStyleSheet("color:#a5bace;");
     layout->addWidget(status=new QLabel);
+    status->setObjectName("scanStatus");
     status->setWordWrap(true);
     status->setMinimumHeight(36);
     auto *buttons=new QDialogButtonBox(QDialogButtonBox::Close);
     rescan=buttons->addButton(tr("Rescan"),QDialogButtonBox::ActionRole);
+    rescan->setObjectName("scanBus");
     recover=buttons->addButton(tr("Recover interrupted update…"),QDialogButtonBox::ActionRole);
+    recover->setObjectName("recoverUpdate");
     choose=buttons->addButton(tr("Choose firmware…"),QDialogButtonBox::AcceptRole);
     choose->setObjectName("chooseBusFirmware");
     choose->setStyleSheet("QPushButton:enabled{background:#176780;border:1px solid #3997ae;color:white;padding:5px 13px;}"
@@ -135,11 +144,141 @@ BusScanDialog::BusScanDialog(CommClass &connection,QWidget *parent) : QDialog(pa
     });
     connect(this,&QDialog::finished,this,[this]{ poll.stop(); running=false; });
 }
+static QString crcString(quint32 value) {
+    return QString("%1").arg(value,8,16,QChar('0')).toUpper();
+}
+void BusScanDialog::checkBoxFirmware(const QString &path,const QByteArray &image) {
+    if(image.size()<FW_HEADER || reviewed) return;
+    const auto target=quint8(image[5]);
+    if((target!=FW_FRONT && target!=FW_MOTHERBOARD) || !FirmwareUpdate::validate(image,target).isEmpty()) return;
+    kitDirectory=QFileInfo(path).absolutePath();
+    if(target==FW_FRONT) frontCrc=crcString(fw_get(reinterpret_cast<const quint8 *>(image.constData())+12));
+    // Always use the selected USB application, even with a newer Configurator.
+    const QByteArray marker=WMV_COMPAT_MARKER;
+    const auto pos=image.indexOf(marker,FW_HEADER);
+    const auto format=pos+marker.size();
+    if(pos>=0 && pos==image.lastIndexOf(marker) && format+1+WMV_COMPAT_COUNT<=image.size() &&
+       quint8(image[format])==WMV_COMPAT_FORMAT)
+        requirements=image.mid(format+1,WMV_COMPAT_COUNT);
+    setWindowTitle(tr("Check bus firmware before updating the box"));
+    table->setColumnCount(6);
+    table->setHorizontalHeaderLabels({tr("Address"),tr("Board"),tr("Bus rev."),tr("Required"),tr("CRC-32"),tr("Action")});
+    table->setSelectionMode(QAbstractItemView::NoSelection);
+    resize(900,528);
+    counters->setWordWrap(true);
+    summary->setWordWrap(true);
+    reviewed=new QCheckBox(tr("I checked the station list and will resolve any flagged boards before operation."));
+    reviewed->setObjectName("reviewedBus");
+    reviewed->hide();
+    static_cast<QVBoxLayout *>(layout())->insertWidget(layout()->count()-1,reviewed);
+    choose->setText(tr("Continue…"));
+    connect(reviewed,&QCheckBox::toggled,choose,&QPushButton::setEnabled);
+    scan();
+}
+// Older WMV2 panels know installed image CRCs only. Comparing with a
+// companion file is useful evidence, but cannot prove revision compatibility.
+static QString companionCrc(const QDir &directory,quint8 profile) {
+    QString file;
+    switch(profile) {
+    case FW_FRONT: file="front_panel.ascfw"; break;
+    case FW_DRIVER_V2: file="driver_unit_v2.ascfw"; break;
+    case FW_GENIO_PA: file="general_io_sk3w.ascfw"; break;
+    case FW_GENIO_SJ2W: file="rotator_sj2w_genio.ascfw"; break;
+    case FW_GENIO_SK3W: file="rotator_sk3w.ascfw"; break;
+    default: return {};
+    }
+    QFile f(directory.filePath(file));
+    if(profile!=FW_FRONT && !f.exists() && directory.dirName()=="updates")
+        f.setFileName(directory.filePath("../bus-updates/"+file));
+    if(!f.open(QIODevice::ReadOnly)) return {};
+    const auto data=f.read(FW_FRONT_BOOT+1);
+    if(data.size()<FW_HEADER || quint8(data[5])!=profile ||
+       !(profile==FW_FRONT ? FirmwareUpdate::validate(data,profile) : BusUpdate::validate(data)).isEmpty()) return {};
+    return crcString(fw_get(reinterpret_cast<const quint8 *>(data.constData())+12));
+}
+void BusScanDialog::showBoxCheck() {
+    QMap<quint8,QString> images;
+    if(!frontCrc.isEmpty()) images.insert(FW_FRONT,frontCrc);
+    int masters=0,unverified=0;
+    const auto busBlocker=resultSet.blocker();
+    bool needsBusUpdate=false;
+    QStringList updates;
+    for(auto it=resultSet.units.cbegin();it!=resultSet.units.cend();++it) {
+        const auto address=it.key();
+        const auto flags=it->flags;
+        if(flags&UNIT_MASTER) ++masters;
+        const bool local=address==resultSet.local;
+        if(local && !frontCrc.isEmpty()) continue; // This is the panel being replaced.
+        const auto index=wmv_compat_index(it->family,it->profile);
+        const quint8 required=index<requirements.size() ? quint8(requirements[index]) : 0;
+        const QString installed=(flags&UNIT_IMAGE) ? crcString(it->crc) : tr("—");
+        QString action;
+        if((flags&UNIT_CONFLICT) || address>=resultSet.limit) action=tr("Address conflict");
+        else if(!(flags&UNIT_FRESH)) action=tr("Cached only");
+        else if(!(flags&UNIT_INFO)) action=tr("PING only");
+        else if(index==WMV_COMPAT_COUNT) action=tr("Unknown profile");
+        else if(!required || !it->revision) {
+            action=tr("Check manually");
+            if(flags&UNIT_IMAGE) {
+                if(!images.contains(it->profile)) images.insert(it->profile,companionCrc(kitDirectory,it->profile));
+                const auto expected=images.value(it->profile);
+                if(!expected.isEmpty()) action=expected==installed ? tr("Check · same image") : tr("Check · image differs");
+            }
+        }
+        const bool unknown=!action.isEmpty();
+        const bool update=!unknown && required!=it->revision;
+        // Put actionable rows first, preserving address order in each group.
+        const int row=update ? updates.size() : unknown ? updates.size()+unverified : table->rowCount();
+        if(update) {
+            updates.append(QString::number(address));
+            if(it->selectable(address)) {
+                needsBusUpdate=true;
+                action=busBlocker.isEmpty() ? tr("Update · bus") : tr("Update · bus blocked");
+            } else if(it->profile==FW_FRONT && (flags&UNIT_LOADER)) action=tr("Update · USB");
+            else action=tr("Update · ISP");
+        } else if(unknown) ++unverified;
+        else action=tr("Compatible");
+        table->insertRow(row);
+        const QStringList values{QString::number(address),local ? tr("Local front panel") : it->name(),
+            it->revision ? QString::number(it->revision) : tr("—"),
+            required ? QString::number(required) : tr("—"),installed,action};
+        for(int col=0;col<values.size();++col) {
+            auto *item=new QTableWidgetItem(values[col]);
+            item->setToolTip(values[col]);
+            if(col==5) item->setForeground(QColor(update ? "#ff998c" : unknown ? "#ffcc82" : "#7edbc2"));
+            table->setItem(row,col,item);
+        }
+    }
+    QStringList issues;
+    if(resultSet.units.size()<=1) issues<<tr("No other boards detected. The bus is unverified.");
+    if(resultSet.warnings || resultSet.units.size()!=resultSet.total || masters!=1 ||
+       resultSet.units.value(resultSet.local).profile!=FW_FRONT)
+        issues<<tr("Incomplete scan or invalid station topology. Check addresses and SYNC, then rescan.");
+    if(requirements.isEmpty()) issues<<tr("The selected file has no supported bus requirements.");
+    if(legacyScan) issues<<tr("This panel reports only image checksums.");
+    if(unverified) issues<<(unverified==1 ? tr("One board needs manual verification.") :
+                                          tr("%1 boards need manual verification.").arg(unverified));
+    if(needsBusUpdate && !busBlocker.isEmpty()) issues<<busBlocker;
+    summary->setText(!updates.isEmpty() ? tr("You need to update these boards (addresses %1).").arg(updates.join(", ")) :
+        !issues.isEmpty() ? tr("Bus compatibility could not be fully verified.") :
+        tr("The responding boards match the required bus revisions."));
+    counters->setText(issues.join(" "));
+    status->setText(tr("Main box %1 · Check every address against the station. Silent or powered-off units may be missing. "
+                       "Only the selected local board will be programmed.").arg(resultSet.local));
+    reviewed->setChecked(false);
+    reviewed->show();
+    choose->setEnabled(false);
+}
 void BusScanDialog::scan() {
     if(running || !port.isOpen() || port.isBusy()) return;
     resultSet={}; requests=0; recovery=false;
     do resultSet.nonce=QRandomGenerator::global()->generate(); while(!resultSet.nonce);
     running=true;
+    if(reviewed) {
+        reviewed->setChecked(false);
+        reviewed->hide();
+        legacyScan=false;
+    }
     table->setRowCount(0); counters->clear(); choose->setEnabled(false);
     rescan->setEnabled(false); recover->hide();
     summary->setText(tr("Listening for WMV2 units…"));
@@ -149,7 +288,9 @@ void BusScanDialog::scan() {
 void BusScanDialog::send() {
     if(!running) return;
     if(++requests>55 || port.isBusy()) { stop(tr("Scan timed out. Check the connection and rescan.")); return; }
-    quint8 p[SCAN_REQUEST]={FW_BUS_VERSION,quint8(requests==1 ? SCAN_START : SCAN_READ)};
+    const quint8 op=reviewed && !legacyScan ? (requests==1 ? SCAN_START_CHECK : SCAN_READ_CHECK)
+                                          : (requests==1 ? SCAN_START : SCAN_READ);
+    quint8 p[SCAN_REQUEST]={FW_BUS_VERSION,op};
     fw_put(p+2,resultSet.nonce); p[6]=quint8(resultSet.units.size());
     fw_put(p+7,fw_crc(p,7));
     port.addTXMessage(SCAN_COMMAND,sizeof p,p);
@@ -161,7 +302,16 @@ void BusScanDialog::stop(const QString &reason) {
 }
 void BusScanDialog::receive(quint8 command,const QByteArray &payload) {
     if(!running || command!=SCAN_COMMAND) return;
-    switch(resultSet.append(payload)) {
+    // First generation WMV2 panels return SCAN_INVALID with no nonce for an
+    // unknown operation. Only that intact initial reply permits a legacy scan.
+    const auto *p=reinterpret_cast<const quint8 *>(payload.constData());
+    if(reviewed && !legacyScan && requests==1 && payload.size()==SCAN_REPLY && p[0]==FW_BUS_VERSION &&
+       p[1]==SCAN_INVALID && payload.mid(2,25)==QByteArray(25,0) && fw_crc(p,35)==fw_get(p+35)) {
+        legacyScan=true; requests=0;
+        poll.start(0);
+        return;
+    }
+    switch(resultSet.append(payload,reviewed && !legacyScan)) {
     case SCAN_LISTENING:
         summary->setText(tr("Listening for WMV2 units…   %1 addresses seen").arg(quint8(payload[9])));
         poll.start(180); return;
@@ -174,7 +324,8 @@ void BusScanDialog::receive(quint8 command,const QByteArray &payload) {
         return;
     case SCAN_HELD:
         stop(tr("Station held. To resume, use the original gateway, firmware file, target and station addresses."));
-        recover->show(); return;
+        if(!reviewed) recover->show();
+        return;
     default:
         stop(tr("Invalid scan reply. Check the panel firmware and rescan."));
     }
@@ -185,12 +336,13 @@ void BusScanDialog::showInventory(const BusInventory &inventory) {
     summary->setText(tr("%1 units   ·   Main box %2   ·   WMV2   ·   SYNC range 1–%3")
         .arg(resultSet.units.size()).arg(resultSet.local).arg(int(resultSet.limit)-1));
     table->setRowCount(0);
+    if(reviewed) { showBoxCheck(); return; }
     for(auto it=resultSet.units.cbegin();it!=resultSet.units.cend();++it) {
         const int row=table->rowCount(); table->insertRow(row);
         const auto f=it->flags;
         const QString role=(f&UNIT_LOCAL) ? ((f&UNIT_MASTER) ? tr("Main box · Master") : tr("Main box")) :
             (f&UNIT_MASTER) ? tr("Master") : tr("Peer");
-        const auto crc=(f&UNIT_IMAGE) ? QString("%1").arg(it->crc,8,16,QChar('0')).toUpper() : tr("—");
+        const auto crc=(f&UNIT_IMAGE) ? crcString(it->crc) : tr("—");
         const bool available=it->selectable(it.key());
         const auto update=(f&UNIT_CONFLICT) ? tr("Conflict") : !(f&UNIT_FRESH) ? tr("Cached only") :
             !(f&UNIT_INFO) ? tr("PING only") : !(f&UNIT_HOLD) ? tr("No hold") :
@@ -218,7 +370,7 @@ quint8 BusScanDialog::address() const {
     return selected.size()==1 ? quint8(selected.first().data(Qt::UserRole).toUInt()) : 0;
 }
 void BusScanDialog::selectionChanged() {
-    if(running) return;
+    if(running || reviewed) return;
     const auto blocked=resultSet.blocker();
     const auto selected=address();
     const bool ready=blocked.isEmpty() && resultSet.units.value(selected).selectable(selected);
