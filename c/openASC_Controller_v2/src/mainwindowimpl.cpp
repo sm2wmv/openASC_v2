@@ -254,8 +254,10 @@ void MainWindowImpl::actionConnectTriggered() {
     timerActivity->start();
   }
 
-  if (currBand > 0 && currBand <= BAND_MAX)
+  if (currBand > 0 && currBand <= BAND_MAX) {
+    nativeDirections={};
     rotatorWindow->loadBand(currBand);
+  }
 
   stopPowerMeter();
 }
@@ -748,11 +750,19 @@ void MainWindowImpl::updateNativeState() {
         if(mask&(1<<i)) txNames.append(name);
         if(rxmask&(1<<i)) rxNames.append(name);
         const int offset=16+7*i; const auto direction=boxClient->panel.mid(offset,6);
-        if(ready && band && direction!=nativeDirections[i] && BoxClient::byte(boxClient->panel,offset+6)<50) {
+        const bool fresh=usable && band && BoxClient::byte(boxClient->panel,offset+6)<50;
+        if(!fresh) nativeDirections[i].clear();
+        else if(direction!=nativeDirections[i]) {
             nativeDirections[i]=direction;
             rotatorWindow->setRotatorStatusText(i,BoxClient::byte(boxClient->panel,offset+5));
             rotatorWindow->setRotatorAngle(i,BoxClient::word(boxClient->panel,offset+3));
         }
+        // D1 can retarget a moving antenna without a new C2 heading. Keep
+        // this independent of the animation samples and of local commands.
+        if(!fresh || BoxClient::byte(boxClient->panel,offset)!=1)
+            rotatorWindow->setReportedTarget(i,-1);
+        else if(boxClient->details.size()==CONTROLLER_STATUS_WITH_TARGETS)
+            rotatorWindow->setReportedTarget(i,BoxClient::word(boxClient->details,CONTROLLER_STATUS_SIZE+2*i));
     }
     QString name=tr("Box %1").arg(boxClient->address());
     for(int i=0;i<6;i++) if(settingsDialog->getBandInfoBoxAddr(i)==boxClient->address()) name=settingsDialog->getBandInfoBoxName(i);
@@ -1080,6 +1090,8 @@ MainWindowImpl::MainWindowImpl ( QWidget * parent, Qt::WindowFlags f ) : QMainWi
   connect(boxClient,&BoxClient::contextChanged,this,[this] {
       releaseAux();
       rotatorWindow->stopManualRotation();
+      rotatorWindow->clearTargets();
+      nativeDirections={};
       terminalWindow->resetDestination();
   });
   updateNativeState();

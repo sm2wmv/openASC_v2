@@ -139,6 +139,52 @@ private slots:
         auto stale=next.panel; stale.replace(1,4,oldSession); stale[5]=BAND_6M;
         second->write(NativePeer::framed(PANEL_STATUS,stale)); QTest::qWait(60); QCOMPARE(w.boxClient->band(),int(BAND_40M));
     }
+    void sharedRotatorTargets() {
+        Fixture f; QTRY_VERIFY(f.server.hasPendingConnections());
+        QScopedPointer<QTcpSocket> socket(f.server.nextPendingConnection()); NativePeer box(socket.data());
+        auto &w=*f.window;
+        QSettings settings("rotator_settings.ini",QSettings::IniFormat);
+        settings.beginGroup("40m"); settings.beginWriteArray("Ant",4);
+        for(int i=0;i<4;i++) {
+            settings.setArrayIndex(i); settings.setValue("Exist",true); settings.setValue("HasRotor",true);
+            settings.setValue("BeamWidth",i==3 ? 0 : 35);
+        }
+        settings.endArray(); settings.endGroup(); settings.sync();
+        QVERIFY(box.synchronize(w)); QVERIFY(box.targetsRequested);
+        auto &map=*w.rotatorWindow;
+        QCOMPARE(map.getTargetDir(0),-1); // Initial, legacy 32-byte D1 still works.
+        box.details.append(QByteArray(8,char(0xff)));
+        box.panel[21]=1<<FLAG_ROTATOR_ROTATION_CW;
+        box.panel[28]=1<<FLAG_ROTATOR_ROTATION_CCW;
+        box.panel[35]=1<<FLAG_ROTATOR_ROTATION_CW; // Switched array in the box.
+        box.panel[37]=1; box.panel[42]=1<<FLAG_ROTATOR_ROTATION_CW; // Hidden on this map.
+        NativePeer::put(box.details,32,12); NativePeer::put(box.details,34,0);
+        NativePeer::put(box.details,36,90); NativePeer::put(box.details,38,95);
+        box.send(); QTRY_COMPARE(map.getTargetDir(0),12); QCOMPARE(map.getTargetDir(1),0);
+        map.show(); QCoreApplication::processEvents();
+        QCOMPARE(map.getTargetDir(2),-1); QCOMPARE(map.getTargetDir(3),-1);
+        QVERIFY(!map.pushButtonSTOP->isEnabled());
+        // A second operator retargets a moving antenna. C2 has not changed.
+        NativePeer::put(box.details,32,330);
+        socket->write(NativePeer::framed(CONTROLLER_STATUS,box.details));
+        QTRY_COMPARE(map.getTargetDir(0),330);
+        auto stale=box.details; stale[1]=char(quint8(stale[1])^1); NativePeer::put(stale,32,25);
+        socket->write(NativePeer::framed(CONTROLLER_STATUS,stale));
+        socket->write(NativePeer::framed(CONTROLLER_STATUS,box.details.left(39)));
+        box.panel[22]=50; box.panel[28]=1<<FLAG_ROTATOR_NO_ROTATION;
+        socket->write(NativePeer::framed(PANEL_STATUS,box.panel));
+        QTRY_COMPARE(map.getTargetDir(0),-1); QCOMPARE(map.getTargetDir(1),-1);
+        box.panel[22]=0; socket->write(NativePeer::framed(PANEL_STATUS,box.panel));
+        QTRY_COMPARE(map.getTargetDir(0),330); // Fresh again, same bearing.
+        NativePeer::put(box.details,32,361); box.send(); QTRY_COMPARE(map.getTargetDir(0),-1);
+        NativePeer::put(box.details,32,210); box.send(); QTRY_COMPARE(map.getTargetDir(0),210);
+        ++box.context; NativePeer::put(box.panel,12,box.context);
+        socket->write(NativePeer::framed(PANEL_STATUS,box.panel));
+        QTRY_COMPARE(map.getTargetDir(0),-1); // New context must not reuse the previous D1.
+        box.panel[5]=BAND_20M; box.send(); QTRY_COMPARE(w.boxClient->band(),int(BAND_20M));
+        QTRY_VERIFY(w.boxClient->ready()); QCOMPARE(map.getTargetDir(0),-1);
+        QVERIFY(box.actions.isEmpty()); // Only observations, no selection, STOP or echo to the bus.
+    }
     void lostHeartbeatReleasesHeldControls() {
         Fixture f; QTRY_VERIFY(f.server.hasPendingConnections());
         QScopedPointer<QTcpSocket> socket(f.server.nextPendingConnection()); NativePeer box(socket.data());

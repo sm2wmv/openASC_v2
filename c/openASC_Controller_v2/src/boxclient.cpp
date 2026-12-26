@@ -48,7 +48,7 @@ void BoxClient::updateReadiness() {
     if(valid || wasReady) transport->setNativeControl(session,quint16(context()),usable);
     wasReady=valid;
     if(usable && reloadNeeded) {
-        reloadNeeded=false; read(CTRL_INFO);
+        reloadNeeded=false; read(CTRL_INFO,0,CTRL_INFO_ROTATOR_TARGETS);
         if(band()) for(int i=0;i<4;i++) read(CTRL_ANTENNA,i);
         emit contextChanged(); // Reload visible editors too; never replay writes.
     }
@@ -60,7 +60,8 @@ void BoxClient::receive(quint8 command,const QByteArray &data) {
         const bool enteringSetup=!(byte(panel,10)&16) && (byte(data,10)&16);
         panel=data; panelTime=clock.elapsed();
         if(changedContext || enteringSetup) loadBand();
-    } else if(command==CONTROLLER_STATUS && data.size()==CONTROLLER_STATUS_SIZE) {
+    } else if(command==CONTROLLER_STATUS &&
+              (data.size()==CONTROLLER_STATUS_SIZE || data.size()==CONTROLLER_STATUS_WITH_TARGETS)) {
         details=data; detailTime=clock.elapsed();
     } else if(command==CONTROLLER_REPLY && data.size()>=13 && pending && word(data,5)==requestId &&
               word(data,7)==context() && byte(data,9)==current.item && byte(data,10)==current.index && byte(data,11)==current.option) {

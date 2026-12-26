@@ -26,17 +26,12 @@
 
 #define CURRENT_RX_ANT_COLOR red
 
-#define TARGET_DIR_BEAMWIDTH	1
-#define TARGET_DIR_BEAMWIDTH_A1_COLOR	black
 #define CURRENT_DIR_BEAMWIDTH_A1_COLOR	black
 
-#define TARGET_DIR_BEAMWIDTH_A2_COLOR	blue
 #define CURRENT_DIR_BEAMWIDTH_A2_COLOR	blue
 
-#define TARGET_DIR_BEAMWIDTH_A3_COLOR	darkGreen
 #define CURRENT_DIR_BEAMWIDTH_A3_COLOR	darkGreen
 
-#define TARGET_DIR_BEAMWIDTH_A4_COLOR	darkRed
 #define CURRENT_DIR_BEAMWIDTH_A4_COLOR	darkRed
 
 class RotatorDialog : public QDialog, public Ui::Dialog
@@ -45,6 +40,8 @@ Q_OBJECT
 public:
     RotatorDialog( QWidget * parent = 0, Qt::WindowFlags f = {} );
 	void setTargetDir(int antIndex, int targetAngle);
+    void setReportedTarget(int index, int angle);
+    void clearTargets();
 	void setAntName(int antIndex, QString name);
 	void loadBand(int bandIndex);
 	void setRotatorAngle(int antIndex, unsigned int angle);
@@ -71,15 +68,18 @@ private:
   QPointer<TCPClass> TCPComm;
 	QString imagePath;
 	int currAzimuthAngle[4] = {};
-	int targetAzimuthAngle[4] = {};
+    struct MapTarget {
+        int angle = -1;
+        bool motionSeen = false;
+        qint64 localUntil = 0;
+    };
+    MapTarget targets[4];
   int antCount = 0;
   int currAntIndex = -1;
   int lastAntIndex = -1;
   int lastRotatedAntIndex = -1;
   int manualAntIndex = -1;
   unsigned char manualCommand = 0;
-  bool targetKnown[4] = {};
-  bool targetRotationSeen[4] = {};
   HeadingAnimation headings[4];
   QElapsedTimer animationClock;
   QTimer *animationTimer;

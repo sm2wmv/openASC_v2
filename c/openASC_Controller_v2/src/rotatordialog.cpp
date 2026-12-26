@@ -14,6 +14,9 @@
 #include "mainwindowimpl.h"
 
 namespace {
+// Give a command time to reach the next one-second rotator report. A
+// matching echo confirms it immediately, even before the grace period ends.
+constexpr int localTargetGraceMs = 2000;
 int bearing(int angle) { return ((angle % 360) + 360) % 360; }
 bool turning(unsigned char flags) {
     return flags & ((1u<<FLAG_ROTATOR_ROTATION_CW) | (1u<<FLAG_ROTATOR_ROTATION_CCW));
@@ -51,7 +54,8 @@ void RotatorDialog::paintEvent(QPaintEvent *) {
         wedge(angle, 5); // Beverages deliberately use a thin, constant-width marker.
     }
     QLabel *labels[] = {labelMapNameAnt1, labelMapNameAnt2, labelMapNameAnt3, labelMapNameAnt4};
-    const Qt::GlobalColor colors[] = {Qt::black, Qt::blue, Qt::darkGreen, Qt::darkRed};
+    const Qt::GlobalColor colors[] = {Qt::CURRENT_DIR_BEAMWIDTH_A1_COLOR, Qt::CURRENT_DIR_BEAMWIDTH_A2_COLOR,
+                                      Qt::CURRENT_DIR_BEAMWIDTH_A3_COLOR, Qt::CURRENT_DIR_BEAMWIDTH_A4_COLOR};
     const qint64 now = animationClock.elapsed();
     for (int i=0; i<4; ++i) {
         if (!antExist[i] || antBeamWidth[i] <= 0) continue;
@@ -65,10 +69,11 @@ void RotatorDialog::paintEvent(QPaintEvent *) {
     }
     // Keep targets above every antenna beam, including overlapping antennas.
     for (int i=0; i<4; ++i) {
-        if (canRotate(i) && antBeamWidth[i] > 0 && targetKnown[i]) {
-            painter.setPen(colors[i]);
-            painter.setBrush(QBrush(colors[i], Qt::SolidPattern));
-            wedge(targetAzimuthAngle[i], 0.5);
+        if (canRotate(i) && antBeamWidth[i] > 0 && targets[i].angle >= 0) {
+            const double radians = qDegreesToRadians(double(bearing(targets[i].angle)));
+            const QPointF radius(rectangle.width()/2*qSin(radians), -rectangle.height()/2*qCos(radians));
+            painter.setPen(QPen(colors[i], 3, Qt::SolidLine, Qt::RoundCap));
+            painter.drawLine(rectangle.center(), rectangle.center()+radius);
         }
     }
 }
@@ -158,15 +163,12 @@ void RotatorDialog::setRotatorStatusText(unsigned char index, unsigned char stat
     }
     labels[index]->setText(text);
     if (turning(status)) {
-        if (targetKnown[index]) targetRotationSeen[index] = true;
+        if (targets[index].angle >= 0) targets[index].motionSeen = true;
     } else {
         headings[index].finish();
         // A queued idle report can arrive before a new command starts moving.
         // Retire its target only after movement has actually been reported.
-        if (targetRotationSeen[index]) {
-            targetKnown[index] = false;
-            targetRotationSeen[index] = false;
-        }
+        if (targets[index].motionSeen) targets[index] = {};
     }
     updateAnimation();
 }
@@ -232,9 +234,7 @@ void RotatorDialog::setTargetDir(int antIndex, int targetAngle) {
         payload.append(char(antIndex));
         payload.append(char(targetAngle >> 8)); payload.append(char(targetAngle));
         TCPComm->addTXMessage(REMOTE_COMMAND_ROTATOR_SET_HEADING, payload.size(), payload);
-        targetAzimuthAngle[antIndex] = targetAngle;
-        targetKnown[antIndex] = true;
-        targetRotationSeen[antIndex] = false;
+        targets[antIndex] = {targetAngle, false, animationClock.elapsed()+localTargetGraceMs};
         lastRotatedAntIndex = antIndex;
         setStatusPresetButtons();
     } else if (antVerticalArray[antIndex]) {
@@ -250,8 +250,26 @@ void RotatorDialog::setTargetDir(int antIndex, int targetAngle) {
     update();
 }
 
+void RotatorDialog::clearTargets() {
+    for (auto &target : targets) target = {};
+    update();
+}
+
+void RotatorDialog::setReportedTarget(int index, int angle) {
+    // Passive telemetry must never select an antenna, send a command, or
+    // change the remembered destination of the operator's STOP button.
+    if (!canRotate(index) || antBeamWidth[index] <= 0) return;
+    auto &target = targets[index];
+    if (angle < 0 || angle >= 360 || !turning(rotatorStatus[index]) || manualAntIndex == index)
+        angle = -1;
+    const int displayed = target.angle < 0 ? -1 : bearing(target.angle);
+    if (target.localUntil > animationClock.elapsed() && displayed != angle) return;
+    target = {angle, angle >= 0, 0};
+    if (displayed != angle) update();
+}
+
 int RotatorDialog::getTargetDir(unsigned char antIndex) {
-    return antIndex < 4 ? targetAzimuthAngle[antIndex] : 0;
+    return antIndex < 4 ? targets[antIndex].angle : 0;
 }
 
 void RotatorDialog::setRotatorFlag(unsigned char antIndex, unsigned char flags) {
@@ -300,8 +318,8 @@ void RotatorDialog::loadBand(int bandIndex) {
     settings.beginGroup(bandName);
     const int count = qBound(0, settings.beginReadArray("Ant"), 4);
     for (int i=0; i<4; ++i) {
-        headings[i].reset(); targetKnown[i] = targetRotationSeen[i] = false;
-        currAzimuthAngle[i] = targetAzimuthAngle[i] = rotatorStatus[i] = 0;
+        headings[i].reset(); targets[i] = {};
+        currAzimuthAngle[i] = rotatorStatus[i] = 0;
         const bool present = bandIndex && i < count;
         settings.setArrayIndex(i);
         antName[i] = present ? settings.value("Name").toString() : QString();
@@ -389,7 +407,8 @@ void RotatorDialog::startManualRotation(unsigned char command) {
     if (manualAntIndex >= 0) stopManualRotation();
     manualAntIndex = lastRotatedAntIndex = currAntIndex;
     manualCommand = command;
-    targetKnown[manualAntIndex] = targetRotationSeen[manualAntIndex] = false;
+    targets[manualAntIndex] = {};
+    update();
     TCPComm->addTXMessage(command, manualAntIndex);
     setStatusPresetButtons();
 }
@@ -398,6 +417,7 @@ void RotatorDialog::stopManualRotation() {
     if (manualAntIndex < 0) return;
     const int index = manualAntIndex;
     manualAntIndex = -1; manualCommand = 0;
+    targets[index] = {-1, false, animationClock.elapsed()+localTargetGraceMs};
     pushButtonRotateCW->setDown(false); pushButtonRotateCCW->setDown(false);
     if (TCPComm && TCPComm->isConnected()) TCPComm->addTXMessage(REMOTE_COMMAND_ROTATOR_STOP, index);
     setStatusPresetButtons();
@@ -469,7 +489,7 @@ void RotatorDialog::pushButtonSTOPClicked() {
     const int index = stopAntenna();
     if (index >= 0 && TCPComm && TCPComm->isConnected()) {
         TCPComm->addTXMessage(REMOTE_COMMAND_ROTATOR_STOP, index);
-        targetKnown[index] = targetRotationSeen[index] = false;
+        targets[index] = {-1, false, animationClock.elapsed()+localTargetGraceMs};
         update();
     }
 }

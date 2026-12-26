@@ -18,6 +18,11 @@
 #define CONTROLLER_ACTION 0xd5
 #define CONTROLLER_HEADER 12
 #define CONTROLLER_STATUS_SIZE 32
+/* Set this option on a CTRL_INFO read to opt this connection into a D1
+ * suffix of four big-endian target bearings (A1..A4, 0..359 or 0xffff).
+ * Earlier firmware ignores the option and continues sending 32 bytes. */
+#define CTRL_INFO_ROTATOR_TARGETS 0x01
+#define CONTROLLER_STATUS_WITH_TARGETS (CONTROLLER_STATUS_SIZE + 4*2)
 enum { CTRL_OK, CTRL_INVALID, CTRL_STALE, CTRL_PTT, CTRL_BUSY, CTRL_CONFLICT, CTRL_UNSUPPORTED };
 /* Scalar IDs match the physical menu's MENU_POS_* values. */
 enum {

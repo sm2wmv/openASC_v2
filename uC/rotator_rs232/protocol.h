@@ -11,7 +11,9 @@ typedef struct { uint8_t bytes[11], count; } RotorParser;
 /* Return frame length, or zero for an unsupported heading/protocol. */
 uint8_t rotor_encode(uint8_t kind, RotorCommand command, uint16_t heading,
                      uint16_t offset, uint8_t frame[ROTOR_FRAME_MAX]);
-/* busy is 0/1 when supplied by Prosistel, or -1 for heading-only replies. */
+/* SPID returns the physical position (0..450) so reaching the target can
+ * be checked before translating to compass degrees. Other units give 0..359.
+ * busy is 0/1 when supplied by Prosistel, or -1 for heading-only replies. */
 uint8_t rotor_receive(RotorParser *parser, uint8_t kind, uint16_t offset,
                       uint8_t byte, uint16_t *heading, int8_t *busy);
 #endif

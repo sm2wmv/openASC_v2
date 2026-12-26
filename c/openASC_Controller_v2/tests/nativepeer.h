@@ -14,7 +14,7 @@ public:
     QMap<int,int> values{{CTRL_BAND_MODE,1},{CTRL_RADIO_PTT,1},{CTRL_AMP_PTT,1},{CTRL_BACKLIGHT,75},{CTRL_METER,0},
         {CTRL_ANT_DISABLED,0},{CTRL_LOCAL_MODE,0},{CTRL_RADIO_POWER,1},{CTRL_BAND_POWER,100},{CTRL_RX_PREAMP,2}};
     int writes=0,reads=0,context=1;
-    bool withSubmenus=false,replyWrites=true,replyReads=true;
+    bool withSubmenus=false,replyWrites=true,replyReads=true,targetsRequested=false;
     QMap<int,int> *sharedValues=nullptr;
     static QByteArray framed(int command,const QByteArray &data) { return QByteArray::fromHex("fefe")+char(command)+char(data.size()>>8)+char(data.size())+data+char(0xfd); }
     static void put(QByteArray &data,int pos,int value) { data[pos]=char(value>>8); data[pos+1]=char(value); }
@@ -59,7 +59,10 @@ public:
                     if(BoxClient::word(data,12)!=state.value(item)) result=CTRL_CONFLICT;
                     else state[item]=BoxClient::word(data,14);
                 }
-                if(item==CTRL_INFO) value=QByteArray::fromHex("0a0603010f0601")+"2.2.0-dev";
+                if(item==CTRL_INFO) {
+                    if(option&CTRL_INFO_ROTATOR_TARGETS) targetsRequested=true;
+                    value=QByteArray::fromHex("0a0603010f0601")+"2.2.0-dev";
+                }
                 else if(item==CTRL_NETWORK) value=QByteArray::fromHex("c0a80182c0a80101ffffff00fb4ffb50");
                 else if(item==CTRL_ANTENNA) {
                     const QStringList names{"3/3el","2/2el","4-SQ","3/3el BOP"};

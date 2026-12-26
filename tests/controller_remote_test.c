@@ -35,6 +35,7 @@ unsigned char antenna_ctrl_start_manual_rotation(unsigned char index,unsigned ch
 }
 static uint8_t replies[2][44],reply_size[2],reply_command[2];
 static unsigned packets[2][256];
+static uint8_t last_details[2][CONTROLLER_STATUS_WITH_TARGETS],details_size[2];
 uint32_t event_queue_time(void) { return now; }
 unsigned int antenna_ctrl_get_context(void) { return context; }
 unsigned char computer_interface_is_active(void) { return setup; }
@@ -78,11 +79,20 @@ void clear_screensaver_timer(void) {}
 void menu_clear_errors(void) { ++clears; }
 unsigned char menu_read_value(unsigned char item,uint16_t *value) { if(item!=CTRL_BACKLIGHT) return 0; *value=setting; return 1; }
 unsigned char menu_write_value(unsigned char item,uint16_t value) { assert(item==CTRL_BACKLIGHT); if(value>100) return CTRL_INVALID; setting=value; ++writes; return CTRL_OK; }
+static uint16_t targets[4]={0,270,UINT16_MAX,359};
+uint16_t event_rotator_target(uint8_t i) { assert(i<4); return targets[i]; }
 void event_remote_antenna_button(unsigned char i,unsigned char rx) { assert(i<4 && rx<2); ++ant_actions; }
 void remote_control_parse_socket(unsigned char socket,unsigned char cmd,unsigned char length,char *data)
 { assert(socket<2 && length==1 && data); (void)cmd; ++actions; }
 void ethernet_send_data(unsigned char socket,unsigned char command,unsigned char length,unsigned char *data)
-{ assert(socket<2 && length<=44); memcpy(replies[socket],data,length); reply_size[socket]=length; reply_command[socket]=command; ++packets[socket][command]; }
+{
+    assert(socket<2 && length<=44);
+    if(command==CONTROLLER_STATUS) {
+        assert(length==CONTROLLER_STATUS_SIZE || length==CONTROLLER_STATUS_WITH_TARGETS);
+        memcpy(last_details[socket],data,length); details_size[socket]=length;
+    }
+    memcpy(replies[socket],data,length); reply_size[socket]=length; reply_command[socket]=command; ++packets[socket][command];
+}
 void panel_status_snapshot(uint8_t *d,const uint8_t *session)
 { memset(d,0,PANEL_STATUS_SIZE); d[0]=PANEL_VERSION; memcpy(d+1,session,4); d[5]=status.selected_band; d[12]=context>>8; d[13]=(uint8_t)context; }
 static uint8_t request[16]={1,1,2,3,4,0,1,0,1,CTRL_BACKLIGHT,0,0,0,50,0,70};
@@ -155,7 +165,28 @@ int main(void)
     assert(!memcmp(replies[0]+1,hello+1,4) && !memcmp(replies[1]+1,other+1,4));
     before=packets[0][PANEL_STATUS]; now+=100; controller_remote_poll(0,now); controller_remote_poll(0,now); assert(packets[0][PANEL_STATUS]==before);
     now+=900; controller_remote_poll(0,now); controller_remote_poll(0,now); assert(packets[0][PANEL_STATUS]==before+1);
+    /* An updated client and a legacy client can watch the same box. */
+    assert(details_size[0]==CONTROLLER_STATUS_SIZE && details_size[1]==CONTROLLER_STATUS_SIZE);
+    request[9]=CTRL_INFO; request[11]=CTRL_INFO_ROTATOR_TARGETS;
+    send(0,CONTROLLER_READ,12); assert(replies[0][12]==CTRL_OK);
+    request[11]=0;
+    now+=100; controller_remote_poll(0,now); controller_remote_poll(0,now);
+    assert(details_size[0]==CONTROLLER_STATUS_WITH_TARGETS);
+    assert(!memcmp(last_details[0]+CONTROLLER_STATUS_SIZE,(uint8_t[]){0,0,1,14,255,255,1,103},8));
+    controller_remote_poll(1,now); controller_remote_poll(1,now); /* Drain the 1 s heartbeat. */
+    before=packets[1][CONTROLLER_STATUS];
+    targets[1]=91; now+=100;
+    controller_remote_poll(0,now); controller_remote_poll(0,now);
+    controller_remote_poll(1,now); controller_remote_poll(1,now);
+    assert(last_details[0][34]==0 && last_details[0][35]==91 && packets[1][CONTROLLER_STATUS]==before);
+    targets[1]=UINT16_MAX; now+=100;
+    controller_remote_poll(0,now); controller_remote_poll(0,now);
+    assert(last_details[0][34]==255 && last_details[0][35]==255);
     controller_remote_reset(0); assert(!controller_remote_active(0) && controller_remote_active(1));
+    controller_remote_receive(0,CONTROLLER_HELLO,5,hello);
+    controller_remote_poll(0,now); controller_remote_poll(0,now);
+    assert(details_size[0]==CONTROLLER_STATUS_SIZE);
+    controller_remote_reset(0);
     request[9]=CTRL_BACKLIGHT; request[13]=80; request[15]=90; send(0,CONTROLLER_WRITE,16); assert(writes==4);
     {
         uint8_t action[]={1,1,2,3,4,0,0,REMOTE_COMMAND_ROTATOR_TURN_CW,0};

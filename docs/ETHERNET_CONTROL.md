@@ -30,7 +30,7 @@ TCP reads may split or combine frames. Shared definitions are in
 | --- | --- |
 | D0 HELLO | Version 1, four client-selected session bytes |
 | C2 PANEL_STATUS | Existing 44-byte selection/direction snapshot, with session and band context |
-| D1 CONTROLLER_STATUS | 32-byte frequency, amplifier, error, LED and submenu snapshot |
+| D1 CONTROLLER_STATUS | 32-byte frequency, amplifier, error, LED and submenu snapshot with an optional 8-byte rotator suffix |
 | D2 READ | Version, session[4], request ID[2], band context[2], item, index, option |
 | D4 WRITE | READ header, expected old value[2], desired value[2] |
 | D3 REPLY | READ header, result, up to 31 data bytes |
@@ -53,6 +53,37 @@ limits and error clearing. See the shared header for IDs and result codes. Names
 are read once per band context, directly from the box. Rotator INIs still provide
 map geometry and tower relationships. Native menu pages read settings on opening
 and refresh unedited values on the visible page every two seconds.
+
+### Shared rotator destinations
+
+Set option bit 0 (`CTRL_INFO_ROTATOR_TARGETS`) on a D2 read of `CTRL_INFO`
+to request the 40-byte D1 format for this connection. The first 32 bytes
+are unchanged. Bytes 32 through 39 hold four big-endian target bearings
+in A1 through A4 order. Values 0 through 359 are degrees clockwise from
+north. The value `0xffff` means no automatic target. Older firmware ignores
+the option and keeps sending 32 bytes, so the Controller retains its local
+click marker. A new connection always starts with the 32-byte format.
+
+The front panel uses the existing seven-byte WMV `0x66` broadcasts. It
+matches the reporting address and subaddress against the selected band's
+antenna slots. Different boxes can assign a tower to different slots.
+Pair the D1 destination with C2 for the same session and band context.
+Show it only on a visible mechanical rotator with a fresh report (age
+under five seconds) and a CW or CCW flag. A manual turn reports its
+current heading as its target. No extra bus queries are required.
+
+The Controller draws a solid line in the color of the local antenna sector.
+Your own clicks appear immediately. For up to two seconds the map ignores
+conflicting reports still in transit, ending that wait on a matching report.
+Incoming targets never change the selected antenna or the local Stop button's
+remembered antenna.
+
+SJ2W and SK3W rotator firmware already provides the necessary fields. The
+original RS-232 adapter firmware only repeated the current heading and sent
+zero motion flags. Use the integration adapter firmware for these rotators.
+It reports a destination only after accepting the serial command and clears
+it on arrival or Stop. AlfaSpid positions above 359 degrees are wrapped for
+display after checking physical travel.
 
 ## Concurrent operators
 

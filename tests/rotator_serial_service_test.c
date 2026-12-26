@@ -73,6 +73,18 @@ static void qualify(uint8_t heading)
     }
 }
 #endif
+static void sample_position(uint8_t degrees,uint8_t busy)
+{
+    uint8_t spid[]={87,3,6,degrees,32};
+    uint8_t prosistel[]="\002A,?,020,R\r";
+    uint8_t heron[]="000;";
+    assert(degrees<10);
+    prosistel[7]+=degrees; prosistel[9]=busy ? 'B' : 'R'; heron[2]+=degrees;
+    if(ROTATOR==ROTOR_SPID) receive(spid,5);
+    else if(ROTATOR==ROTOR_PROSISTEL) receive(prosistel,11);
+    else receive(heron,4);
+    service(1000);
+}
 int main(void)
 {
     BUS_MESSAGE command={0};
@@ -96,9 +108,27 @@ int main(void)
     else if(ROTATOR==ROTOR_PROSISTEL) receive((const uint8_t *)"\002A,?,025,R\r",11);
     else receive((const uint8_t *)"005;",4);
     service(0); assert(reports==1 && current_heading==5 && last_report[0]==DEVICE_ID_ROTATOR_UNIT && last_report[3]==5);
+    assert(!have_target); /* Arrival retires the destination. */
+    {
+        const uint16_t goal=ROTATOR==ROTOR_SPID ? 366 : 15;
+        command.data[1]=goal>>8; command.data[2]=(uint8_t)goal;
+        bus_parse(&command); service(0); check_frame(ROTOR_HEADING,goal);
+        sample_position(6,1);
+        assert(have_target && reports==2 && (last_report[6]&(1<<FLAG_ROTATOR_ROTATION_CW)));
+        /* 6 degrees is not 366. A pending retarget behind the query cannot
+         * appear on the map until the new command reaches the UART. */
+        command.data[1]=0; command.data[2]=8; bus_parse(&command);
+        sample_position(7,1);
+        assert(pending_heading && reports==3 && !last_report[4] && last_report[5]==goal%360);
+        check_frame(ROTOR_QUERY,0); service(0); check_frame(ROTOR_HEADING,8);
+        sample_position(8,0); check_frame(ROTOR_QUERY,0);
+        assert(reports==4 && !have_target);
+        sample_position(9,1); check_frame(ROTOR_QUERY,0);
+        assert(reports==5 && last_report[3]==9 && last_report[5]==9);
+    }
     for(i=0;i<40;++i) { UDR0='x'; UCSR0A=0; USART0_RX_vect(); }
-    service(0); assert(current_heading==5 && parser.count==0); /* RX overflow clears partial input. */
-    service(3000); assert(reports==1); /* Stale readings are no longer broadcast as current. */
+    service(0); assert(current_heading==9 && parser.count==0); /* RX overflow clears partial input. */
+    service(3000); assert(reports==5); /* Stale readings are no longer broadcast as current. */
 #ifdef WMV_UPDATE_PROTOTYPE
     bus_parse(&command); assert(pending_heading);
     serial_rotator_hold_begin(); bus_parse(&command);

@@ -108,8 +108,16 @@ int main(int argc,char **argv) {
            w.frameDisplay->height()!=94 || w.frameDisplay->contentsRect().width()<347)
             qFatal("Approved main controls changed size");
         auto &map=*w.rotatorWindow;
-        map.setRotatorAngle(0,278); map.setRotatorAngle(1,45); map.setRotatorAngle(2,3);
-        map.setTargetDir(0,310); map.setRotatorStatusText(0,1u<<FLAG_ROTATOR_ROTATION_CW);
+        // Two automatic turns reported by other operators, without sending
+        // either a heading command or a synthetic local click.
+        fake.panel[21]=1<<FLAG_ROTATOR_ROTATION_CCW;
+        fake.panel[28]=1<<FLAG_ROTATOR_ROTATION_CW;
+        NativePeer::put(fake.panel,26,65);
+        NativePeer::put(fake.panel,33,3);
+        fake.details.append(QByteArray(8,char(0xff)));
+        NativePeer::put(fake.details,32,220); NativePeer::put(fake.details,34,120);
+        fake.send();
+        until([&]{NativePeer::drain(w); return map.getTargetDir(0)==220 && map.getTargetDir(1)==120;});
         map.setAntennaUsedBy(0,"B1"); map.setAntennaUsedBy(1,"B1"); map.setAntennaUsedBy(2,"C");
         map.pushButtonAnt1Clicked();
         capture(map,outputPath+"/02-rotator-window.png");

@@ -23,8 +23,8 @@
 #include "../event_queue.h"
 #include "../wmv_bus/bus.h"
 static struct {
-    uint8_t active,session[4],phase,aux_down,reply_sent;
-    uint8_t previous_panel[PANEL_STATUS_SIZE],previous_details[CONTROLLER_STATUS_SIZE];
+    uint8_t active,session[4],phase,aux_down,reply_sent,with_targets;
+    uint8_t previous_panel[PANEL_STATUS_SIZE],previous_details[CONTROLLER_STATUS_WITH_TARGETS];
     uint8_t reply[44],reply_length;
     uint32_t checked[2],sent[2];
 } clients[ETHERNET_SOCKET_COUNT];
@@ -85,7 +85,15 @@ static uint8_t send_snapshot_if_due(uint8_t socket,uint32_t now)
     if((uint32_t)(now-clients[socket].checked[phase])<100u) return 0;
     clients[socket].checked[phase]=now;
     if(!phase) { panel_status_snapshot(data,clients[socket].session); size=PANEL_STATUS_SIZE; command=PANEL_STATUS; }
-    else { details(data,clients[socket].session); size=CONTROLLER_STATUS_SIZE; command=CONTROLLER_STATUS; }
+    else {
+        details(data,clients[socket].session); size=CONTROLLER_STATUS_SIZE; command=CONTROLLER_STATUS;
+        if(clients[socket].with_targets) {
+            uint8_t i;
+            for(i=0;i<4;++i)
+                put(data+CONTROLLER_STATUS_SIZE+2u*i,event_rotator_target(i));
+            size=CONTROLLER_STATUS_WITH_TARGETS;
+        }
+    }
     previous=phase ? clients[socket].previous_details : clients[socket].previous_panel;
     if(memcmp(data,previous,size) || (uint32_t)(now-clients[socket].sent[phase])>=1000u) {
         ethernet_send_data(socket,command,size,data);
@@ -242,6 +250,11 @@ void controller_remote_receive(uint8_t socket,uint8_t command,uint8_t length,con
     if(word(data+7)!=antenna_ctrl_get_context()) result=CTRL_STALE;
     else if(busy()) result=CTRL_BUSY;
     else result=read_item(item,data[10],data[11],reply+13,&size);
+    if(command==CONTROLLER_READ && result==CTRL_OK && item==CTRL_INFO &&
+       (data[11]&CTRL_INFO_ROTATOR_TARGETS) && !clients[socket].with_targets) {
+        clients[socket].with_targets=1;
+        clients[socket].previous_details[0]=0; /* Force the first extended snapshot, even for 0 degrees. */
+    }
     if(command==CONTROLLER_WRITE && result==CTRL_OK) {
         if(size!=2) result=CTRL_INVALID;
         else if(word(data+12)!=word(reply+13)) result=CTRL_CONFLICT;

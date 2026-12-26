@@ -22,9 +22,9 @@
 #define PROSISTEL_OFFSET 20u /* Existing installation's mechanical offset. */
 #endif
 static RotorParser parser;
-static uint16_t current_heading, target_heading, poll_ms=1000, report_ms=1000;
+static uint16_t current_heading, requested_heading, target_heading, poll_ms=1000, report_ms=1000;
 static uint16_t sample_age=UINT16_MAX, byte_age;
-static uint8_t pending_stop, pending_heading, have_heading, have_target;
+static uint8_t pending_stop, pending_heading, have_heading, have_target, target_started;
 static int8_t moving;
 #ifdef WMV_UPDATE_PROTOTYPE
 /* The heading-only controllers give no positive motor-idle indication.
@@ -78,7 +78,7 @@ static void bus_parse(const BUS_MESSAGE *message)
         uint16_t target=((uint16_t)message->data[1]<<8)|message->data[2];
         uint8_t check[ROTOR_FRAME_MAX];
         if(rotor_encode(ROTATOR,ROTOR_HEADING,target,PROSISTEL_OFFSET,check)) {
-            target_heading=target; pending_heading=1;
+            requested_heading=target; pending_heading=1;
         }
     } else if(message->cmd==BUS_CMD_ROTATOR_STOP && message->length==1 && message->data[0]==0) {
 #ifdef WMV_UPDATE_PROTOTYPE
@@ -106,7 +106,7 @@ static void service(uint16_t elapsed)
 #endif
     if(byte_age>=250) parser.count=0;
     while(budget-- && (byte=usart0_read())!=-1) {
-        uint16_t heading;
+        uint16_t position;
         int8_t busy;
 #ifdef WMV_UPDATE_PROTOTYPE
         if(held && (byte<0 || !awaiting_reply)) {
@@ -117,12 +117,20 @@ static void service(uint16_t elapsed)
 #endif
         if(byte<0) { parser.count=0; continue; }
         byte_age=0;
-        if(rotor_receive(&parser,ROTATOR,PROSISTEL_OFFSET,(uint8_t)byte,&heading,&busy)) {
+        if(rotor_receive(&parser,ROTATOR,PROSISTEL_OFFSET,(uint8_t)byte,&position,&busy)) {
+            uint16_t heading=position>=360 ? position-360 : position;
             int16_t delta=(int16_t)heading-current_heading;
             if(delta>180) delta-=360;
             if(delta< -180) delta+=360;
             moving=have_heading && sample_age<3000 ? (delta>0 ? 1 : delta<0 ? -1 : 0) : 0;
             if(busy==0) moving=0;
+            /* A later turn from the physical controller must not inherit a
+             * completed destination. Compare SPID travel before wrapping to
+             * compass degrees. An idle reply may predate a queued command. */
+            if(have_target) {
+                if(position==target_heading || (busy==0 && target_started)) have_target=0;
+                else if(moving || busy>0) target_started=1;
+            }
 #ifdef WMV_UPDATE_PROTOTYPE
             if(held) {
                 awaiting_reply=0;
@@ -158,8 +166,10 @@ static void service(uint16_t elapsed)
 #endif
         }
     } else if(pending_heading) {
-        length=rotor_encode(ROTATOR,ROTOR_HEADING,target_heading,PROSISTEL_OFFSET,frame);
-        if(usart0_send_frame(frame,length)) { pending_heading=0; have_target=1; }
+        length=rotor_encode(ROTATOR,ROTOR_HEADING,requested_heading,PROSISTEL_OFFSET,frame);
+        if(usart0_send_frame(frame,length)) {
+            target_heading=requested_heading; pending_heading=target_started=0; have_target=1;
+        }
     } else if(poll_ms>=1000) {
         length=rotor_encode(ROTATOR,ROTOR_QUERY,0,PROSISTEL_OFFSET,frame);
         if(usart0_send_frame(frame,length)) {

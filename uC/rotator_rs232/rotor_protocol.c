@@ -62,7 +62,7 @@ uint8_t rotor_receive(RotorParser *s, uint8_t kind, uint16_t offset,
         if(p[1]>9 || p[2]>9 || p[3]>9 || p[4]!=' ') return 0;
         value=(uint16_t)(p[1]*100u+p[2]*10u+p[3]);
         if(value<360 || value>810) return 0;
-        *heading=(uint16_t)((value-360)%360); return 1;
+        *heading=(uint16_t)(value-360); return 1;
     }
     if(kind==ROTOR_PROSISTEL) {
         const uint8_t *p=s->bytes;

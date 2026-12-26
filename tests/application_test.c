@@ -361,10 +361,36 @@ int main(void)
         event_bus_parse_message(message); assert(headings[0]==90 && redraws==before+1);
         visible_view=DISPLAY_HANDLER_VIEW_MENU; ++message.data[3]; event_bus_parse_message(message); assert(redraws==before+1);
         visible_view=DISPLAY_HANDLER_VIEW_ANTENNAS; ++message.data[3]; event_bus_parse_message(message); assert(redraws==before+2);
+        /* A broadcast from another operator reaches this band by physical
+         * address and subaddress. A second target can change in mid-turn. */
+        message.data[0]=DEVICE_ID_ROTATOR_UNIT;
+        message.data[4]=1; message.data[5]=14; message.data[6]=1u<<FLAG_ROTATOR_ROTATION_CW;
+        event_bus_parse_message(message);
+        assert(event_rotator_target(0)==270 && event_rotator_target(1)==UINT16_MAX);
+        message.data[1]=1; message.data[5]=15; event_bus_parse_message(message);
+        assert(event_rotator_target(0)==270);
+        message.data[1]=0; message.length=6; event_bus_parse_message(message);
+        assert(event_rotator_target(0)==270);
+        message.length=7; event_bus_parse_message(message); assert(event_rotator_target(0)==271);
+        message.from_addr=5; message.data[4]=message.data[5]=0; message.data[6]=1u<<FLAG_ROTATOR_ROTATION_CCW;
+        event_bus_parse_message(message); assert(event_rotator_target(1)==0 && event_rotator_target(0)==271);
+        message.data[5]=message.data[3]; event_bus_parse_message(message); /* Manual turn. */
+        assert(event_rotator_target(1)==UINT16_MAX);
+        message.data[4]=1; message.data[5]=105; event_bus_parse_message(message);
+        assert(event_rotator_target(1)==UINT16_MAX); /* Invalid bearing, 361. */
+        message.data[5]=104; event_bus_parse_message(message); assert(event_rotator_target(1)==0);
+        message.data[6]|=1u<<FLAG_ROTATOR_ROTATION_CW; event_bus_parse_message(message);
+        assert(event_rotator_target(1)==UINT16_MAX); /* Conflicting directions. */
+        message.data[6]=1u<<FLAG_ROTATOR_NO_ROTATION; event_bus_parse_message(message);
+        assert(event_rotator_target(1)==UINT16_MAX && event_rotator_target(4)==UINT16_MAX);
+        event_reset_rotators(); assert(event_rotator_target(0)==UINT16_MAX);
+        message.from_addr=4; message.data[6]=1u<<FLAG_ROTATOR_ROTATION_CW;
+        event_bus_parse_message(message); assert(event_rotator_target(0)==0);
         memset(message.data,0,sizeof message.data);
     }
     message.cmd=BUS_CMD_ROTATOR_ERROR; message.length=3; message.from_addr=4; message.data[1]=1;
-    event_bus_parse_message(message); message.from_addr=5; event_bus_parse_message(message);
+    event_bus_parse_message(message); assert(event_rotator_target(0)==UINT16_MAX);
+    message.from_addr=5; event_bus_parse_message(message);
     message.data[1]=0; event_bus_parse_message(message); assert(error_handler_get_state(ERROR_TYPE_ROTATOR_ERROR));
     {
         unsigned before=redraws;

@@ -82,6 +82,8 @@
 void event_check_pings(void);
 uint8_t event_amplifier_status_fresh(void);
 void event_reset_rotators(void);
+/* Last reported destination during an automatic turn, or UINT16_MAX. */
+uint16_t event_rotator_target(uint8_t index);
 void event_internal_comm_parse_message(struct_comm_interface_msg message);
 void event_handler_process_ps2(unsigned char key_code);
 

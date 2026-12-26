@@ -210,6 +210,27 @@ private slots:
         map.disableButtonAntSelection(); QVERIFY(map.pushButtonAnt1->isChecked());
         QCOMPARE(map.size(),QSize(800,600));
     }
+    void sharedTargetColors() {
+        QSettings settings("rotator_settings.ini", QSettings::IniFormat);
+        settings.setValue("40m/Ant/4/HasRotor",true); settings.setValue("40m/Ant/4/VerticalArray",false);
+        settings.sync();
+        RotatorDialog map; map.loadBand(3); map.show();
+        for(int i=0;i<4;i++) {
+            map.setRotatorStatusText(i,1u<<FLAG_ROTATOR_ROTATION_CW);
+            map.setRotatorAngle(i,45); map.setReportedTarget(i,i*90);
+        }
+        QCoreApplication::processEvents();
+        const auto image=map.grab().toImage();
+        const auto color=[&](int x,int y) {
+            return image.pixelColor(qRound(x*image.devicePixelRatio()),qRound(y*image.devicePixelRatio()));
+        };
+        QCOMPARE(color(299,150),QColor(Qt::black));
+        QCOMPARE(color(450,299),QColor(Qt::blue));
+        QCOMPARE(color(299,450),QColor(Qt::darkGreen));
+        QCOMPARE(color(150,299),QColor(Qt::darkRed));
+        QVERIFY(!map.pushButtonSTOP->isEnabled());
+        QCOMPARE(map.size(),QSize(800,600));
+    }
     void targetMarkerSurvivesQueuedIdleReport() {
         QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
         TCPClass client; client.connectToHost("127.0.0.1", server.serverPort());
@@ -223,8 +244,11 @@ private slots:
         QVERIFY(south()!=withoutTarget); // Immediate feedback before the motor starts.
         map.setRotatorStatusText(0,0);
         map.setRotatorAngle(0,90); // The old stopped position was already in flight.
+        map.setReportedTarget(0,-1);
         QVERIFY(south()!=withoutTarget);
         map.setRotatorStatusText(0,1u<<FLAG_ROTATOR_ROTATION_CW);
+        map.setReportedTarget(0,270); QCOMPARE(map.getTargetDir(0),180); // Pre-command report.
+        map.setReportedTarget(0,180);
         map.disableButtonAntSelection();
         QVERIFY(south()!=withoutTarget); // Still visible after button selection expires.
         map.setRotatorStatusText(0,0);
@@ -257,6 +281,8 @@ private slots:
         QTest::mouseClick(map.pushButtonPreset1, Qt::LeftButton);
         expect(command(REMOTE_COMMAND_ROTATOR_SET_HEADING, QByteArray::fromHex("00005a")));
         map.disableButtonAntSelection(); QVERIFY(!map.pushButtonAnt1->isChecked());
+        map.setRotatorStatusText(1,1u<<FLAG_ROTATOR_ROTATION_CCW);
+        map.setReportedTarget(1,235); // Observing another tower must not change the local STOP destination.
         QVERIFY(map.pushButtonSTOP->isEnabled()); QTest::mouseClick(map.pushButtonSTOP, Qt::LeftButton); expect(stop(0));
         QTest::mouseClick(map.pushButtonAnt2, Qt::LeftButton);
         QTest::mouseClick(map.pushButtonSTOP, Qt::LeftButton); expect(stop(1)); // Selected antenna wins.

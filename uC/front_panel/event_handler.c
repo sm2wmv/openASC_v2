@@ -31,6 +31,7 @@
 #endif
 
 static uint8_t ascii_destination, rotating, rotator_errors;
+static uint16_t rotator_targets[4];
 static uint8_t amp_status_active,amp_remote_owner;
 static uint32_t amp_last_status;
 
@@ -129,9 +130,25 @@ void event_reset_rotators(void)
     led_set_rotation_active(LED_STATE_OFF);
     if (error_handler_get_state(ERROR_TYPE_ROTATOR_ERROR)) error_handler_clear(ERROR_TYPE_ROTATOR_ERROR);
 }
+uint16_t event_rotator_target(uint8_t index)
+{
+    if(index>=4 || !(rotating & (1u<<index)) || (rotator_errors & (1u<<index))) return UINT16_MAX;
+    return rotator_targets[index];
+}
+static unsigned int word(const uint8_t *data) { return ((unsigned int)data[0]<<8)|data[1]; }
+static uint16_t reported_target(const uint8_t *data,unsigned int heading)
+{
+    uint16_t target=word(data+4);
+    uint8_t motion=data[6]&((1u<<FLAG_ROTATOR_ROTATION_CW)|(1u<<FLAG_ROTATOR_ROTATION_CCW)|(1u<<FLAG_ROTATOR_NO_ROTATION));
+    /* Manual turns report the current bearing in both fields. North is a
+     * valid destination, so never use zero to mean "no target". */
+    if(data[0]!=DEVICE_ID_ROTATOR_UNIT || heading>360 || target>360 ||
+       (motion!=(1u<<FLAG_ROTATOR_ROTATION_CW) && motion!=(1u<<FLAG_ROTATOR_ROTATION_CCW))) return UINT16_MAX;
+    if(target==360) target=0;
+    return target==(heading==360 ? 0 : heading) ? UINT16_MAX : target;
+}
 static uint8_t rotator_matches(uint8_t index,uint8_t address,uint8_t subaddress)
 { return antenna_ctrl_get_rotator_addr(index)==address && antenna_ctrl_get_rotator_sub_addr(index)==subaddress; }
-static unsigned int word(const uint8_t *data) { return ((unsigned int)data[0]<<8)|data[1]; }
 void event_bus_parse_message(BUS_MESSAGE message)
 {
     uint8_t i;
@@ -166,6 +183,7 @@ void event_bus_parse_message(BUS_MESSAGE message)
         for (i=0;i<4;++i) if (rotator_matches(i,message.from_addr,data[1])) {
             unsigned int heading=word(data+2);
             uint8_t changed=antenna_ctrl_get_direction(i)!=heading || antenna_ctrl_get_rotator_flags(i)!=data[6];
+            rotator_targets[i]=reported_target(data,heading);
             antenna_ctrl_set_rotator_flags(i,data[6]);
             antenna_ctrl_set_direction(heading,i);
             if (changed && display_handler_get_view()==DISPLAY_HANDLER_VIEW_ANTENNAS) display_handler_repaint();
@@ -181,7 +199,7 @@ void event_bus_parse_message(BUS_MESSAGE message)
     case BUS_CMD_ROTATOR_ERROR:
         if (message.length<3) return;
         for (i=0;i<4;++i) if (rotator_matches(i,message.from_addr,data[0])) {
-            if (data[1]) rotator_errors|=1u<<i;
+            if (data[1]) { rotator_errors|=1u<<i; rotator_targets[i]=UINT16_MAX; }
             else rotator_errors&=~(1u<<i);
             /* One recovered rotator must not clear a different rotator's fault. */
             if (rotator_errors) error_handler_set(ERROR_TYPE_ROTATOR_ERROR,1,data[2]);
