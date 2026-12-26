@@ -2,8 +2,8 @@
 #ifndef OPENASC_GENERAL_IO_LOADER_H
 #define OPENASC_GENERAL_IO_LOADER_H
 #include "bus_pages.h"
-#if OPENASC_GENERAL_IO != FW_DRIVER_V2 && OPENASC_GENERAL_IO != FW_GENIO_PA && OPENASC_GENERAL_IO != FW_GENIO_SJ2W && OPENASC_GENERAL_IO != FW_GENIO_SK3W
-#error Select the physical General IO profile
+#if (OPENASC_GENERAL_IO < FW_DRIVER_V2 || OPENASC_GENERAL_IO > FW_RS232_GREEN_HERON) && !FW_IS_PICKUP(OPENASC_GENERAL_IO)
+#error Select a supported bus hardware profile
 #endif
 
 typedef struct {

@@ -37,8 +37,9 @@ uint8_t panel_target_held(uint8_t address)
     uint8_t target=panel_held_driver();
     if(damaged || !address) return 0;
     if(target!=GW_GROUP_TARGET) return address==target;
-    return !!(gw_target_bit(address)&(active.session && active.gateway!=bus_get_address() ?
-              peer_group : state.targets));
+    if(active.session && active.gateway!=bus_get_address())
+        return !!(gw_profile_bit(peer_group>>24,address)&peer_group);
+    return !!(gw_profile_bit(state.profile,address)&state.targets);
 }
 uint8_t gateway_locked(void) { return damaged || active.session || gw_probing(&state); }
 uint8_t gw_idle(void)
@@ -216,6 +217,11 @@ void gateway_usb(const uint8_t *p,uint8_t n,uint8_t reply[GW_REPLY])
 {
     uint8_t slots=bus_allowed_to_send() && !damaged &&
         (!active.session || active.gateway==bus_get_address()) ? bus_get_device_count() : 0;
+    /* A box configured as master cannot service a second master. */
+    if(n>=19 && bus_instance.master && p[7]==FW_DRIVER_V2 &&
+       (((p[1]==GW_OPEN || p[1]==GW_OPEN_ISOLATED) && p[6]==1) ||
+        ((p[1]==GW_OPEN_GROUP || p[1]==GW_OPEN_GROUP_ISOLATED) && (gw_mask(p+16)&GW_DRIVER_MASTER))))
+        slots=0;
     gw_request(&state,bus_get_address(),slots,event_queue_time(),p,n,reply);
 }
 void gateway_tick(void)

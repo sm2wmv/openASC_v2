@@ -192,6 +192,9 @@ void rotator_hold_begin(void) {
 
 uint8_t rotator_hold_ready(void) {
   if (!held) return 0;
+#if defined(OPENASC_GENERAL_IO) && defined(DEVICE_TYPE_ROTATOR_UNIT)
+  if (!bsp_rotator_outputs_safe()) return 0;
+#endif
   for (uint8_t i=0; i<ROTATOR_COUNT; ++i) {
     Rotator *me = &rotator_sm[i];
     if (me->super.super.state != Q_STATE_CAST(&Rotator_Idle) ||

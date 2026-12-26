@@ -224,6 +224,12 @@ int8_t bsp_rotator_is_running(uint8_t rot_idx) {
 }
 
 
+#ifdef OPENASC_GENERAL_IO
+uint8_t bsp_rotator_outputs_safe(void) {
+  return !(PORTC & 0x0f) && !(PORTD & 0xf0);
+}
+#endif
+
 void bsp_rotator_stop(uint8_t rot_idx) {
   Q_REQUIRE(rot_idx < ROTATOR_COUNT);
 

@@ -52,7 +52,7 @@ if __name__ == "__main__":
     update_flags = ["-DOPENASC_WMV_V2", "-DWMV_UPDATE_PROTOTYPE"]
     run_suite(args.compiler, "group-timing", [*gateway, "tests/wmv_update/driver_timing.c"],
               [*update_flags, "-DOPENASC_GATEWAY", "-DOPENASC_GENERAL_IO=0x10", "-DDRIVER_TIMING_TEST"])
-    for profile in (0x10, 0x11, 0x12, 0x13):
+    for profile in range(0x10, 0x18):
         flags = [*update_flags, f"-DOPENASC_GENERAL_IO={profile}"]
         run_suite(args.compiler, f"gateway-{profile:02x}", [*gateway, "tests/wmv_update/gateway_test.c"],
                   [*flags, "-DGATEWAY_TEST_MAIN"])
@@ -60,6 +60,16 @@ if __name__ == "__main__":
         run_suite(args.compiler, f"genio-loader-{profile:02x}", ["uC/bootloader/general_io.c",
                   "uC/bootloader/bus_pages.c", "uC/bootloader/update.c", "tests/wmv_update/general_io_test.c"],
                   [f"-DOPENASC_GENERAL_IO={profile}"])
+    master_flags = [*update_flags, "-DOPENASC_GENERAL_IO=0x10", "-DTEST_MASTER_DRIVER"]
+    run_suite(args.compiler, "master-timing", [*gateway, "tests/wmv_update/driver_timing.c"],
+              [*master_flags, "-DOPENASC_GATEWAY", "-DDRIVER_TIMING_TEST"])
+    run_suite(args.compiler, "master-gateway", [*gateway, "tests/wmv_update/gateway_test.c"],
+              [*master_flags, "-DGATEWAY_TEST_MAIN"])
+    run_suite(args.compiler, "master-group", [*gateway, "tests/wmv_update/group_gateway_test.c"], master_flags)
+    run_suite(args.compiler, "master-transport", ["uC/wmv_bus/protocol.c",
+              "tests/wmv_update/general_io_transport_test.c"],
+              ["-DOPENASC_WMV_V2", "-DOPENASC_WMV_BOOT", "-DBUS_RX_QUEUE_SIZE=1", "-DBUS_TX_QUEUE_SIZE=1",
+               "-DOPENASC_GENERAL_IO=0x10"])
     run_suite(args.compiler, "genio-transport", ["uC/wmv_bus/protocol.c",
               "tests/wmv_update/general_io_transport_test.c"],
               ["-DOPENASC_WMV_V2", "-DOPENASC_WMV_BOOT", "-DBUS_RX_QUEUE_SIZE=1", "-DBUS_TX_QUEUE_SIZE=1"])
@@ -83,6 +93,12 @@ if __name__ == "__main__":
     run_suite(args.compiler, "setup-stream", ["uC/front_panel/setup_stream.c", "tests/setup_stream_test.c"])
     mock = ["-I", str(ROOT / "tests/avr_mock")]
     passive = ["uC/wmv_bus/"+unit+".c" for unit in ("protocol", "bus", "bus_ping", "discovery", "passive_hold")]
+    for profile in range(0x20, 0x2a):
+        flags = [*update_flags, f"-DOPENASC_GENERAL_IO={profile}"]
+        run_suite(args.compiler, f"group-{profile:02x}", [*gateway, "tests/wmv_update/group_gateway_test.c"], flags)
+        run_suite(args.compiler, f"meter-loader-{profile:02x}",
+                  ["uC/wmv_bus/protocol.c", "tests/wmv_update/meter_loader_test.c"],
+                  [*mock, *flags, "-DE2END=1023", "-DFLASHEND=32767", "-DRAMEND=2143"])
     passive_flags = [*mock, *update_flags, "-DOPENASC_PASSIVE_HOLD"]
     run_suite(args.compiler, "passive-gateway",
               [*passive, "uC/front_panel/gateway.c", "tests/wmv_update/passive_gateway_test.c"],
@@ -118,11 +134,17 @@ if __name__ == "__main__":
     rotor_flags = [*mock, "-I", str(ROOT/"uC/qpn/include"), "-I", str(ROOT/"uC/rotator/sj2w"),
                    "-I", str(ROOT/"uC/rotator"), "-include", str(ROOT/"tests/qpn_host.h"), "-DQ_PARAM_SIZE=2", "-DQF_MAX_ACTIVE=1"]
     run_suite(args.compiler, "rotator-state", rotor_state, rotor_flags)
-    run_suite(args.compiler, "rotator-hold", rotor_state, [*rotor_flags, "-DWMV_UPDATE_PROTOTYPE"])
+    run_suite(args.compiler, "rotator-hold", rotor_state, [*rotor_flags, "-DWMV_UPDATE_PROTOTYPE",
+              "-DOPENASC_GENERAL_IO=0x14", "-DDEVICE_TYPE_ROTATOR_UNIT"])
     run_suite(args.compiler, "sensor-telemetry", ["tests/sensor_telemetry_test.c"])
     for rotor in range(3):
         serial_rotor = ["tests/rotator_serial_service_test.c", "uC/rotator_rs232/usart.c", "uC/rotator_rs232/rotor_protocol.c"]
         serial_flags = [*mock, f"-DROTATOR={rotor}", "-DBUS_BASE_ADDR=10"]
+        run_suite(args.compiler, f"serial-admission-{rotor}",
+                  ["tests/wmv_update/serial_hold_test.c", "uC/front_panel/gateway.c", "uC/wmv_bus/protocol.c",
+                   "uC/wmv_bus/bus.c", "uC/wmv_bus/bus_ping.c", *serial_rotor[1:]],
+                  [*serial_flags, *update_flags, "-DDEVICE_TYPE_ROTATOR_UNIT_RS232",
+                   f"-DOPENASC_GENERAL_IO={0x15+rotor}", f"-DWMV_MODEL={0x15+rotor}"])
         run_suite(args.compiler, f"rotator-service-{rotor}", serial_rotor, serial_flags)
         run_suite(args.compiler, f"rotator-hold-{rotor}", serial_rotor, [*serial_flags, "-DWMV_UPDATE_PROTOTYPE"])
     pa_sources = ["tests/pa_controller_test.c", "uC/general_io/sk3w_power_amp_ctrl/controller.c",

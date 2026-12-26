@@ -8,6 +8,7 @@
 #include <QLineEdit>
 #include <QDialogButtonBox>
 #include <QTableWidget>
+#include <QSet>
 #include <QPushButton>
 extern "C" {
 void sim_start(void);
@@ -16,13 +17,21 @@ void sim_gateway(const uint8_t *,uint8_t,uint8_t *);
 int sim_verified(const uint8_t *,uint32_t);
 }
 
-static QByteArray sample(quint8 type,const QMap<int,quint8> &revisions={},bool includeRequirements=true,quint8 groupProfile=0) {
+static constexpr quint8 busProfiles[]={
+    FW_DRIVER_V2,FW_GENIO_PA,FW_GENIO_SJ2W,FW_GENIO_SK3W,
+    FW_ROTATOR_SJ2W,FW_RS232_ALFASPID,FW_RS232_PROSISTEL,FW_RS232_GREEN_HERON,
+    FW_PICKUP_V1_1,FW_PICKUP_V1_2,FW_PICKUP_V2_1,FW_PICKUP_V2_2,FW_PICKUP_V2_160M,
+    FW_PICKUP_V2_80M,FW_PICKUP_V2_40M,FW_PICKUP_V2_20M,FW_PICKUP_V2_15M,FW_PICKUP_V2_10M
+};
+static QByteArray sample(quint8 type,const QMap<int,quint8> &revisions={},bool includeRequirements=true,
+                         quint8 groupProfile=0,int bodyBytes=270,const QByteArray &suffix={}) {
     QByteArray image("OASC",4);
     const bool usb=type==FW_FRONT || type==FW_MOTHERBOARD;
     image.append(char(1)).append(char(type)).append(char(usb ? 0 : FW_BUS_VERSION)).append(9,0);
     image.append(QByteArray::fromHex("0c940200"));
-    for(int i=0;i<270;++i) image.append(char(i));
+    for(int i=0;i<bodyBytes;++i) image.append(char(i));
     if(groupProfile) image.append(GW_GROUP_MAGIC).append(char(1)).append(char(groupProfile));
+    image.append(suffix);
     if(usb && includeRequirements) {
         image.append(WMV_COMPAT_MARKER).append(char(WMV_COMPAT_FORMAT)).append(WMV_COMPAT_COUNT,char(1));
         for(auto it=revisions.cbegin();it!=revisions.cend();++it)
@@ -86,8 +95,10 @@ public:
 // Only one copy of each requested block should go over USB.
 class GroupPanel : public Panel {
 public:
-    enum Fault { None, WrongMask, WrongSession, WrongTarget, Unsupported, OldGateway, FlashError, MissingRelease, WrongCrc, EarlyDone };
+    enum Fault { None, WrongMask, WrongSession, WrongTarget, Unsupported, OldGateway, FlashError, MissingRelease, WrongCrc, EarlyDone, NeedsIsolation };
     Fault fault=None;
+    bool single=false,isolated=false;
+    quint8 problemAddress=12;
     QByteArray opening,data;
     quint32 session=0;
     int calls=0;
@@ -95,7 +106,10 @@ public:
         ++calls;
         if(n<10 || fw_get(p+n-4)!=fw_crc(p,n-4)) qFatal("Damaged gateway command");
         if(calls==1) {
-            if(p[1]!=GW_OPEN_GROUP || n<26 || !fw_get(p+2)) qFatal("Expected group open");
+            const auto open=isolated ? (single ? GW_OPEN_ISOLATED : GW_OPEN_GROUP_ISOLATED)
+                                     : (single ? GW_OPEN : GW_OPEN_GROUP);
+            if(p[1]!=open || n<(single ? 22 : 26) || !fw_get(p+2))
+                qFatal("Unexpected gateway open");
             opening=QByteArray(reinterpret_cast<const char *>(p),n);
             session=fw_get(p+2)==77 ? 78 : 77; // Reconnect to a persisted session.
         } else {
@@ -111,10 +125,10 @@ public:
         out[0]=FW_BUS_VERSION; out[2]=body[6]; out[3]=body[7];
         fw_put(out+4,session);
         gw_set_index(out+8,sent);
-        out[11]=out[12]=opening.size()-23;
+        out[11]=out[12]=opening.size()-(single ? 20 : 23);
         out[15]=1;
         memcpy(out+16,p+n-4,4);
-        memcpy(out+20,body+16,3);
+        if(!single) memcpy(out+20,body+16,3);
         if(calls==1) { out[1]=GW_HOLD; out[15]=0; out[12]=1; }
         else if(p[1]==GW_DATA && !(sent%8)) out[1]=GW_COMMIT;
         else if(sent<blocks) { out[1]=GW_WRITE; out[10]=1; }
@@ -128,9 +142,12 @@ public:
         if(fault==WrongSession && calls==2) out[4]^=1;
         if(fault==WrongTarget) out[2]=12;
         if(fault==Unsupported || fault==FlashError || fault==OldGateway) {
-            out[1]=GW_FAILED; out[14]=12;
+            out[1]=GW_FAILED; out[14]=problemAddress;
             out[13]=fault==Unsupported ? GW_GROUP_UNSUPPORTED : fault==FlashError ? GW_FLASH_ERROR : GW_INVALID;
             out[15]=fault==FlashError;
+        }
+        if(fault==NeedsIsolation) {
+            out[1]=GW_FAILED; out[13]=GW_ISOLATION_REQUIRED; out[14]=10; out[15]=0;
         }
         if(fault==EarlyDone) {
             out[1]=GW_DONE; out[12]=out[11]; out[15]=0;
@@ -151,6 +168,205 @@ private slots:
         QVERIFY(!BusUpdate::validate(corrupt).isEmpty());
         QCOMPARE(BusUpdate::addresses("12, 4  6"),QByteArray::fromHex("04060c"));
         for(auto list:{"1,1","1,0","255,1","12","1,2b"}) QVERIFY(BusUpdate::addresses(list).isEmpty());
+    }
+    void profileValidation() {
+        QSet<QString> files,names;
+        for(quint8 type:busProfiles) {
+            const auto name=BusUpdate::boardName(type),file=BusUpdate::firmwareName(type);
+            QVERIFY(!name.isEmpty() && !names.contains(name));
+            QVERIFY(file.endsWith(".ascfw") && !files.contains(file));
+            files.insert(file); names.insert(name);
+            QVERIFY(BusUpdate::validate(groupImage(type)).isEmpty());
+            if(type<FW_ROTATOR_SJ2W) continue;
+            const quint8 family=FW_IS_PICKUP(type) ? 6 : 4;
+            const quint8 first=family==4 ? 10 : type<=FW_PICKUP_V1_2 ? 16 : 2;
+            const quint8 last=family==4 ? 25 : type<=FW_PICKUP_V1_2 ? 31 : 15;
+            const quint8 flags=UNIT_FRESH|UNIT_INFO|UNIT_IMAGE|UNIT_LOADER|UNIT_HOLD;
+            BusUnit unit{family,type,flags};
+            QVERIFY(unit.selectable(first) && unit.selectable(last));
+            QVERIFY(!unit.selectable(first-1) && !unit.selectable(last+1));
+            unit.family=family==4 ? 6 : 4;
+            QVERIFY(!unit.selectable(first));
+            unit.family=family; unit.flags|=UNIT_MASTER;
+            QVERIFY(!unit.selectable(first));
+            // Even a single-target file with a valid outer CRC needs its own
+            // profile embedded in the application, not a different calibration.
+            QVERIFY(!BusUpdate::validate(sample(type)).isEmpty());
+            const quint8 other=type==FW_PICKUP_V1_1 ? FW_PICKUP_V1_2 : FW_PICKUP_V1_1;
+            QVERIFY(!BusUpdate::validate(sample(type,{},true,other)).isEmpty());
+            const auto limit=gw_image_limit(type);
+            QVERIFY(BusUpdate::validate(sample(type,{},true,type,limit-12)).isEmpty());
+            QVERIFY(!BusUpdate::validate(sample(type,{},true,type,limit-10)).isEmpty());
+        }
+        QCOMPARE(BusUpdate::firmwareName(FW_PICKUP_V1_2),QString("sensor_unit_PICKUP_UNIT_ID_2.ascfw"));
+        QCOMPARE(BusUpdate::firmwareName(FW_PICKUP_V2_20M),QString("sensor_unit_v2_PICKUP_UNIT_ID_SK3W_20M.ascfw"));
+        QVERIFY(!BusUpdate::validate(groupImage(0xfe)).isEmpty());
+    }
+    void driverMasterSelection() {
+        const auto image=sample(FW_DRIVER_V2,{},true,FW_DRIVER_V2,270,"OASCM1");
+        const auto roster=BusUpdate::addresses("1,2,4,15,25");
+        for(const auto &targets:{BusUpdate::addresses("1",1),BusUpdate::addresses("1,2,15")}) {
+            QVERIFY(BusUpdate::selectionError(image,targets,roster).isEmpty());
+            for(const auto &suffix:{"","OASCM2","xxOASCM1","OASC","OASCM1OASCGPxx"}) {
+                const auto old=sample(FW_DRIVER_V2,{},true,FW_DRIVER_V2,270,suffix);
+                QVERIFY(BusUpdate::selectionError(old,targets,roster).contains("master-capable"));
+            }
+            QVERIFY(!BusUpdate::selectionError(groupImage(FW_GENIO_PA),targets,roster).isEmpty());
+            QVERIFY(!BusUpdate::selectionError(sample(FW_DRIVER_V2,{},true,FW_GENIO_PA,270,"OASCM1"),targets,roster).isEmpty());
+        }
+        QVERIFY(!BusUpdate::selectionError(image,BusUpdate::addresses("2,25"),roster).isEmpty());
+        QCOMPARE(gw_profile_bit(FW_DRIVER_V2,25),0u); // Cannot alias bit 23.
+        QVERIFY(BusUpdate::selectionError(groupImage(FW_DRIVER_V2),BusUpdate::addresses("2,15"),roster).isEmpty());
+        QVERIFY(BusUpdate::selectionError(sample(FW_DRIVER_V2),BusUpdate::addresses("2",1),roster).isEmpty());
+        constexpr quint8 available=UNIT_FRESH|UNIT_INFO|UNIT_HOLD|UNIT_LOADER|UNIT_IMAGE;
+        constexpr quint8 master=available|UNIT_MASTER;
+        BusUnit driver{2,FW_DRIVER_V2,master};
+        QVERIFY(driver.selectable(1) && !driver.selectable(2));
+        for(auto flag:{UNIT_FRESH,UNIT_INFO,UNIT_HOLD,UNIT_LOADER,UNIT_IMAGE,UNIT_MASTER,UNIT_LOCAL,UNIT_CONFLICT}) {
+            driver.flags=master^flag;
+            QVERIFY(!driver.selectable(1));
+        }
+        driver.flags=master; driver.family=4;
+        QVERIFY(!driver.selectable(1));
+        driver.family=3;
+        QVERIFY(driver.selectable(1));
+        BusUnit other{7,FW_GENIO_PA,master};
+        QVERIFY(!other.selectable(1) && !other.selectable(2));
+
+        CommClass port;
+        BusScanDialog scan(port);
+        BusInventory s;
+        s.local=4; s.limit=26; s.total=3;
+        s.units[1]=driver;
+        s.units[2]={2,FW_DRIVER_V2,available};
+        s.units[4]={1,FW_FRONT,available|UNIT_LOCAL};
+        scan.showInventory(s);
+        auto *table=scan.findChild<QTableWidget *>("busUnits");
+        auto *choose=scan.findChild<QPushButton *>("chooseBusFirmware");
+        QCOMPARE(table->item(0,2)->text(),"Master");
+        QCOMPARE(table->item(0,4)->text(),"Bus update");
+        table->selectRow(0);
+        QVERIFY(choose->isEnabled() && scan.address()==1);
+        QVERIFY(scan.findChild<QLabel *>("scanStatus")->text().contains("SYNC"));
+        BusConfirmation single(scan,"driver.ascfw",image);
+        const auto info=single.findChild<QLabel *>("holdRequirements")->text();
+        QVERIFY(info.contains("master-capable B3") && info.contains("ISP") && info.contains("extended holds"));
+        table->selectionModel()->select(table->model()->index(1,0),QItemSelectionModel::Select|QItemSelectionModel::Rows);
+        QCOMPARE(scan.targets(),QByteArray::fromHex("0102"));
+        QVERIFY(choose->isEnabled() && scan.profile()==FW_DRIVER_V2);
+        BusConfirmation wrong(scan,"driver.ascfw",groupImage(FW_DRIVER_V2));
+        QVERIFY(!wrong.findChild<QCheckBox *>("stationConfirmed")->isEnabled());
+        BusConfirmation group(scan,"driver.ascfw",image);
+        QVERIFY(group.findChild<QCheckBox *>("stationConfirmed")->isEnabled());
+        s.units[4].flags|=UNIT_MASTER;
+        scan.showInventory(s);
+        table->selectRow(0);
+        QVERIFY(!choose->isEnabled()); // Two masters cannot pass preflight.
+    }
+    void driverMasterTransfers() {
+        const auto image=sample(FW_DRIVER_V2,{},true,FW_DRIVER_V2,270,"OASCM1");
+        const auto roster=BusUpdate::addresses("1,2,4,15");
+        for(bool single:{false,true}) for(bool recovery:{false,true}) {
+            GroupPanel device;
+            device.single=single;
+            device.held=device.isolated=recovery;
+            CommClass serial(&device);
+            BusUpdate bus(serial);
+            const auto targets=BusUpdate::addresses(single ? "1" : "1,2,15",1);
+            bool isolated=false;
+            if(recovery) {
+                // A held gateway can return an empty inventory while only
+                // the admitted driver loader is producing SYNC.
+                BusScanDialog scan(serial);
+                scan.scan();
+                QTRY_VERIFY(!serial.isBusy());
+                scan.findChild<QPushButton *>("recoverUpdate")->click();
+                QVERIFY(scan.recovering() && scan.addresses().isEmpty());
+                BusConfirmation confirm(scan,"driver.ascfw",image);
+                confirm.findChild<QLineEdit *>("recoveryTargets")->setText(BusUpdate::addressText(targets));
+                confirm.findChild<QLineEdit *>("recoveryStation")->setText(BusUpdate::addressText(roster));
+                QVERIFY(confirm.findChild<QLabel *>("holdRequirements")->text().contains("loader alone"));
+                QCOMPARE(confirm.targets,targets);
+                QCOMPARE(confirm.roster,roster);
+                confirm.findChild<QCheckBox *>("stationConfirmed")->click();
+                confirm.findChild<QCheckBox *>("motorIsolation")->click();
+                QVERIFY(confirm.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->isEnabled());
+                isolated=confirm.isolationConfirmed();
+            }
+            QSignalSpy done(&bus,&BusUpdate::completed),error(&serial,&CommClass::failed);
+            QVERIFY(!bus.start(groupImage(FW_DRIVER_V2),targets,roster,isolated));
+            QCOMPARE(device.calls,0);
+            QVERIFY(bus.start(image,targets,roster,isolated));
+            QTRY_VERIFY(!done.isEmpty() || !error.isEmpty());
+            QVERIFY2(error.isEmpty(),qPrintable(serial.errorString()));
+            QCOMPARE(done.size(),1);
+            QCOMPARE(quint8(device.opening[6]),quint8(single ? 1 : GW_GROUP_TARGET));
+            if(!single) QCOMPARE(device.opening.mid(16,3),QByteArray::fromHex("012080"));
+            QCOMPARE(device.opening.mid(single ? 16 : 19,roster.size()),roster);
+            QCOMPARE(device.data,image.mid(FW_HEADER).leftJustified(512,char(0xff)));
+        }
+        for(bool single:{false,true}) {
+            GroupPanel device;
+            device.single=single;
+            device.fault=GroupPanel::Unsupported;
+            device.problemAddress=single ? 1 : 2;
+            CommClass serial(&device);
+            BusUpdate bus(serial);
+            QSignalSpy error(&serial,&CommClass::failed);
+            QVERIFY(bus.start(image,BusUpdate::addresses(single ? "1" : "1,2",1),roster));
+            QTRY_COMPARE(error.size(),1);
+            QVERIFY(serial.errorString().contains("SYNC master"));
+            QVERIFY(serial.errorString().contains("extended hold"));
+            QVERIFY(serial.errorString().contains(QString("Address %1").arg(device.problemAddress)));
+            QVERIFY(device.data.isEmpty() && !bus.isActive() && !serial.isOpen());
+        }
+    }
+    void calibratedSelectionAndMotorIsolation() {
+        CommClass port;
+        BusScanDialog scan(port);
+        BusInventory s;
+        const quint8 flags=UNIT_INFO|UNIT_FRESH|UNIT_HOLD|UNIT_LOADER|UNIT_IMAGE;
+        s.local=1; s.limit=32; s.total=6;
+        s.units[1]={1,FW_FRONT,flags|UNIT_MASTER|UNIT_LOCAL};
+        s.units[2]={2,FW_DRIVER_V2,flags};
+        s.units[10]={4,FW_RS232_ALFASPID,flags};
+        s.units[16]={6,FW_PICKUP_V1_1,flags};
+        s.units[17]={6,FW_PICKUP_V1_2,flags};
+        s.units[31]={6,FW_PICKUP_V1_1,flags};
+        scan.showInventory(s);
+        auto *table=scan.findChild<QTableWidget *>("busUnits");
+        auto *choose=scan.findChild<QPushButton *>("chooseBusFirmware");
+        auto toggle=[&](int row) {
+            table->selectionModel()->select(table->model()->index(row,0),QItemSelectionModel::Toggle|QItemSelectionModel::Rows);
+        };
+        toggle(3); toggle(4);
+        QVERIFY(!choose->isEnabled() && !scan.profile());
+        toggle(4); toggle(5);
+        QVERIFY(choose->isEnabled() && scan.profile()==FW_PICKUP_V1_1);
+        QVERIFY(scan.findChild<QLabel *>("scanStatus")->text().contains("sensor_unit_PICKUP_UNIT_ID_1.ascfw"));
+        BusConfirmation wrong(scan,"wrong.ascfw",groupImage(FW_PICKUP_V1_2));
+        QVERIFY(!wrong.findChild<QCheckBox *>("stationConfirmed")->isEnabled());
+        QVERIFY(!wrong.findChild<QLabel *>("selectionError")->text().isEmpty());
+        table->selectRow(5);
+        BusConfirmation high(scan,"pickup.ascfw",groupImage(FW_PICKUP_V1_1));
+        QVERIFY(high.findChild<QLabel *>("holdRequirements")->text().contains("above address 25"));
+        // A non-target RS-232 adapter also requires isolated motor power.
+        for(int row:{1,2}) {
+            table->selectRow(row);
+            QCOMPARE(scan.targets().size(),1);
+            const auto type=scan.profile();
+            BusConfirmation confirm(scan,BusUpdate::firmwareName(type),groupImage(type));
+            auto *ack=confirm.findChild<QCheckBox *>("stationConfirmed");
+            auto *isolation=confirm.findChild<QCheckBox *>("motorIsolation");
+            auto *start=confirm.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+            QVERIFY(ack && isolation && !start->isEnabled() && !confirm.isolationConfirmed());
+            ack->click();
+            QVERIFY(!start->isEnabled());
+            isolation->click();
+            QVERIFY(start->isEnabled() && confirm.isolationConfirmed());
+            ack->click();
+            QVERIFY(!start->isEnabled());
+        }
     }
     void groupSelection() {
         CommClass port;
@@ -178,6 +394,7 @@ private slots:
         QCOMPARE(scan.profile(),FW_DRIVER_V2);
         QCOMPARE(scan.address(),0);
         BusConfirmation confirm(scan,"driver.ascfw",groupImage(FW_DRIVER_V2));
+        QVERIFY(!confirm.isolationConfirmed());
         QCOMPARE(confirm.targets,scan.targets());
         QCOMPARE(confirm.roster,QByteArray::fromHex("010203040506"));
         auto *ack=confirm.findChild<QCheckBox *>();
@@ -210,7 +427,9 @@ private slots:
         auto *targets=confirm.findChild<QLineEdit *>("recoveryTargets");
         auto *roster=confirm.findChild<QLineEdit *>("recoveryStation");
         auto *start=confirm.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
-        auto *ack=confirm.findChild<QCheckBox *>();
+        auto *ack=confirm.findChild<QCheckBox *>("stationConfirmed");
+        auto *isolation=confirm.findChild<QCheckBox *>("motorIsolation");
+        QVERIFY(isolation && !isolation->isEnabled());
         auto *error=confirm.findChild<QLabel *>("selectionError");
         QVERIFY(targets && roster && error && !ack->isEnabled() && !start->isEnabled());
         roster->setText("4, 6, 12, 14");
@@ -221,17 +440,22 @@ private slots:
         targets->setText("12, 6");
         QVERIFY(ack->isEnabled() && error->text().isEmpty());
         ack->click();
+        QVERIFY(!start->isEnabled() && !isolation->isChecked());
+        isolation->click();
         QVERIFY(start->isEnabled());
         QCOMPARE(confirm.targets,QByteArray::fromHex("060c"));
         QCOMPARE(confirm.roster,QByteArray::fromHex("04060c0e"));
         roster->setText("6, 12, 14"); // Missing panel.
         QVERIFY(!start->isEnabled() && !ack->isEnabled() && !ack->isChecked());
+        QVERIFY(!confirm.isolationConfirmed());
         roster->setText("6, 12, 4, 25"); // Address outside the schedule.
         QVERIFY(!ack->isEnabled());
         roster->setText("6, 12, 4");
         QVERIFY(ack->isEnabled() && !start->isEnabled());
         targets->setText("12");
         ack->click();
+        QVERIFY(!start->isEnabled() && !isolation->isChecked());
+        isolation->click();
         QVERIFY(start->isEnabled());
         QCOMPARE(confirm.targets,QByteArray::fromHex("0c"));
     }
@@ -251,23 +475,47 @@ private slots:
         QVERIFY(!bus.start(image,QByteArray(),roster));
         QVERIFY(!serial.isBusy() && serial.pendingFrames().isEmpty() && !device.calls);
     }
+    void individualTransfers() {
+        for(quint8 type:busProfiles) {
+            GroupPanel device;
+            device.single=true;
+            CommClass serial(&device);
+            BusUpdate bus(serial);
+            const auto image=groupImage(type);
+            const quint8 address=type==FW_PICKUP_V1_1 || type==FW_PICKUP_V1_2 ? 31 : 12;
+            const auto roster=QByteArray(1,char(1))+char(address);
+            QSignalSpy done(&bus,&BusUpdate::completed),error(&serial,&CommClass::failed);
+            device.isolated=FW_IS_SERIAL(type);
+            if(device.isolated) QVERIFY(!bus.start(image,address,roster));
+            QVERIFY(bus.start(image,address,roster,device.isolated));
+            QTRY_VERIFY(!done.isEmpty() || !error.isEmpty());
+            QVERIFY2(error.isEmpty(),qPrintable(serial.errorString()));
+            QCOMPARE(done.size(),1);
+            QCOMPARE(device.opening.mid(6,2),QByteArray(1,char(address))+char(type));
+            QCOMPARE(device.opening.mid(16,roster.size()),roster);
+            QCOMPARE(device.data,image.mid(FW_HEADER).leftJustified(512,char(0xff)));
+        }
+    }
     void groupTransfers() {
-        for(quint8 type:{FW_DRIVER_V2,FW_GENIO_PA,FW_GENIO_SJ2W,FW_GENIO_SK3W}) {
+        for(quint8 type:busProfiles) {
             GroupPanel device;
             CommClass serial(&device);
             BusUpdate bus(serial);
             const auto image=groupImage(type);
-            const bool upper=type==FW_GENIO_SJ2W;
-            const auto targets=BusUpdate::addresses(upper ? "10,12,25" : "2,12,15");
+            const bool upper=type==FW_GENIO_SJ2W || type==FW_ROTATOR_SJ2W || FW_IS_SERIAL(type);
+            const bool v1=type==FW_PICKUP_V1_1 || type==FW_PICKUP_V1_2;
+            const auto targets=BusUpdate::addresses(v1 ? "16,25,31" : upper ? "10,12,25" : "2,12,15");
             const auto roster=QByteArray::fromHex("01")+targets+QByteArray::fromHex("e6");
             QSignalSpy done(&bus,&BusUpdate::completed),progress(&bus,&BusUpdate::progress),error(&serial,&CommClass::failed);
-            QVERIFY(bus.start(image,targets,roster));
+            device.isolated=FW_IS_SERIAL(type);
+            if(device.isolated) QVERIFY(!bus.start(image,targets,roster));
+            QVERIFY(bus.start(image,targets,roster,device.isolated));
             QTRY_VERIFY(!done.isEmpty() || !error.isEmpty());
             QVERIFY2(error.isEmpty(),qPrintable(serial.errorString()));
             QCOMPARE(done.size(),1);
             QCOMPARE(device.opening.mid(6,2),QByteArray(1,char(255))+char(type));
             QCOMPARE(device.opening.mid(8,8),image.mid(8,8));
-            QCOMPARE(device.opening.mid(16,3),QByteArray::fromHex(upper ? "000580" : "012400"));
+            QCOMPARE(device.opening.mid(16,3),QByteArray::fromHex(v1 ? "018200" : upper ? "000580" : "012400"));
             QCOMPARE(device.opening.mid(19,roster.size()),roster);
             QCOMPARE(device.data,image.mid(FW_HEADER).leftJustified(512,char(0xff)));
             QCOMPARE(progress.first().at(5).toBool(),true);
@@ -275,6 +523,24 @@ private slots:
             QCOMPARE(progress.last().at(3).toInt(),1); // Last page pending confirmation.
             QCOMPARE(progress.last().at(4).toInt(),2);
             QVERIFY(!bus.isActive() && serial.isOpen());
+        }
+    }
+    void isolationRefusal() {
+        for(bool single:{false,true}) for(bool isolated:{false,true}) {
+            GroupPanel device;
+            device.single=single;
+            device.isolated=isolated;
+            device.fault=isolated ? GroupPanel::OldGateway : GroupPanel::NeedsIsolation;
+            CommClass serial(&device);
+            BusUpdate bus(serial);
+            QSignalSpy error(&serial,&CommClass::failed);
+            const auto targets=BusUpdate::addresses(single ? "2" : "2,3",1);
+            QVERIFY(bus.start(groupImage(FW_DRIVER_V2),targets,BusUpdate::addresses("1,2,3,10"),isolated));
+            QTRY_COMPARE(error.size(),1);
+            QVERIFY(serial.errorString().contains("isolation"));
+            QVERIFY(serial.errorString().contains(isolated ? "gateway firmware" : "10"));
+            QVERIFY(!bus.isActive() && !serial.isOpen() && device.data.isEmpty());
+            QCOMPARE(device.calls,1); // No fallback to a legacy OPEN.
         }
     }
     void groupProgress() {
@@ -472,6 +738,12 @@ private slots:
         QCOMPARE(table->item(3,0)->text(),"3");
         QCOMPARE(table->item(3,5)->text(),"Compatible");
         QCOMPARE(table->item(4,5)->text(),"Compatible");
+        s.units[15]={6,FW_PICKUP_V2_80M,loadable,0,1};
+        s.units[18]={4,FW_RS232_GREEN_HERON,loadable,0,1};
+        check.showInventory(s);
+        QCOMPARE(table->item(1,1)->text(),BusUpdate::boardName(FW_PICKUP_V2_80M));
+        QCOMPARE(table->item(2,1)->text(),BusUpdate::boardName(FW_RS232_GREEN_HERON));
+        for(int row:{0,1,2}) QCOMPARE(table->item(row,5)->text(),"Update · bus");
         s.units.remove(15);
         s.units.remove(18);
         s.total=4;
@@ -497,14 +769,23 @@ private slots:
                 QCOMPARE(table->item(i,3)->text(),QString::number(expected));
             }
         }
-        // A USB-only kit may omit the four separately built bus images.
-        const QDir bus(QDir(directory).filePath("../bus-updates"));
-        if(!bus.exists()) return;
-        for(const auto *file:{"driver_unit_v2.ascfw","general_io_sk3w.ascfw","rotator_sj2w_genio.ascfw","rotator_sk3w.ascfw"}) {
-            QFile f(bus.filePath(file));
+        // USB-only kits may omit bus images. Check both package and build layouts.
+        QDir bus(directory);
+        if(bus.dirName()=="updates") bus.cd("../bus-updates");
+        for(quint8 type:busProfiles) {
+            QFile f(bus.filePath(BusUpdate::firmwareName(type)));
             if(!f.exists()) continue;
             QVERIFY(f.open(QIODevice::ReadOnly));
-            const auto error=BusUpdate::selectionError(f.readAll(),BusUpdate::addresses("10,12"),BusUpdate::addresses("4,10,12"));
+            const auto image=f.readAll();
+            QVERIFY(image.size()>=FW_HEADER);
+            QCOMPARE(quint8(image[5]),type);
+            if(type==FW_DRIVER_V2) {
+                const auto issue=BusUpdate::selectionError(image,BusUpdate::addresses("1,2"),BusUpdate::addresses("1,2,4"));
+                QVERIFY2(issue.isEmpty(),qPrintable(issue));
+            }
+            const bool v1=type==FW_PICKUP_V1_1 || type==FW_PICKUP_V1_2;
+            const auto targets=BusUpdate::addresses(v1 ? "16,31" : "10,12");
+            const auto error=BusUpdate::selectionError(image,targets,QByteArray(1,char(4))+targets);
             QVERIFY2(error.isEmpty(),qPrintable(f.fileName()+" "+error));
         }
     }

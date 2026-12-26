@@ -100,12 +100,19 @@ void passive_hold_receive(const wmv_message *m)
     if(m->cmd!=WMV_HOLD_ALL && m->cmd!=WMV_RESTORE && m->cmd!=WMV_CANCEL_HOLD &&
        m->cmd!=WMV_RELEASE_ALL) return;
     if(m->cmd==WMV_HOLD_ALL && m->length>=2 && m->data[1]==GW_GROUP_TARGET) {
-        if(!gi_group_hold_valid(m) || (gw_mask(m->data+7)&gw_target_bit(local)) ||
-           (slots<=25 && (slots<3 || (gw_mask(m->data+7)>>(slots-2))))) return;
+        uint8_t first;
+        uint32_t mask;
+        if(!gi_group_hold_valid(m)) return;
+        first=gw_first_address(m->data[6]);
+        mask=gw_mask(m->data+7);
+        /* Driver bit 23 is address 1 and fits all valid gateway schedules. */
+        if(m->data[6]==FW_DRIVER_V2) mask&=~GW_DRIVER_MASTER;
+        if(gi_group_selected(m,local) || slots<=first ||
+           (slots-first<24 && (mask>>(slots-first)))) return;
         selection=fw_get(m->data+6);
     } else if(!gi_control_valid(m)) return;
     id.gateway=m->from_addr; id.target=m->data[1]; id.session=fw_get(m->data+2);
-    if(id.target!=GW_GROUP_TARGET && (!gw_target_bit(id.target) || id.target>=slots ||
+    if(id.target!=GW_GROUP_TARGET && (!id.target || id.target>31 || id.target>=slots ||
        id.target==local || id.target==id.gateway)) return;
 
     if(!passive_hold_active()) {

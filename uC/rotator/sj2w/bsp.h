@@ -148,6 +148,10 @@ void bsp_rotator_run_cw(uint8_t rot_idx);
  * what was previously written to it so it should reflect the state of the port.
  */
 int8_t bsp_rotator_is_running(uint8_t rot_idx);
+#ifdef OPENASC_GENERAL_IO
+/* Verify all drive and brake-release latches before accepting programming. */
+uint8_t bsp_rotator_outputs_safe(void);
+#endif
 
 /**
  * \brief   Stop rotation

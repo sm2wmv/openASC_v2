@@ -17,6 +17,25 @@
 #define FW_GENIO_PA 0x11
 #define FW_GENIO_SJ2W 0x12
 #define FW_GENIO_SK3W 0x13
+#define FW_ROTATOR_SJ2W 0x14
+#define FW_RS232_ALFASPID 0x15
+#define FW_RS232_PROSISTEL 0x16
+#define FW_RS232_GREEN_HERON 0x17
+/* The loader tag and application manifest both identify the calibration. */
+#define FW_PICKUP_V1_1 0x20
+#define FW_PICKUP_V1_2 0x21
+#define FW_PICKUP_V2_1 0x22
+#define FW_PICKUP_V2_2 0x23
+#define FW_PICKUP_V2_160M 0x24
+#define FW_PICKUP_V2_80M 0x25
+#define FW_PICKUP_V2_40M 0x26
+#define FW_PICKUP_V2_20M 0x27
+#define FW_PICKUP_V2_15M 0x28
+#define FW_PICKUP_V2_10M 0x29
+#define FW_IS_PICKUP(b) ((b)>=FW_PICKUP_V1_1 && (b)<=FW_PICKUP_V2_10M)
+#define FW_IS_SERIAL(b) ((b)>=FW_RS232_ALFASPID && (b)<=FW_RS232_GREEN_HERON)
+#define FW_METER_BOOT 0x7000UL
+/* One wire page occupies two physical ATmega32 pages. */
 #define FW_PAGE 256u
 #define FW_FRONT_BOOT 0x3e000UL
 #define FW_MB_BOOT 0x1e000UL
@@ -34,7 +53,8 @@ static inline uint32_t fw_limit(uint8_t target)
 {
 #ifdef OPENASC_GENERAL_IO
     /* A General I/O image is never a valid USB image, or vice versa. */
-    return target==OPENASC_GENERAL_IO ? FW_MB_BOOT-FW_PAGE : 0;
+    return target==OPENASC_GENERAL_IO ?
+        (FW_IS_PICKUP(OPENASC_GENERAL_IO) ? FW_METER_BOOT : FW_MB_BOOT)-FW_PAGE : 0;
 #else
     return target==FW_FRONT ? FW_FRONT_BOOT-FW_PAGE :
            target==FW_MOTHERBOARD ? FW_MB_BOOT-FW_PAGE : 0;

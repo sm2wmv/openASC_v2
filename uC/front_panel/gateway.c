@@ -28,11 +28,22 @@ static void advance(gw_state *g,uint8_t phase,uint32_t now)
     g->pending=(phase>=GW_IDENTIFY && phase<=GW_RUN && phase!=GW_WRITE) ?
                g->targets&~g->running : 0;
 }
+static uint8_t targets_master(const gw_state *g)
+{
+    return g->profile==FW_DRIVER_V2 && (g->targets&GW_DRIVER_MASTER);
+}
+static uint8_t extended_hold(const gw_state *g)
+{
+    return targets_master(g) || (g->saved.id.target==GW_GROUP_TARGET ?
+           g->profile>FW_GENIO_SK3W : g->saved.id.target>25);
+}
 static uint8_t first_target(const gw_state *g)
 {
-    uint8_t address=2;
+    uint8_t address=gw_first_address(g->profile);
     uint32_t bits=g->pending;
     if(!bits) return 0;
+    /* Admit and restart the SYNC provider after the followers. */
+    if(g->profile==FW_DRIVER_V2 && bits==GW_DRIVER_MASTER) return 1;
     while(!(bits&1u)) { ++address; bits>>=1; }
     return address;
 }
@@ -88,25 +99,27 @@ static uint8_t open_transfer(gw_state *g,uint8_t address,uint8_t slots,uint32_t 
                              const uint8_t *p,uint8_t n)
 {
     uint8_t i,j,count,found=0,highest=0;
-    uint8_t group=p[1]==GW_OPEN_GROUP,offset=group ? 19 : 16;
+    uint8_t isolated=p[1]==GW_OPEN_ISOLATED || p[1]==GW_OPEN_GROUP_ISOLATED;
+    uint8_t group=p[1]==GW_OPEN_GROUP || p[1]==GW_OPEN_GROUP_ISOLATED,offset=group ? 19 : 16;
     uint32_t identity,size,targets,listed=0;
     gw_record record=g->saved;
     if(n<offset+6 || n>offset+4+GW_ROSTER || !fw_get(p+2)) return GW_INVALID;
+    if(FW_IS_SERIAL(p[7]) && !isolated) return GW_ISOLATION_REQUIRED;
     count=n-offset-4; size=fw_get(p+8);
-    targets=group ? gw_mask(p+16) : gw_target_bit(p[6]);
+    targets=group ? gw_mask(p+16) : gw_profile_bit(p[7],p[6]);
     if(group ? p[6]!=GW_GROUP_TARGET || !gw_group_valid(p[7],targets) :
                !gw_target_valid(p[7],p[6])) return GW_INVALID;
-    if(size<6 || size%2 || size>FW_MB_BOOT-FW_PAGE) return GW_INVALID;
+    if(size<6 || size%2 || size>gw_image_limit(p[7])) return GW_INVALID;
     if(!address || slots<=address || (!group && slots<=p[6])) return GW_OFFLINE;
     for(i=0;i<count;i++) {
         uint8_t a=p[offset+i];
         if(!a || a>=slots) return GW_ROSTER_ERROR;
         if(a==address) found=1;
         if(a>highest) highest=a;
-        listed|=gw_target_bit(a);
+        listed|=gw_profile_bit(p[7],a);
         for(j=0;j<i;j++) if(a==p[offset+j]) return GW_ROSTER_ERROR;
     }
-    if(!found || (targets&listed)!=targets || (targets&gw_target_bit(address))) return GW_ROSTER_ERROR;
+    if(!found || (targets&listed)!=targets || (targets&gw_profile_bit(p[7],address))) return GW_ROSTER_ERROR;
     identity=fw_crc(p+6,n-10);
     if(record.checkpoint || gw_probing(g)) {
         if(record.id.gateway!=address || record.id.target!=p[6] || record.identity!=identity)
@@ -120,13 +133,13 @@ static uint8_t open_transfer(gw_state *g,uint8_t address,uint8_t slots,uint32_t 
         record.id.target=p[6]; record.identity=identity;
     }
     memset(g,0,sizeof *g);
-    g->saved=record; g->last_usb=now; g->profile=p[7]; g->size=size; g->crc=fw_get(p+12);
+    g->isolated=isolated; g->saved=record; g->last_usb=now; g->profile=p[7]; g->size=size; g->crc=fw_get(p+12);
     memcpy(g->roster,p+offset,count); g->count=count;
     g->targets=targets; g->highest=highest;
     g->required=(UINT32_C(1)<<count)-1;
     g->confirmed=member(g,address);
     if(record.checkpoint==GW_ARMED)
-        for(i=0;i<count;i++) if(targets&gw_target_bit(g->roster[i])) g->required&=~(UINT32_C(1)<<i);
+        for(i=0;i<count;i++) if(targets&gw_profile_bit(g->profile,g->roster[i])) g->required&=~(UINT32_C(1)<<i);
     if(record.checkpoint==GW_CANCELLING) {
         g->error=GW_INTERRUPTED;
         advance(g,GW_CANCEL,now);
@@ -141,7 +154,8 @@ void gw_request(gw_state *g,uint8_t address,uint8_t slots,uint32_t now,const uin
     uint8_t i,err=GW_INVALID;
     memset(out,0,GW_REPLY);
     if(n>=10 && n<=50 && p[0]==FW_BUS_VERSION && fw_crc(p,n-4)==fw_get(p+n-4)) {
-        if(p[1]==GW_OPEN || p[1]==GW_OPEN_GROUP) err=open_transfer(g,address,slots,now,p,n);
+        if(p[1]==GW_OPEN || p[1]==GW_OPEN_GROUP ||
+           p[1]==GW_OPEN_ISOLATED || p[1]==GW_OPEN_GROUP_ISOLATED) err=open_transfer(g,address,slots,now,p,n);
         else if(g->phase!=GW_IDLE && fw_get(p+2)==g->saved.id.session) {
             if(p[1]==GW_POLL && n==10) err=GW_OK;
             if(p[1]==GW_DATA && n==44 && g->phase==GW_WRITE && g->part==0 &&
@@ -177,25 +191,37 @@ void gw_receive(gw_state *g,const wmv_message *m,uint32_t now)
     uint32_t bit,target;
     if(g->phase==GW_FAILED || g->phase==GW_IDLE || m->flags) return;
     bit=member(g,m->from_addr);
-    target=g->targets&gw_target_bit(m->from_addr);
+    target=g->targets&gw_profile_bit(g->profile,m->from_addr);
     if(gw_probing(g)) {
         /* No persistent hold until even a manually entered roster has
          * proved it can participate. Some boards never send a PING. */
         if(m->cmd==WMV_UNIT_INFO && m->to_addr==id.gateway && m->length==4+SCAN_RECORD &&
            m->data[4]==m->from_addr && m->data[5]) {
             if(fw_get(m->data)!=id.session) {
-                if(group && !bit && fw_get(m->data)==inventory_nonce(id.session))
+                if((group || extended_hold(g)) && !bit && fw_get(m->data)==inventory_nonce(id.session))
                     fail(g,GW_UNKNOWN_NODE,m->from_addr,now);
                 return;
             }
             if(!bit) fail(g,GW_UNKNOWN_NODE,m->from_addr,now);
+            else if(FW_IS_SERIAL(m->data[6]) && !g->isolated)
+                fail(g,GW_ISOLATION_REQUIRED,m->from_addr,now);
             else if(!(m->data[7]&UNIT_HOLD)) fail(g,GW_MISSING,m->from_addr,now);
+            else if(extended_hold(g) && !(m->data[7]&UNIT_GROUP_EXTENDED))
+                fail(g,GW_GROUP_UNSUPPORTED,m->from_addr,now);
+            else if(targets_master(g) && !!(m->data[7]&UNIT_MASTER)!=(m->from_addr==1))
+                fail(g,GW_WRONG_TARGET,m->from_addr,now);
+            else if(targets_master(g) && m->from_addr==1 &&
+                    (m->data[7]&(UNIT_GROUP_MASTER|UNIT_GROUP_LOADER|UNIT_IMAGE))!=
+                    (UNIT_GROUP_MASTER|UNIT_GROUP_LOADER|UNIT_IMAGE))
+                fail(g,GW_GROUP_UNSUPPORTED,1,now);
             else if(group && (!(m->data[7]&UNIT_GROUP_HOLD) ||
                     (target && (m->data[7]&(UNIT_GROUP_LOADER|UNIT_IMAGE))!=(UNIT_GROUP_LOADER|UNIT_IMAGE))))
                 fail(g,GW_GROUP_UNSUPPORTED,m->from_addr,now);
             else if(target && (m->data[6]!=g->profile ||
-                    (group && wmv_compat_index(m->data[5],m->data[6])==WMV_COMPAT_COUNT) ||
-                    (m->data[7]&(UNIT_MASTER|UNIT_LOADER))!=UNIT_LOADER))
+                    ((group || extended_hold(g) || g->profile>FW_GENIO_SK3W) &&
+                     wmv_compat_index(m->data[5],m->data[6])==WMV_COMPAT_COUNT) ||
+                    !(m->data[7]&UNIT_LOADER) ||
+                    ((m->data[7]&UNIT_MASTER) && !targets_master(g))))
                 fail(g,GW_WRONG_TARGET,m->from_addr,now);
             else g->confirmed|=bit;
         } else if(!bit && m->cmd==BUS_CMD_PING) fail(g,GW_UNKNOWN_NODE,m->from_addr,now);
@@ -297,7 +323,7 @@ void gw_poll(gw_state *g,uint32_t now,uint8_t slots)
         if(g->phase>=GW_RELEASE) {
             g->detail=first_missing(g); g->error=GW_TIMEOUT;
             advance(g,GW_FAILED,now);
-        } else fail(g,group && gw_probing(g) ? GW_GROUP_UNSUPPORTED :
+        } else fail(g,(group || extended_hold(g)) && gw_probing(g) ? GW_GROUP_UNSUPPORTED :
                     g->phase==GW_HOLD ? GW_MISSING : GW_TIMEOUT,first_missing(g),now);
         return;
     }
@@ -313,10 +339,13 @@ void gw_poll(gw_state *g,uint32_t now,uint8_t slots)
     switch(g->phase) {
     case GW_HOLD:
         if(gw_probing(g)) {
-            if(g->attempts>=(group ? 4 : 3)) return;
+            /* Legacy peers cannot hold address 1 or high pickup addresses.
+             * Check the master loader and all peers before persisting a hold. */
+            uint8_t probe=group || extended_hold(g);
+            if(g->attempts>=(probe ? 4 : 3)) return;
             m.from_addr=id.gateway; m.length=4;
-            m.cmd=group && g->attempts ? WMV_GROUP_PROBE : WMV_DISCOVER;
-            fw_put(m.data,group && !g->attempts ? inventory_nonce(id.session) : id.session);
+            m.cmd=probe && g->attempts ? WMV_GROUP_PROBE : WMV_DISCOVER;
+            fw_put(m.data,probe && !g->attempts ? inventory_nonce(id.session) : id.session);
         } else if(group) wmv_group_hold(&m,id,g->profile,g->targets);
         else cmd=WMV_HOLD_ALL;
         break;

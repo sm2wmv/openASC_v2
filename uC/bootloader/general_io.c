@@ -29,7 +29,7 @@ static uint8_t begin(gi_loader *l,wmv_update_scope id,uint32_t size,uint32_t crc
  * bytes independently of the host, before making the application bootable.
  * The magic contains its first byte only once, so a mismatch can restart
  * the match at the current byte. Never search the final page's padding. */
-static uint8_t group_application(uint32_t size)
+static uint8_t group_application(uint32_t size,uint8_t master)
 {
     const uint8_t magic[]=GW_GROUP_MAGIC;
     uint8_t matched=0,found=0;
@@ -40,6 +40,12 @@ static uint8_t group_application(uint32_t size)
         if(matched==sizeof magic-1) {
             if(found || i+2>=size || flash_read(i+1)!=1 || flash_read(i+2)!=OPENASC_GENERAL_IO)
                 return 0;
+            if(master) {
+                uint8_t j;
+                const uint8_t role[]=GW_MASTER_MAGIC;
+                if(i+2+sizeof role>size) return 0;
+                for(j=0;j<sizeof role-1;j++) if(flash_read(i+3+j)!=role[j]) return 0;
+            }
             found=1;
             matched=0;
         }
@@ -53,7 +59,11 @@ static uint8_t finish(gi_loader *l,uint32_t size,uint32_t crc)
        l->pages.next!=l->pages.pages) return FW_SEQUENCE;
     if(l->state==GI_VERIFIED) return FW_OK;
     if(!fw_verify_image(l->header)) { l->state=GI_WAIT; return FW_VERIFY_FAILED; }
-    if(l->group && !group_application(size)) { l->state=GI_WAIT; return FW_BAD_IMAGE; }
+    uint8_t master=OPENASC_GENERAL_IO==FW_DRIVER_V2 && l->pages.address==1;
+    if((master || l->group || OPENASC_GENERAL_IO>FW_GENIO_SK3W) && !group_application(size,master)) {
+        l->state=GI_WAIT;
+        return FW_BAD_IMAGE;
+    }
     memset(l->pages.buffer,0xff,FW_PAGE);
     memcpy(l->pages.buffer,l->header,FW_HEADER);
     if(!flash_page(fw_limit(OPENASC_GENERAL_IO),l->pages.buffer)) return FW_WRITE_FAILED;
@@ -65,7 +75,8 @@ uint8_t gi_process(gi_loader *l,wmv_update_scope id,const wmv_message *m,wmv_mes
 {
     uint32_t size,crc;
     uint8_t status;
-    if(!id.session || !id.gateway || id.gateway==id.target || id.target<2 || id.target==255 ||
+    if(!id.session || !id.gateway || id.gateway==id.target || !id.target || id.target==255 ||
+       (id.target==1 && OPENASC_GENERAL_IO!=FW_DRIVER_V2) ||
        m->from_addr!=id.gateway || m->flags) return GI_IGNORE;
     /* Only the page stream is shared. In particular BEGIN (which erases
      * the manifest), FINISH, ENTER and RUN are always directed. */

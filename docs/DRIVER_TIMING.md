@@ -18,13 +18,28 @@ on the bench.
 | Six followers together | 7.44 s | 107.31 s | 7.32 s | 122.07 s |
 | Same group with one missed fragment and one lost reply | 7.44 s | 109.11 s | 7.56 s | 124.11 s |
 
+## Driver at address 1 on the test bus
+
+With the 20,634-byte master-capable driver image (81 pages), 25 slots,
+gateway 4 and a bystander at 10, the single update of driver 1 took
+114.51 seconds in the model. Adding a second driver at 2 and updating
+1 and 2 as a group took 116.17 seconds. Repeating the group run with a
+lost fragment and a lost page reply took 118.11 seconds. These runs
+model the bystander as an unselected driver. The AVR loader echo path
+has separate transport tests. Measure SYNC gaps during entry and launch
+on hardware before deploying.
+
 ## When a group update is possible
 
 Both Driver V2 polarities use the same file. Each selected follower needs a
 B3 loader, a valid installed image and support for group updates. All station
 participants must support the group hold. The gateway checks these capabilities
 before programming. An older B2 loader requires an ISP upgrade for group use.
-The master cannot be a target. See [bus updates](BUS_UPDATES.md) for deployment
+A Driver V2 master at address 1 needs this kit's master-capable B3 loader
+and application, and every participant must support extended holds.
+The model uses the normal bus transport to simulate its 25-slot timing
+during programming. It does not measure real flash, echo or restart delays.
+See [bus updates](BUS_UPDATES.md) for deployment
 and recovery instructions.
 
 The gateway admits the selected boards individually, then broadcasts one copy
@@ -50,6 +65,8 @@ cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -IuC \
   -o build/driver_timing
 
 image=build/bus-updates/driver_unit_v2.ascfw
+build/driver_timing "$image" 25 1 4 0 4 1 10
+build/driver_timing --group "$image" 25 1 4 0 4 1,2 10
 build/driver_timing "$image" 25 1 4 0 7 4 1 3 5 6 P8 P9 P10 11 12
 build/driver_timing --group "$image" 25 1 4 0 7 3,4,5,6,11,12 1 P8 P9 P10
 build/driver_timing --group --loss "$image" 25 1 4 0 7 3,4,5,6,11,12 1 P8 P9 P10
@@ -61,7 +78,7 @@ per USB request/reply in milliseconds, gateway address, target or target list,
 then the remaining station addresses. One Timer2 tick is about 135 microseconds.
 
 - Use `--group` with at least two comma-separated Driver V2 addresses in the
-  range 2–15. Only the listed targets receive the update.
+  range 1–15. Use 25 slots when targeting address 1. Only the listed targets receive the update.
 - The gateway is a panel. Prefix other panels with `P`, as in `P8`. Addresses
   above 15 are modeled as panels. Other addresses represent Driver V2 units.
 - Include the simulated master at address 1 exactly once. Use unique addresses

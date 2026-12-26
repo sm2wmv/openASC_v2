@@ -11,7 +11,7 @@ class BusProgress : public QFrame {
     QLabel *board,*file,*mode,*address,*lock,*detail,*phase,*percent,*verified,*sync,*next;
     QProgressBar *progress;
     quint8 profile=0;
-    bool group=false;
+    bool group=false,driverMaster=false;
 public:
     explicit BusProgress(QWidget *parent) : QFrame(parent) {
     setObjectName("dialog");
@@ -98,6 +98,7 @@ public:
     void setBoard(quint8 type,const QByteArray &targets,const QString &filename,bool example=false) {
         profile=type;
         group=targets.size()>1;
+        driverMaster=type==FW_DRIVER_V2 && targets.contains(char(1));
         mode->setText(example ? tr("Simulation") : tr("openASC bus"));
         board->setText(BusUpdate::boardName(type));
         file->setText(file->fontMetrics().elidedText(filename,Qt::ElideMiddle,540));
@@ -114,11 +115,15 @@ public:
             step==GW_RELEASE ? tr("Confirming release  ·  %1").arg(confirmations) :
             step==GW_RESTORE ? tr("Checking restored state  ·  %1").arg(confirmations) :
             tr("Station controls locked  ·  PTT inhibited"));
-        detail->setText(probing && group ? tr("Checking group support before requesting a hold.") :
+        detail->setText(probing && driverMaster ? tr("Checking driver 1 for master support and all peers for extended holds.") :
+            probing && group ? tr("Checking group support before requesting a hold.") :
             preflight ? tr("Waiting for idle inputs and stopped motion.") :
             recovery ? tr("Check station operation before transmitting.") :
+            driverMaster ? tr("Keep driver 1 powered. Its loader supplies SYNC during programming.") :
             profile==FW_DRIVER_V2 ? tr("Each driver will check its saved relay state before release.") :
             profile==FW_GENIO_PA ? tr("Keep the amplifiers powered off throughout the update.") :
+            FW_IS_PICKUP(profile) ? tr("Keep RF isolated until power readings resume after release.") :
+            FW_IS_SERIAL(profile) ? tr("Keep controllers powered and motor power disconnected.") :
             tr("Keep the rotators stopped throughout the update."));
         QString action;
         switch(step) {

@@ -581,9 +581,10 @@ void MainWindowImpl::updateBusFirmware() {
         const auto expected=scan.profile();
         if(!expected || profile!=expected) {
             QMessageBox::warning(this,tr("Update bus unit"),expected ?
-                tr("Addresses %1 require a %2 image. No transfer was started.")
-                    .arg(BusUpdate::addressText(scan.targets()),BusUpdate::boardName(expected)) :
-                tr("Select only available followers of one exact hardware profile. No transfer was started."));
+                tr("Addresses %1 require %2 (%3). The selected file is for %4. No transfer was started.")
+                    .arg(BusUpdate::addressText(scan.targets()),BusUpdate::boardName(expected),
+                         BusUpdate::firmwareName(expected),BusUpdate::boardName(profile)) :
+                tr("Select only available units of one exact hardware profile. No transfer was started."));
             return;
         }
         const auto problem=BusUpdate::selectionError(image,scan.targets(),BusUpdate::addresses(scan.addresses()));
@@ -607,7 +608,7 @@ void MainWindowImpl::updateBusFirmware() {
     busProgress->setBoard(profile,confirm.targets,filename);
     busProgress->setProgress(GW_IDLE,0,confirm.roster.size(),0,(image.size()-FW_HEADER+255)/256);
     transferTime.start();
-    if(!busUpdate.start(image,confirm.targets,confirm.roster)) {
+    if(!busUpdate.start(image,confirm.targets,confirm.roster,confirm.isolationConfirmed())) {
         QMessageBox::warning(this,tr("Update bus unit"),tr("Check the serial connection, target addresses and station list."));
         return;
     }

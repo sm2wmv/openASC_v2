@@ -37,8 +37,11 @@ QString BusUnit::name() const {
 }
 bool BusUnit::selectable(quint8 address) const {
     constexpr int needed=UNIT_INFO|UNIT_FRESH|UNIT_HOLD|UNIT_LOADER|UNIT_IMAGE;
-    return (flags&needed)==needed && !(flags&(UNIT_LOCAL|UNIT_MASTER|UNIT_CONFLICT)) &&
-        gw_target_valid(profile,address) && wmv_compat_index(family,profile)!=WMV_COMPAT_COUNT;
+    // Only the driver at 1 can maintain SYNC in its loader. The gateway
+    // must still confirm that capability during the live preflight.
+    const bool driverMaster=profile==FW_DRIVER_V2 && address==1;
+    return (flags&needed)==needed && !(flags&(UNIT_LOCAL|UNIT_CONFLICT)) &&
+        bool(flags&UNIT_MASTER)==driverMaster && gw_target_valid(profile,address) && wmv_compat_index(family,profile)!=WMV_COMPAT_COUNT;
 }
 int BusInventory::append(const QByteArray &payload,bool check) {
     const auto *p=reinterpret_cast<const quint8 *>(payload.constData());
@@ -184,15 +187,8 @@ void BusScanDialog::checkBoxFirmware(const QString &path,const QByteArray &image
 // Older WMV2 panels know installed image CRCs only. Comparing with a
 // companion file is useful evidence, but cannot prove revision compatibility.
 static QString companionCrc(const QDir &directory,quint8 profile) {
-    QString file;
-    switch(profile) {
-    case FW_FRONT: file="front_panel.ascfw"; break;
-    case FW_DRIVER_V2: file="driver_unit_v2.ascfw"; break;
-    case FW_GENIO_PA: file="general_io_sk3w.ascfw"; break;
-    case FW_GENIO_SJ2W: file="rotator_sj2w_genio.ascfw"; break;
-    case FW_GENIO_SK3W: file="rotator_sk3w.ascfw"; break;
-    default: return {};
-    }
+    const auto file=profile==FW_FRONT ? QStringLiteral("front_panel.ascfw") : BusUpdate::firmwareName(profile);
+    if(file.isEmpty()) return {};
     QFile f(directory.filePath(file));
     if(profile!=FW_FRONT && !f.exists() && directory.dirName()=="updates")
         f.setFileName(directory.filePath("../bus-updates/"+file));
@@ -352,8 +348,8 @@ void BusScanDialog::showInventory(const BusInventory &inventory) {
         const bool available=it->selectable(it.key());
         const auto update=(f&UNIT_CONFLICT) ? tr("Conflict") : !(f&UNIT_FRESH) ? tr("Cached only") :
             !(f&UNIT_INFO) ? tr("PING only") : !(f&UNIT_HOLD) ? tr("No hold") :
-            it->profile==FW_FRONT ? tr("USB only") : (f&UNIT_MASTER) ? tr("Master only") :
-            available ? tr("Bus update") : tr("Check loader");
+            it->profile==FW_FRONT ? tr("USB only") : available ? tr("Bus update") :
+            (f&UNIT_MASTER) && !(it->profile==FW_DRIVER_V2 && it.key()==1) ? tr("Master only") : tr("Check loader");
         const QStringList values{QString::number(it.key()),it->name(),role,crc,update};
         for(int col=0;col<values.size();col++) {
             auto *item=new QTableWidgetItem(values[col]);
@@ -391,6 +387,12 @@ quint8 BusScanDialog::profile() const {
     }
     return common;
 }
+QString BusScanDialog::serialRotators() const {
+    QStringList addresses;
+    for(auto it=resultSet.units.cbegin();it!=resultSet.units.cend();++it)
+        if(FW_IS_SERIAL(it->profile)) addresses.append(QString::number(it.key()));
+    return addresses.join(", ");
+}
 void BusScanDialog::selectionChanged() {
     if(running || reviewed) return;
     const auto blocked=resultSet.blocker();
@@ -401,17 +403,24 @@ void BusScanDialog::selectionChanged() {
     if(!common && !selected.isEmpty()) {
         for(quint8 id:selected) {
             if(!resultSet.units.value(id).selectable(id)) {
-                status->setText(tr("Address %1 cannot be programmed over the bus. Select only followers marked “Bus update”.").arg(id));
+                status->setText(tr("Address %1 cannot be programmed over the bus. Select only units marked “Bus update”.").arg(id));
                 return;
             }
         }
-        status->setText(tr("These targets use different hardware profiles. Select one exact profile per update."));
+        status->setText(tr("These targets use different hardware profiles or pickup calibrations. Select boards that use one identical firmware file."));
         return;
     }
-    status->setText(selected.isEmpty() ?
+    auto message=selected.isEmpty() ?
         tr("Select a row marked “Bus update”. Ctrl-click or Shift-click to select multiple boards of the same profile.") :
-        tr("Selected addresses: %1. Ctrl-click to add or remove a target. Check all %2 station addresses before programming.")
-            .arg(BusUpdate::addressText(selected)).arg(resultSet.units.size()));
+        tr("Use %1 for addresses %2. Check all %3 station addresses before programming.")
+            .arg(BusUpdate::firmwareName(common),BusUpdate::addressText(selected)).arg(resultSet.units.size());
+    if(common==FW_DRIVER_V2 && selected.contains(char(1)))
+        message+=tr(" The gateway must verify that driver 1 can maintain SYNC during programming.");
+    status->setText(message);
+}
+
+bool BusConfirmation::isolationConfirmed() const {
+    return isolation && isolation->isEnabled() && isolation->isChecked();
 }
 
 BusConfirmation::BusConfirmation(const BusScanDialog &scan,const QString &filename,const QByteArray &image,QWidget *parent)
@@ -449,44 +458,81 @@ BusConfirmation::BusConfirmation(const BusScanDialog &scan,const QString &filena
         form->addRow(tr("Target addresses"),label(BusUpdate::addressText(targets)));
         form->addRow(tr("Station addresses"),label(scan.addresses()));
     }
-    auto *group=label(tr("Every station unit must support a group hold. Each target needs a group-capable application and B3 bootloader. Update B2 targets one at a time."));
+    auto *group=label({});
+    group->setObjectName("holdRequirements");
     form->addRow(group);
     form->addRow(label(tr("Isolate RF and release all PTT inputs. Stop motion and power down the amplifiers. "
                           "Controls will be held across the station. A failed transfer can leave the station inhibited until recovery.")));
+    // Every peer enters the hold, even when updating a different board.
+    // A recovering gateway may have no inventory of the original peers.
+    const auto adapters=scan.serialRotators();
+    if(recovery || !adapters.isEmpty()) {
+        auto *warning=label((recovery ? tr("Check for RS-232 adapters in the original station.") :
+            tr("The station has RS-232 adapters at %1.").arg(adapters))+
+            tr(" Keep the controllers powered for feedback and physically isolate motor power. "
+               "AlfaSpid and Green Heron report only heading. A steady heading cannot prove a motor has stopped."));
+        form->addRow(warning);
+        isolation=new QCheckBox(tr("I isolated RF and disconnected power to all rotator motors, if fitted."));
+        isolation->setObjectName("motorIsolation");
+        form->addRow(isolation);
+    }
     auto *error=label({});
     error->setObjectName("selectionError");
     error->setStyleSheet("color:#ffcc82;");
     form->addRow(error);
     auto *acknowledge=new QCheckBox(recovery ? tr("The station is off air. I used the original file and both original lists.") :
                                                tr("The station is off air and both address lists are correct."));
+    acknowledge->setObjectName("stationConfirmed");
     form->addRow(acknowledge);
     auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
     auto *start=buttons->button(QDialogButtonBox::Ok);
     start->setText(tr("Start update"));
     form->addRow(buttons);
-    const auto local=scan.localAddress(),limit=scan.slotLimit();
+    const auto local=scan.localAddress(),limit=scan.slotLimit(),expected=scan.profile();
     auto check=[=] {
         if(recovery) {
             targets=BusUpdate::addresses(targetList->text(),1);
             roster=BusUpdate::addresses(stationList->text());
         }
         auto issue=BusUpdate::selectionError(image,targets,roster);
+        if(issue.isEmpty() && !recovery && (!expected || profile!=expected))
+            issue=tr("The file must match the selected board and pickup calibration.");
         if(issue.isEmpty() && local && (!roster.contains(char(local)) || targets.contains(char(local))))
             issue=tr("Panel %1 must appear in the station list and cannot be a target.").arg(local);
         if(issue.isEmpty() && limit && quint8(roster.back())>=limit)
             issue=tr("Every station address must be below the configured slot count (%1).").arg(limit);
-        group->setVisible(targets.size()>1);
+        // Older peers reject holds for addresses above 25, even for one pickup.
+        const bool highAddress=targets.size()==1 && quint8(targets.front())>25;
+        const bool master=profile==FW_DRIVER_V2 && targets.contains(char(1));
+        group->setText(master ? (recovery ?
+            tr("Driver 1 may be supplying SYNC from its loader alone. Keep it powered and in both lists. Do not start a second master.") :
+            tr("Driver 1 supplies SYNC. Install its master-capable B3 loader and updated application once by ISP. Every peer must support extended holds and each selected driver needs B3. The gateway verifies support before the hold.")) :
+            highAddress ?
+            tr("Updating one pickup above address 25 requires extended hold support on every station unit and the matching B3 bootloader on the pickup.") :
+            profile>FW_GENIO_SK3W ?
+            tr("Every station unit must support group holds for the new rotator and pickup profiles. Each target needs its matching B3 bootloader.") :
+            tr("Every station unit must support a group hold. Each target needs a group-capable application and B3 bootloader. Update B2 targets one at a time."));
+        group->setVisible(targets.size()>1 || highAddress || master);
         error->setText(issue);
         error->setVisible(!issue.isEmpty());
         acknowledge->setChecked(false);
         acknowledge->setEnabled(issue.isEmpty());
+        if(isolation) {
+            isolation->setChecked(false);
+            isolation->setEnabled(issue.isEmpty());
+        }
     };
     if(recovery) {
         connect(targetList,&QLineEdit::textChanged,this,check);
         connect(stationList,&QLineEdit::textChanged,this,check);
     }
     start->setEnabled(false);
-    connect(acknowledge,&QCheckBox::toggled,start,&QPushButton::setEnabled);
+    auto authorize=[=] {
+        start->setEnabled(acknowledge->isEnabled() && acknowledge->isChecked() &&
+                          (!isolation || isolationConfirmed()));
+    };
+    connect(acknowledge,&QCheckBox::toggled,this,authorize);
+    if(isolation) connect(isolation,&QCheckBox::toggled,this,authorize);
     connect(buttons,&QDialogButtonBox::accepted,this,&QDialog::accept);
     connect(buttons,&QDialogButtonBox::rejected,this,&QDialog::reject);
     check();

@@ -1,8 +1,8 @@
 # Peripheral firmware review
 
-Development changes on `codex/peripheral-firmware`, December 2026. This is a
-software-validated development revision; it has not been tested on the peripheral
-hardware and no delivery package was created for this review.
+The original December 2026 peripheral review and the WMV2 bus update builds
+are now on `codex/main-integration`. The update builds have been tested in
+software. Physical testing with isolated outputs is still required.
 
 ## Scope and compatibility
 
@@ -87,6 +87,67 @@ blocks relay or normal bus service.
 
 ## Builds
 
+### Bus updates
+
+Build the gateway and the complete set of 18 follower profiles with the
+following commands. Keep the Configurator and the panel application from
+the same integration revision.
+
+```text
+python tools/build.py updates
+python tools/build.py bus-updates
+```
+
+The first command writes the panel and motherboard files to `build/updates/`.
+The second writes a combined `<stem>-isp.hex` and an application
+`<stem>.ascfw` for each profile to `build/bus-updates/`. Install the combined
+image once by ISP with the matching boot fuses. For later transfers, select
+**Device > Update firmware > Bus unit** and use the matching `.ascfw`.
+One transfer can select one follower or several that use the same file.
+See the [installation guide](BUS_UPDATES.md) for the station checks.
+
+| Rotator file stem | Profile | Crystal | Follower addresses |
+| --- | --- | --- | --- |
+| `rotator_sj2w_genio` | `0x12` | 14.7456 MHz | 10–25 |
+| `rotator_sk3w` | `0x13` | 14.7456 MHz | 2–15 |
+| `rotator_sj2w` | `0x14` | 7.3728 MHz | 10–25 |
+| `rotator_rs232_alfaspid` | `0x15` | 7.3728 MHz | 10–25 |
+| `rotator_rs232_prosistel` | `0x16` | 7.3728 MHz | 10–25 |
+| `rotator_rs232_green_heron` | `0x17` | 7.3728 MHz | 10–25 |
+
+The two SJ2W boards need different firmware even at the same address.
+All six rotators use the ATmega128. Stop all motion and isolate RF and
+motor power. Keep the RS-232 controllers powered for feedback throughout
+maintenance, including when a different board is the target. A bare
+adapter with normal firmware cannot confirm a hold. The separate
+`rotator_rs232_bench` fixture has its controller UART disabled and can
+only participate as a passive peer. Leave its controller disconnected.
+
+Both generations of ATmega32 pickups use a 14.7456 MHz crystal. Append
+the calibration suffix to the prefix in this table to form the file stem.
+The profile IDs correspond to the suffixes in the listed order.
+
+| Pickup file prefix | Calibration suffix | Profile | Follower addresses |
+| --- | --- | --- | --- |
+| `sensor_unit_PICKUP_UNIT_ID_` | `1` or `2` | `0x20`, `0x21` | 16–31 |
+| `sensor_unit_v2_PICKUP_UNIT_ID_` | `1` or `2` | `0x22`, `0x23` | 2–15 |
+| `sensor_unit_v2_PICKUP_UNIT_ID_SK3W_` | `160M`, `80M`, `40M`, `20M`, `15M`, `10M` | `0x24`–`0x29` | 2–15 |
+
+For example, V1 ID 1 uses `sensor_unit_PICKUP_UNIT_ID_1-isp.hex` for the
+first installation and `sensor_unit_PICKUP_UNIT_ID_1.ascfw` thereafter.
+The calibration belongs to the physical pickup. The DIP switches set its
+address independently. V1 adds 16 to the switch value and V2 adds zero.
+A V2 master at address 1 can participate in a hold but cannot be a target.
+Every address must be below the SYNC slot count. Address 31 needs at least
+32 slots. Changing pickup generation or calibration requires the matching
+combined image by ISP. A bus transfer preserves the installed profile.
+
+### Standalone application builds
+
+The following commands build applications without bus bootloaders. The
+standalone pickup applications can join a hold as passive peers. Choose
+the combined images above for boards that will receive bus updates.
+
 ```text
 python tools/build.py all
 python tools/build.py rotator_sj2w
@@ -113,9 +174,8 @@ by ISP. Both generations participate in the station hold during bus updates.
   `160M`, `80M`, `40M`, `20M`, `15M` or `10M`.
 
 Explicit choices use separate directories such as
-`build/sensor_unit_PICKUP_UNIT_ID_1/`. For a Configurator package with
-`--bus-peripherals`, build both V1 profiles and all eight V2 profiles explicitly.
-The packaged HEX filenames include the board and calibration.
+`build/sensor_unit_PICKUP_UNIT_ID_1/`. The `bus-updates` command builds both
+V1 profiles and all eight V2 profiles automatically.
 
 `peripherals` builds the nine original profiles plus FinnPA. `everything` adds
 the three primary boards. For either group, `--calibration` selects only the V2
@@ -123,6 +183,12 @@ profile. V1 keeps its ID 2 default. Sensor diagnostics accept `--calibration-log
 and go in a separate directory under `build/`. No build command programs hardware.
 
 ## Validation
+
+The [pickup loader tests](../tests/wmv_update/meter_loader_test.c) exercise
+single and group transfers, calibration mismatches, interrupted writes,
+SYNC loss and restart. The [serial hold tests](../tests/wmv_update/serial_hold_test.c)
+exercise controller feedback and gateway admission. The original peripheral
+review also covered the following checks.
 
 * All 12 board profiles compile with warnings treated as errors using AVR GCC 4.3.3.
   All eight sensor-v2 calibration variants and both calibration-log builds compile.

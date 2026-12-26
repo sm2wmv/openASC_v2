@@ -32,8 +32,8 @@ static inline uint8_t wmv_compat_index(uint8_t family,uint8_t profile)
     if(family==7 && profile==FW_GENIO_PA) return WMV_PA;
     if(family==4 && profile==FW_GENIO_SJ2W) return WMV_SJ2W_GENIO;
     if(family==4 && profile==FW_GENIO_SK3W) return WMV_SK3W_GENIO;
-    if(family==4 && !profile) return WMV_ROTATOR;
-    if(family==6 && !profile) return WMV_PICKUP;
+    if(family==4 && (!profile || profile==FW_ROTATOR_SJ2W || FW_IS_SERIAL(profile))) return WMV_ROTATOR;
+    if(family==6 && (!profile || FW_IS_PICKUP(profile))) return WMV_PICKUP;
     if(family==10 && !profile) return WMV_FINNPA;
     return WMV_COMPAT_COUNT;
 }

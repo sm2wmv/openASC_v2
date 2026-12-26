@@ -67,7 +67,7 @@ static void pickup(const wmv_message *m)
     assert(wmv_receive(&panel,&rx) && rx.from_addr==METER && rx.to_addr==PANEL);
     if(m->cmd==WMV_DISCOVER || m->cmd==WMV_GROUP_PROBE) {
         assert(rx.cmd==WMV_UNIT_INFO && rx.data[5]==DEVICE_ID_POWERMETER_PICKUP && !rx.data[6]);
-        assert(rx.data[7]==(UNIT_HOLD|(m->cmd==WMV_GROUP_PROBE ? UNIT_GROUP_HOLD : 0)));
+        assert(rx.data[7]==(UNIT_HOLD|(m->cmd==WMV_GROUP_PROBE ? UNIT_GROUP_HOLD|UNIT_GROUP_EXTENDED : 0)));
     } else {
         assert(gi_control_valid(&rx) && rx.data[1]==gw.saved.id.target);
         assert(rx.cmd==(m->cmd==WMV_HOLD_ALL ? WMV_HELD :
@@ -95,7 +95,7 @@ static void driver(const wmv_message *m,uint8_t address)
         memcpy(r.data,m->data,4);
         r.data[4]=address; r.data[5]=DEVICE_ID_DRIVER_POS; r.data[6]=FW_DRIVER_V2;
         r.data[7]=UNIT_HOLD|UNIT_LOADER|UNIT_IMAGE;
-        if(m->cmd==WMV_GROUP_PROBE) r.data[7]|=UNIT_GROUP_HOLD|UNIT_GROUP_LOADER;
+        if(m->cmd==WMV_GROUP_PROBE) r.data[7]|=UNIT_GROUP_HOLD|UNIT_GROUP_EXTENDED|UNIT_GROUP_LOADER;
         break;
     case WMV_HOLD_ALL: case WMV_RESTORE: case WMV_RELEASE_ALL:
         gi_reply(&r,id,m->cmd==WMV_HOLD_ALL ? WMV_HELD :

@@ -39,11 +39,40 @@ static void check_frame(RotorCommand command,uint16_t heading)
     unsigned n=rotor_encode(ROTATOR,command,heading,PROSISTEL_OFFSET,expected),i=0;
     while(UCSR0B&(1<<UDRIE0)) { assert(i<n); USART0_UDRE_vect(); assert(UDR0==expected[i++]); }
     assert(i==n);
+    UCSR0A=(1<<TXC0); /* Simulate the last physical stop bit. */
 }
 static void receive(const uint8_t *bytes,unsigned n)
 {
-    while(n--) { UCSR0A=0; UDR0=*bytes++; USART0_RX_vect(); }
+    while(n--) { UDR0=*bytes++; USART0_RX_vect(); }
 }
+#ifdef WMV_UPDATE_PROTOTYPE
+static void response(uint8_t heading,uint8_t busy)
+{
+    uint8_t spid[]={87,3,6,heading,32};
+    uint8_t prosistel[]="\002A,?,025,R\r";
+    uint8_t green[]="005;";
+    assert(heading==5 || heading==6);
+    prosistel[7]=green[2]=(uint8_t)('0'+heading);
+    prosistel[9]=busy ? 'B' : 'R';
+    if(ROTATOR==ROTOR_SPID) receive(spid,5);
+    else if(ROTATOR==ROTOR_PROSISTEL) receive(prosistel,11);
+    else receive(green,4);
+    service(0);
+}
+static void poll(void)
+{
+    service(1000);
+    check_frame(ROTOR_QUERY,0);
+    assert(!serial_rotator_hold_ready());
+}
+static void qualify(uint8_t heading)
+{
+    for(unsigned i=0;i<HOLD_REPORTS;++i) {
+        poll(); response(heading,0);
+        assert(serial_rotator_hold_ready()==(i+1==HOLD_REPORTS));
+    }
+}
+#endif
 int main(void)
 {
     BUS_MESSAGE command={0};
@@ -74,22 +103,56 @@ int main(void)
     bus_parse(&command); assert(pending_heading);
     serial_rotator_hold_begin(); bus_parse(&command);
     assert(!pending_heading && pending_stop && !serial_rotator_hold_ready());
-    check_frame(ROTOR_QUERY,0); /* An outstanding query must finish first. */
-    service(0); check_frame(ROTOR_STOP,0);
+    check_frame(ROTOR_QUERY,0);
+    UCSR0A=0; /* Simulate a last byte still on the wire despite empty UDR. */
+    service(0); assert(pending_stop && !(UCSR0B&(1<<UDRIE0)));
+    UCSR0A=(1<<TXC0); service(0); check_frame(ROTOR_STOP,0);
+    response(5,0); /* Unsolicited before the first post-STOP query. */
     assert(!serial_rotator_hold_ready());
-    service(0); check_frame(ROTOR_QUERY,0);
+    service(999); assert(!(UCSR0B&(1<<UDRIE0)));
+    service(1); check_frame(ROTOR_QUERY,0);
+    UCSR0A=0; response(5,0); /* Bytes received before the query finished. */
+    assert(!serial_rotator_hold_ready() && !confirmations);
+    UCSR0A=(1<<TXC0);
+    service(1000); check_frame(ROTOR_STOP,0); /* Missing response. */
     if(ROTATOR==ROTOR_PROSISTEL) {
-        receive((const uint8_t *)"\002A,?,025,B\r",11); service(0);
+        poll(); response(5,1);
+        check_frame(ROTOR_STOP,0);
         assert(!serial_rotator_hold_end());
-        service(1000); check_frame(ROTOR_QUERY,0);
-        receive((const uint8_t *)"\002A,?,025,R\r",11); service(0);
-        assert(serial_rotator_hold_ready() && serial_rotator_hold_end());
     } else {
-        if(ROTATOR==ROTOR_SPID) receive(spid,5);
-        else receive((const uint8_t *)"005;",4);
-        service(0); assert(!serial_rotator_hold_end());
+        poll(); response(5,0); assert(!serial_rotator_hold_end());
+        poll(); response(5,0); assert(!serial_rotator_hold_end());
+        poll(); response(6,0); /* A changed position restarts the count. */
+        assert(!confirmations && !serial_rotator_hold_end());
+        check_frame(ROTOR_STOP,0);
+        poll(); response(6,0);
+        response(6,0); /* More than one reply to one poll never qualifies. */
+        assert(!confirmations && !serial_rotator_hold_end());
+        check_frame(ROTOR_STOP,0);
     }
+    qualify(5);
+    for(i=0;i<18;i++) { /* Silence beyond the gateway timeout never releases a hold. */
+        poll(); service(1000); check_frame(ROTOR_STOP,0);
+        assert(!confirmations && !serial_rotator_hold_end());
+    }
+    poll();
+    UCSR0A=(1<<FE0)|(1<<TXC0); UDR0=0; USART0_RX_vect();
+    UCSR0A=(1<<TXC0); response(5,0);
+    check_frame(ROTOR_STOP,0);
+    assert(!serial_rotator_hold_ready());
+    qualify(5);
+    serial_rotator_hold_begin(); /* Retrying a hold must not restart STOP. */
+    assert(serial_rotator_hold_ready());
+    command.cmd=BUS_CMD_ROTATOR_STOP; command.length=1;
+    bus_parse(&command); service(0); check_frame(ROTOR_STOP,0);
+    assert(!serial_rotator_hold_ready());
+    qualify(6);
+    assert(serial_rotator_hold_end());
     service(0); assert(!pending_heading && !have_target);
+    /* A restored EEPROM hold on a fresh startup requires fresh evidence. */
+    serial_rotator_hold_begin(); service(0); check_frame(ROTOR_STOP,0);
+    assert(!serial_rotator_hold_ready());
+    qualify(6); assert(serial_rotator_hold_end());
 #endif
     puts("serial rotator service: bounded polling, full UART frames, STOP priority, malformed commands and stale readings passed");
     return 0;

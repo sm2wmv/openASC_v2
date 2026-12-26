@@ -1,4 +1,4 @@
-# Updating followers on a live openASC bus
+# Updating boards on a live openASC bus
 
 ## Decision
 
@@ -17,27 +17,42 @@ coordinates remote units. Physical testing is still required.
 
 ## Board support
 
-The live station hold covers gateway panels, Driver V2, the three General
-I/O update builds and both generations of power meter pickups with current
-ISP firmware. The standard SJ2W rotator, serial adapters and FinnPA still
-block live bus programming. Their interlock tests run only on the host.
-Use the [installation matrix](BUS_UPDATES.md) for deployment.
+The current integration gateway supports 18 board profiles. Use the
+[installation guide](BUS_UPDATES.md) for deployment and the
+[build matrix](PERIPHERAL_FIRMWARE.md#bus-updates) for the exact rotator
+and pickup filenames, calibrations, clocks and address ranges. All results
+are software tests. Each board needs hardware qualification.
 
-| Board or build profile | Configurator update path | WMV prototype coverage |
+| Board | Configurator path after first ISP installation | Maintenance behaviour |
 | --- | --- | --- |
-| Front panel, ATmega2560 | Front USB port after initial ISP | Gateway, persistent hold and peer PTT inhibition |
-| Motherboard, ATmega128 | Through the panel and private UART after initial ISP | Local outputs excluded from remote replay |
-| Driver unit v2, ATmega128 | Bus unit after initial ISP | Page transfer and staged recovery from a session-bound snapshot |
-| SJ2W General I/O and SK3W General I/O rotators | Bus unit after initial ISP | Separate WMV bootloaders, motion stop and brake hold |
-| Standard SJ2W rotator | None | Common motion stop and brake hold |
-| AlfaSpid, Prosistel and Green Heron serial adapters | None | Cancel pending moves, send STOP and check for idle feedback |
-| FinnPA | None | Stop jog/tune and release PTT |
-| SK3W General I/O PA controller | Bus unit after initial ISP | WMV bootloader, TX inhibit and six-channel power-off check |
-| Power meter pickups V1 and V2 | None (ISP only) | Single and group holds, measurements continue while periodic telemetry pauses |
+| Front panel, ATmega2560 | Front USB port | Gateway, persistent hold and peer PTT inhibition |
+| Motherboard, ATmega128 | Through the panel and private UART | Local outputs excluded from remote replay |
+| Driver V2, profile `0x10` | Bus unit | Session-bound relay snapshot and staged recovery |
+| SK3W General I/O PA, `0x11` | Bus unit | TX inhibit and six-channel power-off check |
+| SJ2W and SK3W General I/O rotators, `0x12` and `0x13` | Bus unit | Motion stop and brake hold |
+| Standard SJ2W rotator, `0x14` | Bus unit | Motion stop and brake hold |
+| AlfaSpid, Prosistel and Green Heron, `0x15`–`0x17` | Bus unit | Motor isolation confirmation, STOP and fresh serial feedback |
+| V1 pickups, `0x20`–`0x21` | Bus unit | Calibration-specific loader and application |
+| V2 pickups, `0x22`–`0x29` | Bus unit | Calibration-specific loader and application |
+| FinnPA | ISP only | Cannot confirm the station hold and blocks bus programming |
+| Bare RS-232 bench fixture and passive pickup builds | ISP only | Can join a hold without being targets |
 
-All results are software tests. Each bus target needs initial ISP installation
-and hardware qualification. The General I/O loader accepts follower targets only.
+Driver V2 at address 1 is the only supported master target. Its application
+and master-capable B3 loader use the same fixed 25 slots. The attached
+gateway must be a follower. All other targets must be followers. Profiles `0x10`–`0x13` support individual
+updates of followers with an existing B2 loader. All groups and all newer profiles
+require B3 on each selected board. Use one exact firmware file per
+transfer. For example, V1 ID 2 and V2 ID 2 need separate transfers.
 The standalone support operator board has no WMV update path.
+
+Before converting an application-only board, finish any pending maintenance
+session and back up flash, EEPROM and fuses. Install the matching combined
+`-isp.hex`. Set and verify the boot fuses and lock bits separately.
+Reserve the last 16 EEPROM bytes for the session on rotators
+(`0x0FF0–0x0FFF`) and pickups (`0x03F0–0x03FF`). Initialize this region
+to erased bytes on first installation and preserve other settings.
+The earlier passive hold record has a different format. Never clear an
+active record to bypass recovery.
 
 ## Why keep SYNC?
 
@@ -58,13 +73,31 @@ The standalone support operator board has no WMV update path.
 
 The Configurator first uses setup command `73` hex to discover units and
 populate the station list. See [WMV2 discovery](WMV_PROTOCOL.md#discovery-and-diagnostics).
-The gateway uses command `72` hex with version 2. OPEN carries a random
-session, target address, profile, size, file checksum and 2–24 unique
-addresses including the gateway. OPEN_GROUP (operation 4) uses FF as the
-target field and inserts a little-endian 24-bit target mask before the
-station list. Bit 0 selects address 2 and bit 23 selects address 25. Require
-at least two selected followers from one profile. FF is a session marker.
-The on-wire broadcast destination is still 0.
+The gateway uses command `72` hex with version 2. OPEN (operation 1)
+carries a random session, target address, profile, size, file checksum
+and 2–24 unique addresses including the gateway. OPEN_GROUP (operation 4)
+uses FF as the target field and inserts a little-endian 24-bit target mask
+before the station list. The profile determines how to interpret the mask.
+
+| Target profile | Bit 0 selects | Permitted target bits | Addresses |
+| --- | ---: | --- | --- |
+| V1 pickups, `0x20` and `0x21` | 16 | 0–15 | 16–31 |
+| SJ2W General I/O and standard SJ2W, all normal RS-232 adapters | 2 | 8–23 | 10–25 |
+| Driver V2 | 2 | 0–13 and 23 | 2–15 and 1 |
+| All other follower profiles | 2 | 0–13 | 2–15 |
+
+Require at least two selected boards from one profile and zero all
+unused bits. FF is a session marker. The on-wire broadcast destination
+is still 0. Keep the roster complete even when selecting a subset.
+The maximum roster size is independent of the highest address.
+
+OPEN_ISOLATED (operation 5) and OPEN_GROUP_ISOLATED (operation 6) carry
+the same fields as their respective open requests. They signal operator
+confirmation of RF and motor isolation. The gateway requires this
+confirmation when a normal RS-232 adapter is selected or discovered,
+including updates to another board. The Configurator requests it again
+during recovery, when the original inventory may be unavailable.
+Physical isolation must remain in effect through release.
 
 DATA carries one indexed 32-byte block. POLL reads the phase, requested
 block, confirmations and errors. The 28-byte reply echoes the request CRC
@@ -72,22 +105,33 @@ and carries its own CRC. Bytes 20–23 echo the group mask until DONE, then
 the installed image CRC. The gateway keeps one block in RAM. The persisted
 session binds the file, target selection and ordered station list.
 
-The [state machine](../uC/front_panel/gateway.c) starts each new single
-session with up to three DISCOVER queries. Group sessions start with a
-DISCOVER using a separate nonce to detect unlisted legacy devices, followed
-by up to three GROUP_PROBE queries. Within 3.5 s each peer must confirm
-the requested hold capability. Every selected follower must match the
-profile and have a loader. For groups, also check the device family, B3
-capability and manifest. The gateway saves its first checkpoint only after
-these checks. No station hold survives a failed discovery.
+The [state machine](../uC/front_panel/gateway.c) starts a single transfer
+to addresses 2–25 with up to three DISCOVER queries. Groups and
+single targets at 1 or above 25 start with a DISCOVER using a separate nonce to
+detect unlisted legacy devices, followed by up to three GROUP_PROBE
+queries. Within 3.5 s each peer must confirm the requested hold capability.
+Every selected board must match the profile and have a loader. For
+groups, also check the device family, B3 capability and manifest.
+The gateway saves its first checkpoint only after these checks. No station
+hold survives a failed discovery.
+
+On GROUP_PROBE, `UNIT_GROUP_HOLD` indicates group hold support and
+`UNIT_GROUP_LOADER` identifies a B3 target. All peers must also advertise
+`UNIT_GROUP_EXTENDED` (bit `0x40` in this reply only) for a group of new
+rotators or pickups, a single V1 pickup at 26–31, or any update targeting
+Driver V2 at 1. That driver must also report `UNIT_MASTER`, `UNIT_GROUP_MASTER`
+(bit `0x80` on this probe), B3 and a valid manifest. Older applications
+can reject the new group profiles or the higher target addresses. Update
+these peers first. Keep every address below the SYNC slot count.
 
 Both [pickup generations](BUS_UPDATES.md#power-meter-pickups) report family
-6 and profile 0. The updated applications advertise `UNIT_HOLD` and add
-`UNIT_GROUP_HOLD` in response to GROUP_PROBE. They advertise no loader.
-The gateway counts each pickup in the station list and requires HELD,
-REPLAYED and RELEASED from it during a successful transfer. PING and SYNC
-service continue. Older pickup applications without hold support block
-admission.
+6. A bus-programmable pickup reports its exact calibration profile.
+A passive pickup reports profile zero and no loader. The gateway requires
+HELD, REPLAYED and RELEASED from each pickup in the station list.
+While their applications are running, held pickups continue measuring
+and servicing PING and SYNC but suppress periodic power reports. A target
+stops measuring while its loader writes flash. A V2 master keeps supplying
+SYNC and cannot enter the loader.
 
 After HELD from the entire station, identify every selected board before
 admission. ENTER, BEGIN, FINISH and RUN are individually addressed. Only
@@ -189,13 +233,22 @@ safety releases, session-matched transfer and controlled recovery messages.
 Do not grant an exception for arbitrary relay commands during restore.
 
 Direct rotators cancel pending movement, stop through the QPN state machine
-and wait for the brake delay and idle state. Serial adapters finish the
-current UART frame and prioritize STOP over any pending heading. Only a
-fresh Prosistel idle response after a follow-up query qualifies in this
-model. AlfaSpid and Green Heron return heading only, so they withhold HELD
-until an independent way to confirm a stop is integrated. Static heading
-alone is insufficient. FinnPA stops its motors, releases remote PTT and
-consumes local switch edges while the hold is active.
+and wait for the brake delay and idle state. The original host model
+requires explicit idle feedback for serial rotators and simulates a
+FinnPA hold. The live gateway still blocks FinnPA.
+
+For the [live RS-232 applications](../uC/rotator_rs232/main.c), disconnect
+motor power and keep the controllers powered for feedback. The adapter
+discards queued headings, finishes any active serial frame and sends STOP
+before polling. Prosistel must return an explicit idle response. AlfaSpid
+and Green Heron must return three identical headings on separate polls.
+A steady heading cannot prove the motor is stopped. The adapter also
+requires an idle UART and a sample less than one second old. Missing or
+inconsistent feedback triggers a fresh stop and polling sequence.
+A disconnected controller can prevent admission, cancellation or release. Keep
+the station isolated, restore controller communication and recover via
+the original gateway. The separate passive bare-board fixture has no
+controller UART or motor control and must stay disconnected from a controller.
 
 Each panel keeps its selections in RAM, including antenna, band, receive,
 submenu and both TX/RX banks. It sends its original commands **from its own
@@ -228,10 +281,13 @@ Do not automatically re-energize a saved bitmap on an ordinary power-up.
 
 ## Page transfer under test
 
-Use unicast WMV frames with flags zero. The [page receiver](../uC/bootloader/bus_pages.c)
-is shared by the simulator and General I/O loader. All integers are little
-endian. Each payload starts with the same four-byte session and two-byte
-page number. Page zero contains the reset vector.
+Use WMV frames with flags zero. Single transfers are unicast. Groups
+broadcast fragments and commits and receive individual results.
+The simulator and ATmega128 loaders share a
+[page receiver](../uC/bootloader/bus_pages.c). The ATmega32 uses a
+[compact receiver](../uC/bootloader/meter_avr.c) with the same wire format.
+All integers are little endian. Each payload starts with the same
+four-byte session and two-byte page number. Page zero contains the reset vector.
 
 | Command | Remaining payload | Action |
 | --- | --- | --- |
@@ -252,7 +308,7 @@ Run `python tools/test.py`. With the station frozen for the 120-second
 simulation, both roles rejected all 480 ordinary relay requests, verified all
 41 pages and maintained a maximum SYNC gap of 1,021.92 ms with WMV2.
 The two-round transfer completed at 37.77 s for a follower and 38.38 s
-for a simulated master. The installed bus loaders are followers only.
+for a simulated master. The measurements below predate the master-capable Driver V2 build.
 
 The following comparison deliberately leaves normal controls enabled to
 measure contention. The [simulation](../tests/wmv_update/simulation.c)
@@ -316,21 +372,50 @@ RAM before update state and stack.
 | Restricted WMV2 plus reference USB flash engine | 7,354 | 838 |
 | Restricted WMV2, page receiver, SPM and boot record verification | 7,492 | 700 |
 
-The actual follower loaders link at 0x1E000 with single-entry mailboxes,
-the WMV2 ISR, real admission checks and boot records. With avr-gcc 5.4.0
-and linker relaxation, the B3 builds use 6,724 bytes for Driver V2, 6,708 for
-the PA and 6,706 for either rotator, including the eight-byte tag. Build
-checks enforce the boot origin, tag and image boundaries.
+The ATmega128 loaders link at byte `0x1E000` with single-entry
+mailboxes, the WMV2 ISR, admission checks and boot records. The manifest
+page starts at `0x1DF00`. Build checks enforce the boot origin, tag and
+image boundaries. Standard SJ2W and RS-232 profiles use a 7.3728 MHz
+clock. Driver V2 and the General I/O profiles use 14.7456 MHz.
 
-Driver v2 derives the master role from address 1. When updating a master,
-keep the **same** address and device count through handoff, continue
-SYNC with physical echo, and avoid a second master. The simulation tests
-the transfer in steady state. Block master upgrades until entry and reboot
-gaps have been measured on the bench. Test UART overrun and worst-case ISR
+Driver V2 derives the master role from address 1. Install the master-capable
+B3 image once by ISP. Its loader contains `MS01` just before the B3 tag.
+The application has `OASCM1` after the profile marker. The loader verifies
+this second marker before committing the new master application. Every
+peer must understand the driver mask including bit 23 for address 1.
+
+The group enters and restarts the master last. Across each restart there
+can be a brief gap. Inside the loader, Timer2 generates SYNC on the usual
+25-slot schedule during programming. The master must receive its own
+valid physical echo before processing commands. Missing echo pauses
+traffic and triggers another SYNC attempt. Do not start a second master.
+On interruption use the identical gateway, file, target list and station
+list, even if a loader no longer reports PING. Test reboot gaps on a bench
+before station use. Test UART overrun and worst-case ISR
 time during real page erases, traffic from legacy nodes, missing echo, power
 cuts at every write boundary, DIP changes and recovery after USB loss.
 
-Other boards need separate qualification for their outputs, clocks,
-calibration and boot capacity. In particular, the
-[ATmega32 boot section](https://ww1.microchip.com/downloads/en/DeviceDoc/doc2503.pdf#page=255)
-is at most 4 KiB. This prototype would need a smaller implementation there.
+### ATmega32 pickup loader
+
+The [ATmega32 boot section](https://ww1.microchip.com/downloads/en/DeviceDoc/doc2503.pdf#page=255)
+holds 4 KiB at byte `0x7000`, including an eight-byte B3 tag at `0x7FF8`.
+The manifest occupies `0x6F00–0x6FFF`, leaving 28,416 application bytes.
+The loader writes each 256-byte wire page as two 128-byte physical pages.
+It reads back both halves before acknowledging the page. BEGIN invalidates
+the old manifest. FINISH checks the reset vector, size, image CRC and a
+single embedded `OASCGP` marker with format 1 and the exact pickup profile.
+This applies to both single and group transfers. Only a verified image
+receives a valid manifest.
+
+The loader moves interrupt vectors into the boot section and keeps UART
+receive and Timer2 active during flash waits and CRC verification. It
+rephases on valid SYNC, waits for five idle ticks and replies in its own
+slot. Losing the slot or going 48,000 ticks without SYNC invalidates the
+transfer. Restart at BEGIN under the original hold. A successful RUN
+restores the application vectors before jumping to the reset vector.
+
+The [host tests](../tests/wmv_update/meter_loader_test.c) cover the wire
+protocol and simulated flash faults. Check real interrupt latency, flash
+timing, bus echo, power interruption and calibration on both generations
+before station use. The simulated driver timings above do not predict
+pickup update times.

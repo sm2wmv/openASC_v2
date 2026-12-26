@@ -37,15 +37,18 @@ The optional [front-panel and motherboard bootloaders](docs/FIRMWARE_UPDATES.md)
 let the Configurator update either application through the front USB port
 after one ISP installation per board. Build the pair with `python tools/build.py updates`.
 The [WMV2 gateway bench kit](docs/BUS_UPDATES.md) adds **Device > Scan bus**
-and automatic station lists for Driver V2 and three General I/O update profiles.
-Select one follower or program several with the same image in parallel.
-Group transfers require B3 loaders on selected followers and group hold
-support throughout the station. B2 remains usable for individual updates.
-Build the four bus targets with `python tools/build.py bus-updates`.
-V1 and V2 [power meter pickups](docs/BUS_UPDATES.md#power-meter-pickups)
-with the current ISP firmware can stay connected during either kind of update.
+and automatic station lists. Build all 18 bus profiles with
+`python tools/build.py bus-updates`. They cover Driver V2, three General I/O
+boards, the standard SJ2W rotator, three serial adapters and ten distinct
+V1/V2 power meter calibrations. Install each new loader once by ISP.
+Select one board or several using the exact same firmware file. Driver V2
+at address 1 can supply SYNC while receiving a single or group update after
+one ISP install of the master-capable B3 loader. Other masters are excluded.
+B2 remains usable for individual follower updates on the original four profiles. Groups require B3 on selected followers
+and compatible hold support throughout the station. For serial rotators,
+isolate motor power and leave the controller powered for feedback.
 WMV2 changes framing, CRC, acknowledgements and SYNC. Upgrade every bus participant
-together, including the four bus bootloader profiles. The USB and private
+together, including bus bootloaders. The USB and private
 motherboard protocols retain their original framing. Hardware qualification is pending.
 The standalone [CAT Bridge](docs/USB_CAT_BRIDGE.md) connects the front-panel USB
 port to microHAM Router's second CAT port in the background. FTDX101D/MP and K3

@@ -135,7 +135,7 @@ static void restart(node *d,unsigned delay)
     d->online=now+ms(delay);
     d->ping=d->online+ms(BUS_DEVICE_STATUS_MESSAGE_INTERVAL);
     d->reply_due=0;
-    assert(wmv_init(&d->bus,d->bus.address,0,0));
+    assert(wmv_init(&d->bus,d->bus.address,d->bus.address==1,slots));
     assert(wmv_hold_begin(&d->bus,gw.saved.id));
 }
 static void peer(unsigned addr,const wmv_message *m)
@@ -168,7 +168,7 @@ static void peer(unsigned addr,const wmv_message *m)
         if(m->cmd==WMV_COMMIT_PAGE || m->cmd==WMV_BEGIN_IMAGE || m->cmd==WMV_FINISH_IMAGE)
             delay=12; /* Same flash stall as simulation.c. */
     } else if(m->cmd==WMV_DISCOVER || m->cmd==WMV_GROUP_PROBE) {
-        assert(m->cmd==WMV_DISCOVER || group);
+        assert(m->cmd==WMV_DISCOVER || group || target==1);
         reply.from_addr=addr; reply.to_addr=panel; reply.cmd=WMV_UNIT_INFO;
         reply.length=4+SCAN_RECORD;
         fw_put(reply.data,fw_get(m->data));
@@ -177,13 +177,14 @@ static void peer(unsigned addr,const wmv_message *m)
         reply.data[6]=d->family==DEVICE_ID_MAINBOX ? FW_FRONT : FW_DRIVER_V2;
         reply.data[7]=UNIT_HOLD|UNIT_LOADER|UNIT_IMAGE|(addr==1 ? UNIT_MASTER : 0);
         if(m->cmd==WMV_GROUP_PROBE)
-            reply.data[7]|=UNIT_GROUP_HOLD|(d->family==DEVICE_ID_MAINBOX ? 0 : UNIT_GROUP_LOADER);
+            reply.data[7]|=UNIT_GROUP_HOLD|UNIT_GROUP_EXTENDED|
+                (d->family==DEVICE_ID_MAINBOX ? 0 : UNIT_GROUP_LOADER|(addr==1 ? UNIT_GROUP_MASTER : 0));
     } else if(m->cmd==WMV_HOLD_ALL) {
         assert(group ? gi_group_hold_valid(m) : gi_control_valid(m));
         assert(m->data[1]==target && fw_get(m->data+2)==id.session);
         if(group) assert(m->data[6]==FW_DRIVER_V2 && gw_mask(m->data+7)==targets);
         if(group ? gi_group_selected(m,addr) : addr==target) {
-            assert(addr>=2 && addr<=15 && d->family==DEVICE_ID_DRIVER_POS);
+            assert(addr>=1 && addr<=15 && d->family==DEVICE_ID_DRIVER_POS);
             d->selected=&boards[addr];
         }
         assert(wmv_hold_begin(&d->bus,id));
@@ -229,13 +230,13 @@ static void panel_receive(const wmv_message *m)
                 missed_reply=1;
                 return;
             }
-            verified[page]|=gw_target_bit(m->from_addr);
+            verified[page]|=gw_profile_bit(FW_DRIVER_V2,m->from_addr);
         }
     }
     if(m->cmd==WMV_APP_READY) {
         assert(station[m->from_addr].selected && m->length==15 && fw_get(m->data+7)==gw.crc);
         assert(gw_index(m->data+5)==gw.size/2 && fw_get(m->data+11)==gi_crc(m));
-        ready|=gw_target_bit(m->from_addr);
+        ready|=gw_profile_bit(FW_DRIVER_V2,m->from_addr);
     }
     gw_receive(&gw,m,clock_ms());
 }
@@ -326,16 +327,16 @@ static void add_targets(const char *arg)
     char *end;
     do {
         unsigned long addr=strtoul(arg,&end,10);
-        if(addr<2 || addr>15 || (*end && (*end!=',' || !group))) {
-            fprintf(stderr,"Driver targets must be addresses 2 to 15.\n");
+        if(addr<1 || addr>15 || (*end && (*end!=',' || !group))) {
+            fprintf(stderr,"Driver targets must be addresses 1 to 15.\n");
             exit(2);
         }
         add_node(addr,0);
-        targets|=gw_target_bit(addr);
+        targets|=gw_profile_bit(FW_DRIVER_V2,addr);
         arg=end+1;
     } while(*end);
     if(group && !gw_group_valid(FW_DRIVER_V2,targets)) {
-        fprintf(stderr,"A group requires at least two Driver V2 followers.\n");
+        fprintf(stderr,"A group requires at least two Driver V2 boards.\n");
         exit(2);
     }
     target=group ? GW_GROUP_TARGET : roster[1];
@@ -353,6 +354,7 @@ static void fixture(void)
     for(i=0;i<size;++i) app[i]=(uint8_t)(i^23);
     memcpy(app,"\x0c\x94\x02\x00",4);
     memcpy(app+32,GW_GROUP_MAGIC,6); app[38]=1; app[39]=FW_DRIVER_V2;
+    memcpy(app+40,GW_MASTER_MAGIC,6);
     crc=~fw_crc(input,12);
     for(i=0;i<size;++i) crc=fw_crc_byte(crc,app[i]);
     fw_put(input+12,~crc);
@@ -364,8 +366,12 @@ int main(int argc,char **argv)
     const char *prog=argv[0];
     memset(input,0xff,sizeof input);
 #ifdef DRIVER_TIMING_TEST
+#ifdef TEST_MASTER_DRIVER
+    char *example[]={argv[0],"--group","--loss","fixture","25","1","4","0","4","1,2","10"};
+#else
     char *example[]={argv[0],"--group","--loss","fixture","25","1","4","0","7",
                      "3,4,5,6,11,12","1","P8","P9","P10","14"};
+#endif
     if(argc==1) {
         argv=example; argc=sizeof example/sizeof *example;
         fixture();
@@ -404,6 +410,10 @@ int main(int argc,char **argv)
     panel=number(argv[6],1,slots-1);
     add_node(panel,1);
     add_targets(argv[7]);
+    if((targets&GW_DRIVER_MASTER) && slots!=DEF_NR_DEVICES) {
+        fprintf(stderr,"The Driver V2 SYNC master uses %u slots.\n",DEF_NR_DEVICES);
+        return 2;
+    }
     for(i=8;i<(unsigned)argc;++i) {
         const char *arg=argv[i];
         unsigned a=number(arg+(*arg=='P'),1,slots-1);
@@ -413,7 +423,7 @@ int main(int argc,char **argv)
         fprintf(stderr,"Include address 1 for the simulated SYNC master.\n");
         return 2;
     }
-    for(i=2;i<=15;++i) memset(boards[i].flash,0xff,FW_MB_BOOT);
+    for(i=1;i<=15;++i) memset(boards[i].flash,0xff,FW_MB_BOOT);
     op=group ? GW_OPEN_GROUP : GW_OPEN;
     started=ms(100);
     usb_due=started+((group ? 23 : 20)+count+PREFIX)*USB_BYTE;
@@ -426,9 +436,9 @@ int main(int argc,char **argv)
     assert(missed_piece==loss && missed_reply==loss);
     for(i=0;i<count;++i) assert(!station[roster[i]].bus.hold.session);
     for(i=0;i<pages;++i) assert(verified[i]==targets);
-    for(i=2;i<=15;++i) {
+    for(i=1;i<=15;++i) {
         active=&boards[i];
-        if(!(targets&gw_target_bit(i))) {
+        if(!(targets&gw_profile_bit(FW_DRIVER_V2,i))) {
             assert(!station[i].selected && !active->writes && !active->boot && !active->running);
             continue;
         }

@@ -8,4 +8,9 @@ void usart0_init(uint16_t baudrate);
 uint8_t usart0_send_frame(const uint8_t *data, uint8_t length);
 /* Byte, -1 empty, or -2 receive error (discard partial protocol frame). */
 int16_t usart0_read(void);
+#ifdef WMV_UPDATE_PROTOTYPE
+/* Serialize STOP and status requests through the final physical stop bit. */
+void usart0_guard(uint8_t enable);
+uint8_t usart0_idle(void);
+#endif
 #endif

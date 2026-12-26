@@ -6,6 +6,12 @@
 #include "init.h"
 #include "usart.h"
 #include "protocol.h"
+#ifdef WMV_UPDATE_PROTOTYPE
+#include "hold.h"
+#endif
+#ifdef OPENASC_GENERAL_IO
+#include "../bootloader/general_io_app.h"
+#endif
 #include "../delay.h"
 #include "../wmv_bus/bus.h"
 #include "../wmv_bus/bus_ping.h"
@@ -21,22 +27,33 @@ static uint16_t sample_age=UINT16_MAX, byte_age;
 static uint8_t pending_stop, pending_heading, have_heading, have_target;
 static int8_t moving;
 #ifdef WMV_UPDATE_PROTOTYPE
-static uint8_t held,queried_after_stop,idle_report;
+/* The heading-only controllers give no positive motor-idle indication.
+ * In addition to physical isolation, require three matching heading replies
+ * from distinct polls. For Prosistel require its explicit idle report. */
+#define HOLD_REPORTS (ROTATOR==ROTOR_PROSISTEL ? 1u : 3u)
+static uint8_t held,awaiting_reply,confirmations;
+static void require_stop(void)
+{
+    pending_heading=have_target=awaiting_reply=confirmations=parser.count=0;
+    pending_stop=1;
+}
+
 void serial_rotator_hold_begin(void)
 {
     if(held) return;
     held=1;
-    pending_heading=have_target=queried_after_stop=idle_report=0;
-    pending_stop=1;
+    usart0_guard(1);
+    require_stop();
 }
 uint8_t serial_rotator_hold_ready(void)
 {
-    /* Heading-only responses cannot confirm a stopped motor. */
-    return held && !pending_stop && queried_after_stop && idle_report && sample_age<3000;
+    return held && !pending_stop && !awaiting_reply && !parser.count &&
+           confirmations==HOLD_REPORTS && sample_age<1000 && usart0_idle();
 }
 uint8_t serial_rotator_hold_end(void)
 {
     if(!serial_rotator_hold_ready()) return 0;
+    usart0_guard(0);
     held=0;
     return 1;
 }
@@ -64,6 +81,9 @@ static void bus_parse(const BUS_MESSAGE *message)
             target_heading=target; pending_heading=1;
         }
     } else if(message->cmd==BUS_CMD_ROTATOR_STOP && message->length==1 && message->data[0]==0) {
+#ifdef WMV_UPDATE_PROTOTYPE
+        if(held) { require_stop(); return; }
+#endif
         pending_stop=1; pending_heading=0;
     }
     /* CW/CCW were never implemented for these controllers. Do not emulate
@@ -78,10 +98,23 @@ static void service(uint16_t elapsed)
     report_ms=elapsed_add(report_ms,elapsed);
     sample_age=elapsed_add(sample_age,elapsed);
     byte_age=elapsed_add(byte_age,elapsed);
+#ifdef WMV_UPDATE_PROTOTYPE
+    if(held && ((awaiting_reply && poll_ms>=1000) || (parser.count && byte_age>=250))) {
+        /* A disconnected or rebooting controller may have missed STOP. */
+        require_stop();
+    }
+#endif
     if(byte_age>=250) parser.count=0;
     while(budget-- && (byte=usart0_read())!=-1) {
         uint16_t heading;
         int8_t busy;
+#ifdef WMV_UPDATE_PROTOTYPE
+        if(held && (byte<0 || !awaiting_reply)) {
+            /* An error, unsolicited reply or extra frame invalidates the run. */
+            if(awaiting_reply || confirmations) require_stop();
+            continue;
+        }
+#endif
         if(byte<0) { parser.count=0; continue; }
         byte_age=0;
         if(rotor_receive(&parser,ROTATOR,PROSISTEL_OFFSET,(uint8_t)byte,&heading,&busy)) {
@@ -91,18 +124,37 @@ static void service(uint16_t elapsed)
             moving=have_heading && sample_age<3000 ? (delta>0 ? 1 : delta<0 ? -1 : 0) : 0;
             if(busy==0) moving=0;
 #ifdef WMV_UPDATE_PROTOTYPE
-            if(held) idle_report=queried_after_stop && busy==0;
+            if(held) {
+                awaiting_reply=0;
+                if(ROTATOR==ROTOR_PROSISTEL) {
+                    if(busy==0) confirmations=1;
+                    else require_stop();
+                } else if(confirmations && (current_heading!=heading || sample_age>=2000)) {
+                    require_stop();
+                } else if(confirmations<HOLD_REPORTS) ++confirmations;
+            }
 #endif
             current_heading=heading; have_heading=1; sample_age=0;
         }
     }
+#ifdef OPENASC_GENERAL_IO
+    /* Age and consume controller replies before checking readiness, then
+     * inspect the bus before allowing a queued heading to reach USART0. */
+    BUS_MESSAGE message;
+    uint8_t received=bus_check_rx_status(&message);
+    uint8_t blocked=gi_app_poll(received ? &message : NULL);
+    if(received && (!blocked || message.cmd==BUS_CMD_PING || message.cmd==BUS_CMD_ROTATOR_STOP))
+        bus_parse(&message);
+#endif
     /* Finish the current serial frame, then STOP takes priority. */
     if(pending_stop) {
         length=rotor_encode(ROTATOR,ROTOR_STOP,0,PROSISTEL_OFFSET,frame);
         if(usart0_send_frame(frame,length)) {
             pending_stop=0; have_target=0;
 #ifdef WMV_UPDATE_PROTOTYPE
-            if(held) { queried_after_stop=idle_report=parser.count=0; poll_ms=1000; }
+            /* Give the controller a quiet interval after STOP. Ignore all
+             * buffered, partial and unsolicited responses until a new poll. */
+            if(held) { awaiting_reply=confirmations=parser.count=0; poll_ms=0; }
 #endif
         }
     } else if(pending_heading) {
@@ -113,10 +165,13 @@ static void service(uint16_t elapsed)
         if(usart0_send_frame(frame,length)) {
             poll_ms=0;
 #ifdef WMV_UPDATE_PROTOTYPE
-            if(held) queried_after_stop=1;
+            if(held) { parser.count=0; awaiting_reply=1; }
 #endif
         }
     }
+#ifdef WMV_UPDATE_PROTOTYPE
+    if(held) return; /* Never announce rotation allowed during maintenance. */
+#endif
     if(report_ms>=1000 && have_heading && sample_age<3000 && bus_allowed_to_send() && bus_tx_available()) {
         uint16_t target=have_target ? target_heading%360 : current_heading;
         uint8_t data[7]={DEVICE_ID_ROTATOR_UNIT,0,0,0,0,0,0};
@@ -130,7 +185,9 @@ static void service(uint16_t elapsed)
 }
 int main(void)
 {
+#ifndef OPENASC_GENERAL_IO
     BUS_MESSAGE message;
+#endif
     uint8_t i;
     cli(); delay_ms(250); init_ports(); delay_ms(250);
     bus_set_address(BUS_BASE_ADDR+(~(PINE>>2)&0x0f));
@@ -142,7 +199,9 @@ int main(void)
     wdt_enable(WDTO_1S); sei();
     for(;;) {
         uint16_t elapsed=bus_maintenance_poll(DEVICE_ID_ROTATOR_UNIT);
+#ifndef OPENASC_GENERAL_IO
         if(bus_check_rx_status(&message)) bus_parse(&message);
+#endif
         service(elapsed);
         wdt_reset();
     }

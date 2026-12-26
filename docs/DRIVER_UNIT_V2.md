@@ -57,6 +57,9 @@ the old driver can retain combinations and mode flags even after its outputs cle
   output that is currently assigned to an active transmitter's TX path.
 - Timer0 only advances time; PTT and application work run in the foreground.
   The board retains its original master-at-address-1 behavior and WMV timer2 cadence.
+  The master-capable B3 loader can maintain the same 25-slot schedule during
+  individual and group updates. Older loaders at address 1 need one ISP installation.
+  See the [bench procedure](START-HERE.txt).
   Timer0 averages 1 ms using the same clock helper as the motherboard.
 - A shutdown announcement clears only the sender's outputs, combinations and
   mapping, after PTT has released.

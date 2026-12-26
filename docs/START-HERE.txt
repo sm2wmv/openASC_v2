@@ -1,6 +1,6 @@
 openASC WMV2 / B3     |     Windows x64 bench kit     |     codex/main-integration
 
-FIRST TEST     One openASC box, one Driver V2 and one bare RS-232 adapter
+BENCH KIT     One openASC box, one Driver V2 and one bare RS-232 adapter
 
 Extract the ZIP to a writable folder and run openASC_Configurator.exe there.
 Keep the DLLs, icons, plugins and qt.conf beside the EXE. The application
@@ -12,15 +12,24 @@ adapter. Keep the adapter on the WMV bus. The bench firmware cannot check
 motion or stop a motor. Back up flash, EEPROM, fuses, locks and the box
 configuration before erasing anything. Keep an ISP programmer available.
 
+After ISP programming and verification, power down and disconnect the ISP
+programmer before starting USB or bus updates. Use the normal board supply.
+An ISP programmer can control RESET. If USB reports no verified bootloader
+reply, check the programmer is disconnected and the intended USB1 COM port
+is selected. USB1 uses 115200 baud, 8N1 and no flow control. DSR is unused.
+DTR is needed only for remote setup entry. To enter live setup manually,
+hold Rotate + Sub for three seconds on the running box with PTT released.
+If already in a transfer, keep power connected and follow RECOVERY below.
+
 FUSES     Hexadecimal bytes in the order shown by the programmer
 
 Board / image                         AVR      MHz       EXT   HIGH   LOW
-Front panel USB loader                2560     14.7456    FC    D0    F7
+Front panel USB loader                2560     14.7456    FC    D0    FF
 Motherboard USB update pair            128     14.7456    FF    C0    3F
 Driver V2 and General I/O B3           128     14.7456    FF    C0    3F
-RS-232 adapter, bench or normal        128      7.3728    FF    D1    3F
-Standard SJ2W rotator, ISP only        128      7.3728    FF    D1    3F
-Power meter V1 or V2, ISP only          32     14.7456    --    C1    3F
+RS-232 adapter, bench only (no B3)     128      7.3728    FF    D1    3F
+RS-232 adapters and SJ2W standard B3   128      7.3728    FF    D0    3F
+Power meter V1 or V2 B3                 32     14.7456    --    C0    3F
 
 These are examples for 5 V ATmega devices rated for the listed frequency
 and fitted with a quartz crystal. Read the device signature, fuse bytes and
@@ -31,15 +40,20 @@ on ISP-only boards. The HEX files contain flash data only.
 The examples enable SPI programming, disable JTAG and preserve EEPROM on
 chip erase. Back up EEPROM before the first erase even if you intend to set
 EESAVE. An AVR fuse bit programmed to zero is active. The ATmega128 uses
-native mode. Its D1 setting starts the application at reset and works with
-the 7.3728 MHz crystal. C0 selects full swing and boot reset at 14.7456 MHz.
-The ATmega32 has no extended fuse. Keep JTAG disabled for the address DIP.
+native mode. HIGH D1 starts an application without a loader at 7.3728 MHz.
+D0 selects boot reset for that same crystal. C0 selects full swing and
+boot reset at 14.7456 MHz. The ATmega32 has no extended fuse. Disable
+JTAG for the address DIP. Both 128 and 32 examples use the higher BOD level.
 
-The ATmega2560 example uses full swing with no clock division and a nominal
-4.3 V brownout threshold. FC may display as 04 with reserved bits masked.
-Keep a validated board-specific brownout setting. Never copy LOW 3F from
-the ATmega128 to the ATmega2560. It would divide the clock by eight and
-enable clock output. The 128 and 32 examples select the higher BOD level.
+FRONT PANEL     Keep the validated EXT CRYSTAL setting and brownout level.
+LOW FF is an example for an 8-16 MHz external crystal, 16K cycles + 65 ms
+startup and no division. LOW F7 from the previous guide is also a crystal
+setting, with full-swing drive. Neither requires changing a working panel.
+Do not select EXT CLOCK for a quartz crystal. Never copy LOW 3F from a
+128 to a 2560. It would divide the clock by eight and enable clock output.
+EXT FC gives a nominal 4.3 V brownout threshold and may display as 04.
+Only HIGH bits 2..0 control boot size and reset. Set all three to zero
+for the combined image. Preserve unrelated validated fuse settings.
 
 COMBINED ISP IMAGES ONLY     Boot reset, locks and first installation
 
@@ -53,9 +67,14 @@ the application, its verification page and the matching loader.
   SJ2W General I/O rotator       rotator_sj2w_genio-isp.hex
   SK3W General I/O rotator       rotator_sk3w-isp.hex
 
-Verify the entire flash. Use BOOTRST=0 and BOOTSZ1:0=00 for these six
+  SJ2W standard rotator          rotator_sj2w-isp.hex
+  Serial rotator adapters        rotator_rs232_<controller>-isp.hex
+  Power meters                   See POWER METERS below
+
+Verify the entire flash. Use BOOTRST=0 and BOOTSZ1:0=00 for all combined
 images. The 8 KiB boot section starts at byte 0x1E000 on ATmega128 and
-0x3E000 on ATmega2560. Verify fuses, then program lock bits LAST. For boot
+0x3E000 on ATmega2560. ATmega32 uses 4 KiB at byte 0x7000 (word 0x3800).
+Verify fuses, then program lock bits LAST. For boot
 write protection use BLB12=1, BLB11=0, BLB02=1, BLB01=1, LB2=1, LB1=1.
 This reads as EF or 2F with the two unused upper bits masked. Keep ISP
 recovery available. Skip these boot locks on application-only boards.
@@ -64,10 +83,13 @@ Start with erased (FF) maintenance storage on first installation. Preserve
 everything else. These are byte addresses in the MCU's internal EEPROM.
 
   Driver V2                                0x0F60-0x0FFF    160 bytes
-  Front panel, General I/O, bare adapter    0x0FF0-0x0FFF     16 bytes
+  Panel, rotators and General I/O          0x0FF0-0x0FFF     16 bytes
   ATmega32 pickups                         0x03F0-0x03FF     16 bytes
 
-Never clear an active hold. Recover an interrupted session first. Consult
+Finish or recover any prior session BEFORE changing builds, fuses, DIP
+switches or EEPROM. A passive meter or bench adapter uses a different
+record from B3. After successful release and backup, initialize only the
+reserved area to FF when converting it to B3. Never clear an active hold. Consult
 FIRMWARE_UPDATES.md and BUS_UPDATES.md in Docs or the kit root.
 
 ADDRESSES     DIP values and offsets are decimal
@@ -91,25 +113,80 @@ A Driver V2 or V2 pickup at address 1 acts as master. Keep one master only.
 Leave DIP switches unchanged during updates and recovery. The DIP offset
 applies to the B3 bootloader as well as the application.
 
-POWER METERS     ISP installation, no bus loader
+SJ2W BENCH TEST     Driver V2 at address 1 supplies SYNC
 
-Choose a normal image from Firmware/ISP-only. The pickup ID selects the
-calibration, independently of the WMV address. Check the generation first.
+1. Finish any old session and verify release. Isolate PTT, RF, motor and
+   relay loads. Back up the box settings, flash, internal EEPROM and fuses.
+   The earlier 7b7e29c driver loader cannot provide SYNC. Install THIS
+   Firmware/driver_unit_v2-isp.hex by ISP once on the driver at 1. A bus
+   update alone cannot replace the loader. Verify flash and fuse readback.
+   Reflash the bare RS-232 adapter with THIS kit's Bench-only HEX by ISP
+   (no controller attached). Older bench firmware lacks extended holds.
+   Use this kit's Configurator and front panel gateway. For an existing
+   USB loader, use Firmware/front_panel.ascfw in live setup. Install
+   the combined panel image by ISP only if needed. All other participants
+   need current applications. Preserve the existing EEPROM configuration.
 
-  V1 small FT140-61      sensor_unit_PICKUP_UNIT_ID_1.hex
-  V1 large FT240-61      sensor_unit_PICKUP_UNIT_ID_2.hex
-  V2                     sensor_unit_v2_PICKUP_UNIT_ID_*.hex
+2. With the driver still off or at its old follower address, configure the
+   panel for a free address such as 4 and turn OFF its master setting.
+   Power down before changing the DIP. Set Driver V2 to DIP 1 and the bare
+   adapter to DIP 0 (address 10). Power up, driver first. Only the driver
+   should be master. It uses 25 slots, allowing addresses 1 through 24.
+   A V2 pickup at 1 would also become a master. Give it a different DIP.
 
-V2 offers ID 1, ID 2 and six SK3W band profiles. Use the existing calibration
-for the physical pickup. The diagnostic files in Extra-HEX, when supplied,
-also send calibration text. Use normal firmware for station operation.
+3. Enter live setup through the front USB port as in the follower test
+   below. Scan the bus. Expect Driver V2 at 1 (Master), panel at 4 and
+   bare adapter at 10. Stop if anything is missing or unexpected.
+   Choose ONLY 1 and Firmware/driver_unit_v2.ascfw. Keep all three units
+   powered through verification, restart and release. A brief SYNC gap
+   during restart is expected. The loader itself supplies SYNC while
+   writing flash. Check the installed CRC in BUILD_INFO.txt after rescan.
+   The gateway checks for the new loader and peer capabilities before HOLD.
 
-Updated pickups can stay on the bus during individual and group updates.
-They keep sampling and sending PING and, when master, SYNC. Periodic readings
-and calibration logs pause during the hold. They resume after release.
-Keep pickups on the station list and out of the selected targets.
+4. For a group test add a second matching B3 Driver V2 at DIP 2. Scan
+   again. Ctrl-click 1 and 2, confirm the station list (1, 2, 4, 10)
+   and select the same .ascfw. Both boards verify their own flash.
+   Keep the gateway on during the update. It can be turned off after
+   release. Verify relays and PTT independently before returning to service.
 
-THREE-BOARD BENCH TEST
+5. If interrupted, leave Driver 1 as the only master. Its loader may
+   supply SYNC without showing up as a running application. Keep 1 in
+   both lists in recovery. Use the same files, addresses and panel.
+   Never add a second master to recover an active transfer. Keep ISP
+   available in case SYNC cannot be restored.
+
+POWER METERS     Initial B3 installation by ISP
+
+Choose the physical generation AND calibration before installing a loader.
+The pickup ID selects calibration independently of the WMV address.
+
+  V1 small FT140-61      Firmware/sensor_unit_PICKUP_UNIT_ID_1-isp.hex
+  V1 large FT240-61      Firmware/sensor_unit_PICKUP_UNIT_ID_2-isp.hex
+  V2                     Firmware/sensor_unit_v2_PICKUP_UNIT_ID_*-isp.hex
+
+V2 offers ID 1, ID 2 and six SK3W band profiles. Match the calibration on
+the actual pickup. Thereafter use the matching .ascfw through the panel.
+Changing calibration or loader profile requires ISP. During a hold,
+non-target meters pause readings on the bus and continue providing SYNC
+if master. Select followers only. Readings are unavailable during updates.
+
+ROTATORS AND GROUPS
+
+Use the new gateway and Configurator together. Update participants to the
+current applications before using groups of new profiles or targeting V1
+above 25. Check each single update first. All targets of a group must
+accept one identical file. The old bench-only adapter has no B3 loader.
+FinnPA is ISP-only and cannot take part in the maintenance hold.
+
+Isolate motor power independently on ALL rotators and keep RF and PTT
+disabled throughout. For a production RS-232 adapter leave the matching
+controller powered and connected for status replies. STOP and fresh replies
+are required even for an unselected adapter. A steady heading cannot prove
+the motor has stopped. If feedback fails, restore controller communications
+before recovery. Do not reconnect motor power until release and independent
+checks. For a bare adapter without a controller use the bench image below.
+
+ALTERNATIVE FOLLOWER TEST     Front panel supplies SYNC
 
 1. Set the panel to address 1 as the only SYNC master, with 25 slots.
    Set Driver V2 DIP to 2. Set the bare RS-232 adapter DIP to 0 for address 10.
@@ -142,10 +219,11 @@ THREE-BOARD BENCH TEST
    3 and select both drivers with Ctrl-click. Every selected target must
    use the exact same file. The adapter cannot be used as a second driver.
 
-6. After testing, restore Firmware/ISP-only/rotator_rs232_alfaspid.hex
-   by ISP before reconnecting the rotator controller. Verify normal operation
-   independently. Normal serial adapters, the standard SJ2W rotator and
-   FinnPA still block remote bus programming. They cannot confirm a live hold.
+6. After successful release, leave the motor isolated. To convert this
+   adapter to AlfaSpid B3, follow the first installation procedure above
+   using Firmware/rotator_rs232_alfaspid-isp.hex, HIGH D0 and a fresh
+   reserved EEPROM area. Reconnect the controller with power off.
+   Verify feedback and normal operation before restoring motor power.
 
 RECOVERY
 

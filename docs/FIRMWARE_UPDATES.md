@@ -6,7 +6,8 @@ Use the front-panel configuration port for both boards. The front panel forwards
 motherboard updates over the private inter-board UART. Updates do not use
 Ethernet, the WMV bus, the radio connector or the second USB COM port.
 The separate [Bus unit action](BUS_UPDATES.md) uses the running front-panel
-application to update Driver V2 and General I/O over WMV.
+application as a WMV2 gateway for Driver V2, General I/O, the standard SJ2W
+rotator, three RS-232 adapters and both power meter pickup generations.
 
 The current panel application uses [WMV2](WMV_PROTOCOL.md). Upgrade the
 whole physical bus before reconnecting it. Panel and motherboard updates
@@ -26,29 +27,50 @@ The motherboard uses its private UART.
 | Motherboard, ATmega128 | `motherboard-isp.hex` | 8 KiB at 0x1E000 |
 | Driver V2, ATmega128 | `driver_unit_v2-isp.hex` | 8 KiB at 0x1E000 |
 | General I/O, ATmega128 | [Exact profile](BUS_UPDATES.md#which-files-go-where) ending in `-isp.hex` | 8 KiB at 0x1E000 |
-| V1 and V2 power meter pickups, ATmega32 | `ISP-only` image matching the generation and calibration ID | Keep the board's conventional application boot setup |
-| Standard rotator, serial adapters and FinnPA | Matching `ISP-only` image | Keep the board's conventional application boot setup |
+| Standard SJ2W rotator, ATmega128 | `rotator_sj2w-isp.hex` | 8 KiB at 0x1E000 |
+| RS-232 rotator, ATmega128 | `rotator_rs232_alfaspid-isp.hex`, `rotator_rs232_prosistel-isp.hex` or `rotator_rs232_green_heron-isp.hex` | 8 KiB at 0x1E000 |
+| V1 power meter pickup, ATmega32 | `sensor_unit_PICKUP_UNIT_ID_1-isp.hex` or `sensor_unit_PICKUP_UNIT_ID_2-isp.hex` | 4 KiB at 0x7000 |
+| V2 power meter pickup, ATmega32 | `sensor_unit_v2_PICKUP_UNIT_ID_` followed by the calibration and `-isp.hex` | 4 KiB at 0x7000 |
+
+The standard SJ2W and RS-232 rotators use 7.3728 MHz. The General I/O
+rotators and both pickup generations use 14.7456 MHz. Preserve the existing
+address switches. The standard SJ2W and General I/O SJ2W builds use
+different hardware and clocks despite sharing the same address range.
+FinnPA and the bare RS-232 bench fixture remain ISP-only with their
+conventional application boot settings.
 
 Each combined HEX contains the application, manifest and loader. Flash it once.
 An ISP erase may remove an existing loader and clear lock bits. Verify the
 entire flash range before setting the boot locks. The HEX does not program
 EEPROM, fuses or lock bits. Ordinary Configurator updates use `.ascfw`.
 
-**Driver V2 and General I/O** support individual application updates with
-a matching WMV2 B2 or B3 loader. To program several followers together,
+**Driver V2 followers and General I/O** support individual application updates
+with a matching WMV2 B2 or B3 loader. To program several followers together,
 install the matching **B3** combined HEX once by ISP on each selected board
 that lacks B3. A bus upload cannot replace the loader. Use the updated
 Configurator, gateway and group-capable applications across the station.
 An unselected B2 board can participate once its application supports the
-group hold. Keep the SYNC master out of the selected group. See
-[single and group updates](GENERAL_IO_BOOTLOADER.md#choosing-single-or-group-updates).
+group hold. See [single and group updates](GENERAL_IO_BOOTLOADER.md#choosing-single-or-group-updates).
 
-**Power meter pickups** with the current ISP firmware can stay on the
-bus during individual and group updates. They confirm the station hold
-and still require ISP for their own firmware. See
-[pickup installation and scan results](BUS_UPDATES.md#power-meter-pickups).
+**Driver V2 at address 1** is the only SYNC master that can be programmed
+over the bus. Install the current `driver_unit_v2-isp.hex` once by ISP for
+its master-capable B3 loader and matching application. An earlier B3 loader
+cannot supply SYNC during programming. The new application alone cannot
+add this capability. Use a current gateway and upgrade all peers to firmware
+with extended hold support first. The driver master uses 25 slots, so every
+unit must have a unique address from 1 to 24. A pickup at 25–31 needs a
+different address or a different master with enough slots.
 
-For the four loader-equipped rows, check these **readback** values on the
+**Standard and RS-232 rotators and power meter pickups** need the combined
+B3 image once by ISP for both single and group programming. A previous
+pickup image with passive hold support can participate in supported holds
+but cannot receive firmware. Match the exact RS-232 controller or the pickup
+generation and calibration to the physical board. V2 accepts `1`, `2`,
+`SK3W_160M`, `SK3W_80M`, `SK3W_40M`, `SK3W_20M`, `SK3W_15M` or `SK3W_10M`.
+Changing the calibration profile requires ISP. See the
+[profile and address table](WMV_PROTOCOL.md#bus-firmware-updates).
+
+For the loader-equipped rows, check these **readback** values on the
 identified MCU. AVR fuse and lock bit zero means programmed.
 
 * `(high_fuse & 0x07) == 0x00` checks BOOTRST and both BOOTSZ bits.
@@ -57,9 +79,11 @@ identified MCU. AVR fuse and lock bit zero means programmed.
   Preserve unrelated settings and access for ISP recovery.
 * Check M103C on ATmega128 and the software watchdog configuration below.
   After backing up EEPROM, ensure the reserved maintenance storage is erased
-  for a new installation. See [bus installation](BUS_UPDATES.md) for the
-  different panel, Driver V2 and General I/O reservations. Do not clear an
-  active maintenance record to bypass a hold.
+  for a new installation, including migration from passive hold firmware.
+  Reserve the last 16 internal EEPROM bytes on rotators and pickups.
+  See [bus installation](BUS_UPDATES.md#before-first-isp-installation) for panel,
+  Driver V2 and General I/O reservations. Do not clear an active maintenance
+  record to bypass a hold.
 
 ## Before the first update
 
@@ -157,9 +181,12 @@ also checks the local panel. Remote motherboards are on private UARTs.
   firmware fix can change the image CRC without changing that revision.
 
 The box compatibility check covers WMV2 application behavior. An older
-pickup can be compatible and still lack station hold support. Group update
-support is checked separately when starting a multi-board bus transfer.
-A compatible board may still need B3 before it can be selected in a group.
+pickup can be compatible and still lack a loader or station hold support.
+The Configurator identifies bus-capable rotators by model and pickups by
+generation and calibration. If a panel supplies only CRCs, the Configurator
+needs the profile and its companion image for a comparison. Keep the
+matching bus files alongside the USB files or in the adjacent `bus-updates`
+directory when building from source.
 
 Compare the list with the physical installation. A powered-off, silent or
 duplicate unit may be missing. Resolve incomplete scans, conflicts and
@@ -168,13 +195,55 @@ or explicitly acknowledge the list to proceed with a staged upgrade while
 isolated. Only the selected local board is programmed. A rescan clears
 the acknowledgement. A failed scan or an active hold stops the normal path.
 
+## Programming a bus unit
+
+1. Use a current gateway in live setup. Take the station off air, isolate
+   RF and PTT, power down the amplifiers and stop all motion. With **any**
+   production RS-232 adapter on the bus, physically disconnect motor power
+   and leave the controller electronics powered for feedback. This applies
+   even when programming a driver or pickup. A steady heading cannot prove
+   the motor has stopped. A bare production adapter will block the hold.
+2. Choose **Device > Update firmware > Bus unit**. Compare the scan with
+   every physical address. Select a row marked **Bus update**, or use
+   Ctrl-click or Shift-click for several units that use the same file.
+   You can select the Driver V2 master at address 1 alone or together with
+   driver followers at 2–15. Leave other masters out of the target list.
+   V1 pickups use 16–31 and need a slot count above their address. V2 pickup
+   followers use 2–15. A V2 pickup master at 1 can participate in the hold.
+3. Select the indicated `.ascfw` file. The Configurator checks the profile,
+   reset vector, flash limit and checksum. It rejects mixed models and
+   calibrations. Review the target and station lists and confirm physical
+   isolation when prompted. A rejected isolation request requires checking
+   the gateway firmware. Keep the station isolated while resolving it.
+4. The gateway checks support before requesting a hold. Groups require
+   group holds across the station and B3 on each target. Groups of standard
+   or serial rotators or pickups require extended hold support on every peer.
+   This also applies to a single V1 pickup at 26–31 and every update that
+   includes the Driver V2 master. Keep power and USB connected until all
+   targets verify and the gateway confirms release.
+   Check stopped rotators, restored relay states and resumed meter reports
+   before restoring motor power or allowing RF.
+
+When driver 1 is selected, the Configurator requires a master-capable
+`driver_unit_v2.ascfw`. Compatible older files still work on drivers 2–15.
+An older B3 master can appear selectable in the scan. The gateway checks
+[master loader support](WMV_PROTOCOL.md#updating-the-driver-v2-sync-master)
+before requesting a hold. If a board fails this check, update the indicated
+board's firmware and rescan. Driver 1 supplies SYNC from its loader during
+programming. Keep the driver powered throughout the transfer.
+
 ## If an update stops
 
 * For an interrupted **bus** transfer, keep the station off air and use
   **Recover interrupted update** on the original gateway with the original
-  file, target addresses and complete station list. Finish
-  [bus recovery](GENERAL_IO_BOOTLOADER.md#recovery-and-testing) before
-  updating either board in the box.
+  file, target addresses and complete station list. Recovery asks for fresh
+  confirmation of RF and motor isolation because the scan can be incomplete.
+  Keep any RS-232 controllers powered for feedback. When updating driver 1,
+  its loader may be the only source of SYNC. Keep address 1 in the original
+  target and station lists even if the driver application is absent. Wait
+  for SYNC and reconnect to the same gateway. Do not start a second master.
+  Finish [bus recovery](GENERAL_IO_BOOTLOADER.md#recovery-and-testing)
+  before updating either board in the box.
 * A rejected file has not contacted the loader. A legacy box cannot install
   its first loader through this command. Check the ISP installation and fuses.
 * After a cable fault, cancellation or failed verification, keep power on,
@@ -204,6 +273,14 @@ contain intermediate files for inspection. The existing `all`, `front_panel`
 and `motherboard` builds remain ISP-only. Build the Qt 6 Configurator using
 the instructions in `docs/CONFIGURATOR.md`. Add `--updates` to the Windows
 packaging command to include the images and this guide.
+
+Run `python tools/build.py bus-updates` to build the 18 bus profiles in
+`build/bus-updates/`. Each pair shares a filename stem. The combined
+`-isp.hex` installs the loader and application. The matching `.ascfw` updates
+the application through the gateway. ATmega128 bus targets reserve 0x1DF00
+for the manifest and support up to 122,624 application bytes. ATmega32
+pickups reserve 0x6F00 and support up to 28,416 application bytes. Each
+256-byte transfer page on a pickup spans two 128-byte flash pages.
 
 Run `python tools/test.py` for the host firmware tests. Set
 `OPENASC_UPDATE_DIR` to the absolute path of `build/updates` before running

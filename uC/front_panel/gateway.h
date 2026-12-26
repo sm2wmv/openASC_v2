@@ -19,7 +19,7 @@ typedef struct {
      * contains targets already proven up to date during interrupted RUN. */
     uint32_t targets,pending,running;
     uint16_t chunk;
-    uint8_t roster[GW_ROSTER],count,profile,phase,error,detail,part,retries,attempts,recovering,highest;
+    uint8_t roster[GW_ROSTER],count,profile,phase,error,detail,part,retries,attempts,recovering,highest,isolated;
     uint8_t block[GW_BLOCK];
 } gw_state;
 

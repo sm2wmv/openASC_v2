@@ -1,7 +1,7 @@
 # WMV2 bus protocol and timing review
 
 Use one wire version across the entire physical bus. All WMV targets built by
-`tools/build.py` use `OPENASC_WMV_V2`, including the four follower loaders.
+`tools/build.py` use `OPENASC_WMV_V2`, including the B3 bus loaders.
 The old additive format is retained for comparison tests. There is no live
 fallback. Keep a mixed installation isolated during migration. The passive
 Qt Controller TCP monitor can also read historical captures. An external
@@ -155,12 +155,17 @@ per two rounds. The update hold blocks ordinary commands during programming.
   All multibyte values use little endian. Capability bits 0–3 indicate master,
   station hold, installed loader and valid manifest. The CRC comes from the
   installed manifest. The update path separately verifies flash contents.
-* AA GROUP_PROBE is an optional preflight query for parallel updates. It
-  uses the A6 format. Only its 12-byte A7 reply adds group loader (bit 4)
-  and group hold (bit 5) capabilities. The gateway first sends A6 with a
-  separate nonce to catch unlisted older units. A6 cannot confirm group
-  support. Ordinary scans and the USB compatibility check are unchanged.
-  See [group admission and transfer](WMV_FIRMWARE_UPDATES.md#implemented-gateway).
+* AA GROUP_PROBE uses the A6 format. Only its 12-byte A7 reply adds group
+  loader (bit 4), group hold (bit 5), extended hold (bit 6) and Driver V2
+  master loader (bit 7). The ordinary USB scan table uses those bits for
+  local status. Before a group transfer, a single target above address 25
+  or a Driver V2 master update, the gateway sends A6 with a separate nonce
+  to catch unlisted older units, then requires AA replies. Every group
+  transfer requires group holds across the station, plus B3 and a valid
+  manifest on each target. Groups of standard or serial rotators or pickups,
+  single targets at 26–31 and any selection including the Driver V2 master
+  require bit 6 (`UNIT_GROUP_EXTENDED`, 0x40) from every peer. Driver 1
+  must additionally report bit 7 (`UNIT_GROUP_MASTER`, 0x80) when selected.
 * The panel sends two queries 1.5 s apart, observes normal PINGs (02) and
   collects replies for 3.5 s. Responses use ordinary slots without ACKs.
   Recent PING cache entries that did not respond remain visible. Another
@@ -292,12 +297,97 @@ state is incomplete. All tracked radios participate in band interlocks regardles
 of the six-entry display limit. The display list is constructed only when requested,
 sorting outside the short per-peer interrupt locks.
 
-## Remote firmware update study
+## Bus firmware updates
 
-The [addressed update experiment](WMV_FIRMWARE_UPDATES.md) measures slot
-sharing, SYNC continuity and ATmega128 boot space. Its experimental commands
-are enabled only in host tests and the optional [gateway and target builds](BUS_UPDATES.md).
-The ordinary firmware builds do not accept them.
+The [gateway and target builds](BUS_UPDATES.md) support individual and
+same-image group transfers. Driver V2 at address 1 is the only supported
+SYNC master target. Other masters can participate in the hold or serve as
+a gateway where supported. A compatible bus revision alone does not qualify
+a target. The Configurator checks the family, profile, address, hold support,
+loader and installed manifest. The gateway checks the live roster before
+requesting the hold.
+
+| PING family | Firmware profile (hex) | Board | Target addresses |
+| --- | --- | --- | --- |
+| 2 or 3 | 10 | Driver V2, either polarity | 1 as master, 2–15 as followers |
+| 7 | 11 | SK3W General I/O PA | 2–15 |
+| 4 | 12 | SJ2W General I/O rotator | 10–25 |
+| 4 | 13 | SK3W General I/O tower rotator | 2–15 |
+| 4 | 14 | Standard SJ2W rotator | 10–25 |
+| 4 | 15, 16, 17 | RS-232 AlfaSpid, Prosistel, Green Heron respectively | 10–25 |
+| 6 | 20, 21 | Pickup V1, ID 1 or 2 respectively | 16–31 |
+| 6 | 22, 23 | Pickup V2, ID 1 or 2 respectively | 2–15 |
+| 6 | 24–29 | Pickup V2, SK3W 160, 80, 40, 20, 15, 10 m in order | 2–15 |
+
+Each profile identifies a separate file. The application marker is the six
+ASCII bytes `OASCGP`, format byte 1 and the profile. The Configurator checks
+for exactly one matching marker in every group image and in individual
+images for profiles 0x14–0x17 and 0x20–0x29. The B3 loader and application
+must match the board and, for pickups, the calibration. A conventional
+profile-zero application cannot become a target by changing the filename.
+
+An individual HOLD uses the target address. A group HOLD broadcasts a
+14-byte payload with version, target 0xFF, session32, profile, mask24 and
+CRC32. Interpret the mask using the transmitted profile on every peer.
+Bit 0 selects address 2 except for V1 pickups, where it selects 16. Only
+for Driver V2, bit 23 (0x800000) selects address 1. Bits 0–13 still select
+drivers 2–15. Address 25 does not alias driver 1. Rotators with a 10–25
+range still use bit 23 for address 25. Driver addresses 1, 2 and 15 give
+the wire bytes `01 20 80`. V1 addresses 16, 25 and 31 give `01 82 00`.
+Unused bits must be zero. The gateway broadcasts fragments and page commits
+once for the group. Admission, startup and image confirmation stay individually
+addressed. The gateway waits for all required replies before release. See
+[update frames](../uC/wmv_bus/update_frames.h) and the
+[transfer sequence](WMV_FIRMWARE_UPDATES.md#implemented-gateway).
+
+### Updating the Driver V2 SYNC master
+
+Select driver 1 alone or with drivers 2–15 using one `driver_unit_v2.ascfw`.
+The Configurator requires the normal scan flags, a matching driver family
+and the master flag at 1. The file must have the six ASCII bytes `OASCM1`
+immediately after the eight-byte group marker (`OASCGP`, 0x01, 0x10).
+The master loader also checks this application marker. Existing follower
+images remain usable on followers under their normal loader requirements.
+
+The ordinary scan cannot distinguish an older B3 driver loader. During AA
+preflight, only a driver at 1 running as master with the default 25 slots
+and the `MS01` tag immediately before the B3 loader tag advertises bit 7.
+Even for single updates, the gateway checks this capability, group loader
+support and the installed manifest on driver 1, plus extended holds on all
+peers. A missing capability returns `GW_GROUP_UNSUPPORTED` before HOLD.
+The gateway also checks that no other peer claims to be master. The USB
+OPEN operations and single-target HOLD layout stay unchanged.
+
+The gateway admits the master after the other selected drivers and restarts
+it last. Its loader supplies SYNC while the application is being replaced.
+With this schedule all station addresses must be below 25. After interruption
+the loader may be the only source of SYNC and the master can be absent from
+normal discovery. Recover the held transfer with the original gateway,
+image, target list and roster, including driver 1. Never add a second master.
+
+### RS-232 maintenance hold
+
+For any bus transfer with a production RS-232 adapter present, isolate RF
+and physically disconnect motor power while keeping controller electronics
+powered. The Configurator requires an explicit confirmation, including
+during recovery when the original inventory may be unavailable. USB setup
+command `0x72` uses `GW_OPEN_ISOLATED` (5) or `GW_OPEN_GROUP_ISOLATED` (6)
+after that confirmation. They carry the same body as OPEN (1) or OPEN_GROUP
+(4). The request CRC covers the operation. The persisted transfer identity
+covers the target, profile, size, image CRC, optional mask and roster so a
+recovery can repeat the confirmation. The gateway rejects an ordinary open
+with `GW_ISOLATION_REQUIRED` (14) if the target or a responding peer is an
+RS-232 adapter. The Configurator never retries a rejected protected request
+as an ordinary open.
+
+The adapter stops pending motion and issues STOP. Prosistel must return idle.
+AlfaSpid and Green Heron must return three identical headings on separate
+polls. The adapter requires fresh feedback and an idle UART to confirm the
+hold and release. A steady heading cannot prove that a motor has stopped.
+The USB confirmation records the operator's action. It cannot sense motor
+power. A bare production adapter with no controller cannot complete this
+handshake. The separate bench fixture cannot drive a rotor or receive a bus
+update.
 
 ## Validation
 

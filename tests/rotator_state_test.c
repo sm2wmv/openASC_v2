@@ -17,6 +17,10 @@ void bsp_rotator_run_cw(uint8_t idx) { assert(idx==0 && brake_released); moving=
 void bsp_rotator_run_ccw(uint8_t idx) { assert(idx==0 && brake_released); moving=-1; }
 void bsp_rotator_stop(uint8_t idx) { assert(idx==0); moving=0; }
 int8_t bsp_rotator_is_running(uint8_t idx) { assert(idx==0); return moving!=0; }
+#if defined(OPENASC_GENERAL_IO) && defined(DEVICE_TYPE_ROTATOR_UNIT)
+static uint8_t latch_stuck;
+uint8_t bsp_rotator_outputs_safe(void) { return !latch_stuck && !moving && !brake_released; }
+#endif
 void Q_onAssert(const char *file,int line) { fprintf(stderr,"QPN assertion %s:%d\n",file,line); abort(); }
 void QF_onStartup(void) {}
 void QF_onIdle(void) { abort(); }
@@ -53,7 +57,12 @@ int main(void)
     assert(rotator_cal_on(0)<0 && rotator_set_target_heading(0,200)<0);
     assert(!rotator_stop(0));
     ticks(599); rotator_hold_begin(); assert(!rotator_hold_ready());
-    ticks(1); assert(!brake_released && rotator_hold_end());
+    ticks(1); assert(!brake_released);
+#if defined(OPENASC_GENERAL_IO) && defined(DEVICE_TYPE_ROTATOR_UNIT)
+    latch_stuck=1; assert(!rotator_hold_end());
+    latch_stuck=0;
+#endif
+    assert(rotator_hold_end());
     ticks(700); assert(!moving && !brake_released);
     rotator_rotate_cw(0); drain(); assert(brake_released);
     rotator_hold_begin(); ticks(600); assert(!moving && !brake_released && rotator_hold_end());

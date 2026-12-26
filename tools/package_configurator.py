@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import zipfile
 from package_controller import ROOT, copy_dependencies
-from build import BUS_UPDATES, PERIPHERAL_BOARDS, SENSOR_CALIBRATIONS
+from build import BUS_UPDATES
 
 
 def main():
@@ -22,7 +22,7 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "build/openASC_Configurator_v2_windows_x64")
     parser.add_argument("--updates", action="store_true", help="Include the paired ISP and remote update files from tools/build.py updates")
     parser.add_argument("--bus-updates", action="store_true", help="Include USB gateway, Driver V2 and General I/O images")
-    parser.add_argument("--bus-peripherals", action="store_true", help="Also include WMV2 ISP-only images for the remaining peripherals")
+    parser.add_argument("--bus-peripherals", action="store_true", help="Also include the ISP-only WMV2 FinnPA image")
     args = parser.parse_args()
     if args.bus_peripherals:
         args.bus_updates = True
@@ -48,6 +48,9 @@ def main():
         for name, profile in BUS_UPDATES.items():
             package = (ROOT/"build/bus-updates"/(name+".ascfw")).read_bytes()
             app = package[16:]
+            if name=="driver_unit_v2" and (b"OASCGP"+bytes([1,profile])+b"OASCM1" not in app or
+                    (ROOT/"build/bus-updates"/name/"loader.bin").read_bytes()[-12:-8]!=b"MS01"):
+                parser.error("Rebuild Driver V2 with the SYNC master loader and matching application")
             if (package[:8] != b"OASC"+bytes([1,profile,2,0]) or app.count(b"OASCGP")!=1
                     or b"OASCGP"+bytes([1,profile]) not in app):
                 parser.error(f"Rebuild {name} with group update support using tools/build.py bus-updates")
@@ -55,22 +58,15 @@ def main():
         if not {"OPENASC_GATEWAY","OPENASC_WMV_V2"}.issubset(info["definitions"]):
             parser.error("Build the WMV2 gateway front panel first")
     if args.bus_peripherals:
-        for name in PERIPHERAL_BOARDS:
-            if name in BUS_UPDATES:
-                continue
-            for calibration in SENSOR_CALIBRATIONS.get(name, [None]):
-                stem = name+("_"+calibration if calibration else "")
-                directory = ROOT/"build"/stem
-                if not (directory/"inputs.json").is_file() or not (directory/(name+".hex")).is_file():
-                    parser.error(f"Build the matching WMV2 profile for {stem} first")
-                info = json.loads((directory/"inputs.json").read_text())
-                if (info["board"]!=name or info["calibration"]!=calibration or
-                    info["calibration_log"] or "OPENASC_WMV_V2" not in info["definitions"]):
-                    parser.error(f"Build the matching WMV2 profile for {stem} first")
-                if calibration and (not {calibration, "WMV_UPDATE_PROTOTYPE", "OPENASC_PASSIVE_HOLD"}.issubset(info["definitions"])
-                                    or "uC/wmv_bus/passive_hold.c" not in info.get("sources", [])):
-                    parser.error(f"Rebuild {stem} with power meter hold support")
-                peripherals.append((directory/(name+".hex"),stem+".hex"))
+        # The B3 sets already contain every production rotor and calibrated
+        # pickup. Avoid shipping older application-only HEX files beside them.
+        directory = ROOT/"build"/"finnpa"
+        if not (directory/"inputs.json").is_file() or not (directory/"finnpa.hex").is_file():
+            parser.error("Build FinnPA with tools/build.py finnpa first")
+        info = json.loads((directory/"inputs.json").read_text())
+        if info["board"]!="finnpa" or "OPENASC_WMV_V2" not in info["definitions"]:
+            parser.error("Build the WMV2 FinnPA image first")
+        peripherals.append((directory/"finnpa.hex","finnpa.hex"))
     for path in (executable, qt_bin / "Qt6Core.dll", compiler_bin / "objdump.exe",
                  args.qt_licenses / "LGPL-3.0-only.txt"):
         if not path.is_file():
@@ -136,7 +132,8 @@ def main():
         "Enter live setup before choosing a trusted .ascfw file under Device > Update firmware.\n"
         "Review the automatic bus compatibility check before updating either local board.\n"
         "For Bus unit updates, read BUS_UPDATES.md before installing the matching gateway kit.\n"
-        "Select one follower or Ctrl-click several that use the same firmware file.\n"
+        "Select one board or Ctrl-click several that use the same firmware file.\n"
+        "Driver 1 requires the master-capable B3 loader by ISP and extended holds on every peer.\n"
         "Group updates require B3 loaders on targets and group hold support across the bus.\n\n"
         "Put the box in configuration mode. Select its serial port and choose Device > Connect.\n"
         "Device > Read settings from box fills the GUI. Review the values, then File > Save\n"

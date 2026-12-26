@@ -38,7 +38,7 @@ void wmv_identity(uint8_t row[SCAN_RECORD])
     if(boot_installed(row[2])) {
         uint8_t h[FW_HEADER],i;
         row[3]|=UNIT_LOADER;
-        for(i=0;i<FW_HEADER;i++) h[i]=pgm_read_byte_far(fw_limit(row[2])+i);
+        for(i=0;i<FW_HEADER;i++) h[i]=boot_flash_byte(fw_limit(row[2])+i);
         if(fw_header_valid(h,row[2])) {
             row[3]|=UNIT_IMAGE;
             memcpy(row+4,h+12,4);
@@ -59,12 +59,16 @@ uint8_t wmv_discovery_reply(const wmv_message *m)
         memcpy(data,m->data,4);
         wmv_identity(data+4);
 #if defined(OPENASC_PASSIVE_HOLD)
-        if(m->cmd==WMV_GROUP_PROBE && (data[7]&UNIT_HOLD)) data[7]|=UNIT_GROUP_HOLD;
+        if(m->cmd==WMV_GROUP_PROBE && (data[7]&UNIT_HOLD)) data[7]|=UNIT_GROUP_HOLD|UNIT_GROUP_EXTENDED;
 #elif defined(OPENASC_GATEWAY) || defined(OPENASC_GENERAL_IO)
         if(m->cmd==WMV_GROUP_PROBE) {
-            data[7]|=UNIT_GROUP_HOLD;
+            data[7]|=UNIT_GROUP_HOLD|UNIT_GROUP_EXTENDED;
 #ifdef OPENASC_GENERAL_IO
             if(boot_group_installed(data[6])) data[7]|=UNIT_GROUP_LOADER;
+#if OPENASC_GENERAL_IO==FW_DRIVER_V2
+            if(data[4]==1 && (data[7]&UNIT_MASTER) && bus_get_device_count()==DEF_NR_DEVICES &&
+               boot_master_installed()) data[7]|=UNIT_GROUP_MASTER;
+#endif
 #endif
         }
 #endif

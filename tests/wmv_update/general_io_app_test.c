@@ -118,7 +118,7 @@ static void groups(void)
     ++nonce;
     assert(boot_installed(OPENASC_GENERAL_IO) && !boot_group_installed(OPENASC_GENERAL_IO));
     check_probe(WMV_DISCOVER,0);
-    check_probe(WMV_GROUP_PROBE,UNIT_GROUP_HOLD);
+    check_probe(WMV_GROUP_PROBE,UNIT_GROUP_HOLD|UNIT_GROUP_EXTENDED);
     command(WMV_HOLD_ALL,0); /* A short HOLD cannot authorize a group. */
     group_hold(OPENASC_GENERAL_IO,selected,0); /* B2 cannot be selected. */
     assert(!stopped && !scope.session);
@@ -135,7 +135,7 @@ static void groups(void)
 
     ++nonce;
     check_probe(WMV_DISCOVER,0);
-    check_probe(WMV_GROUP_PROBE,UNIT_GROUP_HOLD|UNIT_GROUP_LOADER);
+    check_probe(WMV_GROUP_PROBE,UNIT_GROUP_HOLD|UNIT_GROUP_EXTENDED|UNIT_GROUP_LOADER);
     group_hold(FW_DRIVER_V2,selected,0);
     bus_instance.master=1;
     group_hold(OPENASC_GENERAL_IO,selected,0);

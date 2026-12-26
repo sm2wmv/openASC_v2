@@ -8,6 +8,9 @@
 #include "update_hold.h"
 #include "../bootloader/gateway_protocol.h"
 #endif
+#if defined(OPENASC_WMV_BOOT) && OPENASC_GENERAL_IO==FW_DRIVER_V2
+#define WMV_DRIVER_BOOT
+#endif
 #ifdef WMV_UPDATE_PROTOTYPE
 #include "bus_commands.h"
 #endif
@@ -118,6 +121,11 @@ static void reset_rx(wmv_bus *b, uint8_t busy)
     b->occupied = busy;
 #ifdef OPENASC_WMV_V2
     b->sync_ready=0;
+#ifdef WMV_DRIVER_BOOT
+    /* After TXC only the in-progress echo may finish. A fresh preamble,
+     * malformed byte or UART fault closes the window. */
+    if(b->master && !b->transmitting) b->active_command=0;
+#endif
 #endif
     memset(&b->incoming, 0, sizeof b->incoming);
 }
@@ -349,7 +357,7 @@ uint8_t wmv_hold_end(wmv_bus *b,wmv_update_scope id)
  * target. A group never uses the broadcast address for a boot command. */
 static uint8_t update_endpoint(const wmv_update_scope *id,uint8_t address)
 {
-    return id->target==GW_GROUP_TARGET ? address>=2 && address<=25 && address!=id->gateway :
+    return id->target==GW_GROUP_TARGET ? address>=1 && address<=31 && address!=id->gateway :
                                        address==id->target;
 }
 uint8_t wmv_hold_permitted(const wmv_bus *b,const wmv_message *m)
@@ -598,11 +606,14 @@ static void accept_frame(wmv_bus *b)
 {
     const wmv_message *m = &b->incoming;
 #ifdef OPENASC_WMV_BOOT
-    /* Follower loader. Single foreground mailbox. Never ACK an ordinary
+    /* Bus loader. Single foreground mailbox. Never ACK an ordinary
      * command while application flash is unavailable. The page protocol
      * retries a missing response and tolerates a dropped fragment. */
     if(b->checksum==m->checksum && m->from_addr && !m->flags) {
         if(sync_candidate(m)) {
+#ifdef WMV_DRIVER_BOOT
+            b->active_command=0; /* Verified complete echo, including FD. */
+#endif
             b->device_count=m->data[0]; b->sync_age=0;
             b->synchronized=b->device_count>b->address && b->device_count>b->active_address;
             if(!b->synchronized) b->tx_count=b->rx_count=0;
@@ -743,6 +754,11 @@ uint8_t wmv_rx_byte(wmv_bus *b, uint8_t byte)
             b->sync_ready=b->checksum==m->checksum && sync_candidate(m) &&
                 m->from_addr<m->data[0] && (!b->master ||
                 (m->from_addr==b->address && m->data[0]==b->device_count));
+#ifdef WMV_DRIVER_BOOT
+            /* The AVR adapter rephases before parsing FD. Reject a stale
+             * copy even if it matches our address, count and checksum. */
+            if(b->master && b->active_command!=WMV_SYNC) b->sync_ready=0;
+#endif
             return 0;
         }
         else {
@@ -826,18 +842,38 @@ void wmv_tick(wmv_bus *b)
     if (b->idle_ticks < 5) ++b->idle_ticks;
     if (b->idle_ticks == 5 && b->occupied) reset_rx(b, 0);
 #ifdef OPENASC_WMV_BOOT
-    if((b->transmitting && ++b->tx_ticks>=100) || ++b->sync_age>=48000u) {
+#ifdef WMV_DRIVER_BOOT
+    if(b->master && !b->transmitting && b->active_command==WMV_SYNC && !--b->tx_ticks)
+        reset_rx(b,1);
+#endif
+    if((b->transmitting && ++b->tx_ticks>=100) ||
+       (++b->sync_age>=48000u && (!b->master || (!b->transmitting && b->active_command!=WMV_SYNC)))) {
         b->synchronized=b->transmitting=b->tx_count=b->rx_count=0;
         b->sync_age=0;
+#ifdef WMV_DRIVER_BOOT
+        if(b->master) {
+            b->faults|=WMV_FAULT_SYNC;
+            b->active_command=b->idle_ticks=0;
+            b->sync_pending=b->force_sync=1;
+            reset_rx(b,1);
+        }
+#endif
     }
 #else
     if (b->transmitting && ++b->tx_ticks >= 100) wmv_tx_abort(b);
     if (++b->divider == 8) { b->divider = 0; if (b->sync_age < 6000) ++b->sync_age; }
     if (b->sync_age >= 6000 && !b->transmitting) unsynchronize(b);
+#endif
+#if !defined(OPENASC_WMV_BOOT) || defined(WMV_DRIVER_BOOT)
     if (b->master) {
         if (b->master_age < 32008U) ++b->master_age;
         if (b->master_age >= WMV_SYNC_TICKS) b->sync_pending = 1;
         if (b->master_age >= 32008U) b->force_sync = 1;
+#ifdef WMV_DRIVER_BOOT
+        /* A missed echo leaves us without a trusted slot. Retry on an
+         * idle bus at the normal cadence instead of flooding the wire. */
+        if (!b->synchronized && b->sync_pending) b->force_sync=1;
+#endif
     }
 #endif
     lower = (uint16_t)b->address * 4U + 1U;
@@ -939,6 +975,17 @@ void wmv_tx_complete(wmv_bus *b)
 {
     if (!b || !b->transmitting) return;
     b->transmitting = 0;
+#ifdef WMV_DRIVER_BOOT
+    if(b->master && b->active_command==WMV_SYNC) {
+        /* A delayed receive edge can trail TXC. Permit only the CRC and
+         * FD of an echo already in progress, for at most five slot ticks.
+         * The foreground and reply mailbox remain blocked meanwhile. */
+        const wmv_message *m=&b->incoming;
+        if(b->receiving==1 && b->position>=6 && sync_candidate(m) &&
+           m->from_addr==b->address && m->data[0]==b->device_count) b->tx_ticks=5;
+        else reset_rx(b,1);
+    }
+#endif
     if (b->tx_kind == TX_UNRELIABLE) drop_tx(b);
     b->tx_kind = 0;
 }

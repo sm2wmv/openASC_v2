@@ -38,6 +38,7 @@ public:
     QByteArray targets() const;
     quint8 address() const;
     quint8 profile() const;
+    QString serialRotators() const;
     quint8 localAddress() const { return resultSet.local; }
     quint8 slotLimit() const { return resultSet.limit; }
     QString addresses() const { return resultSet.addresses(); }
@@ -69,4 +70,7 @@ class BusConfirmation final : public QDialog {
 public:
     BusConfirmation(const BusScanDialog &scan,const QString &filename,const QByteArray &image,QWidget *parent=nullptr);
     QByteArray targets,roster;
+    bool isolationConfirmed() const;
+private:
+    QCheckBox *isolation=nullptr;
 };

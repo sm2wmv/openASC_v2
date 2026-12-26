@@ -10,9 +10,12 @@ to request setup while CAT owns the serial port. Enter live setup before
 selecting the image. The Configurator automatically [checks bus firmware](FIRMWARE_UPDATES.md#checking-the-bus)
 and shows boards needing updates or manual verification before USB programming.
 **Device > Scan bus** and **Device > Update firmware > Bus unit** start a
-read-only WMV2 scan through a running panel in live setup. Select one Driver V2
-or General I/O follower, or Ctrl-click or Shift-click several followers that
-use the same firmware file. Group updates require B3 loaders on the selected
+read-only WMV2 scan through a running panel in live setup. Select one Driver V2,
+General I/O, rotator or power meter follower. Ctrl-click or Shift-click to
+select several that use the same file, including the same pickup calibration.
+Only Driver V2 at address 1 with the master-capable B3 loader can be
+updated while supplying SYNC. Use a follower panel as the gateway. When a serial rotator is present, isolate
+motor power independently and leave its controller on for feedback. Group updates require B3 loaders on the selected
 boards and a group-capable station. The Main box and other participants
 are included automatically in the station hold. Verify the list before
 starting. See [the bench procedure](BUS_UPDATES.md) for the coordinated WMV2

@@ -21,7 +21,8 @@ static inline uint8_t gi_load_hold(wmv_update_scope *id,uint8_t address,uint8_t 
     eeprom_read_block(r,GI_RECORD,sizeof r);
     if((r[0]!=GI_MARK && r[0]!=GI_GROUP_MARK) || r[1]!=OPENASC_GENERAL_IO || r[2]!=address ||
        !r[3] || r[3]==address || r[3]==255 || !r[4] || r[4]==r[3] ||
-       (r[0]==GI_GROUP_MARK && (r[4]!=GW_GROUP_TARGET || address<2)) ||
+       (r[0]==GI_GROUP_MARK && (r[4]!=GW_GROUP_TARGET || !address ||
+                                   (address==1 && OPENASC_GENERAL_IO!=FW_DRIVER_V2))) ||
        fw_get(r+9)!=fw_crc(r,9)) return 0;
     *selected=r[0]==GI_GROUP_MARK;
     id->gateway=r[3]; id->target=r[4];

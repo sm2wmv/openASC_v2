@@ -11,7 +11,9 @@
 #elif OPENASC_GENERAL_IO == FW_GENIO_PA
 #include "pa.h"
 #include "bsp.h"
-#else
+#elif FW_IS_SERIAL(OPENASC_GENERAL_IO)
+#include "rotator_rs232/hold.h"
+#elif !FW_IS_PICKUP(OPENASC_GENERAL_IO)
 #include "rotator.h"
 #endif
 
@@ -19,7 +21,12 @@
 const struct {
     char magic[sizeof(GW_GROUP_MAGIC)-1];
     uint8_t format,profile;
+#if OPENASC_GENERAL_IO == FW_DRIVER_V2
+    char master[sizeof(GW_MASTER_MAGIC)-1];
+} gi_group_marker PROGMEM = { GW_GROUP_MAGIC,1,OPENASC_GENERAL_IO,GW_MASTER_MAGIC };
+#else
 } gi_group_marker PROGMEM = { GW_GROUP_MAGIC,1,OPENASC_GENERAL_IO };
+#endif
 
 static uint8_t initialized,reported,announced,restoring,fault,group_member;
 static wmv_update_scope scope,released;
@@ -44,7 +51,9 @@ static void stop_board(void)
     /* Continue sampling PTT until the receive state can be captured. */
 #elif OPENASC_GENERAL_IO == FW_GENIO_PA
     pa_hold_begin();
-#else
+#elif FW_IS_SERIAL(OPENASC_GENERAL_IO)
+    serial_rotator_hold_begin();
+#elif !FW_IS_PICKUP(OPENASC_GENERAL_IO)
     rotator_hold_begin();
 #endif
 }
@@ -58,6 +67,12 @@ static uint8_t safe(uint8_t flashing)
     /* All six TX_ACTIVE inputs inactive. Before reboot all bands must
      * already be powered off, including completion of normal cooldown. */
     return bsp_get_tx_active()==0x3f && pa_hold_ready(flashing);
+#elif FW_IS_PICKUP(OPENASC_GENERAL_IO)
+    (void)flashing;
+    return 1; /* Pickup has no actuators. The hold mutes its reports. */
+#elif FW_IS_SERIAL(OPENASC_GENERAL_IO)
+    (void)flashing;
+    return serial_rotator_hold_ready();
 #else
     (void)flashing;
     return rotator_hold_ready();
@@ -89,7 +104,7 @@ static uint8_t report(wmv_update_scope local,uint8_t cmd)
     local.target=bus_get_address();
     if(cmd==WMV_APP_READY) {
         uint8_t header[FW_HEADER],i;
-        for(i=0;i<FW_HEADER;i++) header[i]=pgm_read_byte_far(fw_limit(OPENASC_GENERAL_IO)+i);
+        for(i=0;i<FW_HEADER;i++) header[i]=boot_flash_byte(fw_limit(OPENASC_GENERAL_IO)+i);
         if(!fw_header_valid(header,OPENASC_GENERAL_IO)) return 0;
         if(!announced && !save_stage(GI_ANNOUNCED)) return 0;
         gi_app_ready(&reply,local,header);
@@ -132,9 +147,23 @@ static void resume_hold(uint8_t address)
     if(!fault) OPENASC_ATOMIC { if(!wmv_hold_begin(&bus_instance,scope)) fault=1; }
 }
 
+static uint8_t target_role_valid(uint8_t address)
+{
+#if OPENASC_GENERAL_IO == FW_DRIVER_V2
+    if(address==1)
+        return bus_is_master() && bus_get_device_count()==DEF_NR_DEVICES && boot_master_installed();
+#endif
+    return address>1 && !bus_is_master();
+}
+
 static uint8_t loader_ready(void)
 {
     return group_member ? boot_group_installed(OPENASC_GENERAL_IO) : boot_installed(OPENASC_GENERAL_IO);
+}
+
+uint8_t gi_hold_active(void)
+{
+    return fault || scope.session!=0;
 }
 
 uint8_t gi_app_poll(const wmv_message *m)
@@ -157,7 +186,7 @@ uint8_t gi_app_poll(const wmv_message *m)
         if(!gi_group_hold_valid(m)) return 1;
         selected=gi_group_selected(m,address);
         if((scope.session && selected!=group_member) ||
-           (selected && (m->data[6]!=OPENASC_GENERAL_IO || bus_is_master() ||
+           (selected && (m->data[6]!=OPENASC_GENERAL_IO || !target_role_valid(address) ||
                          !boot_group_installed(OPENASC_GENERAL_IO)))) return 1;
     } else if(!gi_control_valid(m)) return scope.session!=0;
     if(!scope.session && !m->to_addr &&
@@ -213,7 +242,9 @@ uint8_t gi_app_poll(const wmv_message *m)
                 driver_hold_end();
 #elif OPENASC_GENERAL_IO == FW_GENIO_PA
                 pa_hold_end();
-#else
+#elif FW_IS_SERIAL(OPENASC_GENERAL_IO)
+                if(!serial_rotator_hold_end()) { fault=1; return 1; }
+#elif !FW_IS_PICKUP(OPENASC_GENERAL_IO)
                 if(!rotator_hold_end()) { fault=1; return 1; }
 #endif
                 released=scope; memset(&scope,0,sizeof scope); reported=announced=restoring=group_member=0;
@@ -221,19 +252,26 @@ uint8_t gi_app_poll(const wmv_message *m)
             }
         }
     } else if(target && m->to_addr==address && m->cmd==WMV_IDENTIFY) {
-        if(reported && address>1 && !bus_is_master() && safe(1) && loader_ready())
+        if(reported && target_role_valid(address) && safe(1) && loader_ready())
             report(scope,WMV_IDENTIFIED);
     } else if(target && m->to_addr==address && m->data[1]==OPENASC_GENERAL_IO) {
         if(m->cmd==WMV_RUN_IMAGE && safe(1) && eeprom_read_byte(GI_ADMISSION)==GI_DONE) {
             if(report(scope,WMV_APP_READY)) announced=1;
         }
-        if(m->cmd==WMV_ENTER_BOOT && reported && !restoring && !bus_is_master() &&
-           address>1 && safe(1) && bus_tx_idle() && loader_ready()) {
+        if(m->cmd==WMV_ENTER_BOOT && reported && !restoring && target_role_valid(address) &&
+           safe(1) && bus_tx_idle() && loader_ready()) {
             uint8_t admission=eeprom_read_byte(GI_ADMISSION);
             if(admission==0xff) eeprom_write_byte(GI_ADMISSION,GI_START);
             if(eeprom_read_byte(GI_ADMISSION)!=GI_START || !safe(1)) return 1;
-            cli(); BOOT_MAIL[0]=GI_START; wdt_enable(WDTO_15MS);
-            for(;;) {}
+            /* A SYNC or PING can start while EEPROM commits admission.
+             * Leave it intact and wait for the next directed ENTER. */
+            OPENASC_ATOMIC {
+                if(bus_tx_idle()) {
+                    BOOT_MAIL[0]=GI_START;
+                    wdt_enable(WDTO_15MS);
+                    for(;;) {}
+                }
+            }
         }
     }
     return 1;

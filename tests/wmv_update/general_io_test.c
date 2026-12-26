@@ -148,6 +148,7 @@ int main(int argc,char **argv)
         image[6]=FW_BUS_VERSION; image[7]=0; fw_put(image+8,size);
         for(i=0;i<size;++i) image[FW_HEADER+i]=(uint8_t)(i*13u+i/256u);
         memcpy(image+FW_HEADER,"\x0c\x94\x02\x00",4);
+        memcpy(image+48,GW_GROUP_MAGIC,6); image[54]=1; image[55]=OPENASC_GENERAL_IO;
         crc=~fw_crc(image,12);
         for(i=0;i<size;++i) crc=fw_crc_byte(crc,image[FW_HEADER+i]);
         fw_put(image+12,~crc);

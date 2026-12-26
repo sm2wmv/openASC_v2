@@ -65,7 +65,7 @@ static void probe(uint8_t cmd,uint8_t available)
     assert(r.to_addr==4 && fw_get(r.data)==123 && r.data[4]==LOCAL && r.data[5]==FAMILY);
     assert(!r.data[6] && !fw_get(r.data+8));
     assert(r.data[7]==((LOCAL==1 ? UNIT_MASTER : 0) |
-           (available ? UNIT_HOLD | (cmd==WMV_GROUP_PROBE ? UNIT_GROUP_HOLD : 0) : 0)));
+           (available ? UNIT_HOLD | (cmd==WMV_GROUP_PROBE ? UNIT_GROUP_HOLD|UNIT_GROUP_EXTENDED : 0) : 0)));
     if(cmd==WMV_QUERY_VERSION) assert(r.length==13 && r.data[12]==wmv_compat_revision(FAMILY,0));
 }
 
@@ -145,6 +145,16 @@ int main(void)
     control(g,WMV_RELEASE_ALL,WMV_RELEASED);
     restart(); control(g,WMV_RELEASE_ALL,WMV_RELEASED);
     check_traffic(0);
+    if(LOCAL!=1) {
+        wmv_update_scope master={18,4,1};
+        control(master,WMV_HOLD_ALL,WMV_HELD);
+        control(master,WMV_CANCEL_HOLD,WMV_RELEASED);
+        g.session=19;
+        wmv_group_hold(&m,g,FW_DRIVER_V2,GW_DRIVER_MASTER|gw_target_bit(2));
+        passive_hold_receive(&m); take(WMV_HELD);
+        restart(); check_traffic(1);
+        control(g,WMV_CANCEL_HOLD,WMV_RELEASED);
+    }
     ee[6]^=1; restart(); probe(WMV_GROUP_PROBE,0);
     control(other,WMV_HOLD_ALL,0);
     memset(ee,0xff,sizeof ee); restart(); fail=1;

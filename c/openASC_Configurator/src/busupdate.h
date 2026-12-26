@@ -8,13 +8,14 @@ class BusUpdate : public QObject {
 public:
     explicit BusUpdate(CommClass &connection);
     static QString boardName(quint8 profile);
+    static QString firmwareName(quint8 profile);
     static QString validate(const QByteArray &image);
     static QByteArray addresses(const QString &list,int minimum=2);
     static QString addressText(const QByteArray &entries);
     static QString selectionError(const QByteArray &image,const QByteArray &targets,const QByteArray &roster);
-    bool start(const QByteArray &image,const QByteArray &targets,const QByteArray &roster);
-    bool start(const QByteArray &image,quint8 address,const QByteArray &roster) {
-        return start(image,QByteArray(1,char(address)),roster);
+    bool start(const QByteArray &image,const QByteArray &targets,const QByteArray &roster,bool isolated=false);
+    bool start(const QByteArray &image,quint8 address,const QByteArray &roster,bool isolated=false) {
+        return start(image,QByteArray(1,char(address)),roster,isolated);
     }
     bool isActive() const { return !package.isEmpty(); }
 signals:

@@ -23,12 +23,12 @@ static inline uint8_t gi_group_hold_valid(const wmv_message *m)
            m->from_addr && m->from_addr!=255 && m->data[0]==FW_VERSION &&
            m->data[1]==GW_GROUP_TARGET && fw_get(m->data+2) &&
            gw_group_valid(m->data[6],gw_mask(m->data+7)) &&
-           !(gw_target_bit(m->from_addr)&gw_mask(m->data+7)) &&
+           !(gw_profile_bit(m->data[6],m->from_addr)&gw_mask(m->data+7)) &&
            gi_crc(m)==fw_get(m->data+10);
 }
 static inline uint8_t gi_group_selected(const wmv_message *m,uint8_t address)
 {
-    return gi_group_hold_valid(m) && (gw_mask(m->data+7)&gw_target_bit(address));
+    return gi_group_hold_valid(m) && (gw_mask(m->data+7)&gw_profile_bit(m->data[6],address));
 }
 static inline void wmv_group_hold(wmv_message *m,wmv_update_scope id,uint8_t profile,uint32_t mask)
 {
