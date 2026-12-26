@@ -20,12 +20,20 @@ on the bench.
 
 ## Driver at address 1 on the test bus
 
-With the 20,634-byte master-capable driver image (81 pages), 25 slots,
-gateway 4 and a bystander at 10, the single update of driver 1 took
-114.51 seconds in the model. Adding a second driver at 2 and updating
-1 and 2 as a group took 116.17 seconds. Repeating the group run with a
-lost fragment and a lost page reply took 118.11 seconds. These runs
-model the bystander as an unselected driver. The AVR loader echo path
+The 20,634-byte Driver V2 image from dc686f8 (CRC-32 E00060A9) takes 81
+pages. These 25-slot runs use one preparation tick, four polling ticks and
+zero additional USB delay. Each restarting master waits until it is back
+online to transmit so it can receive its own SYNC echo.
+
+| Gateway | Other peer | Targets | Normal | One lost fragment and one lost page reply |
+| --- | --- | --- | --- | --- |
+| 4 | 10 | 1 | 105.79 s | 107.47 s |
+| 4 | 10 | 1 and 2 | 108.50 s | 109.58 s |
+| 7 | 18 | 1 | 105.71 s | 107.42 s |
+
+The model represents address 10 as an unselected driver and 18 as a
+generic panel peer. It simulates their participation in maintenance.
+It cannot validate serial rotator feedback. The AVR loader echo path
 has separate transport tests. Measure SYNC gaps during entry and launch
 on hardware before deploying.
 
@@ -67,6 +75,10 @@ cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -IuC \
 image=build/bus-updates/driver_unit_v2.ascfw
 build/driver_timing "$image" 25 1 4 0 4 1 10
 build/driver_timing --group "$image" 25 1 4 0 4 1,2 10
+build/driver_timing --loss "$image" 25 1 4 0 4 1 10
+build/driver_timing --group --loss "$image" 25 1 4 0 4 1,2 10
+build/driver_timing "$image" 25 1 4 0 7 1 18
+build/driver_timing --loss "$image" 25 1 4 0 7 1 18
 build/driver_timing "$image" 25 1 4 0 7 4 1 3 5 6 P8 P9 P10 11 12
 build/driver_timing --group "$image" 25 1 4 0 7 3,4,5,6,11,12 1 P8 P9 P10
 build/driver_timing --group --loss "$image" 25 1 4 0 7 3,4,5,6,11,12 1 P8 P9 P10

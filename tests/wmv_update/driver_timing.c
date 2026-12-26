@@ -136,6 +136,8 @@ static void restart(node *d,unsigned delay)
     d->ping=d->online+ms(BUS_DEVICE_STATUS_MESSAGE_INTERVAL);
     d->reply_due=0;
     assert(wmv_init(&d->bus,d->bus.address,d->bus.address==1,slots));
+    /* A restarted loader samples the idle bus before its first forced SYNC. */
+    if(d->bus.master) d->bus.idle_ticks=0;
     assert(wmv_hold_begin(&d->bus,gw.saved.id));
 }
 static void peer(unsigned addr,const wmv_message *m)
@@ -259,6 +261,9 @@ static void tick(void)
             if(addr==panel) panel_receive(&m);
             else peer(addr,&m);
         }
+        /* ENTER_BOOT and RUN_IMAGE can restart the node in peer(). Sending
+         * before it comes online would drop the master's own SYNC echo. */
+        if(now<d->online) continue;
         if(addr==panel && now>=poll_due) {
             gw_poll(&gw,clock_ms(),slots);
             poll_due=now+poll_ticks*TICK;
@@ -276,6 +281,7 @@ static void tick(void)
             d->ping=now+ms(BUS_DEVICE_STATUS_MESSAGE_INTERVAL);
         }
         if(addr==panel && now<tx_ready) continue;
+        if(b->master && !b->synchronized && b->idle_ticks<5) continue;
         n=wmv_next_tx(b,bytes);
         if(!n) continue;
         assert(!length);
@@ -293,6 +299,7 @@ static void receive_byte(void)
         if(now>=d->online && wmv_rx_byte(&d->bus,frame[pos])) next_tick=now+TICK;
     }
     if(++pos==length) {
+        assert(now>=station[sender].online);
         wmv_tx_complete(&station[sender].bus);
         length=0;
     }
