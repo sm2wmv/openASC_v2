@@ -3,6 +3,7 @@
 #define POWERMETER_TELEMETRY_H
 #include "measurement.h"
 #include "../wmv_bus/bus.h"
+#include "../wmv_bus/passive_hold.h"
 #include "../wmv_bus/bus_commands.h"
 typedef struct { uint16_t transmit_ms, idle_ms; uint8_t sleeping, valid; } MeterTelemetry;
 static inline void meter_telemetry_tick(MeterTelemetry *s,uint16_t elapsed)
@@ -23,7 +24,7 @@ static inline void meter_telemetry_send(MeterTelemetry *s,uint8_t type,double fo
 {
     uint8_t data[7];
     uint16_t f=meter_value(forward), r=meter_value(reflected), v=meter_value(vswr*100.0);
-    if(!s->valid || s->transmit_ms<(s->sleeping ? POWER_TRANSMIT_INTERVAL2 : POWER_TRANSMIT_INTERVAL1) ||
+    if(passive_hold_active() || !s->valid || s->transmit_ms<(s->sleeping ? POWER_TRANSMIT_INTERVAL2 : POWER_TRANSMIT_INTERVAL1) ||
        !bus_allowed_to_send() || !bus_tx_available()) return;
     data[0]=type; data[1]=(uint8_t)(f>>8); data[2]=(uint8_t)f;
     data[3]=(uint8_t)(r>>8); data[4]=(uint8_t)r; data[5]=(uint8_t)(v>>8); data[6]=(uint8_t)v;

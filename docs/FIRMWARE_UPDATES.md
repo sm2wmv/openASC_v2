@@ -26,7 +26,8 @@ The motherboard uses its private UART.
 | Motherboard, ATmega128 | `motherboard-isp.hex` | 8 KiB at 0x1E000 |
 | Driver V2, ATmega128 | `driver_unit_v2-isp.hex` | 8 KiB at 0x1E000 |
 | General I/O, ATmega128 | [Exact profile](BUS_UPDATES.md#which-files-go-where) ending in `-isp.hex` | 8 KiB at 0x1E000 |
-| Standard rotator, serial adapters, FinnPA and sensors | Matching `ISP-only` image | Keep the board's conventional application boot setup |
+| V1 and V2 power meter pickups, ATmega32 | `ISP-only` image matching the generation and calibration ID | Keep the board's conventional application boot setup |
+| Standard rotator, serial adapters and FinnPA | Matching `ISP-only` image | Keep the board's conventional application boot setup |
 
 Each combined HEX contains the application, manifest and loader. Flash it once.
 An ISP erase may remove an existing loader and clear lock bits. Verify the
@@ -41,6 +42,11 @@ Configurator, gateway and group-capable applications across the station.
 An unselected B2 board can participate once its application supports the
 group hold. Keep the SYNC master out of the selected group. See
 [single and group updates](GENERAL_IO_BOOTLOADER.md#choosing-single-or-group-updates).
+
+**Power meter pickups** with the current ISP firmware can stay on the
+bus during individual and group updates. They confirm the station hold
+and still require ISP for their own firmware. See
+[pickup installation and scan results](BUS_UPDATES.md#power-meter-pickups).
 
 For the four loader-equipped rows, check these **readback** values on the
 identified MCU. AVR fuse and lock bit zero means programmed.
@@ -150,7 +156,8 @@ also checks the local panel. Remote motherboards are on private UARTs.
 * **Compatible** means the required bus revision matches. An unrelated
   firmware fix can change the image CRC without changing that revision.
 
-The box compatibility check covers WMV2 application behavior. Group update
+The box compatibility check covers WMV2 application behavior. An older
+pickup can be compatible and still lack station hold support. Group update
 support is checked separately when starting a multi-board bus transfer.
 A compatible board may still need B3 before it can be selected in a group.
 

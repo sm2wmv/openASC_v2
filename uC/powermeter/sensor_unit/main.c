@@ -18,6 +18,7 @@
 #include "../../wmv_bus/bus_ping.h"
 
 #include "../../wmv_bus/maintenance.h"
+#include "../../wmv_bus/passive_hold.h"
 #include "../../atomic.h"
 #include "../telemetry.h"
 static MeterTelemetry telemetry;
@@ -29,6 +30,7 @@ static uint8_t icp_array_pos;
 static void bus_parse_message(const BUS_MESSAGE *message) {
     if(message->cmd==BUS_CMD_PING && message->length)
         bus_ping_new_stamp(message->from_addr,message->data[0],message->length-1,(uint8_t *)(message->data+1));
+    else passive_hold_receive(message);
 }
 
 /*! \brief Read the external DIP-switch.
@@ -117,6 +119,7 @@ int main(void) {
     cli(); init_ports(); delay_ms(100);
     bus_set_address(BUS_BASE_ADDR+read_ext_addr()); delay_ms(bus_get_address());
     bus_init(); bus_set_is_master(bus_get_address()==1,DEF_NR_DEVICES);
+    passive_hold_init();
     bus_maintenance_init(); init_timer_2(); init_timer_0();
     status.curr_band=3;
     current_coupler.pickup_type=read_ext_configuration(); init_calib_values();

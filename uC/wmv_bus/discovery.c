@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "discovery.h"
 #include "compatibility.h"
+#ifdef OPENASC_PASSIVE_HOLD
+#include "passive_hold.h"
+#endif
 #include "bus.h"
 #include <avr/io.h>
 #if defined(OPENASC_GATEWAY) || defined(OPENASC_GENERAL_IO)
@@ -28,7 +31,9 @@ void wmv_identity(uint8_t row[SCAN_RECORD])
 #else
     row[1]=DEVICE_ID_ROTATOR_UNIT;
 #endif
-#if defined(OPENASC_GATEWAY) || defined(OPENASC_GENERAL_IO)
+#if defined(OPENASC_PASSIVE_HOLD)
+    if(passive_hold_available()) row[3]|=UNIT_HOLD;
+#elif defined(OPENASC_GATEWAY) || defined(OPENASC_GENERAL_IO)
     row[3]|=UNIT_HOLD;
     if(boot_installed(row[2])) {
         uint8_t h[FW_HEADER],i;
@@ -53,7 +58,9 @@ uint8_t wmv_discovery_reply(const wmv_message *m)
        bus_allowed_to_send() && bus_tx_available()>1) {
         memcpy(data,m->data,4);
         wmv_identity(data+4);
-#if defined(OPENASC_GATEWAY) || defined(OPENASC_GENERAL_IO)
+#if defined(OPENASC_PASSIVE_HOLD)
+        if(m->cmd==WMV_GROUP_PROBE && (data[7]&UNIT_HOLD)) data[7]|=UNIT_GROUP_HOLD;
+#elif defined(OPENASC_GATEWAY) || defined(OPENASC_GENERAL_IO)
         if(m->cmd==WMV_GROUP_PROBE) {
             data[7]|=UNIT_GROUP_HOLD;
 #ifdef OPENASC_GENERAL_IO

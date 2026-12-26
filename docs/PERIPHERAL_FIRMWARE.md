@@ -97,19 +97,30 @@ python tools/build.py rotator_rs232_prosistel
 python tools/build.py rotator_rs232_green_heron
 python tools/build.py general_io_sk3w
 python tools/build.py sensor_unit
+python tools/build.py sensor_unit --calibration PICKUP_UNIT_ID_1
+python tools/build.py sensor_unit --calibration PICKUP_UNIT_ID_2
 python tools/build.py sensor_unit_v2 --calibration PICKUP_UNIT_ID_2
 ```
 
-`PICKUP_UNIT_ID_2` is an example, not a recommended calibration for unknown hardware.
-Select the existing calibration for the actual pickup: `PICKUP_UNIT_ID_1`,
-`PICKUP_UNIT_ID_2`, or `PICKUP_UNIT_ID_SK3W_160M`, `_80M`, `_40M`, `_20M`, `_15M`,
-`_10M`. Sensor v2 refuses to build without that explicit choice. Sensor v1 retains
-its original ID-2 selection in `main.h`.
+Match the hardware generation and existing pickup calibration before programming
+by ISP. Both generations participate in the station hold during bus updates.
 
-`peripherals` builds the nine original profiles plus FinnPA; `everything` also includes the three
-primary boards. Pass `--calibration` when selecting either group. Sensor diagnostic
-builds accept `--calibration-log` and go in a separate output directory. Output
-stays under ignored `build/`; no build command programs hardware.
+* **V1** uses `PICKUP_UNIT_ID_1` for the small FT140-61 pickup and
+  `PICKUP_UNIT_ID_2` for the larger FT240-61 pickup. The original command
+  without `--calibration` still builds ID 2 in `build/sensor_unit/`.
+* **V2** requires an explicit calibration. Choose `PICKUP_UNIT_ID_1`,
+  `PICKUP_UNIT_ID_2` or `PICKUP_UNIT_ID_SK3W_` followed by
+  `160M`, `80M`, `40M`, `20M`, `15M` or `10M`.
+
+Explicit choices use separate directories such as
+`build/sensor_unit_PICKUP_UNIT_ID_1/`. For a Configurator package with
+`--bus-peripherals`, build both V1 profiles and all eight V2 profiles explicitly.
+The packaged HEX filenames include the board and calibration.
+
+`peripherals` builds the nine original profiles plus FinnPA. `everything` adds
+the three primary boards. For either group, `--calibration` selects only the V2
+profile. V1 keeps its ID 2 default. Sensor diagnostics accept `--calibration-log`
+and go in a separate directory under `build/`. No build command programs hardware.
 
 ## Validation
 

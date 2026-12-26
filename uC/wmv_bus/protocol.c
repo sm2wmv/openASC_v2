@@ -617,6 +617,10 @@ static void accept_frame(wmv_bus *b)
 #else
     uint8_t addressed = !b->transmitting && m->from_addr && m->from_addr != b->address &&
         (!m->to_addr || m->to_addr == b->address);
+#ifdef OPENASC_RS232_BENCH
+    /* The bare adapter only consumes broadcasts. Never ACK a directed move. */
+    if(m->to_addr) addressed=0;
+#endif
 #ifdef WMV_UPDATE_PROTOTYPE
     /* Reject before queue insertion and before generating a legacy ACK. */
     if(!wmv_hold_permitted(b,m)) { reset_rx(b,0); return; }

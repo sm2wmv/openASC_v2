@@ -82,6 +82,17 @@ if __name__ == "__main__":
     run_suite(args.compiler, "cat-stream", ["uC/front_panel/cat_stream.c", "tests/cat_stream_test.c"])
     run_suite(args.compiler, "setup-stream", ["uC/front_panel/setup_stream.c", "tests/setup_stream_test.c"])
     mock = ["-I", str(ROOT / "tests/avr_mock")]
+    passive = ["uC/wmv_bus/"+unit+".c" for unit in ("protocol", "bus", "bus_ping", "discovery", "passive_hold")]
+    passive_flags = [*mock, *update_flags, "-DOPENASC_PASSIVE_HOLD"]
+    run_suite(args.compiler, "passive-gateway",
+              [*passive, "uC/front_panel/gateway.c", "tests/wmv_update/passive_gateway_test.c"],
+              [*passive_flags, "-DE2END=1023", "-DDEVICE_TYPE_POWERMETER_PICKUP"])
+    for name, flags in [
+        ("v1", ["-DE2END=1023", "-DDEVICE_TYPE_POWERMETER_PICKUP"]),
+        ("v2", ["-DE2END=1023", "-DDEVICE_TYPE_POWERMETER_PICKUP_V2"]),
+        ("bench", ["-DE2END=4095", "-DDEVICE_TYPE_ROTATOR_UNIT_RS232", "-DOPENASC_RS232_BENCH"])]:
+        run_suite(args.compiler, "passive-"+name, [*passive, "tests/wmv_update/passive_hold_test.c"],
+                  [*passive_flags, *flags])
     for model in ("MAIN_FRONT_UNIT", "DRIVER_UNIT_V2", "ROTATOR_UNIT_RS232", "POWERMETER_PICKUP"):
         run_suite(args.compiler, "wmv2-isr-"+model, ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus_usart.c",
                   "tests/avr_adapter_test.c"], [*mock, "-DOPENASC_WMV_V2", "-DDEVICE_TYPE_"+model,

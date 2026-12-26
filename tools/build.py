@@ -20,7 +20,9 @@ PERIPHERAL_BOARDS = ["rotator_sj2w", "rotator_sj2w_genio", "rotator_sk3w",
                      "general_io_sk3w", "sensor_unit", "sensor_unit_v2", "finnpa"]
 BUS_SOURCES = "wmv_bus/maintenance wmv_bus/bus wmv_bus/bus_usart wmv_bus/bus_ping wmv_bus/protocol".split()
 QPN_SOURCES = "qpn/source/qepn qpn/source/qfn qpn/source/qfn_init".split()
-CALIBRATIONS = ["PICKUP_UNIT_ID_1", "PICKUP_UNIT_ID_2", *["PICKUP_UNIT_ID_SK3W_"+band for band in ("160M", "80M", "40M", "20M", "15M", "10M")]]
+V1_CALIBRATIONS = ["PICKUP_UNIT_ID_1", "PICKUP_UNIT_ID_2"]
+CALIBRATIONS = V1_CALIBRATIONS + ["PICKUP_UNIT_ID_SK3W_"+band for band in ("160M", "80M", "40M", "20M", "15M", "10M")]
+SENSOR_CALIBRATIONS = {"sensor_unit": V1_CALIBRATIONS, "sensor_unit_v2": CALIBRATIONS}
 
 
 def compiler_path(explicit):
@@ -33,11 +35,14 @@ def compiler_path(explicit):
 
 
 def build(board, compiler, calibration=None, calibration_log=False, updates=False):
+    if board == "sensor_unit" and calibration is not None and calibration not in V1_CALIBRATIONS:
+        raise SystemExit("sensor_unit accepts only PICKUP_UNIT_ID_1 or PICKUP_UNIT_ID_2")
     if board == "sensor_unit_v2" and calibration not in CALIBRATIONS:
         raise SystemExit("sensor_unit_v2 requires --calibration matching the physical pickup; no default is assumed")
-    if calibration_log and board not in ("sensor_unit", "sensor_unit_v2"):
+    if calibration_log and board not in SENSOR_CALIBRATIONS:
         raise SystemExit("Calibration logging applies only to power-meter sensors")
-    out = ROOT / "build" / (board + ("_"+calibration if board == "sensor_unit_v2" else "") + ("_calibration" if calibration_log else ""))
+    profile = "_" + calibration if board in SENSOR_CALIBRATIONS and calibration else ""
+    out = ROOT / "build" / (board + profile + ("_calibration" if calibration_log else ""))
     general_io = updates and board in BUS_UPDATES
     if updates:
         out = ROOT / ("build/bus-updates" if general_io else "build/updates") / board
@@ -73,6 +78,13 @@ def build(board, compiler, calibration=None, calibration_log=False, updates=Fals
                        "CLOCK_FREQ_LOW" if profile == "sj2w" else "CLOCK_FREQ_HIGH",
                        "BUS_BASE_ADDR=0" if profile == "sk3w" else "BUS_BASE_ADDR=10",
                        "BUS_RX_QUEUE_SIZE=30", "BUS_TX_QUEUE_SIZE=30"]
+    elif board == "rotator_rs232_bench":
+        # Explicit opt-in only. Never include a non-driving fixture in a station package.
+        mcu = "atmega128"
+        sources = ["rotator_rs232/bench", "rotator_rs232/init", "delay", "wmv_bus/passive_hold"] + BUS_SOURCES
+        definitions = ["DEVICE_TYPE_ROTATOR_UNIT_RS232", "CLOCK_FREQ_LOW", "BUS_BASE_ADDR=10",
+                       "BUS_RX_QUEUE_SIZE=8", "BUS_TX_QUEUE_SIZE=12", "WMV_UPDATE_PROTOTYPE",
+                       "OPENASC_PASSIVE_HOLD", "OPENASC_RS232_BENCH", "F_CPU=7372800UL"]
     elif board.startswith("rotator_rs232_"):
         mcu = "atmega128"
         sources = ["rotator_rs232/"+name for name in "main init usart rotor_protocol".split()] + ["delay"] + BUS_SOURCES
@@ -90,16 +102,17 @@ def build(board, compiler, calibration=None, calibration_log=False, updates=Fals
         sources += ["misc/eeprom", "i2c", "delay", "wmv_bus/bus_ascii_cmd"] + BUS_SOURCES + QPN_SOURCES
         includes = [ROOT/"uC/general_io/sk3w_power_amp_ctrl", ROOT/"uC/misc", ROOT/"uC/qpn/include", ROOT/"uC"]
         definitions = "DEVICE_TYPE_GENERAL_IO CLOCK_FREQ_HIGH BUS_BASE_ADDR=0 BUS_RX_QUEUE_SIZE=10 BUS_TX_QUEUE_SIZE=30".split()
-    elif board in ("sensor_unit", "sensor_unit_v2"):
+    elif board in SENSOR_CALIBRATIONS:
         mcu = "atmega32"
+        calibration = calibration or "PICKUP_UNIT_ID_2"  # Legacy V1 build without --calibration
         sources = ["powermeter/"+board+"/"+name for name in "main init a2d input".split()]
         if board == "sensor_unit_v2": sources += ["powermeter/sensor_unit_v2/ads1115", "front_panel/twi_master"]
-        sources += ["delay"] + BUS_SOURCES
+        sources += ["wmv_bus/passive_hold", "delay"] + BUS_SOURCES
         definitions = ["DEVICE_TYPE_POWERMETER_PICKUP" + ("_V2" if board.endswith("v2") else ""),
                        "CLOCK_FREQ_HIGH", "BUS_BASE_ADDR=0" if board.endswith("v2") else "BUS_BASE_ADDR=16",
                        "BUS_RX_QUEUE_SIZE=8" if board.endswith("v2") else "BUS_RX_QUEUE_SIZE=10",
                        "BUS_TX_QUEUE_SIZE=12" if board.endswith("v2") else "BUS_TX_QUEUE_SIZE=10"]
-        if board == "sensor_unit_v2": definitions.append(calibration)
+        definitions += ["WMV_UPDATE_PROTOTYPE", "OPENASC_PASSIVE_HOLD", calibration]
     else:
         raise ValueError(f"Unknown board: {board}")
     if calibration_log:
@@ -215,7 +228,7 @@ def build(board, compiler, calibration=None, calibration_log=False, updates=Fals
             (out.parent/(board+".ascfw")).write_bytes(header+app)
             print(f"{board}: {len(app)} application bytes, boot section at {boot:#x}, CRC {zlib.crc32(header[:12]+app):08x}")
     (out / "inputs.json").write_text(json.dumps({
-        "board": board, "mcu": mcu, "calibration": calibration if board == "sensor_unit_v2" else None,
+        "board": board, "mcu": mcu, "calibration": calibration if board in SENSOR_CALIBRATIONS else None,
         "calibration_log": calibration_log,
         "definitions": definitions, "sources": ["uC/"+s+".c" for s in sources + boot_sources],
         "inputs": sorted(inputs),
@@ -225,12 +238,12 @@ def build(board, compiler, calibration=None, calibration_log=False, updates=Fals
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("board", choices=[*PRIMARY_BOARDS, *PERIPHERAL_BOARDS, "support_op", "peripherals", "everything", "all", "updates", "general-io-updates", "bus-updates"], default="all", nargs="?")
+    parser.add_argument("board", choices=[*PRIMARY_BOARDS, *PERIPHERAL_BOARDS, "rotator_rs232_bench", "support_op", "peripherals", "everything", "all", "updates", "general-io-updates", "bus-updates"], default="all", nargs="?")
     parser.add_argument("--compiler")
-    parser.add_argument("--calibration", choices=CALIBRATIONS, help="Required for sensor_unit_v2; select the physical pickup's existing calibration")
+    parser.add_argument("--calibration", choices=CALIBRATIONS, help="V1 accepts ID 1 or 2 (default 2). Required for V2. In aggregate builds this selects only the V2 calibration.")
     parser.add_argument("--calibration-log", action="store_true", help="Sensor diagnostic build: send calibration text as framed WMV messages")
     args = parser.parse_args()
-    if args.calibration_log and args.board not in ("sensor_unit", "sensor_unit_v2"):
+    if args.calibration_log and args.board not in SENSOR_CALIBRATIONS:
         parser.error("--calibration-log requires sensor_unit or sensor_unit_v2")
     compiler = compiler_path(args.compiler)
     if args.board == "bus-updates":
@@ -247,4 +260,5 @@ if __name__ == "__main__":
         sys.exit(0)
     boards = PRIMARY_BOARDS + PERIPHERAL_BOARDS if args.board == "everything" else PRIMARY_BOARDS if args.board == "all" else PERIPHERAL_BOARDS if args.board == "peripherals" else [args.board]
     for board in boards:
-        build(board, compiler, args.calibration, args.calibration_log)
+        calibration = args.calibration if board == "sensor_unit_v2" or args.board == "sensor_unit" else None
+        build(board, compiler, calibration, args.calibration_log)

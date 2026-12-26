@@ -1,0 +1,164 @@
+openASC WMV2 / B3     |     Windows x64 bench kit     |     codex/main-integration
+
+FIRST TEST     One openASC box, one Driver V2 and one bare RS-232 adapter
+
+Extract the ZIP to a writable folder and run openASC_Configurator.exe there.
+Keep the DLLs, icons, plugins and qt.conf beside the EXE. The application
+is unsigned. See BUILD_INFO.txt for the source revision.
+
+Use an isolated bench. Disconnect radio and amplifier keying and isolate
+relay loads. Leave the AlfaSpid controller physically unplugged from the
+adapter. Keep the adapter on the WMV bus. The bench firmware cannot check
+motion or stop a motor. Back up flash, EEPROM, fuses, locks and the box
+configuration before erasing anything. Keep an ISP programmer available.
+
+FUSES     Hexadecimal bytes in the order shown by the programmer
+
+Board / image                         AVR      MHz       EXT   HIGH   LOW
+Front panel USB loader                2560     14.7456    FC    D0    F7
+Motherboard USB update pair            128     14.7456    FF    C0    3F
+Driver V2 and General I/O B3           128     14.7456    FF    C0    3F
+RS-232 adapter, bench or normal        128      7.3728    FF    D1    3F
+Standard SJ2W rotator, ISP only        128      7.3728    FF    D1    3F
+Power meter V1 or V2, ISP only          32     14.7456    --    C1    3F
+
+These are examples for 5 V ATmega devices rated for the listed frequency
+and fitted with a quartz crystal. Read the device signature, fuse bytes and
+crystal marking first. A driven external clock, a different supply or an
+incompatible speed grade needs a separate check. Preserve working settings
+on ISP-only boards. The HEX files contain flash data only.
+
+The examples enable SPI programming, disable JTAG and preserve EEPROM on
+chip erase. Back up EEPROM before the first erase even if you intend to set
+EESAVE. An AVR fuse bit programmed to zero is active. The ATmega128 uses
+native mode. Its D1 setting starts the application at reset and works with
+the 7.3728 MHz crystal. C0 selects full swing and boot reset at 14.7456 MHz.
+The ATmega32 has no extended fuse. Keep JTAG disabled for the address DIP.
+
+The ATmega2560 example uses full swing with no clock division and a nominal
+4.3 V brownout threshold. FC may display as 04 with reserved bits masked.
+Keep a validated board-specific brownout setting. Never copy LOW 3F from
+the ATmega128 to the ATmega2560. It would divide the clock by eight and
+enable clock output. The 128 and 32 examples select the higher BOD level.
+
+COMBINED ISP IMAGES ONLY     Boot reset, locks and first installation
+
+For a fresh installation use the complete files in Firmware. Each includes
+the application, its verification page and the matching loader.
+
+  Front panel / gateway          front_panel-isp.hex
+  Motherboard                    motherboard-isp.hex
+  Driver V2, either polarity     driver_unit_v2-isp.hex
+  SK3W PA controller             general_io_sk3w-isp.hex
+  SJ2W General I/O rotator       rotator_sj2w_genio-isp.hex
+  SK3W General I/O rotator       rotator_sk3w-isp.hex
+
+Verify the entire flash. Use BOOTRST=0 and BOOTSZ1:0=00 for these six
+images. The 8 KiB boot section starts at byte 0x1E000 on ATmega128 and
+0x3E000 on ATmega2560. Verify fuses, then program lock bits LAST. For boot
+write protection use BLB12=1, BLB11=0, BLB02=1, BLB01=1, LB2=1, LB1=1.
+This reads as EF or 2F with the two unused upper bits masked. Keep ISP
+recovery available. Skip these boot locks on application-only boards.
+
+Start with erased (FF) maintenance storage on first installation. Preserve
+everything else. These are byte addresses in the MCU's internal EEPROM.
+
+  Driver V2                                0x0F60-0x0FFF    160 bytes
+  Front panel, General I/O, bare adapter    0x0FF0-0x0FFF     16 bytes
+  ATmega32 pickups                         0x03F0-0x03FF     16 bytes
+
+Never clear an active hold. Recover an interrupted session first. Consult
+FIRMWARE_UPDATES.md and BUS_UPDATES.md in Docs or the kit root.
+
+ADDRESSES     DIP values and offsets are decimal
+
+The firmware adds the base to the decoded DIP value. The integration build
+sets BUS_BASE_ADDR in tools/build.py to match the original BASE_ADDRESS.
+Editing a legacy makefile alone does not change the Python build.
+Each address must be unique and below the SYNC slot count. Address 0 is
+broadcast. A 25-slot schedule allows station addresses 1 through 24.
+
+Unit                                   Base      Example DIP -> address
+RS-232 rotators, including bench         +10            0 -> 10
+SJ2W standard and General I/O           +10            1 -> 11
+Driver V2                                +0            2 -> 2
+SK3W General I/O rotator and PA           +0            3 -> 3
+Power meter sensor_unit (V1)            +16            0 -> 16
+Power meter sensor_unit_v2               +0            4 -> 4
+
+The front panel uses its configured address. FinnPA uses fixed address 13.
+A Driver V2 or V2 pickup at address 1 acts as master. Keep one master only.
+Leave DIP switches unchanged during updates and recovery. The DIP offset
+applies to the B3 bootloader as well as the application.
+
+POWER METERS     ISP installation, no bus loader
+
+Choose a normal image from Firmware/ISP-only. The pickup ID selects the
+calibration, independently of the WMV address. Check the generation first.
+
+  V1 small FT140-61      sensor_unit_PICKUP_UNIT_ID_1.hex
+  V1 large FT240-61      sensor_unit_PICKUP_UNIT_ID_2.hex
+  V2                     sensor_unit_v2_PICKUP_UNIT_ID_*.hex
+
+V2 offers ID 1, ID 2 and six SK3W band profiles. Use the existing calibration
+for the physical pickup. The diagnostic files in Extra-HEX, when supplied,
+also send calibration text. Use normal firmware for station operation.
+
+Updated pickups can stay on the bus during individual and group updates.
+They keep sampling and sending PING and, when master, SYNC. Periodic readings
+and calibration logs pause during the hold. They resume after release.
+Keep pickups on the station list and out of the selected targets.
+
+THREE-BOARD BENCH TEST
+
+1. Set the panel to address 1 as the only SYNC master, with 25 slots.
+   Set Driver V2 DIP to 2. Set the bare RS-232 adapter DIP to 0 for address 10.
+   Flash the adapter by ISP with Bench-only/rotator_rs232_bench.hex.
+   This separate bench image has its rotor UART disabled. If this file is
+   absent, build it with python tools/build.py rotator_rs232_bench.
+   Never substitute the normal AlfaSpid image for the passive test.
+
+2. Start the box normally. Close CAT or bridge software on USB1. Select the
+   panel's USB1 COM port and Device > Connect. Use Device > Enter setup
+   remotely, or hold Rotate + Sub for three seconds on the running box.
+   Holding Sub during power-up leaves the bus inactive. The panel is the
+   gateway. A separate USB bus dongle is optional for monitoring only.
+   Use it only if verified receive-only at 57600 baud, 8N1 with no flow
+   control, including when its port opens and DTR or RTS changes.
+
+3. Choose Device > Scan bus. Expect the main box at 1, Driver V2 at 2 and
+   the bare adapter at 10. Check loader is expected for a passive follower.
+   No hold means the unit cannot participate. Check firmware and reserved
+   EEPROM. Stop if anything is missing, duplicated or unexplained.
+
+4. Select only address 2 under Device > Update firmware > Bus unit.
+   Choose Firmware/driver_unit_v2.ascfw. Confirm the full station list
+   (1, 2, 10) and the single target (2). Keep power and USB connected.
+   Wait for verification, restart and release. Rescan and compare the
+   installed CRC-32 with BUILD_INFO.txt. Check relay and PTT operation
+   independently with the station still isolated.
+
+5. To test group programming, add a second matching B3 Driver V2 at address
+   3 and select both drivers with Ctrl-click. Every selected target must
+   use the exact same file. The adapter cannot be used as a second driver.
+
+6. After testing, restore Firmware/ISP-only/rotator_rs232_alfaspid.hex
+   by ISP before reconnecting the rotator controller. Verify normal operation
+   independently. Normal serial adapters, the standard SJ2W rotator and
+   FinnPA still block remote bus programming. They cannot confirm a live hold.
+
+RECOVERY
+
+Keep RF and motion isolated. Use the same panel and original file, target
+addresses and complete station list, including any silent loaders. Choose
+Device > Scan bus > Recover interrupted update. See BUS_UPDATES.md.
+
+Separate loader and application sections omit part of a complete install.
+Use the combined -isp.hex for first installation and .ascfw for subsequent
+Configurator updates. Moving a selected target from B2 to B3 requires ISP.
+SHA256SUMS.txt lists checksums for all other files. Hardware testing is pending.
+
+Microchip reference tables for clocks, reset, fuses, locks and brownout
+ATmega128   https://ww1.microchip.com/downloads/en/DeviceDoc/doc2467.pdf
+ATmega2560  https://ww1.microchip.com/downloads/en/devicedoc/atmega640-1280-1281-2560-2561-datasheet-ds40002211a.pdf
+ATmega32    https://ww1.microchip.com/downloads/en/DeviceDoc/doc2503.pdf

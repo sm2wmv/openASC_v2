@@ -18,8 +18,16 @@
 
 //#define CAL_MODE	1
 
-//#define PICKUP_UNIT_ID_1
+// Preserve the original calibration for builds without an explicit selection.
+#if defined(PICKUP_UNIT_ID_SK3W_160M) || defined(PICKUP_UNIT_ID_SK3W_80M) || \
+    defined(PICKUP_UNIT_ID_SK3W_40M) || defined(PICKUP_UNIT_ID_SK3W_20M) || \
+    defined(PICKUP_UNIT_ID_SK3W_15M) || defined(PICKUP_UNIT_ID_SK3W_10M)
+#error "SK3W calibration requires sensor_unit_v2"
+#elif defined(PICKUP_UNIT_ID_1) && defined(PICKUP_UNIT_ID_2)
+#error "Select only one sensor_unit calibration"
+#elif !defined(PICKUP_UNIT_ID_1) && !defined(PICKUP_UNIT_ID_2)
 #define PICKUP_UNIT_ID_2
+#endif
 
 #ifndef CAL_MODE
 	//! The transmit interval of the power in ms, used when the meter is considered as active */

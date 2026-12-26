@@ -47,6 +47,10 @@ A board set to 25 requires a schedule that includes that address.
   Ctrl-click the **Bus update** rows for one exact profile and choose its
   current `.ascfw`. Both Driver V2 polarities can share a transfer.
 
+For either mode, keep [updated power meter pickups](BUS_UPDATES.md#power-meter-pickups)
+in the station list. They confirm the hold and release. Their own firmware
+uses ISP, so leave them out of the target list.
+
 Record the gateway address, filename, image CRC, target addresses and complete
 station list before starting. The gateway checks group support before the hold.
 Keep the master running and outside the target list. A legacy B2 application

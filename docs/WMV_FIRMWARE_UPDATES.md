@@ -17,10 +17,11 @@ coordinates remote units. Physical testing is still required.
 
 ## Board support
 
-The table includes host-only interlock experiments. The current live station
-hold is implemented on gateway panels, Driver V2 and the three General I/O
-update builds. Other WMV2 peripherals appear in discovery but block remote
-programming. Use the [installation matrix](BUS_UPDATES.md) for deployment.
+The live station hold covers gateway panels, Driver V2, the three General
+I/O update builds and both generations of power meter pickups with current
+ISP firmware. The standard SJ2W rotator, serial adapters and FinnPA still
+block live bus programming. Their interlock tests run only on the host.
+Use the [installation matrix](BUS_UPDATES.md) for deployment.
 
 | Board or build profile | Configurator update path | WMV prototype coverage |
 | --- | --- | --- |
@@ -32,7 +33,7 @@ programming. Use the [installation matrix](BUS_UPDATES.md) for deployment.
 | AlfaSpid, Prosistel and Green Heron serial adapters | None | Cancel pending moves, send STOP and check for idle feedback |
 | FinnPA | None | Stop jog/tune and release PTT |
 | SK3W General I/O PA controller | Bus unit after initial ISP | WMV bootloader, TX inhibit and six-channel power-off check |
-| Power-meter pickup v1 and v2 | None | Shared WMV command filter, telemetry continues |
+| Power meter pickups V1 and V2 | None (ISP only) | Single and group holds, measurements continue while periodic telemetry pauses |
 
 All results are software tests. Each bus target needs initial ISP installation
 and hardware qualification. The General I/O loader accepts follower targets only.
@@ -79,6 +80,14 @@ the requested hold capability. Every selected follower must match the
 profile and have a loader. For groups, also check the device family, B3
 capability and manifest. The gateway saves its first checkpoint only after
 these checks. No station hold survives a failed discovery.
+
+Both [pickup generations](BUS_UPDATES.md#power-meter-pickups) report family
+6 and profile 0. The updated applications advertise `UNIT_HOLD` and add
+`UNIT_GROUP_HOLD` in response to GROUP_PROBE. They advertise no loader.
+The gateway counts each pickup in the station list and requires HELD,
+REPLAYED and RELEASED from it during a successful transfer. PING and SYNC
+service continue. Older pickup applications without hold support block
+admission.
 
 After HELD from the entire station, identify every selected board before
 admission. ENTER, BEGIN, FINISH and RUN are individually addressed. Only

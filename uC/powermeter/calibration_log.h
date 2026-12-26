@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include "../wmv_bus/bus.h"
+#include "../wmv_bus/passive_hold.h"
 #include "../wmv_bus/bus_commands.h"
 /* Diagnostic builds keep calibration text on the framed bus. Never bind
  * printf directly to the shared bus UART. Drop diagnostics on backpressure. */
@@ -14,7 +15,7 @@ static inline void meter_calibration_log(const char *format,...)
     va_list args;
     int count;
     uint8_t offset=0;
-    if(!bus_allowed_to_send()) return;
+    if(passive_hold_active() || !bus_allowed_to_send()) return;
     va_start(args,format); count=vsnprintf(text,sizeof text,format,args); va_end(args);
     if(count<=0) return;
     if((unsigned)count>=sizeof text) count=sizeof text-1;

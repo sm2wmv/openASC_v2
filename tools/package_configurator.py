@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import zipfile
 from package_controller import ROOT, copy_dependencies
-from build import BUS_UPDATES, CALIBRATIONS, PERIPHERAL_BOARDS
+from build import BUS_UPDATES, PERIPHERAL_BOARDS, SENSOR_CALIBRATIONS
 
 
 def main():
@@ -58,13 +58,18 @@ def main():
         for name in PERIPHERAL_BOARDS:
             if name in BUS_UPDATES:
                 continue
-            for calibration in CALIBRATIONS if name=="sensor_unit_v2" else [None]:
+            for calibration in SENSOR_CALIBRATIONS.get(name, [None]):
                 stem = name+("_"+calibration if calibration else "")
                 directory = ROOT/"build"/stem
+                if not (directory/"inputs.json").is_file() or not (directory/(name+".hex")).is_file():
+                    parser.error(f"Build the matching WMV2 profile for {stem} first")
                 info = json.loads((directory/"inputs.json").read_text())
                 if (info["board"]!=name or info["calibration"]!=calibration or
                     info["calibration_log"] or "OPENASC_WMV_V2" not in info["definitions"]):
                     parser.error(f"Build the matching WMV2 profile for {stem} first")
+                if calibration and (not {calibration, "WMV_UPDATE_PROTOTYPE", "OPENASC_PASSIVE_HOLD"}.issubset(info["definitions"])
+                                    or "uC/wmv_bus/passive_hold.c" not in info.get("sources", [])):
+                    parser.error(f"Rebuild {stem} with power meter hold support")
                 peripherals.append((directory/(name+".hex"),stem+".hex"))
     for path in (executable, qt_bin / "Qt6Core.dll", compiler_bin / "objdump.exe",
                  args.qt_licenses / "LGPL-3.0-only.txt"):
@@ -87,7 +92,8 @@ def main():
                 shutil.copy2(source,folder/name)
         shutil.copy2(ROOT/"docs/FIRMWARE_UPDATES.md",output)
         if args.bus_updates:
-            for name in ("BUS_UPDATES", "DRIVER_TIMING", "GENERAL_IO_BOOTLOADER", "WMV_FIRMWARE_UPDATES", "WMV_PROTOCOL"):
+            shutil.copy2(ROOT/"docs/START-HERE.txt", output)
+            for name in ("BUS_UPDATES", "DRIVER_TIMING", "GENERAL_IO_BOOTLOADER", "WMV_FIRMWARE_UPDATES", "WMV_PROTOCOL", "PERIPHERAL_FIRMWARE"):
                 shutil.copy2(ROOT/"docs"/(name+".md"),output)
     for icon in (ROOT / "c/openASC_Configurator/bin").glob("*.ico"):
         shutil.copy2(icon, output / icon.name)

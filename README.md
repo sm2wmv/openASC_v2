@@ -41,8 +41,10 @@ and automatic station lists for Driver V2 and three General I/O update profiles.
 Select one follower or program several with the same image in parallel.
 Group transfers require B3 loaders on selected followers and group hold
 support throughout the station. B2 remains usable for individual updates.
-Build the matching targets with `python tools/build.py bus-updates`. WMV2
-changes framing, CRC, acknowledgements and SYNC. Upgrade every bus participant
+Build the four bus targets with `python tools/build.py bus-updates`.
+V1 and V2 [power meter pickups](docs/BUS_UPDATES.md#power-meter-pickups)
+with the current ISP firmware can stay connected during either kind of update.
+WMV2 changes framing, CRC, acknowledgements and SYNC. Upgrade every bus participant
 together, including the four bus bootloader profiles. The USB and private
 motherboard protocols retain their original framing. Hardware qualification is pending.
 The standalone [CAT Bridge](docs/USB_CAT_BRIDGE.md) connects the front-panel USB
@@ -99,8 +101,9 @@ python -m unittest discover -s tests -p "test_bus*.py"
 
 `all` retains its existing meaning: front panel, motherboard and driver.
 Use `peripherals` for the additional boards, or `everything` for both sets.
-Both groups containing sensor unit v2 require `--calibration` with that pickup's
-existing calibration profile; see the peripheral build instructions above.
+Both groups require `--calibration` for the V2 pickup and build V1 with ID 2.
+See the [peripheral build instructions](docs/PERIPHERAL_FIRMWARE.md#builds)
+to select a different V1 calibration.
 
 Set `CC` / `AVR_CC`, or pass `--compiler`, to select toolchains. On this Windows
 workstation the scripts discover Qt MinGW GCC and WinAVR. Output is confined to

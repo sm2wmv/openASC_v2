@@ -75,13 +75,55 @@ An older B2-only application can lose the ability to recognize the B3 loader.
 The existing master can be the gateway. A running bus master cannot be a
 programming target. Every address must be unique and below the SYNC slot count.
 
-The optional `Firmware/ISP-only` folder contains conventional application
-images for the standard SJ2W rotator, the three RS-232 rotator variants,
-FinnPA and the two power meter generations. Select the matching sensor v2
-calibration by the full pickup ID. These boards support WMV2 discovery.
-They have no remote loader or live station hold in this build. Their
-presence blocks bus programming. Keep existing hardware settings and
-application-start fuse arrangements for these conventional builds.
+The optional `Firmware/ISP-only` folder contains application images for the
+power meter pickups, standard SJ2W rotator, three RS-232 rotator variants
+and FinnPA. Keep their existing hardware settings and application-start
+fuses. The standard SJ2W rotator, serial adapters and FinnPA support
+discovery but cannot confirm a live hold. They still block bus programming.
+
+## Power meter pickups
+
+**V1 and V2 pickups can stay connected** during both individual and group
+updates once they run the current WMV2 pickup firmware. Use ISP to install
+the ATmega32 HEX file matching the pickup generation and its existing
+[calibration ID](PERIPHERAL_FIRMWARE.md#builds). Both generations have ID 1
+and ID 2 variants, so check the full filename in `Firmware/ISP-only`.
+
+| Pickup | Filename prefix | Calibration choices | Bus addresses |
+| --- | --- | --- | --- |
+| V1 | `sensor_unit_PICKUP_UNIT_ID_` | 1 or 2 | 16–31 |
+| V2 | `sensor_unit_v2_PICKUP_UNIT_ID_` | 1, 2 or one of six SK3W bands | 1–15 |
+
+Each address must be below the SYNC slot count. V2 at address 1 acts as master.
+
+In **Device > Scan bus**, keep every pickup in the station list and leave
+it out of the selected targets. A pickup has no bus loader. **Check loader**
+is expected on a pickup with hold support, or **Master only** if it supplies
+SYNC. **No hold** can indicate an older application or a damaged maintenance
+record. Check the firmware and reserved EEPROM before rescanning.
+
+During the hold, pickups continue measuring and sending PINGs. A pickup
+serving as master continues sending SYNC. Periodic power readings on the
+bus pause until the hold ends.
+
+## Bare RS-232 adapter on an isolated bench
+
+For the three-board test in [START-HERE.txt](START-HERE.txt), use
+`python tools/build.py rotator_rs232_bench`. The output is
+`build/rotator_rs232_bench/rotator_rs232_bench.hex`. This separate,
+ISP-only ATmega128 fixture uses the 7.3728 MHz crystal and the usual
+address offset of 10. It listens to broadcasts and responds to discovery
+and holds. It never enables USART0 or acknowledges directed movement
+commands. It has no controller feedback and cannot stop a motor. **Leave
+the controller unplugged** until the correct normal application has been
+restored by ISP. The fixture is excluded from aggregate station builds.
+
+Both the bare adapter and the updated pickups reserve the last 16 internal
+EEPROM bytes for a session receipt. On initial installation verify that
+the region is erased after backup (ATmega128 `0xFF0–0xFFF`, ATmega32
+`0x3F0–0x3FF`). An active record is bound to the address and survives
+reset. Never erase it to bypass a hold. Recover the session from the
+original gateway with the DIP settings unchanged.
 
 ## Start a bus update
 
@@ -186,9 +228,10 @@ Run `python tools/build.py updates`, then `python tools/build.py bus-updates`.
 Build the Qt Configurator CMake project. Run `python tools/test.py` and the
 CMake build's CTest suite. Use `tools/package_configurator.py --bus-updates`
 with the same Qt runtime, licenses, compiler and build-directory arguments
-as the USB kit. To include the conventional ISP-only firmware, build the
-peripherals and every sensor v2 calibration listed in `tools/build.py`,
-then use `--bus-peripherals`. The build and tests never program a board.
+as the USB kit. To include the ISP-only firmware, build the peripherals
+and explicitly build both V1 and all eight V2
+[pickup calibrations](PERIPHERAL_FIRMWARE.md#builds), then use
+`--bus-peripherals`. The build and tests never program a board.
 
 The gateway tests exercise missing participants, wrong profile, dropped
 fragments, lost page replies, USB interruption and session recovery. The Qt
