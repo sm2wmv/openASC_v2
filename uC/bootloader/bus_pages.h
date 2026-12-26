@@ -11,7 +11,7 @@ enum { FRAGMENT = WMV_FRAGMENT, COMMIT_PAGE = WMV_COMMIT_PAGE, PAGE_RESULT = WMV
 enum { WRITTEN, MISSING, BAD_CRC, WRITE_FAILED };
 enum { PIECE = 8, PIECES = FW_PAGE / PIECE };
 typedef struct {
-    uint8_t address, gateway;
+    uint8_t address, gateway, group;
     uint32_t session;
     uint16_t pages, next;
     uint32_t received, last_crc;

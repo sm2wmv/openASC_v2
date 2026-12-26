@@ -155,6 +155,12 @@ per two rounds. The update hold blocks ordinary commands during programming.
   All multibyte values use little endian. Capability bits 0–3 indicate master,
   station hold, installed loader and valid manifest. The CRC comes from the
   installed manifest. The update path separately verifies flash contents.
+* AA GROUP_PROBE is an optional preflight query for parallel updates. It
+  uses the A6 format. Only its 12-byte A7 reply adds group loader (bit 4)
+  and group hold (bit 5) capabilities. The gateway first sends A6 with a
+  separate nonce to catch unlisted older units. A6 cannot confirm group
+  support. Ordinary scans and the USB compatibility check are unchanged.
+  See [group admission and transfer](WMV_FIRMWARE_UPDATES.md#implemented-gateway).
 * The panel sends two queries 1.5 s apart, observes normal PINGs (02) and
   collects replies for 3.5 s. Responses use ordinary slots without ACKs.
   Recent PING cache entries that did not respond remain visible. Another

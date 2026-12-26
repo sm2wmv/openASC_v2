@@ -11,29 +11,37 @@ isolated bus. CRCs protect against errors and do not authenticate a sender.
 **Upgrade the whole bus before reconnecting it.** Old WMV frames and WMV2
 frames are incompatible. An old-wire board may be invisible to the scan even
 while powered. Keep the station disconnected from RF and motion while
-converting it. Update every panel and bus peripheral. Replace each earlier
-Driver V2 or General I/O bus loader by ISP using its matching combined image.
-The application checks the new B2 loader tag. The USB loader and the private
-motherboard link keep their existing formats. A working USB loader pair can
-install the new panel application.
+converting it. Update every panel and bus peripheral. Replace each
+pre-WMV2 Driver V2 or General I/O loader by ISP using its matching combined
+image. The USB loader and private motherboard link keep their existing formats.
+A working USB loader pair can install the new panel application.
 
 The [ISP checklist](FIRMWARE_UPDATES.md#isp-installation-checklist) lists
-the combined images and the expected fuse and lock-bit readbacks. Updating
-from the initial WMV2 release to numbered commands changes the applications.
-The existing WMV2 B2 bus loaders use the same page protocol. Keep outputs
-isolated until all communicating applications support sequence numbers.
+the combined images and the expected fuse and lock-bit readbacks. Keep outputs
+isolated until all communicating applications support numbered WMV2 commands.
 
-The Configurator programs **one selected board per transfer**. All station
-participants must confirm the hold, but only the selected target writes an
-image. To update a control box, connect directly to that box and select its
-front panel or motherboard under **Device > Update firmware**. A scan does
-not program a remote panel.
+## One board or several
+
+Select one follower to program it individually with an existing **B2** or
+new **B3** loader. For a group, install the matching **B3** combined image
+once by ISP on each target. Do this during the initial WMV2 conversion.
+An application update over the bus cannot replace an older loader.
+
+The updated Configurator can program any subset of followers that use
+**one exact firmware file**. For example, both Driver V2 polarities can
+share a transfer. The two General I/O rotator models require separate files.
+Only the selected boards write flash. Every station participant, including
+the gateway and the SYNC master, needs an application that supports group
+holds. A B2 board with the new application can participate unselected.
 
 USB box updates automatically [check the other boards' compatibility](FIRMWARE_UPDATES.md#checking-the-bus).
-For Driver V2 programming, allow roughly two minutes per follower on a
-25-slot bus, plus setup and operator time. See the [timing model](DRIVER_TIMING.md)
-for assumptions. The Configurator reports elapsed transfer time after the
-restarted board verifies its image and the station confirms release.
+Connect to each control box directly to update its panel or motherboard.
+A scan cannot program a remote panel.
+
+In the [25-slot simulation](DRIVER_TIMING.md), six Driver V2 followers
+took about 2 minutes together and 11 minutes individually. Allow extra
+time for scans, setup and operator checks. The Configurator reports elapsed
+time after all targets restart and the station confirms release.
 
 ## Which files go where
 
@@ -62,8 +70,8 @@ bits with ISP. A firmware upload never changes fuses.
 
 If the USB loader pair is already installed, use the existing USB update
 path to install this kit's `front_panel.ascfw` on **every** control box.
-Each bus target needs the new matching ISP installation, including units
-that previously ran an early bench prototype. Keep ISP available for recovery.
+Keep ISP available for recovery. Use the current application with B3.
+An older B2-only application can lose the ability to recognize the B3 loader.
 The existing master can be the gateway. A running bus master cannot be a
 programming target. Every address must be unique and below the SYNC slot count.
 
@@ -90,9 +98,11 @@ application-start fuse arrangements for these conventional builds.
    and responding peers. The last column shows how each unit can be updated.
    Check the installed firmware CRC-32 and the Main box error counters.
    Scanning alone creates no maintenance hold.
-4. Select one follower marked **Bus update**, click **Choose firmware…**
-   and select its matching WMV2 `.ascfw`. The target and sorted station list
-   are filled in automatically. Check all 2–24 addresses against the actual
+4. Select a follower marked **Bus update**. Ctrl-click to add or remove
+   followers, or Shift-click for a range. Click **Choose firmware…** and
+   select one matching WMV2 `.ascfw`. Check the target addresses separately
+   from the full station list. Record both lists and the file for recovery.
+   Compare all 2–24 station addresses against the actual
    installation. A powered-off, silent or incompatible device can be missing.
    Duplicate addresses can also hide devices. Correct any discrepancy and
    rescan before continuing.
@@ -117,7 +127,13 @@ USB requests and replies carry CRC-32. The gateway checks each page response
 against its own CRC-32 over all 256 bytes. Missing or damaged pages are sent
 again, up to three repairs. A repeated commit can recover a lost reply.
 
-The target checks each page before erasing and compares every byte read back
+For a group the gateway sends each page once to the bus. It waits for the
+correct page number and checksum from every selected address before advancing.
+A board that already verified a repeated page confirms it without erasing it
+again. The gateway handles loader entry, final verification and launch
+individually. All targets must report the installed image before restoration.
+
+Each target checks each page before erasing and compares every byte read back
 from flash. It verifies the complete application CRC from flash before
 committing the manifest and again at launch. The restarted application reads
 its installed profile, length and checksum from that manifest. The gateway
@@ -129,9 +145,12 @@ trusted source for firmware because this format has no digital signature.
 ## Holds, restart and interruption
 
 The gateway checks the roster again before it asks the station to stop.
+For groups it also probes every unit for group hold support and checks
+each target for a B3 loader, valid manifest and matching hardware profile.
+The ordinary scan alone does not distinguish B2 and B3.
 A missing or incompatible reply at this stage leaves the station unheld.
 It then waits for all listed units to confirm the hold and for a matching
-target identity before admitting the loader. It keeps SYNC and PING service
+identity from each target before admitting any loader. It keeps SYNC and PING service
 running and paces firmware frames at most once per two bus rounds. A follower
 bootloader does not become a second master. Motion and ordinary switching
 requests are blocked during the hold. A held key must be released before use.
@@ -151,10 +170,10 @@ must validate and restore its saved state even during cancellation. A lost conne
 missing SYNC or verification failure after admission leaves the maintenance
 session held. Keep the installation off air. Correct the fault and reconnect
 to **the same gateway**. Choose **Device > Scan bus** and then **Recover
-interrupted update…**. Use the same file and enter the original target and
-station list, including any silent loader. The saved session checks all three.
-The panel recognizes its saved session. A partial write starts again at page
-zero. A verified target can complete restart and restoration instead. A
+interrupted update…**. Use the same file, target addresses and complete
+station list, including silent loaders. The saved session checks all three.
+A partial write starts again at page zero. The gateway skips boards that
+already restarted and confirmed the requested image. A
 pending release or cancellation is retried and checked. After cancellation
 completes, start a new update to program the board. Never change DIP addresses mid-update.
 If a record is corrupt, a peer lost its state or the gateway cannot recover,

@@ -38,6 +38,9 @@ let the Configurator update either application through the front USB port
 after one ISP installation per board. Build the pair with `python tools/build.py updates`.
 The [WMV2 gateway bench kit](docs/BUS_UPDATES.md) adds **Device > Scan bus**
 and automatic station lists for Driver V2 and three General I/O update profiles.
+Select one follower or program several with the same image in parallel.
+Group transfers require B3 loaders on selected followers and group hold
+support throughout the station. B2 remains usable for individual updates.
 Build the matching targets with `python tools/build.py bus-updates`. WMV2
 changes framing, CRC, acknowledgements and SYNC. Upgrade every bus participant
 together, including the four bus bootloader profiles. The USB and private

@@ -55,6 +55,7 @@ static void cold_start(uint8_t address)
     memset(&active,0,sizeof active);
     memset(&released,0,sizeof released);
     damaged=restoring=after_reset=0;
+    peer_group=0;
     assert(wmv_init(&bus_instance,address,0,0));
     bus_instance.synchronized=1;
     bus_instance.device_count=25;
@@ -67,6 +68,37 @@ static void broadcast(uint8_t cmd,uint8_t reply)
     sent.cmd=0;
     assert(gateway_receive(&m) && sent.cmd==reply);
     if(reply) assert(gi_control_valid(&sent) && sent.from_addr==6 && sent.to_addr==4);
+}
+static void group_peer(void)
+{
+    const wmv_update_scope group={1235,4,GW_GROUP_TARGET};
+    uint32_t mask=gw_target_bit(12)|gw_target_bit(13);
+    wmv_message m={0};
+    memset(ee,0xff,sizeof ee);
+    cold_start(6);
+    wmv_control(&m,group,0,WMV_HOLD_ALL,group.target);
+    assert(gateway_receive(&m) && !gateway_locked()); /* no mask */
+    wmv_group_hold(&m,group,FW_DRIVER_V2,mask|gw_target_bit(6));
+    assert(gateway_receive(&m) && !gateway_locked()); /* cannot program this panel */
+    wmv_group_hold(&m,group,FW_DRIVER_V2,mask);
+    sent.cmd=0;
+    assert(gateway_receive(&m) && sent.cmd==WMV_HELD && gateway_locked());
+    cold_start(6);
+    assert(panel_target_held(12) && panel_target_held(13) && !panel_target_held(14));
+    wmv_group_hold(&m,group,FW_DRIVER_V2,mask|gw_target_bit(14));
+    sent.cmd=0;
+    assert(gateway_receive(&m) && !sent.cmd && !panel_target_held(14));
+    wmv_control(&m,group,0,WMV_RELEASE_ALL,group.target);
+    assert(gateway_receive(&m) && !sent.cmd && gateway_locked());
+    wmv_control(&m,group,0,WMV_RESTORE,group.target);
+    assert(gateway_receive(&m) && sent.cmd==WMV_REPLAYED);
+    cold_start(6);
+    assert(panel_target_held(13) && !panel_target_held(14));
+    wmv_control(&m,group,0,WMV_RELEASE_ALL,group.target);
+    assert(gateway_receive(&m) && sent.cmd==WMV_RELEASED && !gateway_locked());
+    cold_start(6);
+    wmv_group_hold(&m,group,FW_DRIVER_V2,mask);
+    assert(gateway_receive(&m) && !gateway_locked());
 }
 static void open_session(void)
 {
@@ -92,6 +124,7 @@ static void discover(uint8_t address)
 }
 int main(void)
 {
+    group_peer();
     memset(ee,0xff,sizeof ee);
     cold_start(6);
     assert(!gateway_locked() && !gateway_record_pending());

@@ -4,6 +4,10 @@
  */
 #include "protocol.h"
 #include "../relay_commands.h"
+#if defined(WMV_UPDATE_PROTOTYPE) || defined(OPENASC_WMV_BOOT)
+#include "update_hold.h"
+#include "../bootloader/gateway_protocol.h"
+#endif
 #ifdef WMV_UPDATE_PROTOTYPE
 #include "bus_commands.h"
 #endif
@@ -320,7 +324,7 @@ static void shrink_slots(wmv_bus *b,uint8_t limit)
 uint8_t wmv_hold_begin(wmv_bus *b,wmv_update_scope id)
 {
     if(!b || !id.session || !id.gateway || id.gateway==255 || !id.target ||
-       id.target==255 || id.gateway==id.target) return 0;
+       id.gateway==id.target) return 0;
     if(b->hold.session) return wmv_same_update(b->hold,id);
     b->hold=id;
     /* Finish bytes already in flight. Drop old actions and pending retries,
@@ -341,6 +345,13 @@ uint8_t wmv_hold_end(wmv_bus *b,wmv_update_scope id)
     return 1;
 }
 
+/* Membership is checked separately by the gateway and by each admitted
+ * target. A group never uses the broadcast address for a boot command. */
+static uint8_t update_endpoint(const wmv_update_scope *id,uint8_t address)
+{
+    return id->target==GW_GROUP_TARGET ? address>=2 && address<=25 && address!=id->gateway :
+                                       address==id->target;
+}
 uint8_t wmv_hold_permitted(const wmv_bus *b,const wmv_message *m)
 {
     const wmv_update_scope *id=&b->hold;
@@ -368,14 +379,14 @@ uint8_t wmv_hold_permitted(const wmv_bus *b,const wmv_message *m)
         if(m->flags || m->length!=10 || m->data[0]!=1) return 0;
         for(i=0;i<4;++i) if(m->data[i+2]!=(uint8_t)(id->session>>(8u*i))) return 0;
         if(m->cmd==WMV_BOOT_READY || m->cmd==WMV_IDENTIFIED)
-            return m->from_addr==id->target && m->to_addr==id->gateway;
-        return m->from_addr==id->gateway && m->to_addr==id->target;
+            return update_endpoint(id,m->from_addr) && m->to_addr==id->gateway;
+        return m->from_addr==id->gateway && update_endpoint(id,m->to_addr);
     case WMV_BEGIN_IMAGE: case WMV_FINISH_IMAGE: case WMV_IMAGE_RESULT: case WMV_APP_READY:
         if(m->flags || m->length!=15) return 0;
         for(i=0;i<4;++i) if(m->data[i]!=(uint8_t)(id->session>>(8u*i))) return 0;
         if(m->cmd==WMV_IMAGE_RESULT || m->cmd==WMV_APP_READY)
-            return m->from_addr==id->target && m->to_addr==id->gateway;
-        return m->from_addr==id->gateway && m->to_addr==id->target;
+            return update_endpoint(id,m->from_addr) && m->to_addr==id->gateway;
+        return m->from_addr==id->gateway && update_endpoint(id,m->to_addr);
     case WMV_FRAGMENT: case WMV_COMMIT_PAGE: case WMV_PAGE_RESULT: case WMV_RESTORE_DATA:
         if(m->length<4) return 0;
         for(i=0;i<4;++i) if(m->data[i]!=(uint8_t)(id->session>>(8u*i))) return 0;
@@ -383,12 +394,13 @@ uint8_t wmv_hold_permitted(const wmv_bus *b,const wmv_message *m)
             return m->to_addr==id->target && m->length>=9 && (m->flags&WMV_ACK_REQUEST);
         if(m->flags) return 0;
         if(m->cmd==WMV_PAGE_RESULT)
-            return m->from_addr==id->target && m->to_addr==id->gateway && m->length==15;
-        return m->from_addr==id->gateway && m->to_addr==id->target &&
+            return update_endpoint(id,m->from_addr) && m->to_addr==id->gateway && m->length==15;
+        return m->from_addr==id->gateway && m->to_addr==(id->target==GW_GROUP_TARGET ? 0 : id->target) &&
                m->length==(m->cmd==WMV_FRAGMENT ? 15 : 14);
     case WMV_HOLD_ALL: case WMV_HELD: case WMV_RESTORE: case WMV_REPLAYED:
     case WMV_RELEASE_ALL: case WMV_CANCEL_HOLD: case WMV_RELEASED:
-        if(m->flags || m->length!=10 || m->data[0]!=1 || m->data[1]!=id->target) return 0;
+        if(m->flags || m->length!=(m->cmd==WMV_HOLD_ALL && id->target==GW_GROUP_TARGET ? 14 : 10) ||
+           m->data[0]!=1 || m->data[1]!=id->target) return 0;
         for(i=0;i<4;++i) if(m->data[i+2]!=(uint8_t)(id->session>>(8u*i))) return 0;
         if(m->cmd==WMV_HELD || m->cmd==WMV_REPLAYED || m->cmd==WMV_RELEASED) return m->to_addr==id->gateway;
         return m->from_addr==id->gateway && !m->to_addr;
@@ -594,7 +606,9 @@ static void accept_frame(wmv_bus *b)
             b->device_count=m->data[0]; b->sync_age=0;
             b->synchronized=b->device_count>b->address && b->device_count>b->active_address;
             if(!b->synchronized) b->tx_count=b->rx_count=0;
-        } else if(!b->transmitting && b->synchronized && m->to_addr==b->address &&
+        } else if(!b->transmitting && b->synchronized &&
+                  (m->to_addr==b->address || (!m->to_addr &&
+                   (m->cmd==WMV_FRAGMENT || m->cmd==WMV_COMMIT_PAGE))) &&
                   !b->rx_count && m->from_addr==b->active_address) {
             b->rx[0]=*m;
             b->rx_count=1;

@@ -173,7 +173,8 @@ def build(board, compiler, calibration=None, calibration_log=False, updates=Fals
             (boot_objects if in_boot else objects).append(obj)
         elf = out / (board + ".elf")
         diagnostic_libs = ["-Wl,-u,vfprintf", "-lprintf_flt"] if calibration_log else []
-        keep = ["-Wl,-u,wmv_requirements"] if updates and not general_io else []
+        keep = (["-Wl,-u,gi_group_marker"] if general_io else
+                ["-Wl,-u,wmv_requirements"] if updates else [])
         run([compiler, "-mmcu=" + mcu, *objects, *link_flags, *keep, "-Wl,--gc-sections,-Map=" + str(out / (board + ".map")), *diagnostic_libs, "-lm", "-o", elf])
         suffix = compiler.suffix
         run([compiler.with_name("avr-objcopy" + suffix), "-O", "ihex", "-R", ".eeprom", elf, elf.with_suffix(".hex")])
@@ -194,6 +195,8 @@ def build(board, compiler, calibration=None, calibration_log=False, updates=Fals
             for image in (elf, loader):
                 run([objcopy, "-O", "binary", "--gap-fill=0xff", "-R", ".eeprom", image, image.with_suffix(".bin")])
             app, code = elf.with_suffix(".bin").read_bytes(), loader.with_suffix(".bin").read_bytes()
+            if general_io and (app.count(b"OASCGP")!=1 or b"OASCGP"+bytes([1,target]) not in app):
+                raise SystemExit(f"{board}: missing or ambiguous group-update marker")
             if not general_io and app.count(b"OASCWMV") != 1:
                 raise SystemExit(f"{board}: missing or ambiguous WMV compatibility requirements")
             entry = 2 * (int.from_bytes(app[2:4], "little") + ((app[0] & 1) << 16)) if app else 0
@@ -201,7 +204,7 @@ def build(board, compiler, calibration=None, calibration_log=False, updates=Fals
                     app[:2] not in (b"\x0c\x94", b"\x0d\x94")):
                 raise SystemExit(f"{board}: invalid application or overlap with the manifest/boot section")
             prefix = b"OASC"+bytes([1,target])
-            if len(code)!=8192 or code[-8:]!=prefix+(b"B2" if general_io else b"BL") or code[:2]==b"\xff\xff":
+            if len(code)!=8192 or code[-8:]!=prefix+(b"B3" if general_io else b"BL") or code[:2]==b"\xff\xff":
                 raise SystemExit(f"{board}: invalid boot section, tag or origin")
             header = prefix + struct.pack("<HI", 2 if general_io else 0, len(app))
             header += struct.pack("<I", zlib.crc32(header+app))

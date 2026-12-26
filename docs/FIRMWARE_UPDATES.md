@@ -15,10 +15,10 @@ before installing this panel on a station with older peripherals.
 
 ## ISP installation checklist
 
-Use this checklist for the first installation of a loader. A working USB loader
-or a matching WMV2 B2 follower loader can stay installed for an application
-update that introduces transaction numbers. Update all WMV applications in
-the same maintenance window. The motherboard uses its private UART.
+Use this checklist for the first installation of a loader. A working USB
+loader pair can install the new panel and motherboard applications. Keep
+outputs isolated while moving the whole bus to numbered WMV2 commands.
+The motherboard uses its private UART.
 
 | Target | First ISP flash image | Boot configuration |
 | --- | --- | --- |
@@ -32,6 +32,15 @@ Each combined HEX contains the application, manifest and loader. Flash it once.
 An ISP erase may remove an existing loader and clear lock bits. Verify the
 entire flash range before setting the boot locks. The HEX does not program
 EEPROM, fuses or lock bits. Ordinary Configurator updates use `.ascfw`.
+
+**Driver V2 and General I/O** support individual application updates with
+a matching WMV2 B2 or B3 loader. To program several followers together,
+install the matching **B3** combined HEX once by ISP on each selected board
+that lacks B3. A bus upload cannot replace the loader. Use the updated
+Configurator, gateway and group-capable applications across the station.
+An unselected B2 board can participate once its application supports the
+group hold. Keep the SYNC master out of the selected group. See
+[single and group updates](GENERAL_IO_BOOTLOADER.md#choosing-single-or-group-updates).
 
 For the four loader-equipped rows, check these **readback** values on the
 identified MCU. AVR fuse and lock bit zero means programmed.
@@ -141,6 +150,10 @@ also checks the local panel. Remote motherboards are on private UARTs.
 * **Compatible** means the required bus revision matches. An unrelated
   firmware fix can change the image CRC without changing that revision.
 
+The box compatibility check covers WMV2 application behavior. Group update
+support is checked separately when starting a multi-board bus transfer.
+A compatible board may still need B3 before it can be selected in a group.
+
 Compare the list with the physical installation. A powered-off, silent or
 duplicate unit may be missing. Resolve incomplete scans, conflicts and
 missing addresses before station use. Cancel to program other boards first,
@@ -150,6 +163,11 @@ the acknowledgement. A failed scan or an active hold stops the normal path.
 
 ## If an update stops
 
+* For an interrupted **bus** transfer, keep the station off air and use
+  **Recover interrupted update** on the original gateway with the original
+  file, target addresses and complete station list. Finish
+  [bus recovery](GENERAL_IO_BOOTLOADER.md#recovery-and-testing) before
+  updating either board in the box.
 * A rejected file has not contacted the loader. A legacy box cannot install
   its first loader through this command. Check the ISP installation and fuses.
 * After a cable fault, cancellation or failed verification, keep power on,

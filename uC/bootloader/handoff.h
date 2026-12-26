@@ -10,14 +10,28 @@
 #define BOOT_MAIL ((volatile uint8_t *)(RAMEND-15u))
 #define BOOT_SETUP 0x53
 #define BOOT_REQUEST 0xb7
-static inline uint8_t boot_installed(uint8_t board)
+static inline uint8_t boot_loader_tag(uint8_t board)
 {
     uint8_t tag[8],i;
     for(i=0;i<8;i++) tag[i]=pgm_read_byte_far(FLASHEND-7UL+i);
+    return fw_prefix(tag) && tag[5]==board && tag[6]=='B' ? tag[7] : 0;
+}
+static inline uint8_t boot_group_installed(uint8_t board)
+{
 #ifdef OPENASC_GENERAL_IO
-    return fw_prefix(tag) && tag[5]==board && tag[6]=='B' && tag[7]=='2';
+    return boot_loader_tag(board)=='3';
 #else
-    return fw_prefix(tag) && tag[5]==board && tag[6]=='B' && tag[7]=='L';
+    (void)board;
+    return 0;
+#endif
+}
+static inline uint8_t boot_installed(uint8_t board)
+{
+    uint8_t tag=boot_loader_tag(board);
+#ifdef OPENASC_GENERAL_IO
+    return tag=='2' || tag=='3';
+#else
+    return tag=='L';
 #endif
 }
 static inline void boot_handoff(const uint8_t *hello)

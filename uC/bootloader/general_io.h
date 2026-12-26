@@ -8,7 +8,7 @@
 
 typedef struct {
     page_receiver pages;
-    uint8_t header[FW_HEADER], state;
+    uint8_t header[FW_HEADER], state, group;
 } gi_loader;
 enum { GI_WAIT, GI_RECEIVING, GI_VERIFIED };
 enum { GI_IGNORE, GI_REPLY, GI_LAUNCH };

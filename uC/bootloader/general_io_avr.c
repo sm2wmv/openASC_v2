@@ -12,7 +12,7 @@
 #error Invalid General IO flash layout
 #endif
 const uint8_t boot_tag[8] __attribute__((section(".boottag"))) =
-    {'O','A','S','C',FW_VERSION,OPENASC_GENERAL_IO,'B','2'};
+    {'O','A','S','C',FW_VERSION,OPENASC_GENERAL_IO,'B','3'};
 wmv_bus bus_instance;
 static gi_loader loader;
 
@@ -80,14 +80,17 @@ int main(void)
 #endif
     address=BUS_BASE_ADDR+((uint8_t)~(PINE>>2)&15u);
     if(!request && fw_bootable(OPENASC_GENERAL_IO)) launch_application();
-    if(address<2 || !gi_load_hold(&id,address) || id.target!=address ||
+    if(address<2 || !gi_load_hold(&id,address,&loader.group) ||
+       (!loader.group && id.target!=address) ||
        eeprom_read_byte(GI_ADMISSION)!=GI_START ||
        (boot_lock_fuse_bits_get(GET_HIGH_FUSE_BITS)&7u) ||
        (boot_lock_fuse_bits_get(GET_LOCK_BITS)&0x0cu)!=0x0cu) {
         if(fw_bootable(OPENASC_GENERAL_IO)) launch_application();
         for(;;) {} /* Invalid application and no trusted session. Require ISP. */
     }
-    /* This follower only transmits to its admitted gateway. */
+    /* A group hold stores the common scope in EEPROM. All directed
+     * commands and every reply still use the physical DIP address. */
+    id.target=address;
     bus_instance.address=address; bus_instance.active_address=id.gateway;
     MCUCR=(1u<<IVCE); MCUCR=(1u<<IVSEL);
     bus_port_init();

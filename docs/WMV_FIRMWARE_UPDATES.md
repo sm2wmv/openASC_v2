@@ -1,4 +1,4 @@
-# Updating one unit on a live openASC bus
+# Updating followers on a live openASC bus
 
 ## Decision
 
@@ -57,29 +57,45 @@ The standalone support operator board has no WMV update path.
 
 The Configurator first uses setup command `73` hex to discover units and
 populate the station list. See [WMV2 discovery](WMV_PROTOCOL.md#discovery-and-diagnostics).
-Only the selected follower receives the new image. The gateway protocol
-uses command `72` hex with version 2. OPEN carries a random
+The gateway uses command `72` hex with version 2. OPEN carries a random
 session, target address, profile, size, file checksum and 2–24 unique
-addresses including the gateway. DATA carries one indexed 32-byte block.
-POLL reads the phase, requested block, confirmations and errors. The 28-byte
-reply includes the request CRC, final installed CRC on success and a CRC
-over the reply. The gateway keeps one block in RAM and only accepts a
-matching file and roster when recovering a saved session.
+addresses including the gateway. OPEN_GROUP (operation 4) uses FF as the
+target field and inserts a little-endian 24-bit target mask before the
+station list. Bit 0 selects address 2 and bit 23 selects address 25. Require
+at least two selected followers from one profile. FF is a session marker.
+The on-wire broadcast destination is still 0.
 
-The [state machine](../uC/front_panel/gateway.c) starts each new session
-with up to three DISCOVER broadcasts using the session nonce. Within 3.5 s
-every listed peer must return UNIT_INFO with hold support. The target must
-advertise a matching profile and loader and must be a follower. The gateway
-writes its first checkpoint only after these checks, so a failed discovery
-leaves no board held. A saved session skips this step because a target in
-the bootloader cannot answer discovery.
+DATA carries one indexed 32-byte block. POLL reads the phase, requested
+block, confirmations and errors. The 28-byte reply echoes the request CRC
+and carries its own CRC. Bytes 20–23 echo the group mask until DONE, then
+the installed image CRC. The gateway keeps one block in RAM. The persisted
+session binds the file, target selection and ordered station list.
 
-The gateway then waits for HELD from each participant and checks the target
-profile again before ENTER. See the [loader
-commands](GENERAL_IO_BOOTLOADER.md#experimental-frame-details) for the image
-exchange. After APP_READY reports the expected size, type and CRC, RESTORE
-permits Driver V2 to validate and apply its saved state. All units must
-confirm REPLAYED before the gateway broadcasts RELEASE and waits for RELEASED.
+The [state machine](../uC/front_panel/gateway.c) starts each new single
+session with up to three DISCOVER queries. Group sessions start with a
+DISCOVER using a separate nonce to detect unlisted legacy devices, followed
+by up to three GROUP_PROBE queries. Within 3.5 s each peer must confirm
+the requested hold capability. Every selected follower must match the
+profile and have a loader. For groups, also check the device family, B3
+capability and manifest. The gateway saves its first checkpoint only after
+these checks. No station hold survives a failed discovery.
+
+After HELD from the entire station, identify every selected board before
+admission. ENTER, BEGIN, FINISH and RUN are individually addressed. Only
+the page fragments and page commit share a broadcast across the selected
+loaders. The gateway checks each address once per page against its session,
+page number and page CRC. A lost reply repeats the commit. A damaged or
+incomplete page triggers up to three shared retries. A successful loader
+reconfirms the previous page without rewriting it.
+
+All targets must finish successfully before any RUN. Each restarted
+application must confirm profile, length and CRC through APP_READY.
+On recovery from the admitted checkpoint the gateway can encounter both
+running applications and silent loaders. It rechecks each address, skips
+verified running targets and starts unfinished writes at page zero.
+See the [loader commands](GENERAL_IO_BOOTLOADER.md#experimental-frame-details).
+RESTORE permits Driver V2 to validate and apply its saved state. All units
+must confirm REPLAYED before the gateway broadcasts RELEASE and waits for RELEASED.
 The gateway saves the decision to release or cancel before broadcasting it.
 It requires RELEASED from the entire roster even when cancelling, since a
 busy board may have stored HOLD before it could send HELD. A board that
@@ -292,11 +308,10 @@ RAM before update state and stack.
 | Restricted WMV2, page receiver, SPM and boot record verification | 7,492 | 700 |
 
 The actual follower loaders link at 0x1E000 with single-entry mailboxes,
-the WMV2 ISR, real admission checks and boot records. In the measured build
-their code uses 7,916 bytes for Driver V2, 7,900 for the PA, 7,894 for
-SJ2W General I/O and 7,898 for SK3W General I/O. Each also reserves an
-eight-byte tag. The smallest remaining gap is 268 bytes. Build checks
-enforce the boot origin, tag and image boundaries.
+the WMV2 ISR, real admission checks and boot records. With avr-gcc 5.4.0
+and linker relaxation, the B3 builds use 6,724 bytes for Driver V2, 6,708 for
+the PA and 6,706 for either rotator, including the eight-byte tag. Build
+checks enforce the boot origin, tag and image boundaries.
 
 Driver v2 derives the master role from address 1. When updating a master,
 keep the **same** address and device count through handoff, continue

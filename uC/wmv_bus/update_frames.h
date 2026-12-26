@@ -3,7 +3,7 @@
 #define OPENASC_UPDATE_FRAMES_H
 #include "protocol.h"
 #include "update_hold.h"
-#include "../bootloader/protocol.h"
+#include "../bootloader/gateway_protocol.h"
 static inline uint32_t gi_crc(const wmv_message *m)
 {
     uint8_t bytes[14]={m->from_addr,m->to_addr,m->cmd};
@@ -14,6 +14,28 @@ static inline uint8_t gi_control_valid(const wmv_message *m)
 {
     return !m->flags && m->length==10 && m->data[0]==FW_VERSION &&
            fw_get(m->data+2) && gi_crc(m)==fw_get(m->data+6);
+}
+/* HOLD_ALL is the only extended control. Group programming keeps the
+ * admission, launch and application identity exchanges individually addressed. */
+static inline uint8_t gi_group_hold_valid(const wmv_message *m)
+{
+    return m->cmd==WMV_HOLD_ALL && !m->to_addr && !m->flags && m->length==14 &&
+           m->from_addr && m->from_addr!=255 && m->data[0]==FW_VERSION &&
+           m->data[1]==GW_GROUP_TARGET && fw_get(m->data+2) &&
+           gw_group_valid(m->data[6],gw_mask(m->data+7)) &&
+           !(gw_target_bit(m->from_addr)&gw_mask(m->data+7)) &&
+           gi_crc(m)==fw_get(m->data+10);
+}
+static inline uint8_t gi_group_selected(const wmv_message *m,uint8_t address)
+{
+    return gi_group_hold_valid(m) && (gw_mask(m->data+7)&gw_target_bit(address));
+}
+static inline void wmv_group_hold(wmv_message *m,wmv_update_scope id,uint8_t profile,uint32_t mask)
+{
+    m->from_addr=id.gateway; m->to_addr=0; m->flags=0; m->cmd=WMV_HOLD_ALL; m->length=14;
+    m->data[0]=FW_VERSION; m->data[1]=GW_GROUP_TARGET;
+    fw_put(m->data+2,id.session); m->data[6]=profile; gw_set_mask(m->data+7,mask);
+    fw_put(m->data+10,gi_crc(m));
 }
 static inline void gi_reply(wmv_message *reply,wmv_update_scope id,uint8_t command,uint8_t profile)
 {

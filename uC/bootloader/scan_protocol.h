@@ -24,4 +24,9 @@ enum { UNIT_MASTER=1, UNIT_HOLD=2, UNIT_LOADER=4, UNIT_IMAGE=8,
 /* Same four-byte nonce as DISCOVER. Only this query elicits a UNIT_INFO
  * with an extra compatibility revision after the original record. */
 #define WMV_QUERY_VERSION 0xa9
+/* Only GROUP_PROBE replies use these two bits. They are never merged into
+ * the ordinary scan table, whose upper nibble has local meanings. */
+#define WMV_GROUP_PROBE 0xaa
+#define UNIT_GROUP_LOADER 0x10
+#define UNIT_GROUP_HOLD 0x20
 #endif

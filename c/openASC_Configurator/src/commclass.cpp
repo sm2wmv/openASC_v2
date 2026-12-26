@@ -17,7 +17,7 @@ CommClass::CommClass(QIODevice *transport,QObject *parent) : QObject(parent), de
             return;
         }
         if(!queue.isEmpty() && quint8(queue.head()[2])==GW_COMMAND) {
-            fail(tr("No reply from the bus gateway. Keep the station off air. Check live setup, reconnect and repeat with the same image, target and station list."));
+            fail(tr("No reply from the bus gateway. Keep the station off air. Check live setup, reconnect and repeat with the same image, targets and station list."));
             return;
         }
         if(!queue.isEmpty() && quint8(queue.head()[2])==FW_COMMAND) {

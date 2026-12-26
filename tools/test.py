@@ -47,11 +47,16 @@ if __name__ == "__main__":
     run_suite(args.compiler, "bus-maintenance", ["uC/wmv_bus/maintenance.c", "tests/bus_maintenance_test.c"])
     run_suite(args.compiler, "serial-link", ["uC/serial_link.c", "tests/serial_link_test.c"])
     run_suite(args.compiler, "bootloader", ["uC/bootloader/update.c", "uC/serial_link.c", "tests/bootloader_test.c"])
+    gateway = ["uC/bootloader/general_io.c", "uC/bootloader/bus_pages.c", "uC/bootloader/update.c",
+               "uC/wmv_bus/protocol.c", "uC/front_panel/gateway.c"]
+    update_flags = ["-DOPENASC_WMV_V2", "-DWMV_UPDATE_PROTOTYPE"]
+    run_suite(args.compiler, "group-timing", [*gateway, "tests/wmv_update/driver_timing.c"],
+              [*update_flags, "-DOPENASC_GATEWAY", "-DOPENASC_GENERAL_IO=0x10", "-DDRIVER_TIMING_TEST"])
     for profile in (0x10, 0x11, 0x12, 0x13):
-        run_suite(args.compiler, f"gateway-{profile:02x}", ["uC/bootloader/general_io.c",
-                  "uC/bootloader/bus_pages.c", "uC/bootloader/update.c", "uC/wmv_bus/protocol.c",
-                  "uC/front_panel/gateway.c", "tests/wmv_update/gateway_test.c"],
-                  ["-DOPENASC_WMV_V2", "-DGATEWAY_TEST_MAIN", "-DWMV_UPDATE_PROTOTYPE", f"-DOPENASC_GENERAL_IO={profile}"])
+        flags = [*update_flags, f"-DOPENASC_GENERAL_IO={profile}"]
+        run_suite(args.compiler, f"gateway-{profile:02x}", [*gateway, "tests/wmv_update/gateway_test.c"],
+                  [*flags, "-DGATEWAY_TEST_MAIN"])
+        run_suite(args.compiler, f"group-{profile:02x}", [*gateway, "tests/wmv_update/group_gateway_test.c"], flags)
         run_suite(args.compiler, f"genio-loader-{profile:02x}", ["uC/bootloader/general_io.c",
                   "uC/bootloader/bus_pages.c", "uC/bootloader/update.c", "tests/wmv_update/general_io_test.c"],
                   [f"-DOPENASC_GENERAL_IO={profile}"])
@@ -61,7 +66,7 @@ if __name__ == "__main__":
     run_suite(args.compiler, "genio-app", ["uC/wmv_bus/protocol.c", "uC/wmv_bus/bus.c",
               "uC/wmv_bus/bus_ping.c", "tests/wmv_update/general_io_app_test.c"],
               ["-I", str(ROOT / "tests/avr_mock"), "-I", str(ROOT / "uC/rotator"),
-               "-DWMV_UPDATE_PROTOTYPE", "-DOPENASC_GENERAL_IO=0x12"])
+               *update_flags, "-DOPENASC_GENERAL_IO=0x12", "-DWMV_MODEL=0x12", "-DDEVICE_TYPE_GENERAL_IO"])
     for board in ("FW_FRONT", "FW_MOTHERBOARD"):
         run_suite(args.compiler, "loader-"+board, ["uC/bootloader/loader.c", "uC/bootloader/update.c", "tests/loader_test.c"], ["-DBOARD="+board])
     run_suite(args.compiler, "serial-link-front", ["uC/serial_link.c", "tests/serial_link_test.c"], ["-DSL_PAYLOAD_MAX=15"])

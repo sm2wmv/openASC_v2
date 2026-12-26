@@ -1,25 +1,44 @@
 # Estimating Driver V2 bus programming time
 
-With the 19,346-byte Driver V2 application built with avr-gcc 5.4.0, the
-example below took **103 simulated seconds** from the Configurator OPEN request
-through the final RELEASE confirmation. Allow roughly two minutes per board
-for planning. Add about four seconds for a separate bus scan, plus setup and
-operator time. Actual equipment timings remain unmeasured. The
-Configurator reports elapsed time from the start of the transfer through
-release so the estimate can be checked on the bench.
+Updating six Driver V2 followers together took **2 minutes 2 seconds** in
+the simulation. Programming them individually took **10 minutes 52 seconds**
+in total. The group saved about 81% of the transfer time on this 25-slot
+schedule. These are software estimates. Hardware timing remains unmeasured.
 
-Only the selected follower is programmed. Repeat the procedure for each target.
-The station must support the maintenance hold, and ordinary switching and TX
-are inhibited during the hold. The master cannot be a target. Both driver
-polarities use the same update file. The initial ISP installation and the
-conventional driver application are outside this model.
+The comparison uses the same eleven participants and a 20,266-byte Driver V2
+application built with avr-gcc 5.4.0. Times start at the first USB request
+to open the session and end with confirmation that the station has been
+released. Allow about four seconds per separate bus scan, plus setup and
+operator time. The Configurator reports elapsed transfer time for comparison
+on the bench.
+
+| Transfer | Before first fragment | Page transfer | Verification through release | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Address 4 alone | 2.03 s | 103.78 s | 2.28 s | 108.09 s |
+| Six followers together | 7.44 s | 107.31 s | 7.32 s | 122.07 s |
+| Same group with one missed fragment and one lost reply | 7.44 s | 109.11 s | 7.56 s | 124.11 s |
+
+## When a group update is possible
+
+Both Driver V2 polarities use the same file. Each selected follower needs a
+B3 loader, a valid installed image and support for group updates. All station
+participants must support the group hold. The gateway checks these capabilities
+before programming. An older B2 loader requires an ISP upgrade for group use.
+The master cannot be a target. See [bus updates](BUS_UPDATES.md) for deployment
+and recovery instructions.
+
+The gateway admits the selected boards individually, then broadcasts one copy
+of each page to the group. Each board writes and verifies its own flash and
+reports the result in its assigned slot. The gateway waits for all selected
+boards before advancing. Verification and restart also require individual
+replies. Ordinary switching and TX remain inhibited during the station hold.
 
 ## Reproduce the estimate
 
-Use an existing Driver V2 `.ascfw` from the update kit, or build one with
+Use a group-capable Driver V2 `.ascfw` from the update kit, or build one with
 `python3 tools/build.py bus-updates` and a compatible AVR toolchain. From the
-repository root, compile the model using a host C99 compiler. The model reads
-the update file, writes simulated flash in memory, and never opens a device.
+repository root, compile the model with a host C99 compiler. It uses simulated
+flash in memory and never opens a device.
 
 ```sh
 mkdir -p build
@@ -29,46 +48,60 @@ cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -IuC \
   uC/bootloader/general_io.c uC/bootloader/bus_pages.c uC/bootloader/update.c \
   uC/wmv_bus/protocol.c uC/front_panel/gateway.c tests/wmv_update/driver_timing.c \
   -o build/driver_timing
-build/driver_timing build/bus-updates/driver_unit_v2.ascfw 25 1 4 0 7 4 1 3 5 6 P8 P9 P10 11 12
+
+image=build/bus-updates/driver_unit_v2.ascfw
+build/driver_timing "$image" 25 1 4 0 7 4 1 3 5 6 P8 P9 P10 11 12
+build/driver_timing --group "$image" 25 1 4 0 7 3,4,5,6,11,12 1 P8 P9 P10
+build/driver_timing --group --loss "$image" 25 1 4 0 7 3,4,5,6,11,12 1 P8 P9 P10
 ```
 
 The arguments after the filename are the SYNC slot count, frame preparation
 ticks, interval between gateway foreground polls in ticks, extra host delay
-per USB request/reply in milliseconds, gateway address, target address and
-remaining addresses. The gateway is a panel. The target and other addresses
-1–15 default to Driver V2 (positive, family 2). Prefix another panel address
-with `P`, as in `P8`. Addresses above 15 are modeled as panels. Include the
-simulated master at address 1 exactly once.
-Use unique addresses below the slot count, with 2–24 participants in total.
-One Timer2 tick is about 135 microseconds.
+per USB request/reply in milliseconds, gateway address, target or target list,
+then the remaining station addresses. One Timer2 tick is about 135 microseconds.
 
-The example uses a 25-slot schedule and eleven simulated participants. The
-first fragment was queued at 2.03 seconds. The pages took 98.52 seconds, and
-verification, restart, restoration and release took 2.38 seconds. Changing
-only the modeled processing timings gives the following sensitivity check.
+- Use `--group` with at least two comma-separated Driver V2 addresses in the
+  range 2–15. Only the listed targets receive the update.
+- The gateway is a panel. Prefix other panels with `P`, as in `P8`. Addresses
+  above 15 are modeled as panels. Other addresses represent Driver V2 units.
+- Include the simulated master at address 1 exactly once. Use unique addresses
+  below the slot count and 2–24 participants in total.
+- To reproduce the sequential total, run the single-target case once for each
+  of 3, 4, 5, 6, 11 and 12. Move the chosen address into the target position
+  and keep the remaining addresses in ascending order.
+- `--loss` drops one fragment on the first page at the first target and one
+  successful page reply on the second page at the second target. With one
+  target, both losses affect that board. The file must contain at least two
+  pages. The gateway resends the first page and repeats the second commit.
+  The test checks that each board writes each application page only once.
 
-| Preparation ticks | Poll interval in ticks | Extra USB delay | Total |
-| ---: | ---: | ---: | ---: |
-| 0 | 1 | 0 ms | 93.77 s |
-| 1 | 4 | 0 ms | 102.93 s |
-| 2 | 8 | 16 ms | 116.98 s |
+## What affects the estimate
+
+| Preparation ticks | Poll interval in ticks | Extra USB delay | Address 4 alone | Six together |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 1 | 0 ms | 98.77 s | 113.08 s |
+| 1 | 4 | 0 ms | 108.09 s | 122.07 s |
+| 2 | 8 | 16 ms | 123.07 s | 135.37 s |
 
 These examples do not bound real hardware latency. A sparse station still
-uses the master’s entire slot schedule. With the same 25 slots, the middle
-case took 99.78 seconds with addresses 7, 4 and 1 only.
+uses the master’s entire slot schedule. With only addresses 7, 4 and 1, the
+middle case took 104.78 seconds for address 4 on the same 25-slot schedule.
 
-Changing the target in the eleven-unit example to program followers
-3, 4, 5, 6, 11 and 12 in turn took 620.57 seconds in total. Add about 24
-seconds for six scans. A different compiler can change the number of pages.
-With avr-gcc 14.2.0 the same sources produced 18,772 bytes (74 pages) and the
-middle case took 99.98 seconds for address 4.
+Image size depends on the compiler and firmware revision. The example uses
+80 padded pages of 256 bytes. Each requires 32 eight-byte fragments and a
+commit, giving 2,640 outbound page frames for one group transfer. At two
+rounds per firmware frame, a 25-slot schedule gives about 27.18 ms per frame
+or 71.75 seconds of nominal pacing. The gateway can miss the remaining start
+opportunity in its slot when the two-round gap expires. USB polling, hold
+renewals, competing frames and page replies also affect the total.
 
 ## Model and limitations
 
 The host runs the production gateway, WMV2 scheduler and framing, flash page
 receiver, image verification and bootloader command logic. Each run verifies
-the programmed application byte for byte, the two additional manifest writes,
-the final reported checksum and the completed release.
+every target’s application byte for byte, the two additional manifest writes,
+the final reported checksum and the completed release. Unselected drivers
+must have no flash writes.
 
 The model reproduces 115,200 baud setup requests and replies, the Configurator
 20 ms write and 80 ms other polling delays, 57,600 baud WMV2 traffic, SYNC,
@@ -78,15 +111,9 @@ a shared ideal clock and responsive participants. The gateway spends at least
 800 ms each on discovery and hold, then sends at least three release broadcasts
 300 ms apart at the end. Target reboots must rejoin the SYNC schedule.
 
-Each 256-byte page needs 32 eight-byte fragments and a commit. There are 76
-pages in the example, including padding. At two rounds per firmware frame,
-25 slots cost about 27.18 ms per frame or 68.2 seconds of nominal pacing for
-2,508 frames. The gateway can miss the remaining start opportunity in its
-slot when the two-round gap expires. USB polling, hold renewals, competing
-frames and page replies also affect the total.
-
-Timing for USB and peer applications is simulated. The model does not measure
-EEPROM write time, AVR instruction costs for complete CRC scans, actual flash
-timing, USB driver buffering, desktop scheduling, oscillator drift or physical
-relay behavior. It injects no packet loss or power interruptions. The older
-41-page simulation in `WMV_FIRMWARE_UPDATES.md` is a separate transport test.
+Timing for USB and peer applications is simulated. The model excludes initial
+ISP installation, EEPROM write time, AVR instruction costs for complete CRC
+scans, actual flash timing, USB driver buffering, desktop scheduling, oscillator
+drift, physical relay behavior and power interruptions. The older 41-page
+simulation in [WMV firmware updates](WMV_FIRMWARE_UPDATES.md) is a separate
+transport test.

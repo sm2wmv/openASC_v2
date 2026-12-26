@@ -80,8 +80,8 @@ void event_check_pings(void)
 #ifdef WMV_UPDATE_PROTOTYPE
     /* A planned absence may exceed 30 seconds. The session itself holds
      * PTT locked. Preserve existing faults and all other peer timeouts. */
-    if(peer.addr && peer.addr==panel_held_driver() &&
-       (peer.device_type==DEVICE_ID_DRIVER_POS || peer.device_type==DEVICE_ID_DRIVER_NEG)) return;
+    if(panel_target_held(peer.addr) && (peer.device_type==DEVICE_ID_DRIVER_POS ||
+       peer.device_type==DEVICE_ID_DRIVER_NEG || peer.device_type==DEVICE_ID_GENERAL_IO)) return;
 #endif
     if (peer.device_type==DEVICE_ID_DRIVER_POS || peer.device_type==DEVICE_ID_DRIVER_NEG ||
         peer.device_type==DEVICE_ID_GENERAL_IO) {

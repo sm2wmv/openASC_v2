@@ -56,7 +56,78 @@ static void page(uint16_t index)
     fw_put(request.data+6,fw_crc(p,FW_PAGE));
     fw_put(request.data+10,fw_crc(request.data,10));
     assert(send_request()==GI_REPLY && reply.data[6]==WRITTEN);
+    assert(reply.from_addr==id.target && reply.to_addr==id.gateway);
     assert(send_request()==GI_REPLY && writes==before+1);
+}
+
+static void group_transfer(uint32_t size,uint32_t crc,uint8_t expected)
+{
+    uint16_t i;
+    unsigned before=writes;
+    memset(&loader,0,sizeof loader);
+    loader.group=1;
+    control(WMV_ENTER_BOOT,OPENASC_GENERAL_IO);
+    request.to_addr=0; fw_put(request.data+6,gi_crc(&request));
+    assert(send_request()==GI_IGNORE);
+    metadata(WMV_BEGIN_IMAGE,size,crc);
+    assert(send_request()==GI_IGNORE && writes==before);
+    request.to_addr=id.target; metadata(WMV_BEGIN_IMAGE,size,crc);
+    assert(send_request()==GI_REPLY && reply.data[6]==FW_OK);
+    assert(!fw_bootable(OPENASC_GENERAL_IO));
+    request.cmd=WMV_FRAGMENT;
+    request.data[4]=request.data[5]=request.data[6]=0;
+    request.to_addr=id.target+1;
+    assert(send_request()==GI_IGNORE && !loader.pages.received);
+    request.to_addr=0; request.from_addr++;
+    assert(send_request()==GI_IGNORE && !loader.pages.received);
+    request.from_addr=id.gateway; request.data[0]^=1;
+    assert(send_request()==GI_IGNORE && !loader.pages.received);
+    request.data[0]^=1; request.flags=WMV_ACK_REQUEST;
+    assert(send_request()==GI_IGNORE && !loader.pages.received);
+    request.flags=0;
+    /* A lagging follower identifies its own missing fragments. The gateway
+     * can repeat the same page for a mix of complete and incomplete boards. */
+    memcpy(request.data+7,image+FW_HEADER,8);
+    assert(send_request()==GI_IGNORE && loader.pages.received==1);
+    request.cmd=WMV_COMMIT_PAGE; request.length=14;
+    fw_put(request.data+6,fw_crc(image+FW_HEADER,FW_PAGE));
+    fw_put(request.data+10,fw_crc(request.data,10));
+    assert(send_request()==GI_REPLY && reply.data[6]==MISSING && reply.from_addr==id.target &&
+           fw_get(reply.data+7)==UINT32_MAX-1 && writes==before+1);
+    for(i=0;i<(size+FW_PAGE-1)/FW_PAGE;++i) page(i);
+    metadata(WMV_FINISH_IMAGE,size,crc);
+    assert(send_request()==GI_IGNORE && !fw_bootable(OPENASC_GENERAL_IO));
+    request.to_addr=id.target; metadata(WMV_FINISH_IMAGE,size,crc);
+    assert(send_request()==GI_REPLY && reply.data[6]==expected);
+    assert(fw_bootable(OPENASC_GENERAL_IO)==(expected==FW_OK));
+    control(WMV_RUN_IMAGE,OPENASC_GENERAL_IO);
+    request.to_addr=0; fw_put(request.data+6,gi_crc(&request));
+    assert(send_request()==GI_IGNORE);
+    control(WMV_RUN_IMAGE,OPENASC_GENERAL_IO);
+    assert(send_request()==(expected==FW_OK ? GI_LAUNCH : GI_IGNORE));
+}
+
+static void group_markers(void)
+{
+    uint8_t variant,*p=image+FW_HEADER;
+    const uint16_t size=288;
+    fw_put(image+8,size);
+    for(variant=0;variant<5;variant++) {
+        uint32_t crc,i;
+        /* Genuine image checksums, with the marker crossing a page boundary. */
+        memset(p+4,0xff,2*FW_PAGE-4);
+        if(variant) {
+            memcpy(p+253,GW_GROUP_MAGIC,6); p[259]=1; p[260]=OPENASC_GENERAL_IO;
+            if(variant==1) p[259]=2;
+            if(variant==2) p[260]^=1;
+            if(variant==3) memcpy(p+64,p+253,8);
+        }
+        crc=~fw_crc(image,12);
+        for(i=0;i<size;i++) crc=fw_crc_byte(crc,p[i]);
+        fw_put(image+12,~crc);
+        assert(gw_group_image(image,size+FW_HEADER)==(variant==4));
+        group_transfer(size,~crc,variant==4 ? FW_OK : FW_BAD_IMAGE);
+    }
 }
 int main(int argc,char **argv)
 {
@@ -98,6 +169,13 @@ int main(int argc,char **argv)
     request.to_addr=id.target;
     assert(send_request()==GI_REPLY && reply.data[6]==FW_OK);
     assert(send_request()==GI_REPLY && writes==1);
+    request.to_addr=0; request.cmd=WMV_FRAGMENT;
+    request.data[4]=request.data[5]=request.data[6]=0;
+    assert(send_request()==GI_IGNORE && !loader.pages.received);
+    request.cmd=WMV_COMMIT_PAGE; request.length=14;
+    fw_put(request.data+10,fw_crc(request.data,10));
+    assert(send_request()==GI_IGNORE && writes==1);
+    request.to_addr=id.target;
     page(0);
     metadata(WMV_FINISH_IMAGE,size,crc);
     assert(send_request()==GI_REPLY && reply.data[6]==FW_SEQUENCE);
@@ -115,7 +193,9 @@ int main(int argc,char **argv)
     memory[size-1]^=1;
     assert(!fw_bootable(OPENASC_GENERAL_IO));
     assert(send_request()==GI_IGNORE && loader.state==GI_WAIT);
-    printf("General IO profile %02x: %lu bytes, target checks, restart, duplicate commit and CRC passed\n",
+    if(argc==2) group_transfer(size,crc,gw_group_image(image,size+FW_HEADER) ? FW_OK : FW_BAD_IMAGE);
+    else group_markers();
+    printf("General IO profile %02x: %lu bytes, single and group checks, restart, duplicate commit and CRC passed\n",
            OPENASC_GENERAL_IO,(unsigned long)size);
     return 0;
 }

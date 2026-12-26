@@ -12,7 +12,7 @@
 #include "bootloader/protocol.h"
 
 static uint8_t ee[16],mail[16],loader_tag[8]={'O','A','S','C',1,OPENASC_GENERAL_IO,'B','2'};
-static uint8_t stopped,idle;
+static uint8_t stopped,idle,hold_target=12;
 static jmp_buf watchdog;
 static uint32_t nonce=1234;
 uint8_t EECR;
@@ -42,10 +42,11 @@ void eeprom_read_block(void *dst,const void *src,size_t n) { memcpy(dst,src,n); 
 static void eeprom_write_block(const void *src,void *dst,size_t n) { memcpy(dst,src,n); }
 
 #include "bootloader/general_io_app.c"
+#include "wmv_bus/discovery.c"
 
 static void reset(void)
 {
-    initialized=reported=announced=restoring=fault=stopped=0;
+    initialized=reported=announced=restoring=fault=stopped=group_member=0;
     memset(&scope,0,sizeof scope);
     memset(&released,0,sizeof released);
     memset(&bus_instance,0,sizeof bus_instance);
@@ -60,7 +61,7 @@ static void command(uint8_t cmd,uint8_t expect)
     wmv_message m={0};
     uint8_t directed=cmd==WMV_ENTER_BOOT || cmd==WMV_RUN_IMAGE || cmd==WMV_IDENTIFY;
     m.from_addr=4; m.to_addr=directed ? 12 : 0; m.cmd=cmd; m.length=10;
-    m.data[0]=1; m.data[1]=directed ? OPENASC_GENERAL_IO : 12;
+    m.data[0]=1; m.data[1]=directed ? OPENASC_GENERAL_IO : hold_target;
     fw_put(m.data+2,nonce); fw_put(m.data+6,gi_crc(&m));
     assert(gi_app_poll(&m));
     assert(bus_instance.tx_count==(expect!=0));
@@ -70,9 +71,106 @@ static void command(uint8_t cmd,uint8_t expect)
         if(expect==WMV_APP_READY) {
             assert(sent->length==15 && sent->data[4]==OPENASC_GENERAL_IO && sent->data[5]==130);
             assert(fw_get(sent->data+7)==0x04030201 && fw_get(sent->data+11)==gi_crc(sent));
-        } else assert(gi_control_valid(sent));
+        } else {
+            assert(gi_control_valid(sent));
+            assert(sent->data[1]==(directed ? OPENASC_GENERAL_IO : hold_target));
+        }
         bus_instance.tx_count=0;
     }
+}
+
+static void group_hold(uint8_t profile,uint32_t mask,uint8_t expect)
+{
+    wmv_update_scope id={nonce,4,GW_GROUP_TARGET};
+    wmv_message m={0};
+    wmv_group_hold(&m,id,profile,mask);
+    assert(gi_app_poll(&m));
+    assert(bus_instance.tx_count==expect);
+    if(expect) {
+        const wmv_message *sent=&bus_instance.tx[bus_instance.tx_head];
+        assert(sent->cmd==WMV_HELD && sent->to_addr==4 && sent->from_addr==12 &&
+               sent->data[1]==GW_GROUP_TARGET && gi_control_valid(sent));
+        bus_instance.tx_count=0;
+    }
+}
+
+static void check_probe(uint8_t cmd,uint8_t extra)
+{
+    uint8_t data[4];
+    wmv_message rx;
+    const wmv_message *reply;
+    fw_put(data,nonce);
+    assert(bus_add_rx_message(4,0,0,cmd,4,data)==WMV_OK);
+    assert(!bus_check_rx_status(&rx) && bus_instance.tx_count==1);
+    reply=&bus_instance.tx[bus_instance.tx_head];
+    assert(reply->cmd==WMV_UNIT_INFO && reply->length==4+SCAN_RECORD && reply->to_addr==4);
+    assert(fw_get(reply->data)==nonce && reply->data[4]==12 && reply->data[5]==4);
+    assert(reply->data[6]==OPENASC_GENERAL_IO && fw_get(reply->data+8)==0x04030201);
+    assert(reply->data[7]==(UNIT_HOLD|UNIT_LOADER|UNIT_IMAGE|extra));
+    bus_instance.tx_count=0;
+}
+
+static void groups(void)
+{
+    const uint32_t selected=gw_target_bit(12)|gw_target_bit(13);
+    const uint32_t others=gw_target_bit(11)|gw_target_bit(13);
+    hold_target=GW_GROUP_TARGET;
+    ++nonce;
+    assert(boot_installed(OPENASC_GENERAL_IO) && !boot_group_installed(OPENASC_GENERAL_IO));
+    check_probe(WMV_DISCOVER,0);
+    check_probe(WMV_GROUP_PROBE,UNIT_GROUP_HOLD);
+    command(WMV_HOLD_ALL,0); /* A short HOLD cannot authorize a group. */
+    group_hold(OPENASC_GENERAL_IO,selected,0); /* B2 cannot be selected. */
+    assert(!stopped && !scope.session);
+    group_hold(OPENASC_GENERAL_IO,others,1); /* B2 may still be a bystander. */
+    assert(ee[0]==GI_MARK && !group_member);
+    loader_tag[7]='3';
+    assert(boot_installed(OPENASC_GENERAL_IO) && boot_group_installed(OPENASC_GENERAL_IO));
+    reset();
+    group_hold(OPENASC_GENERAL_IO,selected,0); /* No promotion, even after reset. */
+    command(WMV_IDENTIFY,0); command(WMV_ENTER_BOOT,0);
+    assert(ee[13]==0xff);
+    command(WMV_RESTORE,WMV_REPLAYED);
+    command(WMV_RELEASE_ALL,WMV_RELEASED);
+
+    ++nonce;
+    check_probe(WMV_DISCOVER,0);
+    check_probe(WMV_GROUP_PROBE,UNIT_GROUP_HOLD|UNIT_GROUP_LOADER);
+    group_hold(FW_DRIVER_V2,selected,0);
+    bus_instance.master=1;
+    group_hold(OPENASC_GENERAL_IO,selected,0);
+    bus_instance.master=0;
+    assert(!stopped && !scope.session);
+    group_hold(OPENASC_GENERAL_IO,selected,1);
+    assert(ee[0]==GI_GROUP_MARK && group_member);
+    group_hold(OPENASC_GENERAL_IO,others,0);
+    command(WMV_IDENTIFY,WMV_IDENTIFIED);
+    loader_tag[7]='2'; command(WMV_ENTER_BOOT,0);
+    loader_tag[7]='3';
+    if(!setjmp(watchdog)) { command(WMV_ENTER_BOOT,0); assert(0); }
+    assert(ee[13]==GI_START);
+    reset();
+    assert(stopped && group_member && !fault);
+    command(WMV_RUN_IMAGE,0);
+    command(WMV_RESTORE,0); command(WMV_RELEASE_ALL,0); command(WMV_CANCEL_HOLD,0);
+    ee[13]=GI_DONE;
+    reset();
+    command(WMV_RESTORE,0); command(WMV_RELEASE_ALL,0);
+    command(WMV_RUN_IMAGE,WMV_APP_READY);
+    reset();
+    command(WMV_RESTORE,WMV_REPLAYED);
+    reset();
+    command(WMV_RELEASE_ALL,WMV_RELEASED);
+    reset();
+    command(WMV_RELEASE_ALL,WMV_RELEASED);
+    group_hold(OPENASC_GENERAL_IO,selected,0);
+    assert(!stopped && !scope.session && !group_member);
+    ++nonce;
+    group_hold(OPENASC_GENERAL_IO,selected,1);
+    ee[0]=GI_MARK; /* Target membership is part of the persisted CRC. */
+    reset();
+    assert(stopped && fault);
+    command(WMV_CANCEL_HOLD,0);
 }
 
 int main(void)
@@ -159,6 +257,9 @@ int main(void)
     assert(stopped && fault && gi_app_poll(&ordinary));
     command(WMV_RELEASE_ALL,0);
     assert(stopped);
-    puts("General IO application: admission, watchdog, premature restart, verified release and damaged hold passed");
+    memset(ee,0xff,sizeof ee);
+    reset();
+    groups();
+    puts("General IO application: single and group admission, B2/B3, watchdog, premature restart, release and damaged hold passed");
     return 0;
 }

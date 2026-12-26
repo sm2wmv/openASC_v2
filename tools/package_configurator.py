@@ -46,9 +46,11 @@ def main():
     peripherals = []
     if args.bus_updates:
         for name, profile in BUS_UPDATES.items():
-            header = (ROOT/"build/bus-updates"/(name+".ascfw")).read_bytes()[:8]
-            if header != b"OASC"+bytes([1,profile,2,0]):
-                parser.error(f"{name} needs a matching WMV2 bus-update build")
+            package = (ROOT/"build/bus-updates"/(name+".ascfw")).read_bytes()
+            app = package[16:]
+            if (package[:8] != b"OASC"+bytes([1,profile,2,0]) or app.count(b"OASCGP")!=1
+                    or b"OASCGP"+bytes([1,profile]) not in app):
+                parser.error(f"Rebuild {name} with group update support using tools/build.py bus-updates")
         info = json.loads((ROOT/"build/updates/front_panel/inputs.json").read_text())
         if not {"OPENASC_GATEWAY","OPENASC_WMV_V2"}.issubset(info["definitions"]):
             parser.error("Build the WMV2 gateway front panel first")
@@ -127,7 +129,9 @@ def main():
         "Read FIRMWARE_UPDATES.md in this package or in the repository docs before use.\n"
         "Enter live setup before choosing a trusted .ascfw file under Device > Update firmware.\n"
         "Review the automatic bus compatibility check before updating either local board.\n"
-        "For Bus unit updates, read BUS_UPDATES.md before installing the matching gateway kit.\n\n"
+        "For Bus unit updates, read BUS_UPDATES.md before installing the matching gateway kit.\n"
+        "Select one follower or Ctrl-click several that use the same firmware file.\n"
+        "Group updates require B3 loaders on targets and group hold support across the bus.\n\n"
         "Put the box in configuration mode. Select its serial port and choose Device > Connect.\n"
         "Device > Read settings from box fills the GUI. Review the values, then File > Save\n"
         "creates an INI file. Readback requires the updated v2 front-panel firmware.\n"

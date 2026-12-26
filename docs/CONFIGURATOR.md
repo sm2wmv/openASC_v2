@@ -11,7 +11,9 @@ selecting the image. The Configurator automatically [checks bus firmware](FIRMWA
 and shows boards needing updates or manual verification before USB programming.
 **Device > Scan bus** and **Device > Update firmware > Bus unit** start a
 read-only WMV2 scan through a running panel in live setup. Select one Driver V2
-or General I/O follower for programming. The Main box and other participants
+or General I/O follower, or Ctrl-click or Shift-click several followers that
+use the same firmware file. Group updates require B3 loaders on the selected
+boards and a group-capable station. The Main box and other participants
 are included automatically in the station hold. Verify the list before
 starting. See [the bench procedure](BUS_UPDATES.md) for the coordinated WMV2
 migration, image selection and recovery steps.

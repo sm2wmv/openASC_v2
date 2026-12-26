@@ -15,8 +15,11 @@ typedef struct {
 typedef struct {
     gw_record saved;
     uint32_t size,crc,confirmed,required,last_usb,last_progress,next_tx,next_hold,repeat,page_crc;
+    /* Address masks, independent of the station roster's order. running
+     * contains targets already proven up to date during interrupted RUN. */
+    uint32_t targets,pending,running;
     uint16_t chunk;
-    uint8_t roster[GW_ROSTER],count,profile,phase,error,detail,part,retries,attempts,recovering;
+    uint8_t roster[GW_ROSTER],count,profile,phase,error,detail,part,retries,attempts,recovering,highest;
     uint8_t block[GW_BLOCK];
 } gw_state;
 

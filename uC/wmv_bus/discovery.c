@@ -47,12 +47,20 @@ void wmv_identity(uint8_t row[SCAN_RECORD])
 uint8_t wmv_discovery_reply(const wmv_message *m)
 {
     uint8_t data[4+SCAN_RECORD+1],length=4+SCAN_RECORD;
-    if(m->cmd!=WMV_DISCOVER && m->cmd!=WMV_QUERY_VERSION) return 0;
+    if(m->cmd!=WMV_DISCOVER && m->cmd!=WMV_QUERY_VERSION && m->cmd!=WMV_GROUP_PROBE) return 0;
     if(!m->to_addr && !m->flags && m->length==4 && fw_get(m->data) &&
        m->from_addr && m->from_addr!=bus_get_address() && m->from_addr<bus_get_device_count() &&
        bus_allowed_to_send() && bus_tx_available()>1) {
         memcpy(data,m->data,4);
         wmv_identity(data+4);
+#if defined(OPENASC_GATEWAY) || defined(OPENASC_GENERAL_IO)
+        if(m->cmd==WMV_GROUP_PROBE) {
+            data[7]|=UNIT_GROUP_HOLD;
+#ifdef OPENASC_GENERAL_IO
+            if(boot_group_installed(data[6])) data[7]|=UNIT_GROUP_LOADER;
+#endif
+        }
+#endif
         if(m->cmd==WMV_QUERY_VERSION) data[length++]=wmv_compat_revision(data[5],data[6]);
         bus_add_tx_message(bus_get_address(),m->from_addr,0,WMV_UNIT_INFO,length,data);
     }

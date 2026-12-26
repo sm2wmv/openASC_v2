@@ -17,6 +17,7 @@ uint8_t output_route_uses(uint8_t group,uint8_t address);
 #ifdef WMV_UPDATE_PROTOTYPE
 /* Zero during normal operation. All boxes inhibit while this is nonzero. */
 uint8_t panel_held_driver(void);
+uint8_t panel_target_held(uint8_t address);
 /* Return the selected contacts for just one remote receiver. A 15-byte
  * band route has at most 13 contacts. Call after both transports drain. */
 uint8_t output_route_capture(uint8_t group,uint8_t address,uint8_t *command,uint8_t outputs[13]);

@@ -1,5 +1,4 @@
 #include <QHeaderView>
-#include <QDialogButtonBox>
 #include <QSpinBox>
 #include "busprogress.h"
 #include "busscan.h"
@@ -578,59 +577,21 @@ void MainWindowImpl::updateBusFirmware() {
     const auto error=BusUpdate::validate(image);
     if(!error.isEmpty()) { QMessageBox::warning(this,tr("Update bus unit"),error); return; }
     const quint8 profile=quint8(image[5]);
-    if(!scan.recovering() && (profile!=scan.profile() || !gw_target_valid(profile,scan.address()))) {
-        QMessageBox::warning(this,tr("Update bus unit"),
-            tr("Unit %1 requires a %2 image. No transfer was started.").arg(scan.address()).arg(BusUpdate::boardName(scan.profile())));
-        return;
-    }
-    const bool sj2w=profile==FW_GENIO_SJ2W;
-    QDialog confirm(this);
-    confirm.setWindowTitle(tr("Update a unit on the openASC bus"));
-    QFormLayout form(&confirm);
-    QSpinBox target;
-    target.setRange(sj2w ? 10 : 2,sj2w ? 25 : 15);
-    QLineEdit list;
-    list.setPlaceholderText(tr("All addresses, including the connected panel and target"));
     if(!scan.recovering()) {
-        target.setValue(scan.address()); target.setReadOnly(true);
-        target.setButtonSymbols(QAbstractSpinBox::NoButtons);
-        list.setText(scan.addresses()); list.setReadOnly(true);
+        const auto expected=scan.profile();
+        if(!expected || profile!=expected) {
+            QMessageBox::warning(this,tr("Update bus unit"),expected ?
+                tr("Addresses %1 require a %2 image. No transfer was started.")
+                    .arg(BusUpdate::addressText(scan.targets()),BusUpdate::boardName(expected)) :
+                tr("Select only available followers of one exact hardware profile. No transfer was started."));
+            return;
+        }
+        const auto problem=BusUpdate::selectionError(image,scan.targets(),BusUpdate::addresses(scan.addresses()));
+        if(!problem.isEmpty()) { QMessageBox::warning(this,tr("Update bus unit"),problem); return; }
     }
-    auto *instructions=new QLabel(scan.recovering() ?
-        tr("Recovery requires the original target and complete address list, including this panel and any silent unit in its bootloader.") :
-        tr("Confirm every station address. Powered-off or silent units can be missing. If the list is incomplete, cancel and rescan."));
-    instructions->setWordWrap(true);
-    instructions->setMinimumWidth(505);
-    form.addRow(instructions);
-    form.addRow(tr("Board"),new QLabel(BusUpdate::boardName(profile)));
-    auto *filename=new QLabel(QFileInfo(path).fileName());
-    filename->setTextFormat(Qt::PlainText);
-    form.addRow(tr("File"),filename);
-    const auto checksum=fw_get(reinterpret_cast<const uint8_t *>(image.constData())+12);
-    form.addRow(tr("File CRC-32"),new QLabel(QString("%1").arg(checksum,8,16,QChar('0')).toUpper()));
-    form.addRow(tr("Target address"),&target);
-    form.addRow(tr("Station addresses"),&list);
-    auto *advice=new QLabel(tr("Isolate RF and release all PTT inputs. Stop motion and power down the target amplifier. "
-        "Controls will be held across the station. A failed transfer can leave the station inhibited until recovery."));
-    advice->setWordWrap(true);
-    form.addRow(advice);
-    QCheckBox acknowledge(tr("The station is off air and the list is complete."));
-    form.addRow(&acknowledge);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
-    buttons.button(QDialogButtonBox::Ok)->setText(tr("Start update"));
-    auto check=[&] {
-        const auto entries=BusUpdate::addresses(list.text());
-        buttons.button(QDialogButtonBox::Ok)->setEnabled(acknowledge.isChecked() && entries.contains(char(target.value())));
-    };
-    connect(&list,&QLineEdit::textChanged,&confirm,check);
-    connect(&target,&QSpinBox::valueChanged,&confirm,check);
-    connect(&acknowledge,&QCheckBox::toggled,&confirm,check);
-    connect(&buttons,&QDialogButtonBox::accepted,&confirm,&QDialog::accept);
-    connect(&buttons,&QDialogButtonBox::rejected,&confirm,&QDialog::reject);
-    form.addRow(&buttons);
-    check();
-    if(confirm.exec()!=QDialog::Accepted) return;
-    const auto entries=BusUpdate::addresses(list.text());
+    const auto filename=QFileInfo(path).fileName();
+    BusConfirmation confirm(scan,filename,image,this);
+    if(confirm.exec()!=QDialog::Accepted || !serialPort.isOpen() || serialPort.isBusy()) return;
     if(!busDialog) {
         busDialog=new QDialog(this);
         busDialog->setWindowTitle(tr("openASC bus update"));
@@ -640,14 +601,14 @@ void MainWindowImpl::updateBusFirmware() {
         layout->addWidget(busProgress=new BusProgress(busDialog));
         connect(busDialog,&QDialog::rejected,this,[this] {
             if(busUpdate.isActive()) serialPort.abort(tr("Bus transfer interrupted. Keep the station off air. "
-                "Reconnect and repeat with the same image, target and station list to recover."));
+                "Reconnect and repeat with the same image, targets and station list to recover."));
         });
     }
-    busProgress->setBoard(profile,target.value(),QFileInfo(path).fileName());
-    busProgress->setProgress(GW_IDLE,0,entries.size(),0,(image.size()-FW_HEADER+255)/256);
+    busProgress->setBoard(profile,confirm.targets,filename);
+    busProgress->setProgress(GW_IDLE,0,confirm.roster.size(),0,(image.size()-FW_HEADER+255)/256);
     transferTime.start();
-    if(!busUpdate.start(image,target.value(),entries)) {
-        QMessageBox::warning(this,tr("Update bus unit"),tr("Check the serial connection, target address and station list."));
+    if(!busUpdate.start(image,confirm.targets,confirm.roster)) {
+        QMessageBox::warning(this,tr("Update bus unit"),tr("Check the serial connection, target addresses and station list."));
         return;
     }
     busDialog->adjustSize();
@@ -1948,13 +1909,13 @@ MainWindowImpl::MainWindowImpl( QWidget * parent, Qt::WindowFlags f) : QMainWind
     auto *recoveryMenu=updateMenu->addMenu(tr("Isolated box / USB recovery"));
     recoveryMenu->addAction(tr("Front panel without bus check…"),this,[this]{ updateFirmware(FW_FRONT,true); });
     recoveryMenu->addAction(tr("Motherboard without bus check…"),this,[this]{ updateFirmware(FW_MOTHERBOARD,true); });
-    connect(&busUpdate,&BusUpdate::progress,this,[this](int phase,int confirmed,int count,int pages,int total) {
-        if(busProgress) busProgress->setProgress(phase,confirmed,count,pages,total);
+    connect(&busUpdate,&BusUpdate::progress,this,[this](int phase,int confirmed,int count,int pages,int total,bool probing) {
+        if(busProgress) busProgress->setProgress(phase,confirmed,count,pages,total,probing);
     });
     connect(&busUpdate,&BusUpdate::completed,this,[this](quint32 crc) {
         updateTransferState();
         QMessageBox::information(this,tr("Bus update complete"),
-            tr("Bus update completed in %1 seconds. The restarted unit confirmed the image size and CRC-32 %2. "
+            tr("Bus update completed in %1 seconds. Every target restarted and confirmed the image size and CRC-32 %2. "
                "All listed units confirmed release. Check the station before transmitting.")
                 .arg(transferTime.elapsed()/1000.0,0,'f',1).arg(QString("%1").arg(crc,8,16,QChar('0')).toUpper()));
     });

@@ -21,6 +21,9 @@
 #define RECORD ((uint8_t *)(E2END-15u))
 static gw_state state;
 static wmv_update_scope active,released;
+/* Peers use the gateway record's identity field for the profile and
+ * address mask. The gateway instead binds its complete OPEN by CRC. */
+static uint32_t peer_group;
 static uint8_t damaged,restoring,after_reset;
 extern uint8_t sequencer_maintenance_idle(void);
 
@@ -28,6 +31,14 @@ uint8_t panel_held_driver(void)
 {
     if(damaged) return 255;
     return gw_probing(&state) ? state.saved.id.target : active.target;
+}
+uint8_t panel_target_held(uint8_t address)
+{
+    uint8_t target=panel_held_driver();
+    if(damaged || !address) return 0;
+    if(target!=GW_GROUP_TARGET) return address==target;
+    return !!(gw_target_bit(address)&(active.session && active.gateway!=bus_get_address() ?
+              peer_group : state.targets));
 }
 uint8_t gateway_locked(void) { return damaged || active.session || gw_probing(&state); }
 uint8_t gw_idle(void)
@@ -58,7 +69,7 @@ static uint8_t stage_code(uint8_t stage)
 }
 static uint8_t valid_record(const uint8_t *raw)
 {
-    return raw[1] && raw[1]!=255 && raw[2] && raw[2]!=255 && raw[3] && raw[3]!=255 &&
+    return raw[1] && raw[1]!=255 && raw[2] && raw[2]!=255 && raw[3] &&
            raw[2]!=raw[3] && fw_get(raw+4) && fw_get(raw+12)==fw_crc(raw+1,11);
 }
 uint8_t gateway_record_pending(void)
@@ -100,7 +111,7 @@ uint8_t gw_persist(const gw_record *r)
         if(eeprom_read_byte(RECORD)!=marker) { damaged=1; return 0; }
         released=active;
         memset(&active,0,sizeof active);
-        restoring=after_reset=0;
+        restoring=after_reset=0; peer_group=0;
         main_update_critical_list();
         return 1;
     }
@@ -134,7 +145,10 @@ void gateway_init(void)
         after_reset=1; active=record.id;
         wmv_hold_begin(&bus_instance,active);
         if(active.gateway==bus_get_address()) state.saved=record;
-        else restoring=record.checkpoint==GW_RELEASING;
+        else {
+            peer_group=record.identity;
+            restoring=record.checkpoint==GW_RELEASING;
+        }
     }
 }
 uint8_t gw_send(const wmv_message *m)
@@ -158,10 +172,17 @@ uint8_t gateway_receive(const wmv_message *m)
         gw_receive(&state,m,event_queue_time());
     if(m->cmd==WMV_UNIT_INFO) { scan_observe(m); return 1; }
     if(!damaged && !m->to_addr && m->from_addr && m->from_addr!=local &&
-       m->from_addr!=255 && gi_control_valid(m)) {
+       m->from_addr!=255 && (gi_control_valid(m) || gi_group_hold_valid(m))) {
         gw_record peer={{fw_get(m->data+2),m->from_addr,m->data[1]},0,GW_LOCKED};
-        if(!peer.id.target || peer.id.target==local || peer.id.target==255 ||
+        if(!peer.id.target || peer.id.target==local ||
            peer.id.target==peer.id.gateway) return 1;
+        if(peer.id.target==GW_GROUP_TARGET) {
+            if(m->cmd==WMV_HOLD_ALL) {
+                if(!gi_group_hold_valid(m) || gi_group_selected(m,local)) return 1;
+                peer.identity=gw_mask(m->data+7)|((uint32_t)m->data[6]<<24);
+                if(active.session && peer.identity!=peer_group) return 1;
+            } else peer.identity=peer_group;
+        }
         if(!active.session && m->cmd==WMV_CANCEL_HOLD) {
             /* A peer that missed HOLD has nothing to undo. */
             acknowledge(peer.id,WMV_RELEASED);
@@ -171,8 +192,10 @@ uint8_t gateway_receive(const wmv_message *m)
             if(m->cmd==WMV_RELEASE_ALL) acknowledge(released,WMV_RELEASED);
             return 1;
         }
-        if(!gateway_locked() && m->cmd==WMV_HOLD_ALL && bus_allowed_to_send())
-            gw_persist(&peer);
+        if(!gateway_locked() && m->cmd==WMV_HOLD_ALL && bus_allowed_to_send()) {
+            if(!gw_persist(&peer)) return 1;
+            peer_group=peer.identity;
+        }
         if(wmv_same_update(active,peer.id) && gw_idle() && bus_allowed_to_send()) {
             if(m->cmd==WMV_HOLD_ALL && gw_local_safe()) acknowledge(active,WMV_HELD);
             if(m->cmd==WMV_RESTORE && gw_local_safe()) {

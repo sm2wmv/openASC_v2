@@ -35,8 +35,11 @@ public:
     void checkBoxFirmware(const QString &path,const QByteArray &image);
     void scan();
     void showInventory(const BusInventory &inventory);
+    QByteArray targets() const;
     quint8 address() const;
-    quint8 profile() const { return resultSet.units.value(address()).profile; }
+    quint8 profile() const;
+    quint8 localAddress() const { return resultSet.local; }
+    quint8 slotLimit() const { return resultSet.limit; }
     QString addresses() const { return resultSet.addresses(); }
     bool recovering() const { return recovery; }
 private:
@@ -58,4 +61,12 @@ private:
     void stop(const QString &reason);
     void selectionChanged();
     void showBoxCheck();
+};
+
+// Scanned addresses are fixed. During recovery the original station can
+// include silent targets, so both lists must be supplied by the operator.
+class BusConfirmation final : public QDialog {
+public:
+    BusConfirmation(const BusScanDialog &scan,const QString &filename,const QByteArray &image,QWidget *parent=nullptr);
+    QByteArray targets,roster;
 };

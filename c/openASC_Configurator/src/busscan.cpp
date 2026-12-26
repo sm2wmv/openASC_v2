@@ -7,12 +7,15 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFormLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QTableWidget>
 #include <QVBoxLayout>
+#include <algorithm>
 
 QString BusUnit::name() const {
     if(profile==FW_FRONT) return QObject::tr("Control box");
@@ -41,7 +44,10 @@ int BusInventory::append(const QByteArray &payload,bool check) {
     const auto *p=reinterpret_cast<const quint8 *>(payload.constData());
     if(payload.size()!=SCAN_REPLY || p[0]!=FW_BUS_VERSION || !nonce || fw_get(p+2)!=nonce ||
        p[8]!=units.size() || fw_get(p+35)!=fw_crc(p,35)) return SCAN_INVALID;
-    if(p[1]==SCAN_HELD || p[1]==SCAN_OFFLINE) return p[1];
+    if(p[1]==SCAN_HELD || p[1]==SCAN_OFFLINE) {
+        local=p[6]; limit=p[7];
+        return p[1];
+    }
     if(p[1]==SCAN_LISTENING) return units.isEmpty() ? SCAN_LISTENING : SCAN_INVALID;
     if(p[1]!=SCAN_READY || !p[6] || p[6]>=p[7] || p[9]<=units.size() || p[9]>SCAN_CAPACITY ||
        (total && (p[6]!=local || p[7]!=limit || p[9]!=total))) return SCAN_INVALID;
@@ -100,7 +106,7 @@ BusScanDialog::BusScanDialog(CommClass &connection,QWidget *parent) : QDialog(pa
     table->setObjectName("busUnits");
     table->setHorizontalHeaderLabels({tr("Address"),tr("Board"),tr("Role"),tr("Firmware CRC-32"),tr("Update")});
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->setSelectionMode(QAbstractItemView::ExtendedSelection);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setAlternatingRowColors(true);
     table->setShowGrid(false);
@@ -323,7 +329,7 @@ void BusScanDialog::receive(quint8 command,const QByteArray &payload) {
         stop(tr("No live bus. Enter setup from a running box and check the SYNC master and address range."));
         return;
     case SCAN_HELD:
-        stop(tr("Station held. To resume, use the original gateway, firmware file, target and station addresses."));
+        stop(tr("Station held. To resume, use the original gateway, firmware file, targets and station addresses."));
         if(!reviewed) recover->show();
         return;
     default:
@@ -365,18 +371,123 @@ void BusScanDialog::showInventory(const BusInventory &inventory) {
         .arg(resultSet.crcErrors).arg(resultSet.uartErrors).arg(resultSet.rxFull).arg(resultSet.syncLosses));
     selectionChanged();
 }
+QByteArray BusScanDialog::targets() const {
+    QByteArray selected;
+    for(const auto &row:table->selectionModel()->selectedRows())
+        selected.append(char(row.data(Qt::UserRole).toUInt()));
+    std::sort(selected.begin(),selected.end(),[](quint8 a,quint8 b){ return a<b; });
+    return selected;
+}
 quint8 BusScanDialog::address() const {
-    const auto selected=table->selectionModel()->selectedRows();
-    return selected.size()==1 ? quint8(selected.first().data(Qt::UserRole).toUInt()) : 0;
+    const auto selected=targets();
+    return selected.size()==1 ? quint8(selected[0]) : 0;
+}
+quint8 BusScanDialog::profile() const {
+    quint8 common=0;
+    for(quint8 id:targets()) {
+        const auto unit=resultSet.units.value(id);
+        if(!unit.selectable(id) || (common && unit.profile!=common)) return 0;
+        common=unit.profile;
+    }
+    return common;
 }
 void BusScanDialog::selectionChanged() {
     if(running || reviewed) return;
     const auto blocked=resultSet.blocker();
-    const auto selected=address();
-    const bool ready=blocked.isEmpty() && resultSet.units.value(selected).selectable(selected);
-    choose->setEnabled(ready);
-    status->setText(!blocked.isEmpty() ? blocked :
-        ready ? tr("Unit %1 selected. All %2 station addresses will be filled in. Check that every unit is listed before programming.")
-            .arg(selected).arg(resultSet.units.size()) :
-        tr("Select a unit marked “Bus update”. Powered-off or silent units may be missing."));
+    const auto selected=targets();
+    const auto common=profile();
+    choose->setEnabled(blocked.isEmpty() && common);
+    if(!blocked.isEmpty()) { status->setText(blocked); return; }
+    if(!common && !selected.isEmpty()) {
+        for(quint8 id:selected) {
+            if(!resultSet.units.value(id).selectable(id)) {
+                status->setText(tr("Address %1 cannot be programmed over the bus. Select only followers marked “Bus update”.").arg(id));
+                return;
+            }
+        }
+        status->setText(tr("These targets use different hardware profiles. Select one exact profile per update."));
+        return;
+    }
+    status->setText(selected.isEmpty() ?
+        tr("Select a row marked “Bus update”. Ctrl-click or Shift-click to select multiple boards of the same profile.") :
+        tr("Selected addresses: %1. Ctrl-click to add or remove a target. Check all %2 station addresses before programming.")
+            .arg(BusUpdate::addressText(selected)).arg(resultSet.units.size()));
+}
+
+BusConfirmation::BusConfirmation(const BusScanDialog &scan,const QString &filename,const QByteArray &image,QWidget *parent)
+    : QDialog(parent) {
+    setWindowTitle(tr("Confirm bus firmware update"));
+    auto *form=new QFormLayout(this);
+    auto label=[](const QString &text) {
+        auto *l=new QLabel(text);
+        l->setTextFormat(Qt::PlainText);
+        l->setWordWrap(true);
+        l->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        return l;
+    };
+    const bool recovery=scan.recovering();
+    auto *instructions=label(recovery ?
+        tr("Enter the original target addresses and complete station list, including this panel and any silent units. Separate addresses with commas or spaces.") :
+        tr("Only the targets below will be programmed. Check the station list for missing or powered-off units. If it is incomplete, cancel and rescan."));
+    instructions->setMinimumWidth(505);
+    form->addRow(instructions);
+    const auto profile=quint8(image[5]);
+    form->addRow(tr("Board"),label(BusUpdate::boardName(profile)));
+    form->addRow(tr("File"),label(filename));
+    form->addRow(tr("File CRC-32"),label(crcString(fw_get(reinterpret_cast<const quint8 *>(image.constData())+12))));
+    QLineEdit *targetList=nullptr,*stationList=nullptr;
+    if(recovery) {
+        targetList=new QLineEdit;
+        targetList->setObjectName("recoveryTargets");
+        stationList=new QLineEdit;
+        stationList->setObjectName("recoveryStation");
+        form->addRow(tr("Target addresses"),targetList);
+        form->addRow(tr("Station addresses"),stationList);
+    } else {
+        targets=scan.targets();
+        roster=BusUpdate::addresses(scan.addresses());
+        form->addRow(tr("Target addresses"),label(BusUpdate::addressText(targets)));
+        form->addRow(tr("Station addresses"),label(scan.addresses()));
+    }
+    auto *group=label(tr("Every station unit must support a group hold. Each target needs a group-capable application and B3 bootloader. Update B2 targets one at a time."));
+    form->addRow(group);
+    form->addRow(label(tr("Isolate RF and release all PTT inputs. Stop motion and power down the amplifiers. "
+                          "Controls will be held across the station. A failed transfer can leave the station inhibited until recovery.")));
+    auto *error=label({});
+    error->setObjectName("selectionError");
+    error->setStyleSheet("color:#ffcc82;");
+    form->addRow(error);
+    auto *acknowledge=new QCheckBox(recovery ? tr("The station is off air. I used the original file and both original lists.") :
+                                               tr("The station is off air and both address lists are correct."));
+    form->addRow(acknowledge);
+    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    auto *start=buttons->button(QDialogButtonBox::Ok);
+    start->setText(tr("Start update"));
+    form->addRow(buttons);
+    const auto local=scan.localAddress(),limit=scan.slotLimit();
+    auto check=[=] {
+        if(recovery) {
+            targets=BusUpdate::addresses(targetList->text(),1);
+            roster=BusUpdate::addresses(stationList->text());
+        }
+        auto issue=BusUpdate::selectionError(image,targets,roster);
+        if(issue.isEmpty() && local && (!roster.contains(char(local)) || targets.contains(char(local))))
+            issue=tr("Panel %1 must appear in the station list and cannot be a target.").arg(local);
+        if(issue.isEmpty() && limit && quint8(roster.back())>=limit)
+            issue=tr("Every station address must be below the configured slot count (%1).").arg(limit);
+        group->setVisible(targets.size()>1);
+        error->setText(issue);
+        error->setVisible(!issue.isEmpty());
+        acknowledge->setChecked(false);
+        acknowledge->setEnabled(issue.isEmpty());
+    };
+    if(recovery) {
+        connect(targetList,&QLineEdit::textChanged,this,check);
+        connect(stationList,&QLineEdit::textChanged,this,check);
+    }
+    start->setEnabled(false);
+    connect(acknowledge,&QCheckBox::toggled,start,&QPushButton::setEnabled);
+    connect(buttons,&QDialogButtonBox::accepted,this,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,this,&QDialog::reject);
+    check();
 }

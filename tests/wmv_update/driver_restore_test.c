@@ -3,20 +3,28 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
+#include "bootloader/protocol.h"
 
 static uint8_t ee[4096],mail[16];
 uint8_t PORTA,PORTB,PORTC,PORTD,PORTF,PORTG,PINA,PINF;
 #define E2END ((uintptr_t)(ee+4095))
 #define RAMEND ((uintptr_t)(mail+15))
 #define FLASHEND 0x1ffffUL
-#define pgm_read_byte_far(p) ((void)(p),0)
+static uint8_t read_program(uint32_t p)
+{
+    const uint8_t tag[8]={'O','A','S','C',1,FW_DRIVER_V2,'B','3'};
+    const uint8_t manifest[16]={'O','A','S','C',1,FW_DRIVER_V2,FW_BUS_VERSION,0,4,1,0,0,1,2,3,4};
+    if(p>=FLASHEND-7 && p<=FLASHEND) return tag[p-(FLASHEND-7)];
+    assert(p>=0x1df00 && p<0x1df10);
+    return manifest[p-0x1df00];
+}
+#define pgm_read_byte_far(p) read_program(p)
 uint8_t bus_get_address(void) { return 12; }
 void eeprom_read_block(void *dst,const void *src,size_t n) { memcpy(dst,src,n); }
 static void eeprom_write_block(const void *src,void *dst,size_t n) { memcpy(dst,src,n); }
 #include "driver_unit_v2/update_state.c"
 
-/* Run the application release paths against the real driver and EEPROM
- * snapshot as a bystander while a different board is the update target. */
+/* Exercise both selected and bystander resets against real snapshot code. */
 #define cli() ((void)0)
 #define wdt_enable(timeout) assert(0)
 #include "bootloader/general_io_app.c"
@@ -33,7 +41,9 @@ static uint8_t response;
 bus_result bus_add_tx_message(uint8_t from,uint8_t to,uint8_t flags,uint8_t command,
                               uint8_t length,const uint8_t *data)
 {
-    assert(from==12 && to==4 && !flags && length==10 && data[1]==11);
+    assert(from==12 && to==4 && !flags);
+    if(command==WMV_APP_READY) assert(length==15 && data[4]==FW_DRIVER_V2);
+    else assert(length==10 && (data[1]==11 || data[1]==GW_GROUP_TARGET));
     response=command;
     return WMV_OK;
 }
@@ -41,7 +51,7 @@ static void reset_driver(void)
 {
     driver_hold_end();
     driver_control_init();
-    initialized=reported=announced=restoring=fault=0;
+    initialized=reported=announced=restoring=fault=group_member=0;
     memset(&scope,0,sizeof scope);
     memset(&released,0,sizeof released);
     assert(wmv_init(&bus_instance,12,0,25));
@@ -76,6 +86,39 @@ static void release_after_reset(uint8_t command)
     assert(!memcmp(&driver_status,&wanted,sizeof wanted));
     reset_driver();
     assert(!driver_frozen && !driver_status.driver_output_state);
+}
+
+static void group_restore(void)
+{
+    wmv_update_scope id={0x50607,4,GW_GROUP_TARGET};
+    wmv_message m={0};
+    driver_status_struct wanted;
+    reset_driver();
+    activate_output(6,1,0x16);
+    wanted=driver_status;
+    wmv_group_hold(&m,id,FW_DRIVER_V2,gw_target_bit(12)|gw_target_bit(13));
+    driver_poll_ptt(0x40);
+    response=0;
+    assert(gi_app_poll(&m) && !response && !driver_frozen);
+    driver_poll_ptt(0);
+    assert(gi_app_poll(&m) && response==WMV_HELD && driver_frozen);
+    assert(group_member && eeprom_read_byte(GI_RECORD)==GI_GROUP_MARK);
+    eeprom_write_byte(GI_ADMISSION,GI_DONE); /* successful B3 RUN */
+    reset_driver();
+    assert(group_member && driver_frozen && !driver_status.driver_output_state);
+    broadcast(id,WMV_RESTORE,0);
+    broadcast(id,WMV_RELEASE_ALL,0);
+    assert(!driver_status.driver_output_state);
+    wmv_control(&m,id,12,WMV_RUN_IMAGE,FW_DRIVER_V2);
+    assert(gi_app_poll(&m) && response==WMV_APP_READY);
+    broadcast(id,WMV_RESTORE,0);
+    assert(!memcmp(&driver_status,&wanted,sizeof wanted));
+    driver_hold_tick(199);
+    broadcast(id,WMV_RESTORE,0);
+    driver_hold_tick(1);
+    broadcast(id,WMV_RESTORE,WMV_REPLAYED);
+    broadcast(id,WMV_RELEASE_ALL,WMV_RELEASED);
+    assert(!driver_frozen && !bus_instance.hold.session && !group_member);
 }
 
 int main(void)
@@ -127,6 +170,7 @@ int main(void)
     assert(driver_status.driver_output_state==original.driver_output_state);
     release_after_reset(WMV_CANCEL_HOLD);
     release_after_reset(WMV_RELEASE_ALL);
-    puts("Driver V2: snapshot identity, damaged EEPROM, PTT gating, owners, TX/RX banks and 200 ms settling passed");
+    group_restore();
+    puts("Driver V2: group and single snapshots, damaged EEPROM, PTT gating, owners, TX/RX banks and 200 ms settling passed");
     return 0;
 }

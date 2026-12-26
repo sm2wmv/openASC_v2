@@ -55,6 +55,7 @@ unsigned char antenna_ctrl_check_address_in_use(unsigned char address) { return 
 #ifdef WMV_UPDATE_PROTOTYPE
 static uint8_t held_driver;
 uint8_t panel_held_driver(void) { return held_driver; }
+uint8_t panel_target_held(uint8_t address) { return address && address==held_driver; }
 #endif
 unsigned char band_ctrl_check_address_in_use(unsigned char address) { (void)address; return 0; }
 void event_handler_process_ps2(unsigned char code) { (void)code; }

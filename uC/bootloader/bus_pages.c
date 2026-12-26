@@ -8,7 +8,8 @@ uint8_t handle_page(page_receiver *r, const wmv_message *m, wmv_message *reply)
     uint16_t page;
     uint32_t detail, crc;
     uint8_t result = WRITTEN;
-    if (!r->session || !r->gateway || !r->address || m->to_addr != r->address ||
+    if (!r->session || !r->gateway || !r->address ||
+        (m->to_addr != r->address && !(r->group && !m->to_addr)) ||
         m->from_addr != r->gateway || m->flags || m->length < 6 ||
         fw_get(m->data) != r->session) return 0;
     page = m->data[4] | ((uint16_t)m->data[5] << 8);
